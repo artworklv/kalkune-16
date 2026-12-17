@@ -71,8 +71,19 @@ cut walls, sills, windows and doors. Floor slabs, ceilings, balcony slabs and th
 cut the floor). The stair halls stay. The player, bullets, rockets and debris pass through the holes; a player on a cut
 floor falls to the storey below. A ring of broken brick or concrete shows the wall and slab thickness at the edge, bent
 rebar sticks out of walls of 14 cm and more and out of the slabs; soot darkens the surfaces near the hole. A balcony
-breaks off when the holes take 35 % of its slab or half of its support at the wall: it tips over, falls (and takes the
-balconies below with it when it lands on them) and lies on the ground; its bars stay in the facade. The HUD shows the
+breaks off when the holes take 35 % of its slab or half of its support at the wall: it tips over and falls as a rigid
+body (Rapier), and takes the balconies below with it when it lands on them; its bars stay in the facade. The first hard
+impact (the ground, a balcony below, the pieces of another balcony) breaks it: the slab in 3–4 parts with bars at the
+breaks, the support in 2, each screen cracked in 2, the frames. The pieces collide with the world and with each other and
+stop after at most 9 s (then they are meshes only). A player who joins later sees the pieces in heaps under the facade.
+
+A blast near the ground digs a crater (`web/src/terrain.js`): a bowl with a raised rim, thrown soil round it, clods
+and brown dust. A blast at the bottom of a crater makes it deeper (down to 6 m; at the house down to the footing of the
+basement walls, 2.65 m). A hole in a basement wall shows the earth behind it, and the blast blows out a pit there. The
+crater walls show the layers: humus (0–0.3 m), brown loam (to 1.2 m), wet sand (to 2.5 m), red-brown moraine loam with
+stones below; under the drive 7 cm of asphalt on 30 cm of crushed stone. Players, bullets, rockets, debris and the
+rigid bodies move in the craters. The server keeps the list of craters (`welcome.craters`); the yard is level again
+when the house is rebuilt. The HUD shows the
 destroyed part of the wall area. At 60 % the house collapses: in each section the
 storey with the most holes fails first, the storeys above it fall on the storeys below (progressive "pancake" collapse),
 the sections follow one another, and a cloud of dust spreads. All players in the house die. The ruins are a heap of
@@ -98,7 +109,7 @@ House 18 is only in the client: it has no wall holes, no collapse and no items. 
 ## Rebuild the model
 
 1. `python3 tools/extract_plan.py` — reads the vector plans (sheets 02–08), the entrance facade (sheet 10) and the 6 texture pairs (sheet 12) from the PDF into `data/plan.json` and `data/tex/`. Needs poppler (`pdftocairo`, `pdftotext`, `pdfimages`).
-2. `python3 tools/fetch_assets.py` — downloads the photo textures and the models of the entrance and the site from Poly Haven (CC0) into `data/polyhaven/`.
+2. `python3 tools/fetch_assets.py` — downloads the photo textures and the models of the entrance and the site from Poly Haven (CC0) into `data/polyhaven/`, and the soil layers of the craters into `web/public/soil/`.
 3. In Blender 5.3 with the Blender MCP add-on, run `blender/build_k16.py`
    (`exec(open(p).read(), {'__file__': p, '__name__': '__main__'})`), or headless: `blender -b -P blender/build_k16.py`.
    It writes `web/public/k16.glb` and `web/public/k16_meta.json`. `blender/Kalkuni16.blend` is the saved scene.

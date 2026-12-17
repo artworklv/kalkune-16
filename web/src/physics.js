@@ -4,8 +4,9 @@ import * as THREE from 'three';
 // Rigid-body physics (Rapier) for glass shards, ragdolls and dropped weapons.
 // The static world comes from the collision octree, in 4 m cubic cells that are built on demand around a new body
 // (ensureStatic) and dropped 30 s after their last use. Collision groups: 0x0001 static world, 0x0002 ragdoll parts,
-// 0x0004 glass shards; each dynamic group collides with the static world only. A filter (destruction.js) leaves out
-// the parts of the triangles that blast holes and broken-off balconies took; `refresh` rebuilds the cells a new hole
+// 0x0004 glass shards, 0x0008 balcony pieces; ragdolls and shards collide with the static world only, balcony pieces
+// also with each other. A filter (destruction.js) leaves out the parts of the triangles that blast holes, broken-off
+// balconies and craters took, and adds the soil faces (terrain.js); `refresh` rebuilds the cells a new hole or crater
 // touches, so that the bodies lying there fall.
 
 const CELL = 4;
@@ -22,6 +23,7 @@ export async function createPhysics(octree) {
   const cells = new Map();      // "ix,iy,iz" -> { collider, used, bounds (of its triangles, which reach out of the cell) }
   const box = new THREE.Box3();
   let filter = null;            // (triangle, cell box, out) -> pushes the solid parts as [a, b, c] Vector3 triples
+  let extra = null;             // (cell box, out) -> pushes more [a, b, c] triples (the soil)
   let acc = 0, clock = 0, sweep = 0;
 
   // triangles of the octree leaves that touch `b`, each once
@@ -45,6 +47,7 @@ export async function createPhysics(octree) {
       for (const t of keep) filter(t, box, parts);
       keep = parts;
     }
+    extra?.(box, keep);
     if (!keep.length) return null;
     const v = new Float32Array(keep.length * 9);
     const idx = new Uint32Array(keep.length * 3);
@@ -78,8 +81,11 @@ export async function createPhysics(octree) {
   return {
     RAPIER,
     world,
-    /** Sets the triangle filter of the static world (see the file comment). */
-    setFilter(fn) { filter = fn; },
+    /** Sets the triangle filter of the static world and the source of more static faces (see the file comment). */
+    setFilter(fn, more = null) {
+      filter = fn;
+      extra = more;
+    },
     /**
      * Marks the cells whose triangles reach within `radius` of `center` (all cells without arguments) for a rebuild;
      * `step` rebuilds two of them per frame, so that a blast near many bodies does not stall one frame.

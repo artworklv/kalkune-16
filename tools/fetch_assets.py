@@ -2,6 +2,7 @@
 
 data/polyhaven/: Poly Haven textures of the entrance and the site (1k JPG colour and OpenGL normal maps), models
 (1k glTF), and the prop textures of the weapons and the vest (2k colour, normal, AO/roughness/metal).
+web/public/soil/: Poly Haven soil layers (1k JPG colour and OpenGL normal maps); the game loads them at run time.
 data/ual/: Quaternius Universal Animation Library (glTF), the character animations.
 data/mpfb/: the MPFB2 Blender extension and the MakeHuman system assets (characters, clothes); not in git.
 The build scripts read them from there. Files that exist are kept.
@@ -31,6 +32,13 @@ PROP_TEXTURES = {
     'metal_plate': 'blued/parkerized steel micro detail',
     'ash_veneer': 'SVD and RPG-7 laminated wood (tinted)',
     'rough_linen': 'Cordura weave of the vest',
+}
+# soil layers under the yard, from the top down (web/src/terrain.js, SOIL_LAYERS)
+SOIL_TEXTURES = {
+    'farm_soil': 'humus topsoil, 0 .. 0.3 m',
+    'excavated_soil_wall': 'brown loam, 0.3 .. 1.2 m',
+    'dense_sand': 'glacial sand, 1.2 .. 2.5 m',
+    'red_mud_stones': 'red-brown moraine loam with stones, below 2.5 m',
 }
 UAL = 'https://raw.githubusercontent.com/J-Ponzo/gltf-universal-animation-library/main/glTF/'
 UAL_FILES = ('AnimationLibrary_Godot_Standard.gltf', 'AnimationLibrary_Godot_Standard.bin')
@@ -81,6 +89,13 @@ def main():
         for key, suffix in (('Diffuse', 'diff'), ('nor_gl', 'nor_gl'), ('arm', 'arm')):
             save(files[key]['2k']['jpg']['url'], os.path.join(OUT, 'textures', f'{tid}_{suffix}_2k.jpg'))
     with open(os.path.join(OUT, 'LICENSE.txt'), 'w', encoding='utf-8') as fh:
+        fh.write('All files in this folder come from https://polyhaven.com and are CC0 (public domain).\n')
+    soil = os.path.join(ROOT, 'web', 'public', 'soil')
+    for tid in SOIL_TEXTURES:
+        files = json.loads(get(API + tid))
+        for key, suffix in (('Diffuse', 'diff'), ('nor_gl', 'nor_gl')):
+            save(files[key]['1k']['jpg']['url'], os.path.join(soil, f'{tid}_{suffix}_1k.jpg'))
+    with open(os.path.join(soil, 'LICENSE.txt'), 'w', encoding='utf-8') as fh:
         fh.write('All files in this folder come from https://polyhaven.com and are CC0 (public domain).\n')
 
     ual = os.path.join(ROOT, 'data', 'ual')

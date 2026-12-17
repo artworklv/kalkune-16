@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 import { Octree } from 'three/addons/math/Octree.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { NOISE_GLSL, valueNoise, jag, rng } from './noise.js';
+import { createTerrain, TERRAIN_GLSL, LOW, HOUSE, GROUND } from './terrain.js';
 
 // Destructible walls and the collapse of the house.
 //
@@ -12,7 +15,11 @@ import { Octree } from 'three/addons/math/Octree.js';
 //
 // Balconies: when the holes take a large part of a balcony slab or its support at the wall, the balcony breaks off.
 // The green channel of the field removes it from the building (no noise: the facade behind it stays), and a separate
-// mesh of the balcony tips over and falls. Everything follows from the hole list, so all clients agree.
+// mesh of the balcony tips over, falls as a Rapier body and breaks into pieces at the first hard impact. Which balconies
+// break follows from the hole list, so all clients agree; the flight of the pieces is each client's own.
+//
+// Craters and soil: terrain.js. The building shaders here drop the low site faces over changed ground and lay the
+// thrown soil on the ground; the world collision takes the soil from terrain.js.
 //
 // Collapse: the building cells (one section x one level, see `split_cells` in blender/build_k16.py) get a transform
 // each, applied in the vertex shader. A 1D model per section crushes the storeys one after another (crush-down, then
@@ -50,61 +57,6 @@ function slabCuttable(x, y, z) {
 const F_MIN = new THREE.Vector3(-2, -3.5, -3);
 const F_CELL = 0.25;
 const NX = 272, NY = 84, NZ = 64;         // 68 x 21 x 16 m: the house with its balconies, porches and roof
-
-// Integer hash (pcg3d) and value noise: the same numbers in GLSL and JS, so the liners meet the jagged hole edges.
-const NOISE_GLSL = /* glsl */ `
-uint k16dPcg(uvec3 v) {
-  v = v * 1664525u + 1013904223u;
-  v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
-  v ^= v >> 16u;
-  v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
-  return (v.x ^ v.y ^ v.z) & 65535u;
-}
-float k16dVal(vec3 p) {
-  p += 4096.0;
-  vec3 i = floor(p), f = p - i;
-  f = f * f * (3.0 - 2.0 * f);
-  uvec3 u = uvec3(i);
-  float a = float(k16dPcg(u)), b = float(k16dPcg(u + uvec3(1u, 0u, 0u)));
-  float c = float(k16dPcg(u + uvec3(0u, 1u, 0u))), d = float(k16dPcg(u + uvec3(1u, 1u, 0u)));
-  float e = float(k16dPcg(u + uvec3(0u, 0u, 1u))), g = float(k16dPcg(u + uvec3(1u, 0u, 1u)));
-  float h = float(k16dPcg(u + uvec3(0u, 1u, 1u))), k = float(k16dPcg(u + uvec3(1u, 1u, 1u)));
-  return mix(mix(mix(a, b, f.x), mix(c, d, f.x), f.y), mix(mix(e, g, f.x), mix(h, k, f.x), f.y), f.z) / 65535.0;
-}
-float k16dJag(vec3 p) { return 0.34 * (k16dVal(p * 2.1) - 0.5) + 0.14 * (k16dVal(p * 5.3 + 31.0) - 0.5); }
-`;
-
-function pcg(x, y, z) {
-  x = (Math.imul(x, 1664525) + 1013904223) | 0;
-  y = (Math.imul(y, 1664525) + 1013904223) | 0;
-  z = (Math.imul(z, 1664525) + 1013904223) | 0;
-  x = (x + Math.imul(y, z)) | 0; y = (y + Math.imul(z, x)) | 0; z = (z + Math.imul(x, y)) | 0;
-  x ^= x >>> 16; y ^= y >>> 16; z ^= z >>> 16;
-  x = (x + Math.imul(y, z)) | 0; y = (y + Math.imul(z, x)) | 0; z = (z + Math.imul(x, y)) | 0;
-  return (x ^ y ^ z) & 65535;
-}
-function valueNoise(x, y, z) {
-  x += 4096; y += 4096; z += 4096;
-  const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z);
-  let fx = x - ix, fy = y - iy, fz = z - iz;
-  fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy); fz = fz * fz * (3 - 2 * fz);
-  const l = (a, b, t) => a + (b - a) * t;
-  const v = (dx, dy, dz) => pcg(ix + dx, iy + dy, iz + dz);
-  return l(l(l(v(0, 0, 0), v(1, 0, 0), fx), l(v(0, 1, 0), v(1, 1, 0), fx), fy),
-    l(l(v(0, 0, 1), v(1, 0, 1), fx), l(v(0, 1, 1), v(1, 1, 1), fx), fy), fz) / 65535;
-}
-const jag = (x, y, z) => 0.34 * (valueNoise(x * 2.1, y * 2.1, z * 2.1) - 0.5) + 0.14 * (valueNoise(x * 5.3 + 31, y * 5.3 + 31, z * 5.3 + 31) - 0.5);
-
-// Seeded random numbers: all clients run the same collapse.
-function rng(seed) {
-  let s = seed >>> 0 || 1;
-  return () => {
-    s = (s + 0x6d2b79f5) | 0;
-    let t = Math.imul(s ^ (s >>> 15), 1 | s);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 // Two channels: red = distance to the union of the hole spheres, green = distance to the broken-off balconies.
 class HoleField {
@@ -196,6 +148,7 @@ varying vec3 vK16dRest;
 varying float vK16dNy;
 varying float vK16dCut;
 ${NOISE_GLSL}
+${TERRAIN_GLSL}
 // red: holes, green: broken-off balconies (metres). Outside the box of the field there are none (house 18):
 // without this test the edge texels reach to infinity.
 vec2 k16dField2(vec3 p) {
@@ -258,6 +211,13 @@ mat4 k16dAnim = k16dC > -0.5 ? k16dCellMat(k16dC) : mat4(1.0);
 
 const FRAGMENT_CUT = /* glsl */ `
 float k16dBurn = 1.0;
+// the low site faces (grass, asphalt, curbs, porches, benches) go where the ground changed; thrown soil on the rest
+float k16tCover = 0.0;
+if (vK16dRest.y < ${LOW.toFixed(3)} && k16tOutside(vK16dRest)) {
+  vec4 k16tT = k16tAt(vK16dRest.xz);
+  if (k16tT.g > 0.5) discard;
+  if (vK16dNy > 0.5) k16tCover = k16tClods(vK16dRest, k16tT.b);
+}
 {
   vec2 k16dF = k16dField2(vK16dRest);
   // a broken-off balcony goes up to the facade (4 cm of margin for the filtered box edges); the facade stays
@@ -307,6 +267,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     k16dMin: { value: F_MIN },
     k16dInv: { value: new THREE.Vector3(1 / (NX * F_CELL), 1 / (NY * F_CELL), 1 / (NZ * F_CELL)) },
     k16dCells: { value: cellTex },
+    k16tMap: { value: null },          // terrain.js: the changed ground
   };
 
   /** Adds the hole cut, the soot and the cell transform to a building material (keeps earlier patches). */
@@ -334,7 +295,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
         .replace('#include <begin_vertex>', '#include <begin_vertex>\n#ifdef K16D_ATTR_ANIM\ntransformed = (k16dAnim * vec4(transformed, 1.0)).xyz;\n#endif');
       shader.fragmentShader = FIELD_GLSL + shader.fragmentShader
         .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n' + FRAGMENT_CUT)
-        .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= k16dBurn;');
+        .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, k16tDirt(vK16dRest), k16tCover) * k16dBurn;');
     };
     material.customProgramCacheKey = () => `${prevKey.call(material)}|k16d${liner ? 'L' : ''}${slab ? 'S' : ''}`;
     material.needsUpdate = true;
@@ -393,22 +354,44 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     return true;
   }
   const cutting = () => (field.count || field.boxes) && !ruined;
+  // a low site face outside the house (grass, asphalt, curb, porch, bench): it goes where the ground changed
+  function lowSite(t) {
+    if (t.k16low === undefined) {
+      const x = (t.a.x + t.b.x + t.c.x) / 3, y = (t.a.y + t.b.y + t.c.y) / 3, z = (t.a.z + t.b.z + t.c.z) / 3;
+      t.k16low = y < LOW && (x < HOUSE.x0 - 0.03 || x > HOUSE.x1 + 0.03 || z < HOUSE.z0 - 0.03 || z > HOUSE.z1 + 0.03);
+    }
+    return t.k16low;
+  }
+  const groundGone = (t, x, z) => lowSite(t) && terrain.dugAt(x, z);
+  const SOIL = { surface: 'grass' };     // `hit.tri` of a ray that hits the soil
+  const _n1 = new THREE.Vector3();
 
   const world = {
-    /** Same result as Octree.capsuleIntersect, without the wall triangles inside holes. */
+    /** Same result as Octree.capsuleIntersect, without the wall triangles inside holes; with the soil. */
     capsuleIntersect(capsule) {
       const oct = active();
-      if (!cutting()) return oct.capsuleIntersect(capsule);
+      const cut = cutting(), dig = terrain.count > 0;
+      if (!cut && !dig) return oct.capsuleIntersect(capsule);
       const cap = capsule.clone();
       _tris.length = 0;
       oct.getCapsuleTriangles(cap, _tris);
       let hit = false;
       for (const t of _tris) {
-        if (holed(t, cap.radius * 0.85, cap.start, cap.end)) continue;
+        if (cut && holed(t, cap.radius * 0.85, cap.start, cap.end)) continue;
+        if (dig && groundGone(t, cap.start.x, cap.start.z)) continue;
         const r = oct.triangleCapsuleIntersect(cap, t);
         if (r) {
           hit = true;
           cap.translate(r.normal.multiplyScalar(r.depth));
+        }
+      }
+      // the soil: craters, and the earth behind the basement walls
+      for (let i = 0; i < 3; i++) {
+        const c = i === 0 ? cap.start : i === 1 ? cap.getCenter(_c1) : cap.end;
+        const d = terrain.soilDepth(c, cap.radius, _n1);
+        if (d > 0) {
+          hit = true;
+          cap.translate(_n1.multiplyScalar(d));
         }
       }
       if (!hit) return false;
@@ -416,21 +399,28 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
       const depth = v.length();
       return { normal: v.normalize(), depth };
     },
-    /** Same result as Octree.sphereIntersect, without the wall triangles inside holes. */
+    /** Same result as Octree.sphereIntersect, without the wall triangles inside holes; with the soil. */
     sphereIntersect(sphere) {
       const oct = active();
-      if (!cutting()) return oct.sphereIntersect(sphere);
+      const cut = cutting(), dig = terrain.count > 0;
+      if (!cut && !dig) return oct.sphereIntersect(sphere);
       _sphere.copy(sphere);
       _tris.length = 0;
       oct.getSphereTriangles(sphere, _tris);
       let hit = false;
       for (const t of _tris) {
-        if (holed(t, sphere.radius, _sphere.center)) continue;
+        if (cut && holed(t, sphere.radius, _sphere.center)) continue;
+        if (dig && groundGone(t, _sphere.center.x, _sphere.center.z)) continue;
         const r = oct.triangleSphereIntersect(_sphere, t);
         if (r) {
           hit = true;
           _sphere.center.add(r.normal.multiplyScalar(r.depth));
         }
+      }
+      const d = terrain.soilDepth(_sphere.center, _sphere.radius, _n1);
+      if (d > 0) {
+        hit = true;
+        _sphere.center.addScaledVector(_n1, d);
       }
       if (!hit) return false;
       const v = _sphere.center.clone().sub(sphere.center);
@@ -440,27 +430,37 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     /**
      * Distance to the first triangle on the ray, not more than `max`; both sides count (window glass has one side).
      * `normal` (optional) receives the normal of that triangle, turned against the ray; `hit` (optional) gets the
-     * triangle in `hit.tri` (null when nothing is in reach).
+     * triangle in `hit.tri` (null when nothing is in reach; `{ surface: 'grass' }` for the soil).
      */
     rayDistance(ray, max, normal, hit) {
       _tris.length = 0;
       active().getRayTriangles(ray, _tris);
       let best = max * max, bestTri = null;
-      const cut = cutting();
+      const cut = cutting(), dig = terrain.count > 0;
       for (const t of _tris) {
         if (!ray.intersectTriangle(t.a, t.b, t.c, false, _hit)) continue;
         const d = _hit.distanceToSquared(ray.origin);
         if (d >= best) continue;
         if (cut && (brokenOff(t) || field.sdf(_hit.x, _hit.y, _hit.z) < cutDepth(t))) continue;
+        if (dig && groundGone(t, _hit.x, _hit.z)) continue;
         best = d;
         bestTri = t;
       }
-      if (normal && bestTri) {
+      let dist = Math.sqrt(best);
+      if (cut || dig) {
+        const s = terrain.raycast(ray, dist, _n1);
+        if (s < dist) {
+          dist = s;
+          bestTri = SOIL;
+          normal?.copy(_n1);
+        }
+      }
+      if (normal && bestTri && bestTri !== SOIL) {
         normal.copy(triNormal(bestTri));
         if (normal.dot(ray.direction) > 0) normal.negate();
       }
       if (hit) hit.tri = bestTri;
-      return Math.sqrt(best);
+      return dist;
     },
     sdf: (x, y, z) => field.sdf(x, y, z),
     /**
@@ -472,11 +472,35 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
       const depth = cutDepth(t);
       const cut = cutting() && !Number.isNaN(depth) && nearCut(t);
       if (cut && brokenOff(t)) return;
+      if (terrain.count && lowSite(t) && terrain.near(box.min.x - 0.5, box.min.z - 0.5, box.max.x + 0.5, box.max.z + 0.5)) {
+        splitGround(t.a, t.b, t.c, box, out, 0);
+        return;
+      }
       splitSolid(t.a, t.b, t.c, cut ? depth : NaN, box, out, 0, cut ? t.k16holes : NO_HOLES);
     },
+    /** Rigid-body physics: the soil faces (changed ground, earth behind the basement walls) inside the cell `box`. */
+    soilParts: (box, out) => terrain.staticParts(box, out),
   };
   const NO_HOLES = [];
   const _sb = new THREE.Box3(), _sc = new THREE.Box3();
+
+  // A low site face near changed ground: the pieces in the cell, without the pieces over the changed ground.
+  function splitGround(a, b, c, box, out, level) {
+    if (!box.intersectsTriangle(_st.set(a, b, c))) return;
+    _sb.setFromPoints([a, b, c]);
+    const local = _sc.copy(box).expandByScalar(0.5).containsBox(_sb);
+    if (local && !terrain.near(_sb.min.x - 0.3, _sb.min.z - 0.3, _sb.max.x + 0.3, _sb.max.z + 0.3)) { out.push([a, b, c]); return; }
+    const reach = Math.max(a.distanceTo(b), b.distanceTo(c), c.distanceTo(a));
+    if (local && (reach < 0.3 || level > 18)) {
+      if (!terrain.dugAt((a.x + b.x + c.x) / 3, (a.z + b.z + c.z) / 3)) out.push([a, b, c]);
+      return;
+    }
+    const ab = a.clone().lerp(b, 0.5), bc = b.clone().lerp(c, 0.5), ca = c.clone().lerp(a, 0.5);
+    splitGround(a, ab, ca, box, out, level + 1);
+    splitGround(ab, b, bc, box, out, level + 1);
+    splitGround(ca, bc, c, box, out, level + 1);
+    splitGround(ab, bc, ca, box, out, level + 1);
+  }
 
   // a triangle that a hole may cut (a big slab triangle reaches far out of a physics cell): `t.k16holes` = those holes
   const _tb = new THREE.Box3();
@@ -526,6 +550,20 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
   light.patch(fallback);
   const brickMat = mats.k16_brick ?? fallback;
   const concreteMat = mats.k16_concrete ?? mats.k16_plaster ?? fallback;
+
+  // ---------------------------------------------------------------- craters and soil (terrain.js)
+  const terrain = createTerrain({ scene, light, blocked: meta.k18?.boxes ?? [] });
+  uniforms.k16tMap.value = terrain.texture;
+  // the Poly Haven props on the ground (manholes, plants): a crater under them blows them away
+  const props = [];
+  root.traverse((o) => {
+    if (!/^prop_/.test(o.name)) return;
+    const b = new THREE.Box3().setFromObject(o);
+    if (!b.isEmpty()) props.push({ o, x: (b.min.x + b.max.x) / 2, z: (b.min.z + b.max.z) / 2 });
+  });
+  function hideProps() {
+    for (const p of props) p.o.visible = !terrain.dugAt(p.x, p.z);
+  }
 
   // ---------------------------------------------------------------- walls from the floor plans
   const walls = [];
@@ -966,31 +1004,199 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     };
     return { concrete: own(concreteMat), screen: own(mats.k16_screen, 0x9a9a92), metal: own(mats.k16_metal_dark, 0x2c2c2c) };
   })();
-  const falling = [];      // { b, group, phase, t, hinge, axis, w, v, angle, landY, done }
+  const rodMat = new THREE.MeshStandardMaterial({ color: 0x4b3326, roughness: 0.62, metalness: 0.55 });
+  light.patch(rodMat);
+  // A broken balcony tips about its hinge at the wall, then falls as one rigid body (Rapier). The first hard impact
+  // (the ground, a balcony below, the pieces of another balcony) breaks it: the slab in 3-4 parts with bars at the
+  // breaks, the support beam in 2, each screen cracked in 2, the front frame and the two side frames. The pieces
+  // collide with the static world and with each other. A piece at rest (or older than PIECE_LIFE) leaves the physics
+  // and stays as a mesh. A player who joins later sees the pieces lying in heaps (no simulation).
+  const PIECE_GROUP = 0x00080009;          // physics.js: member 0x0008, collides with the static world and pieces
+  const PIECE_LIFE = 9, MAX_BODIES = 160, IMPACT = 3.5;
+  const falling = [];      // { b, g, phase: wait | tip | fly | done, t, angle, w, tipTo, r, body, prev, flown }
+  const pieces = [];       // { obj, body (null: at rest), age }
 
-  // a balcony as build_balcony makes it, in a group with its origin at the hinge (slab bottom at the wall)
+  // The parts of a balcony as build_balcony makes them, in the frame of the hinge (slab bottom at the wall): x along
+  // the facade, y up, z out of the facade. Boxes [x0, x1, y0, y1, z0, z1].
+  function balconyParts(b) {
+    const L = b.X1 - b.X0, D = Math.abs((b.front ? b.Z0 : b.Z1) - b.wall), x0 = -L / 2, x1 = L / 2;
+    return {
+      L, D, x0, x1,
+      slab: [x0, x1, 0.16, 0.26, 0, D],
+      support: [x0, x1, 0, 0.16, 0, D * 0.2],
+      screens: [[x0 + 0.03, -0.025, 0.34, 1.2, D, D + 0.02], [0.025, x1 - 0.03, 0.34, 1.2, D, D + 0.02]],
+      sides: [x0, x1].map((xs) => [[xs - 0.015, xs + 0.015, 0.34, 1.2, 0, D], [xs - 0.025, xs + 0.025, 1.265, 1.315, 0, D]]),
+      front: [...[x0, 0, x1].map((xp) => [xp - 0.025, xp + 0.025, 0.26, 1.29, D - 0.025, D + 0.025]), [x0, x1, 1.265, 1.315, D - 0.025, D + 0.025]],
+    };
+  }
+  const boxGeo = ([x0, x1, y0, y1, z0, z1], c = _zero3) => new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0)
+    .translate((x0 + x1) / 2 - c.x, (y0 + y1) / 2 - c.y, (z0 + z1) / 2 - c.z);
+  const _zero3 = new THREE.Vector3();
+  const boxCentre = (bx) => new THREE.Vector3((bx[0] + bx[1]) / 2, (bx[2] + bx[3]) / 2, (bx[4] + bx[5]) / 2);
+  const merged = (geos) => {
+    const g = mergeGeometries(geos.map((x) => x.index ? x.toNonIndexed() : x));
+    geos.forEach((x) => x.dispose());
+    return g;
+  };
+
+  // the intact balcony: a group at the hinge; the front balconies turn half round (local z out of the facade)
   function balconyMesh(b) {
+    const P = balconyParts(b);
     const g = new THREE.Group();
-    const out = b.front ? -1 : 1;
-    const yw = b.wall, yo = b.front ? b.Z0 : b.Z1, xm = (b.X0 + b.X1) / 2, Y = b.Y;
-    const hinge = new THREE.Vector3(xm, Y - 0.3, yw);
-    const add = (x0, x1, y0, y1, z0, z1, mat) => {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(Math.abs(x1 - x0), Math.abs(y1 - y0), Math.abs(z1 - z0)), mat);
-      m.position.set((x0 + x1) / 2 - hinge.x, (y0 + y1) / 2 - hinge.y, (z0 + z1) / 2 - hinge.z);
+    const M = partMats;
+    for (const [geos, mat] of [[[P.slab, P.support], M.concrete], [P.screens, M.screen], [[...P.sides.flat(), ...P.front], M.metal]]) {
+      const m = new THREE.Mesh(merged(geos.map((bx) => boxGeo(bx))), mat);
       m.castShadow = m.receiveShadow = true;
       g.add(m);
-    };
-    const M = partMats;
-    add(b.X0, b.X1, Y - 0.14, Y - 0.04, yw, yo, M.concrete);
-    add(b.X0, b.X1, Y - 0.3, Y - 0.14, yw, yw + (yo - yw) * 0.2, M.concrete);
-    for (const [a, c] of [[b.X0 + 0.03, xm - 0.025], [xm + 0.025, b.X1 - 0.03]]) add(a, c, Y + 0.04, Y + 0.9, yo, yo + out * 0.02, M.screen);
-    for (const xs of [b.X0, b.X1]) add(xs - 0.015, xs + 0.015, Y + 0.04, Y + 0.9, yw, yo, M.metal);
-    for (const xp of [b.X0, xm, b.X1]) add(xp - 0.025, xp + 0.025, Y - 0.04, Y + 0.99, yo - 0.025, yo + 0.025, M.metal);
-    add(b.X0, b.X1, Y + 0.965, Y + 1.015, yo - 0.025, yo + 0.025, M.metal);
-    for (const xs of [b.X0, b.X1]) add(xs - 0.025, xs + 0.025, Y + 0.965, Y + 1.015, yw, yo, M.metal);
-    g.position.copy(hinge);
+    }
+    g.position.set((b.X0 + b.X1) / 2, b.Y - 0.3, b.wall);
+    g.quaternion.setFromAxisAngle(_Y, b.front ? Math.PI : 0);
+    g.userData.base = g.quaternion.clone();
     scene.add(g);
-    return { g, hinge, out };
+    return g;
+  }
+  const _Y = new THREE.Vector3(0, 1, 0), _X = new THREE.Vector3(1, 0, 0), _Z = new THREE.Vector3(0, 0, 1);
+
+  // A convex prism: polygon `poly` ([u, v] pairs, counter-clockwise) in the plane of the axes `a`, `b` (0 = x,
+  // 1 = y, 2 = z), from `t0` to `t1` along the third axis. Flat normals, UVs in metres x 0.6.
+  function prism(poly, a, b, t0, t1, c) {
+    const n = 3 - a - b, pos = [], nrm = [], uv = [];
+    const P = (u, v, t) => { const p = [0, 0, 0]; p[a] = u; p[b] = v; p[n] = t; return [p[0] - c.x, p[1] - c.y, p[2] - c.z]; };
+    // the right-handed side of the polygon plane
+    const sign = ((a + 1) % 3 === b) ? 1 : -1;
+    const tri = (p, q, r, nn, uvs) => { pos.push(...p, ...q, ...r); for (let i = 0; i < 3; i++) nrm.push(...nn); uv.push(...uvs); };
+    const capN = (s) => { const v = [0, 0, 0]; v[n] = s; return v; };
+    for (let i = 1; i < poly.length - 1; i++) {
+      const [p0, p1, p2] = [poly[0], poly[i], poly[i + 1]];
+      const uvs = [p0, p1, p2].flatMap(([u, v]) => [u * 0.6, v * 0.6]);
+      // top (t1) faces +n when the polygon turns counter-clockwise in a right-handed (a, b)
+      if (sign > 0) {
+        tri(P(...p0, t1), P(...p1, t1), P(...p2, t1), capN(1), uvs);
+        tri(P(...p0, t0), P(...p2, t0), P(...p1, t0), capN(-1), [uvs[0], uvs[1], uvs[4], uvs[5], uvs[2], uvs[3]]);
+      } else {
+        tri(P(...p0, t1), P(...p2, t1), P(...p1, t1), capN(1), [uvs[0], uvs[1], uvs[4], uvs[5], uvs[2], uvs[3]]);
+        tri(P(...p0, t0), P(...p1, t0), P(...p2, t0), capN(-1), uvs);
+      }
+    }
+    for (let i = 0; i < poly.length; i++) {
+      const [u0, v0] = poly[i], [u1, v1] = poly[(i + 1) % poly.length];
+      // outward normal of the edge in the (a, b) plane
+      let eu = v1 - v0, ev = -(u1 - u0);
+      const l = Math.hypot(eu, ev) || 1;
+      eu /= l; ev /= l;
+      const nn = [0, 0, 0]; nn[a] = eu; nn[b] = ev;
+      const len = Math.hypot(u1 - u0, v1 - v0) * 0.6, h0 = t0 * 0.6, h1 = t1 * 0.6;
+      const q0 = P(u0, v0, t0), q1 = P(u1, v1, t0), q2 = P(u1, v1, t1), q3 = P(u0, v0, t1);
+      if (sign > 0) {
+        tri(q0, q1, q2, nn, [0, h0, len, h0, len, h1]);
+        tri(q0, q2, q3, nn, [0, h0, len, h1, 0, h1]);
+      } else {
+        tri(q0, q2, q1, nn, [0, h0, len, h1, len, h0]);
+        tri(q0, q3, q2, nn, [0, h0, 0, h1, len, h1]);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    return g;
+  }
+  const centroid2 = (poly) => poly.reduce((s, [u, v]) => [s[0] + u / poly.length, s[1] + v / poly.length], [0, 0]);
+  const hullOf = (geo) => new Float32Array(geo.attributes.position.array);
+
+  // The pieces of a broken balcony, in the hinge frame: { geo (around c), c, mat, hull | boxes, density, size, rods }
+  function shatterParts(b, r) {
+    const P = balconyParts(b), out = [];
+    const { D, x0, x1, L } = P;
+    // the slab: cuts across it, slanting, at random places
+    const n = L > 3 ? 4 : 3;
+    const cuts = [];
+    for (let i = 1; i < n; i++) {
+      const x = x0 + L * i / n + (r() - 0.5) * L / n * 0.5;
+      cuts.push([x + (r() - 0.5) * 0.35, x + (r() - 0.5) * 0.35]);      // at the wall (z = 0), at the edge (z = D)
+    }
+    const edges = [[x0, x0], ...cuts, [x1, x1]];
+    for (let i = 0; i < n; i++) {
+      const [a0, aD] = edges[i], [b0, bD] = edges[i + 1];
+      // polygon in (z, x): counter-clockwise for the axes z -> x (y is the thickness)
+      const poly = [[0, a0], [D, aD], [D, bD], [0, b0]];
+      const [cz, cx] = centroid2(poly);
+      const c = new THREE.Vector3(cx, 0.21, cz);
+      const geo = prism(poly, 2, 0, 0.16, 0.26, c);
+      // bars stick out of the breaks
+      const rods = [];
+      for (const [k, [e0, eD], dir] of [[i, edges[i], -1], [i + 1, edges[i + 1], 1]]) {
+        if (k === 0 || k === n) continue;
+        for (let j = 0; j < 3; j++) {
+          const t = (j + 0.5 + (r() - 0.5) * 0.5) / 3;
+          const len = 0.08 + r() * 0.22;
+          const sx = e0 + (eD - e0) * t, sz = D * t;
+          const bend = (r() - 0.3) * 0.8;
+          const g = new THREE.BoxGeometry(len, 0.012, 0.012).translate(dir * len / 2, 0, 0)
+            .rotateZ(-bend * dir).translate(sx - c.x, 0.21 - c.y, sz - c.z);
+          rods.push(g);
+        }
+      }
+      out.push({ geo, c, mat: partMats.concrete, hull: hullOf(geo), density: 2400, rods: rods.length ? merged(rods) : null, flat: 1 });
+    }
+    // the support beam in two
+    const xs = x0 + L * (0.3 + r() * 0.4);
+    for (const bx of [[x0, xs, 0, 0.16, 0, D * 0.2], [xs, x1, 0, 0.16, 0, D * 0.2]]) {
+      const c = boxCentre(bx);
+      out.push({ geo: boxGeo(bx, c), c, mat: partMats.concrete, boxes: [bx], density: 2400, flat: 1 });
+    }
+    // each screen cracks along a slanting line
+    for (const [a, cc, y0, y1, z0, z1] of P.screens) {
+      const xt = a + (cc - a) * (0.25 + r() * 0.5), xb = a + (cc - a) * (0.25 + r() * 0.5);
+      for (const poly of [[[a, y0], [xb, y0], [xt, y1], [a, y1]], [[xb, y0], [cc, y0], [cc, y1], [xt, y1]]]) {
+        const [cx, cy] = centroid2(poly);
+        const c = new THREE.Vector3(cx, cy, (z0 + z1) / 2);
+        const geo = prism(poly, 0, 1, z0, z1, c);
+        out.push({ geo, c, mat: partMats.screen, hull: hullOf(geo), density: 1600, flat: 2 });
+      }
+    }
+    // the frames: in front (posts and rail), at each side
+    for (const boxes of [P.front, ...P.sides]) {
+      const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+      for (const bx of boxes) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], bx[2 * k]); hi[k] = Math.max(hi[k], bx[2 * k + 1]); }
+      const c = new THREE.Vector3((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2);
+      out.push({ geo: merged(boxes.map((bx) => boxGeo(bx, c))), c, mat: partMats.metal, boxes, density: 600, flat: boxes === P.front ? 2 : 3 });
+    }
+    return out;
+  }
+
+  function pieceObject(s) {
+    const m = new THREE.Mesh(s.geo, s.mat);
+    m.castShadow = m.receiveShadow = true;
+    if (s.rods) m.add(new THREE.Mesh(s.rods, rodMat));
+    scene.add(m);
+    return m;
+  }
+
+  // a dynamic body for a piece at the world pose (p, q), moving with v, w
+  function pieceBody(s, p, q, v, w) {
+    const R = physics.RAPIER;
+    const body = physics.world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(p.x, p.y, p.z)
+      .setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }).setLinvel(v.x, v.y, v.z).setAngvel({ x: w.x, y: w.y, z: w.z })
+      .setLinearDamping(0.05).setAngularDamping(0.4).setCcdEnabled(true));
+    const descs = [];
+    if (s.hull) {
+      const d = R.ColliderDesc.convexHull(s.hull);
+      if (d) descs.push(d);
+    }
+    for (const bx of s.boxes ?? []) {
+      descs.push(R.ColliderDesc.cuboid(Math.max(0.01, (bx[1] - bx[0]) / 2), Math.max(0.01, (bx[3] - bx[2]) / 2), Math.max(0.01, (bx[5] - bx[4]) / 2))
+        .setTranslation((bx[0] + bx[1]) / 2 - s.c.x, (bx[2] + bx[3]) / 2 - s.c.y, (bx[4] + bx[5]) / 2 - s.c.z));
+    }
+    for (const d of descs) physics.world.createCollider(d.setDensity(s.density).setFriction(0.8).setRestitution(0.08).setCollisionGroups(PIECE_GROUP), body);
+    return body;
+  }
+
+  function freeze(pc) {
+    if (!pc.body) return;
+    physics.world.removeRigidBody(pc.body);
+    pc.body = null;
+    renderer.shadowMap.needsUpdate = true;
   }
 
   // the share of the slab and of its support row at the wall that the holes took
@@ -1019,25 +1225,52 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     b.broken = true;
     field.addBox(b.lo, b.hi);
     physics?.refresh(new THREE.Vector3((b.lo[0] + b.hi[0]) / 2, (b.lo[1] + b.hi[1]) / 2, (b.lo[2] + b.hi[2]) / 2), 3);
-    const { g, hinge, out } = balconyMesh(b);
+    const g = balconyMesh(b);
     const r = rng(1000 + b.i);
     // the slab bars stay in the facade, bent down
-    const bend = new THREE.Vector3(0, -1.4, 0), d = new THREE.Vector3(0, 0, out);
+    const bend = new THREE.Vector3(0, -1.4, 0), d = new THREE.Vector3(0, 0, b.front ? -1 : 1);
     for (let x = b.X0 + 0.12; x < b.X1 - 0.08; x += 0.2) {
       addRod(r, new THREE.Vector3(x, b.Y - 0.09, b.wall), d, bend, 0.75, 0, true);
     }
     rebarDirty = true;
-    const f = {
-      b, g, hinge, phase: delay > 0 ? 'wait' : 'tip', t: -delay, angle: 0, w: 0, v: new THREE.Vector3(), spin: new THREE.Vector3(),
-      // the free edge drops: about the hinge line along x, outward and down
-      axis: new THREE.Vector3(out > 0 ? 1 : -1, 0, 0), tipTo: 0.35 + r() * 0.5,
-      landTilt: new THREE.Euler((r() - 0.5) * 0.5, (r() - 0.5) * 0.6, (r() - 0.5) * 0.35), r,
-    };
+    const f = { b, g, phase: delay > 0 ? 'wait' : 'tip', t: -delay, angle: 0, w: 0, tipTo: 0.35 + r() * 0.5, r, body: null, prev: new THREE.Vector3(), flown: 0 };
     falling.push(f);
-    if (instant) while (f.phase !== 'rest') stepFall(f, 1 / 30, false);
+    if (instant || !physics) while (f.phase !== 'done') stepFall(f, 1 / 30, false);
   }
 
-  const _fq = new THREE.Quaternion(), _fc = new THREE.Vector3(), _fray = new THREE.Ray();
+  // The pieces of a balcony that fell before (a later joiner): in a heap on the ground under it, no physics.
+  const heap = new Map();     // 0.5 m ground cell -> top of the heap
+  function restPieces(f) {
+    const { b, r } = f;
+    const out = b.front ? -1 : 1, xm = (b.X0 + b.X1) / 2;
+    const base = f.g.userData.base;
+    for (const s of shatterParts(b, r)) {
+      const obj = pieceObject(s);
+      // lying flat: the slab parts as they are, the screens and the front frame on their back, the side frames on
+      // their side
+      const q = new THREE.Quaternion().setFromAxisAngle(_Y, (r() - 0.5) * 0.9);
+      if (s.flat === 2) q.multiply(_fq.setFromAxisAngle(_X, -Math.PI / 2));
+      if (s.flat === 3) q.multiply(_fq.setFromAxisAngle(_Z, Math.PI / 2));
+      q.premultiply(base);
+      obj.quaternion.copy(q);
+      const x = xm + (b.front ? -1 : 1) * s.c.x * (0.9 + r() * 0.3) + (r() - 0.5) * 0.5;
+      const z = b.wall + out * (0.7 + r() * 2.2);
+      obj.position.set(x, 0, z);
+      obj.updateMatrixWorld();
+      const box = new THREE.Box3().setFromObject(obj, true);
+      _fray.origin.set(x, b.Y - 0.5, z);
+      _fray.direction.set(0, -1, 0);
+      const ground = b.Y - 0.5 - world.rayDistance(_fray, 40);
+      const key = `${Math.round(x * 2)},${Math.round(z * 2)}`;
+      const y0 = Math.max(ground, heap.get(key) ?? -Infinity);
+      obj.position.y = y0 - box.min.y + 0.005;
+      heap.set(key, y0 + (box.max.y - box.min.y));
+      pieces.push({ obj, body: null, age: 0 });
+    }
+  }
+
+  const _fq = new THREE.Quaternion(), _fc = new THREE.Vector3(), _fray = new THREE.Ray(), _fw = new THREE.Vector3();
+  const _fp = new THREE.Vector3(), _fv = new THREE.Vector3();
   // the ground under a falling balcony; a balcony below it breaks off too (it falls a little later)
   function landingY(f, x, y, z, effects) {
     for (let guard = 0; guard < 8; guard++) {
@@ -1052,6 +1285,54 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     return -0.96;
   }
 
+  function removeGroup(f) {
+    scene.remove(f.g);
+    f.g.traverse((o) => o.geometry?.dispose());
+  }
+
+  // The falling balcony hit something hard: dust, sound, and the pieces fly on from its pose and velocity.
+  function shatter(f) {
+    const body = f.body;
+    const lv = body.linvel(), av = body.angvel(), com = body.worldCom?.() ?? body.translation();
+    f.g.updateMatrixWorld();
+    const q = f.g.quaternion;
+    let n = 0;
+    for (const s of shatterParts(f.b, f.r)) {
+      const obj = pieceObject(s);
+      _fp.copy(s.c).applyMatrix4(f.g.matrixWorld);
+      obj.position.copy(_fp);
+      obj.quaternion.copy(q);
+      // velocity of that point of the body, a kick apart, a tumble
+      _fc.set(_fp.x - com.x, _fp.y - com.y, _fp.z - com.z);
+      _fv.set(av.x, av.y, av.z).cross(_fc).add(_fc.set(lv.x, lv.y, lv.z).multiplyScalar(0.55));
+      _fv.x += (Math.random() - 0.5) * 2.4; _fv.z += (Math.random() - 0.5) * 2.4; _fv.y += 0.5 + Math.random() * 1.8;
+      _fw.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(5);
+      pieces.push({ obj, body: pieceBody(s, _fp, q, _fv, _fw), age: 0 });
+      n++;
+    }
+    physics.world.removeRigidBody(body);
+    f.body = null;
+    removeGroup(f);
+    // too many bodies: the oldest pieces stop where they are
+    let active = pieces.reduce((k, pc) => k + (pc.body ? 1 : 0), 0);
+    for (const pc of pieces) {
+      if (active <= MAX_BODIES) break;
+      if (pc.body) { freeze(pc); active--; }
+    }
+    const p = _fp.set(com.x, com.y, com.z);
+    for (let i = 0; i < 40; i++) {
+      randDir(_w);
+      _w.y = Math.abs(_w.y) * 0.5;
+      smoke.add(_v.set(p.x + (Math.random() - 0.5) * 3, p.y + 0.2, p.z + (Math.random() - 0.5)), _w.multiplyScalar(1 + Math.random() * 2.5),
+        3 + Math.random() * 4, 0.6, 2.4 + Math.random() * 1.5, DUST0, DUST1, 0.5, 1.2, 0.1);
+      if (i % 2 === 0) spawnChunk(debrisSets[1], _v.set(p.x + (Math.random() - 0.5) * 2, p.y + 0.3, p.z + (Math.random() - 0.5)), _w.set((Math.random() - 0.5) * 4, 2 + Math.random() * 3, (Math.random() - 0.5) * 4), 0.04 + Math.random() ** 2 * 0.16);
+    }
+    addShake(p, 1.2);
+    audio.play('collapse', p, 0.45);
+    renderer.shadowMap.needsUpdate = true;
+    return n;
+  }
+
   function stepFall(f, dt, effects) {
     f.t += dt;
     if (f.phase === 'wait') {
@@ -1059,45 +1340,52 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
       return;
     }
     if (f.phase === 'tip') {
-      // the broken support turns about the hinge first
+      // the broken support turns about the hinge first: the free edge drops (about local x)
       f.w += 7 * dt;
       f.angle += f.w * dt;
-      f.g.quaternion.setFromAxisAngle(f.axis, f.angle);
-      if (f.angle >= f.tipTo) {
-        f.phase = 'fall';
-        // velocity of the centre at the release, the spin goes on
-        _fc.set(0, 0.1, (f.b.front ? -1 : 1) * (Math.abs(f.b.Z1 - f.b.Z0) / 2)).applyQuaternion(f.g.quaternion);
-        f.v.copy(f.axis).multiplyScalar(f.w).cross(_fc);
-        f.spin.copy(f.axis).multiplyScalar(f.w * 0.6).add(_fc.set(f.r() - 0.5, f.r() - 0.5, f.r() - 0.5).multiplyScalar(0.8));
-        const p = f.g.position;
-        f.landY = landingY(f, p.x, p.y - 0.05, p.z + (f.b.front ? -0.4 : 0.4), effects);
+      f.g.quaternion.copy(f.g.userData.base).multiply(_fq.setFromAxisAngle(_X, f.angle));
+      if (f.angle < f.tipTo) return;
+      // the release. A balcony under it breaks too (it falls a little later): the same on every client.
+      const p = f.g.position, out = f.b.front ? -1 : 1;
+      landingY(f, p.x, p.y - 0.05, p.z + out * 0.4, effects);
+      if (!effects || !physics) {
+        restPieces(f);
+        removeGroup(f);
+        f.phase = 'done';
+        return;
       }
+      // one rigid body from here: the velocity of the turn, a little spin of its own
+      const P = balconyParts(f.b);
+      const R = physics.RAPIER, q = f.g.quaternion;
+      _fw.copy(_X).applyQuaternion(q).multiplyScalar(f.w);
+      _fc.set(0, 0.2, P.D / 2).applyQuaternion(q);
+      _fv.copy(_fw).cross(_fc);
+      f.body = physics.world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(p.x, p.y, p.z)
+        .setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }).setLinvel(_fv.x, _fv.y, _fv.z)
+        .setAngvel({ x: _fw.x * 0.6 + (f.r() - 0.5) * 0.8, y: (f.r() - 0.5) * 0.8, z: _fw.z * 0.6 + (f.r() - 0.5) * 0.8 }).setCcdEnabled(true));
+      for (const [bx, density] of [[P.slab, 2400], [P.support, 2400], [[P.x0, P.x1, 0.26, 1.315, P.D - 0.025, P.D + 0.025], 600],
+        [[P.x0 - 0.025, P.x0 + 0.025, 0.34, 1.315, 0, P.D], 300], [[P.x1 - 0.025, P.x1 + 0.025, 0.34, 1.315, 0, P.D], 300]]) {
+        physics.world.createCollider(R.ColliderDesc.cuboid((bx[1] - bx[0]) / 2, (bx[3] - bx[2]) / 2, (bx[5] - bx[4]) / 2)
+          .setTranslation((bx[0] + bx[1]) / 2, (bx[2] + bx[3]) / 2, (bx[4] + bx[5]) / 2)
+          .setDensity(density).setFriction(0.7).setRestitution(0.05).setCollisionGroups(PIECE_GROUP), f.body);
+      }
+      f.prev.copy(_fv);
+      f.phase = 'fly';
       return;
     }
-    if (f.phase === 'fall') {
-      f.v.y -= 9.81 * dt;
-      f.g.position.addScaledVector(f.v, dt);
-      _fq.setFromAxisAngle(_fc.copy(f.spin).normalize(), f.spin.length() * dt);
-      f.g.quaternion.premultiply(_fq);
-      if (f.g.position.y <= f.landY + 0.25) {
-        f.phase = 'rest';
-        f.g.position.y = f.landY + 0.02;
-        f.g.quaternion.setFromEuler(f.landTilt);
-        // the hinge was at the wall: the slab lies on the ground half a metre further out
-        f.g.position.z += (f.b.front ? -1 : 1) * 0.5;
-        if (effects) {
-          const p = f.g.position;
-          for (let i = 0; i < 40; i++) {
-            randDir(_w);
-            _w.y = Math.abs(_w.y) * 0.5;
-            smoke.add(_v.set(p.x + (Math.random() - 0.5) * 3, p.y + 0.2, p.z + (Math.random() - 0.5)), _w.multiplyScalar(1 + Math.random() * 2.5),
-              3 + Math.random() * 4, 0.6, 2.4 + Math.random() * 1.5, DUST0, DUST1, 0.5, 1.2, 0.1);
-            if (i % 2 === 0) spawnChunk(debrisSets[1], _v.set(p.x + (Math.random() - 0.5) * 3, p.y + 0.3, p.z), _w.set((Math.random() - 0.5) * 4, 2 + Math.random() * 3, (Math.random() - 0.5) * 4), 0.04 + Math.random() ** 2 * 0.16);
-          }
-          addShake(p, 1.2);
-          audio.play('collapse', p, 0.45);
-        }
-        renderer.shadowMap.needsUpdate = true;
+    if (f.phase === 'fly') {
+      const body = f.body;
+      const t = body.translation(), q = body.rotation(), v = body.linvel();
+      f.g.position.set(t.x, t.y, t.z);
+      f.g.quaternion.set(q.x, q.y, q.z, q.w);
+      physics.ensureStatic(f.g.position, 4);
+      f.flown += dt;
+      // a hard impact: the velocity changed by more than IMPACT within the frame
+      const dv = Math.hypot(v.x - f.prev.x, v.y - f.prev.y - -9.81 * dt, v.z - f.prev.z);
+      f.prev.set(v.x, v.y, v.z);
+      if ((dv > IMPACT && f.flown > 0.08) || f.flown > 6 || t.y < -30) {
+        shatter(f);
+        f.phase = 'done';
       }
     }
   }
@@ -1112,11 +1400,34 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
 
   function clearBalconies() {
     for (const f of falling) {
-      scene.remove(f.g);
-      f.g.traverse((o) => o.geometry?.dispose());
+      if (f.body) physics.world.removeRigidBody(f.body);
+      if (f.phase !== 'done') removeGroup(f);
     }
     falling.length = 0;
+    for (const pc of pieces) {
+      if (pc.body) physics.world.removeRigidBody(pc.body);
+      scene.remove(pc.obj);
+      pc.obj.traverse((o) => o.geometry?.dispose());
+    }
+    pieces.length = 0;
+    heap.clear();
     for (const b of balconies) b.broken = false;
+  }
+
+  // pieces in flight follow their bodies; at rest (or old) they leave the physics
+  function movePieces(dt) {
+    let moving = false;
+    for (const pc of pieces) {
+      if (!pc.body) continue;
+      pc.age += dt;
+      const t = pc.body.translation(), q = pc.body.rotation();
+      pc.obj.position.set(t.x, t.y, t.z);
+      pc.obj.quaternion.set(q.x, q.y, q.z, q.w);
+      physics.ensureStatic(pc.obj.position, 2);
+      if (pc.body.isSleeping() || pc.age > PIECE_LIFE || t.y < -30) freeze(pc);
+      else moving = true;
+    }
+    if (moving) renderer.shadowMap.needsUpdate = true;
   }
 
   // wall and slab liners, rods and balconies of one hole (`commit`: upload; `instant`: a past hole, no effects)
@@ -1148,7 +1459,8 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     return g;
   })();
   const DEBRIS_CAP = 1600;
-  const debrisSets = [brickMat, concreteMat].map((src) => {
+  const soilChunkMat = new THREE.MeshStandardMaterial({ name: 'k16_soil_clod', color: 0x3a2a1d, roughness: 0.95 });
+  const debrisSets = [brickMat, concreteMat, soilChunkMat].map((src) => {
     const m = src.clone();
     m.onBeforeCompile = () => {};
     m.customProgramCacheKey = () => `${src.name}_debris`;
@@ -1319,6 +1631,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
   const C = (hex, k = 1) => new THREE.Color(hex).multiplyScalar(k);
   const FIRE0 = C(0xffc070, 9), FIRE1 = C(0xa02808, 1.2), SMOKE0 = C(0x4a4642), SMOKE1 = C(0x8d8984);
   const DUST0 = C(0xa49a8a), DUST1 = C(0xc9c2b6), FLASH = C(0xfff0d0, 30);
+  const SOIL0 = C(0x3e3126), SOIL1 = C(0x8a7c68);
   const _v = new THREE.Vector3(), _w = new THREE.Vector3();
   const randDir = (out) => {
     const u = Math.random() * 2 - 1, a = Math.random() * Math.PI * 2, s = Math.sqrt(1 - u * u);
@@ -1331,8 +1644,24 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     shake = Math.min(1, shake + power / (1 + d * d / (power * 60)));
   }
 
-  /** Fire, smoke, dust, debris and camera shake of one blast. `power` 1 = rocket, 3 = C4. */
-  function explosion(p, power, hole) {
+  /** Fire, smoke, dust, debris and camera shake of one blast. `power` 1 = rocket, 3 = C4; `soil` > 0: a new crater. */
+  function explosion(p, power, hole, soil = 0) {
+    if (soil > 0) {
+      // a fountain of earth: brown dust and clods
+      for (let i = 0; i < 20 * power; i++) {
+        randDir(_w);
+        _w.y = Math.abs(_w.y) * 1.8 + 0.5;
+        smoke.add(_v.copy(p).addScaledVector(_w, 0.2), _w.multiplyScalar((1.5 + Math.random() * 4.5) * Math.sqrt(power)), 2.5 + Math.random() * 3.5,
+          0.5 * power, (1.6 + Math.random() * 1.8) * power, SOIL0, SOIL1, 0.62, 1.5, -0.5);
+      }
+      for (let i = 0; i < 36 * power; i++) {
+        randDir(_w);
+        _v.copy(p).addScaledVector(_w.setY(0), Math.random() * soil * 0.5);
+        _v.y = Math.max(_v.y, p.y) + 0.1;
+        _w.multiplyScalar(2 + Math.random() * 4).setY((4 + Math.random() * 8) * Math.sqrt(power));
+        spawnChunk(debrisSets[2], _v, _w, 0.03 + Math.random() ** 2 * 0.14 * Math.sqrt(power));
+      }
+    }
     fire.add(p, _v.set(0, 0, 0), 0.12, 1.5 * power, 5 * power, FLASH, FIRE0, 1);
     for (let i = 0; i < 14 * power; i++) {
       randDir(_w);
@@ -1367,6 +1696,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
 
   // ---------------------------------------------------------------- holes
   function addHole(x, y, z, r) {
+    if (y - r < GROUND) terrain.loadTextures();      // the soil behind a basement wall shows
     holes.push([x, y, z, r]);
     field.add(x, y, z, r);
     addLiners(x, y, z, r);
@@ -1629,13 +1959,21 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
       return sec * LEVELS.length + lvl;
     },
     cellMatrix: (i) => cellMats[i],
-    /** A blast: effects for everyone; a hole when the server reports one. */
-    blast(p, power, hole) {
+    /** A blast: effects for everyone; a hole and a crater when the server reports them (their radius). */
+    blast(p, power, hole, crater = 0) {
       if (hole > 0) addHole(p[0], p[1], p[2], hole);
-      explosion(new THREE.Vector3().fromArray(p), power, hole);
+      const dug = crater > 0 && terrain.crater(p[0], p[1], p[2], crater);
+      if (dug) {
+        hideProps();
+        physics?.refresh(new THREE.Vector3().fromArray(p), crater * 2.5);
+        renderer.shadowMap.needsUpdate = true;
+      }
+      explosion(new THREE.Vector3().fromArray(p), power, hole, dug ? crater : 0);
     },
-    /** Holes of `welcome`, without effects. */
-    setHoles(list) {
+    /** Holes and craters of `welcome`, without effects. */
+    setHoles(list, craters = []) {
+      terrain.set(craters);
+      hideProps();
       holes.length = 0;
       field.clear();
       for (const l of Object.values(liners)) l.clear();
@@ -1645,6 +1983,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
       for (const [x, y, z, r] of list) {
         holes.push([x, y, z, r]);
         field.add(x, y, z, r);
+        if (y - r < GROUND) terrain.loadTextures();
       }
       for (const [x, y, z, r] of list) addLiners(x, y, z, r, false);
       checkBalconies(true);
@@ -1685,6 +2024,8 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
       buildRebar();
       clearBalconies();
       clearDebris();
+      terrain.clear();
+      hideProps();
       physics?.refresh();
       renderer.shadowMap.needsUpdate = true;
     },
@@ -1698,10 +2039,11 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
         moveDoors();
       }
       for (const f of falling) {
-        if (f.phase === 'rest') continue;
+        if (f.phase === 'done') continue;
         stepFall(f, dt, true);
         renderer.shadowMap.needsUpdate = true;
       }
+      if (pieces.length) movePieces(dt);
       if (rebarDirty) pruneRods();
       moveDebris(dt);
       fire.update(dt);
@@ -1709,5 +2051,6 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
       shake = Math.max(0, shake - dt * 1.6);
     },
     siteNodes,
+    terrain,
   };
 }

@@ -1002,7 +1002,7 @@ export function setupGame(ctx) {
           destruction.rebuild();
           ctx.onRebuild();
         }
-        destruction.setHoles(ev.holes);
+        destruction.setHoles(ev.holes, ev.craters ?? []);
         ruin = ev.ruin;
         // the clock, the weather, the used switches and the broken lamps (a server without them sends nothing)
         serverLights = !!ev.env;
@@ -1095,7 +1095,7 @@ export function setupGame(ctx) {
         const r = rockets.get(ev.rid);
         const p = new THREE.Vector3().fromArray(ev.p);
         removeRocket(ev.rid);
-        destruction.blast(ev.p, 1, ev.hole);
+        destruction.blast(ev.p, 1, ev.hole, ev.crater ?? 0);
         blastMark(p, r ? r.d : _d.set(0, -1, 0));
         for (const i of ev.g ?? []) glass.breakPane(i, null, null, 3, p);
         if (ev.g?.length) glassSound(p);
@@ -1113,7 +1113,7 @@ export function setupGame(ctx) {
       case 'blast': {
         const c = charges.get(ev.id);
         removeCharge(ev.id);
-        destruction.blast(ev.p, 3, ev.hole);
+        destruction.blast(ev.p, 3, ev.hole, ev.crater ?? 0);
         const p = new THREE.Vector3().fromArray(ev.p);
         blastMark(p, c ? _n.fromArray(c.n).negate() : _n.set(0, -1, 0));
         // the server keeps only the panes of shots and rockets: the glass of a C4 blast breaks on each client
