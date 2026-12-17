@@ -14,7 +14,8 @@ WASD move, mouse look, Shift run, Space jump, C/Ctrl crouch, E door, M floor pla
 
 ## Multiplayer
 
-On entry the page asks for a name (`Играть`) or starts the spectator mode (`Только наблюдать`). Up to 100 players share
+On entry the page asks for a name (`Играть`) or starts the spectator mode (`Только наблюдать`). The model is loaded and
+the collision data is built only after this choice (`?debug` loads at once). Up to 100 players share
 the house. A player starts on a stair landing with 100 HP and no weapon. Weapons (pistol, assault rifle, rifle, bazooka)
 and armor vests lie in random flats; walk over one to take it. Left mouse button fires, 1–4 or the wheel select a weapon.
 A dead player loses weapons and armor and returns after 5 s. The plan (M) and the minimap show the items of the floor.

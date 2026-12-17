@@ -87,8 +87,20 @@ document.addEventListener('wheel', (e) => { if (document.pointerLockElement === 
 // A spectator and a dead player cannot open doors.
 const canAct = () => !game || game.mode === 'menu' || game.alive;
 
+// The model is loaded and the collision tree is built only after the choice in the start panel.
+let enter = null;       // the chosen start; it waits for the model, and for a click if the mouse lock needs a new one
+function runEnter() {
+  const action = enter;
+  enter = null;
+  action();
+}
+function choose(action) {
+  enter = action;
+  if (game) { runEnter(); return; }
+  joinBox.hidden = true;
+  loadWorld();
+}
 function startPlay() {
-  if (!game) return;
   const name = nameInput.value.trim();
   if (!name) {
     netStatus.textContent = 'Введите имя';
@@ -97,13 +109,16 @@ function startPlay() {
   }
   localStorage.setItem('k16.name', name);
   nameInput.blur();     // else the name field takes the game keys
-  document.body.requestPointerLock();
-  game.join(name);
+  choose(() => {
+    document.body.requestPointerLock();
+    game.join(name);
+  });
 }
 function onMode(mode, text = '') {
   const menu = mode === 'menu';
   joinBox.hidden = !menu;
   resumeBtn.hidden = menu;
+  resumeBtn.textContent = 'Продолжить';
   netStatus.textContent = text;
   if (menu) document.exitPointerLock();
 }
@@ -111,11 +126,16 @@ nameInput.value = localStorage.getItem('k16.name') ?? '';
 playBtn.addEventListener('click', startPlay);
 specBtn.addEventListener('click', () => {
   nameInput.blur();
-  document.body.requestPointerLock();
-  game.spectate();
-  placePlayer(meta.spawn.x, 6, meta.spawn.z - 6, Math.PI);
+  choose(() => {
+    document.body.requestPointerLock();
+    game.spectate();
+    placePlayer(meta.spawn.x, 6, meta.spawn.z - 6, Math.PI);
+  });
 });
-resumeBtn.addEventListener('click', () => document.body.requestPointerLock());
+resumeBtn.addEventListener('click', () => {
+  if (enter) runEnter();
+  else document.body.requestPointerLock();
+});
 document.addEventListener('pointerlockchange', () => {
   const locked = document.pointerLockElement === document.body;
   overlay.classList.toggle('hidden', locked);
@@ -164,9 +184,7 @@ async function load() {
   octree.fromGraphNode(gltf.scene);
   batchCells(gltf.scene);
   renderer.shadowMap.needsUpdate = true;
-  progress(1, 'Готово. Введите имя или выберите режим наблюдателя.');
-  playBtn.disabled = false;
-  specBtn.disabled = false;
+  progress(1, 'Готово.');
 }
 
 // Frustum culling of the static building. The build exports it in cells of one section and one level
@@ -556,7 +574,8 @@ function frame(now = performance.now()) {
 }
 
 const _feet = new THREE.Vector3(), _view = { yaw: 0, pitch: 0, crouched: false };
-load().then(() => {
+let loading = null;
+const loadWorld = () => loading ??= load().then(() => {
   placePlayer(meta.spawn.x, meta.spawn.y, meta.spawn.z, Math.PI);
   game = setupGame({
     scene, camera, octree, doors, doorMeshes, place: placePlayer, onMode,
@@ -590,8 +609,19 @@ load().then(() => {
   camera.rotation.set(0, yaw, 0);
   updateHud();
   updateMaps();
+  if (!enter) return;
+  // a long load makes the click on the start panel too old for the mouse lock: then one more click starts the game
+  if (navigator.userActivation?.isActive) runEnter();
+  else {
+    resumeBtn.textContent = 'Начать';
+    resumeBtn.hidden = false;
+  }
 }).catch((e) => {
   status.textContent = `Ошибка загрузки: ${e.message}`;
   console.error(e);
+  loading = null;       // the start panel returns: the next choice loads again
+  enter = null;
+  joinBox.hidden = false;
 });
+if (DEBUG) loadWorld();   // scripted checks use window.k16 without the start panel
 frame();

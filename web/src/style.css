@@ -13,7 +13,6 @@ canvas.gl { display: block; }
 .keys td:first-child { width: 150px; color: #7fd0c0; font-weight: 600; }
 #play, #spectate, #resume { width: 100%; padding: 12px; font-size: 16px; font-weight: 600; border: 0; border-radius: 6px; background: #2aa18c; color: #fff; cursor: pointer; }
 #spectate { background: #3a5560; }
-#play:disabled, #spectate:disabled { background: #3a4a4d; cursor: default; }
 #join .row { display: flex; gap: 10px; }
 #name { box-sizing: border-box; width: 100%; margin-bottom: 10px; padding: 11px 12px; font-size: 16px; border: 1px solid #355; border-radius: 6px; background: #12191b; color: #eef1f2; }
 #netstatus { font-size: 13px; color: #e0a45a; margin: 8px 0 0; min-height: 1em; }
