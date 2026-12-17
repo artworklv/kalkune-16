@@ -1,0 +1,1385 @@
+"""Builds the player characters (MakeHuman/MPFB2, CC0) with clothes, a plate carrier, retargeted Quaternius UAL
+animations (CC0) and one aim pose per weapon. Writes web/public/chars_m.glb, chars_f.glb, chars_meta.json and the
+previews blender/previews/look_<n>.png, aim_<w>_<body>.png.
+
+Run headless with the project Blender profile (MPFB is installed there by tools/setup_mpfb.sh):
+  BLENDER_USER_RESOURCES=$PWD/.blender-user /Applications/Blender.app/Contents/MacOS/Blender -b -P blender/build_chars.py
+
+Environment: K16_BODIES=m|f|m,f (default both), K16_NO_LOOKS=1 skips the look previews (faster iteration).
+
+Conventions: metres, the character faces -Y (three.js +Z), feet (shoe soles) at z = 0, armature at the origin with an
+identity transform. Bones use the MPFB `game_engine` names.
+"""
+import importlib
+import json
+import math
+import os
+import sys
+import tempfile
+import time
+
+import bmesh
+import bpy
+import numpy as np
+from mathutils import Matrix, Quaternion, Vector
+from mathutils.bvhtree import BVHTree
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PUB = os.path.join(ROOT, 'web', 'public')
+PREV = os.path.join(ROOT, 'blender', 'previews')
+TMP = os.path.join(tempfile.gettempdir(), 'k16_chars_tex')  # re-encoded textures; the glb embeds them
+UAL = os.path.join(ROOT, 'data', 'ual', 'AnimationLibrary_Godot_Standard.gltf')
+WEAPONS_GLB = os.path.join(PUB, 'weapons.glb')
+LINEN = os.path.join(ROOT, 'data', 'polyhaven', 'textures', 'rough_linen_{}_2k.jpg')
+PKG = 'bl_ext.user_default.mpfb'
+FPS = 30
+FPBIT = 15
+
+# Wire `look` index -> body and assets (plan step 5). Labels go to the start panel.
+LOOKS = [
+    ('m', 'Мужчина · куртка', 'male_casualsuit05', 'shoes03', 'short02'),
+    ('m', 'Мужчина · рубашка', 'male_casualsuit03', 'shoes02', 'short04'),
+    ('m', 'Мужчина · джинсовая рубашка', 'male_casualsuit01', 'shoes01', 'short01'),
+    ('m', 'Мужчина · футболка', 'male_casualsuit06', 'shoes05', 'short03'),
+    ('m', 'Мужчина · спецовка', 'male_worksuit01', 'shoes03', 'short02'),
+    ('f', 'Женщина · блузка и юбка', 'female_elegantsuit01', 'shoes04', 'ponytail01'),
+    ('f', 'Женщина · футболка и джинсы', 'female_casualsuit01', 'shoes06', 'bob02'),
+    ('f', 'Женщина · спорт', 'female_sportsuit01', 'shoes05', 'ponytail01'),
+]
+BODIES = {
+    'm': dict(gender=1.0, muscle=0.6, weight=0.55, height=0.55, skin='young_caucasian_male.mhmat', size=1.78),
+    'f': dict(gender=0.0, muscle=0.5, weight=0.5, height=0.45, skin='young_caucasian_female.mhmat', size=1.66),
+}
+
+# UAL (Rigify DEF) -> MPFB game_engine bone names.
+BONE_MAP = {'DEF-hips': 'pelvis', 'DEF-spine.001': 'spine_01', 'DEF-spine.002': 'spine_02',
+            'DEF-spine.003': 'spine_03', 'DEF-neck': 'neck_01', 'DEF-head': 'head'}
+for _s, _t in (('L', 'l'), ('R', 'r')):
+    BONE_MAP.update({f'DEF-shoulder.{_s}': f'clavicle_{_t}', f'DEF-upper_arm.{_s}': f'upperarm_{_t}',
+                     f'DEF-forearm.{_s}': f'lowerarm_{_t}', f'DEF-hand.{_s}': f'hand_{_t}',
+                     f'DEF-thigh.{_s}': f'thigh_{_t}', f'DEF-shin.{_s}': f'calf_{_t}',
+                     f'DEF-foot.{_s}': f'foot_{_t}', f'DEF-toe.{_s}': f'ball_{_t}'})
+    for _n in (1, 2, 3):
+        BONE_MAP[f'DEF-thumb.0{_n}.{_s}'] = f'thumb_0{_n}_{_t}'
+        for _f, _g in (('f_index', 'index'), ('f_middle', 'middle'), ('f_ring', 'ring'), ('f_pinky', 'pinky')):
+            BONE_MAP[f'DEF-{_f}.0{_n}.{_s}'] = f'{_g}_0{_n}_{_t}'
+CLIPS = [('Idle', 'Idle_Loop'), ('Walk', 'Walk_Loop'), ('Jog', 'Jog_Fwd_Loop'), ('Sprint', 'Sprint_Loop'),
+         ('CrouchIdle', 'Crouch_Idle_Loop'), ('CrouchWalk', 'Crouch_Fwd_Loop'), ('Jump', 'Jump_Loop'),
+         ('HitChest', 'Hit_Chest'), ('HitHead', 'Hit_Head')]
+SPEED_CLIPS = ('Walk', 'Jog', 'Sprint', 'CrouchWalk')
+
+WEAPONS = ('pm', 'ak74m', 'svd', 'rpg7')
+# Weapon root offset from the eye, in character axes (right, forward, up).
+FP_OFFSET = {'pm': (0.15, 0.40, -0.16), 'ak74m': (0.13, 0.28, -0.15), 'svd': (0.13, 0.30, -0.15),
+             'rpg7': (0.19, 0.10, -0.06)}
+
+
+def _n(*v):
+    return tuple(Vector(v).normalized())
+
+
+# Plan grip table (weapon frame): pos, fwd (wrist -> knuckles), palm (palm normal). Used when weapons.glb is missing.
+GRIPS_PLAN = {
+    'pm': {'grip_r': ((0.022, -0.03, -0.05), _n(0, 0.6, -0.8), (-1, 0, 0)),
+           'grip_l': ((-0.03, -0.01, -0.07), _n(0.3, 0.6, -0.74), _n(1, 0, 0.3))},
+    'ak74m': {'grip_r': ((0.02, -0.06, -0.075), _n(0, 0.5, -0.87), (-1, 0, 0)),
+              'grip_l': ((-0.01, 0.30, -0.045), _n(0.55, 0.8, 0.2), _n(0.3, 0, 1))},
+    'svd': {'grip_r': ((0.02, -0.09, -0.07), _n(0, 0.5, -0.87), (-1, 0, 0)),
+            'grip_l': ((0.0, 0.32, -0.04), _n(0.55, 0.8, 0.2), _n(0.3, 0, 1))},
+    'rpg7': {'grip_r': ((0.02, 0.0, -0.11), _n(0, 0.5, -0.87), (-1, 0, 0)),
+             'grip_l': ((0.0, 0.18, -0.11), _n(0, 0.5, -0.87), (1, 0, 0))},
+}
+
+
+def dynamic_import(module, name):
+    return getattr(importlib.import_module(f'{PKG}.{module}'), name)
+
+
+def log(*a):
+    print('[chars]', *a, flush=True)
+
+
+def clear_scene():
+    for o in list(bpy.data.objects):
+        bpy.data.objects.remove(o, do_unlink=True)
+    for coll in (bpy.data.meshes, bpy.data.armatures, bpy.data.actions, bpy.data.materials, bpy.data.images,
+                 bpy.data.node_groups, bpy.data.cameras, bpy.data.lights):
+        for d in list(coll):
+            coll.remove(d)
+
+
+def activate(obs, active=None):
+    bpy.ops.object.mode_set(mode='OBJECT') if bpy.context.object and bpy.context.object.mode != 'OBJECT' else None
+    for o in bpy.context.view_layer.objects:
+        o.select_set(False)
+    for o in obs:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = active or obs[0]
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 1-5: human, clothes, masks, export copy, scale
+
+def asset_path(name, subdir):
+    AS = dynamic_import('services.assetservice', 'AssetService')
+    p = AS.find_asset_absolute_path(name, asset_subdir=subdir)
+    assert p, f'MPFB asset not found: {subdir}/{name}'
+    return p
+
+
+def build_human(body):
+    HS = dynamic_import('services.humanservice', 'HumanService')
+    TS = dynamic_import('services.targetservice', 'TargetService')
+    HOP = dynamic_import('entities.objectproperties', 'HumanObjectProperties')
+    ES = dynamic_import('services.exportservice', 'ExportService')
+    cfg = BODIES[body]
+    macro = TS.get_default_macro_info_dict()
+    macro.update(gender=cfg['gender'], muscle=cfg['muscle'], weight=cfg['weight'], height=cfg['height'])
+    macro['race'] = {'caucasian': 1.0, 'african': 0.0, 'asian': 0.0}
+    bm = HS.create_human(macro_detail_dict=macro)
+    for k in ('gender', 'muscle', 'weight', 'height'):
+        HOP.set_value(k, cfg[k], entity_reference=bm)
+    TS.reapply_macro_details(bm)
+    HS.set_character_skin(asset_path(cfg['skin'], 'skins'), bm, skin_type='GAMEENGINE')
+    rig = HS.add_builtin_rig(bm, 'game_engine')
+    parts = {}
+    for name, sub, atype, key in (('low-poly.mhclo', 'eyes', 'Eyes', 'eyes'),
+                                  ('eyebrow001.mhclo', 'eyebrows', 'Eyebrows', 'eyebrows'),
+                                  ('eyelashes01.mhclo', 'eyelashes', 'Eyelashes', 'eyelashes')):
+        parts[key] = HS.add_mhclo_asset(asset_path(name, sub), bm, asset_type=atype, material_type='GAMEENGINE')
+    looks = [i for i, lk in enumerate(LOOKS) if lk[0] == body]
+    for i in looks:
+        for name, sub, atype in ((LOOKS[i][2], 'clothes', 'Clothes'), (LOOKS[i][3], 'clothes', 'Clothes'),
+                                 (LOOKS[i][4], 'hair', 'Hair')):
+            if name not in parts:
+                parts[name] = HS.add_mhclo_asset(asset_path(name + '.mhclo', sub), bm, asset_type=atype,
+                                                 material_type='GAMEENGINE')
+    masks = [(m.name, m.vertex_group, m.invert_vertex_group) for m in bm.modifiers if m.type == 'MASK']
+    log(body, 'mask modifiers', masks)
+
+    # Cover sets: body vertices that each clothing asset hides (MPFB delete group of the asset).
+    nv = len(bm.data.vertices)
+    cover = {}
+    for i in looks:
+        for name in LOOKS[i][2:4]:
+            if name in cover:
+                continue
+            mod = next((m for m in bm.modifiers if m.type == 'MASK' and m.vertex_group == f'Delete.{name}'), None)
+            sel = np.zeros(nv, bool)
+            if mod is not None:
+                gi = bm.vertex_groups[mod.vertex_group].index
+                for v in bm.data.vertices:
+                    if any(g.group == gi and g.weight > 0.5 for g in v.groups):
+                        sel[v.index] = True
+            else:
+                sel = cover_by_distance(bm, parts[name])
+                log(body, name, 'no mask modifier: distance cover')
+            cover[name] = sel
+            log(body, name, 'covers', int(sel.sum()), 'body vertices')
+    mask = np.zeros(nv, np.int64)
+    for i in looks:
+        mask |= (cover[LOOKS[i][2]] | cover[LOOKS[i][3]]).astype(np.int64) << i
+    for m in list(bm.modifiers):
+        if m.type == 'MASK' and m.vertex_group.startswith('Delete.'):
+            bm.modifiers.remove(m)
+    set_attr(bm, mask)
+
+    copy = ES.create_character_copy(rig, name_suffix='_x')
+    xbm = next(o for o in copy.children if o.name == bm.name + '_x')
+    ES.bake_modifiers_remove_helpers(xbm, bake_masks=False, bake_subdiv=False, remove_helpers=True, also_proxy=False)
+    names = {bm.name + '_x': 'body'}
+    names.update({o.name + '_x': k for k, o in parts.items()})
+    for o in list(rig.children) + [rig]:
+        bpy.data.objects.remove(o, do_unlink=True)
+    copy.name = copy.data.name = 'armature'
+    meshes = {}
+    for o in list(copy.children):
+        key = names[o.name]
+        o.name = o.data.name = key
+        meshes[key] = o
+        activate([o])
+        if o.data.shape_keys:
+            bpy.ops.object.shape_key_remove(all=True, apply_mix=True)
+        for m in list(o.modifiers):
+            if m.type != 'ARMATURE':
+                o.modifiers.remove(m)
+        for g in list(o.vertex_groups):
+            if g.name not in copy.data.bones:
+                o.vertex_groups.remove(g)
+        if '_mask' not in o.data.attributes:
+            set_attr(o, np.zeros(len(o.data.vertices), np.int64))
+    for i in looks:
+        hide_inside(meshes[LOOKS[i][3]], meshes[LOOKS[i][2]], i)
+    scale_character(copy, meshes, BODIES[body]['size'])
+    return copy, meshes
+
+
+def hide_inside(inner, outer, look):
+    """Sets bit `look` of `_mask` on vertices of `inner` (shoes with their sock tubes) that are more than 15 mm above
+    the local lower edge of the suit `outer` (lowest suit vertex within 7 cm horizontally), so a sock never pokes
+    through tight trousers. A skirt or a loose hem keeps the shoe visible below its edge."""
+    sco = mesh_co(outer)
+    sco = sco[sco[:, 2] < 0.7]
+    co = mesh_co(inner)
+    m = get_attr(inner)
+    hidden = np.zeros(len(co), bool)
+    if len(sco):
+        for i in range(0, len(co), 512):
+            c = co[i:i + 512]
+            d2 = ((c[:, None, :2] - sco[None, :, :2]) ** 2).sum(2)
+            near = d2 < 0.07 ** 2
+            hem = np.where(near, sco[None, :, 2], np.inf).min(1)
+            hidden[i:i + 512] = c[:, 2] > hem + 0.015
+    m[hidden] |= 1 << look
+    set_attr(inner, m)
+    log(LOOKS[look][3], 'vertices under', LOOKS[look][2], int(hidden.sum()))
+
+
+def cover_by_distance(bm, cloth):
+    """Fallback cover: body vertex within 2 cm of the clothing surface, not in front of it."""
+    dg = bpy.context.evaluated_depsgraph_get()
+    tree = BVHTree.FromObject(cloth, dg)
+    sel = np.zeros(len(bm.data.vertices), bool)
+    for v in bm.data.vertices:
+        hit, nrm, idx, d = tree.find_nearest(v.co, 0.02)
+        if hit is not None and (hit - v.co).dot(v.normal) >= -0.005:
+            sel[v.index] = True
+    return sel
+
+
+def set_attr(ob, values):
+    a = ob.data.attributes.get('_mask') or ob.data.attributes.new('_mask', 'FLOAT', 'POINT')
+    a.data.foreach_set('value', np.asarray(values, np.float32))
+
+
+def get_attr(ob):
+    a = ob.data.attributes['_mask']
+    out = np.zeros(len(a.data), np.float32)
+    a.data.foreach_get('value', out)
+    return out.astype(np.int64)
+
+
+def mesh_co(ob):
+    co = np.zeros(len(ob.data.vertices) * 3, np.float32)
+    ob.data.vertices.foreach_get('co', co)
+    return co.reshape(-1, 3)
+
+
+def scale_character(arm, meshes, size):
+    """Scales the armature and meshes so the body is `size` tall; puts the shoe soles at z = 0."""
+    co = mesh_co(meshes['body'])
+    k = size / float(co[:, 2].max() - co[:, 2].min())
+    arm.scale = (k, k, k)
+    activate([arm] + list(meshes.values()), arm)
+    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+    soles = min(float(mesh_co(o)[:, 2].min()) for o in meshes.values())
+    arm.location.z -= soles
+    activate([arm] + list(meshes.values()), arm)
+    bpy.ops.object.transform_apply(location=True, rotation=False, scale=False)
+    co = mesh_co(meshes['body'])
+    log('scale', round(k, 4), 'body height', round(float(co[:, 2].max() - co[:, 2].min()), 4),
+        'body min z', round(float(co[:, 2].min()), 4), 'arm loc', tuple(arm.location), 'arm scale', tuple(arm.scale))
+
+
+
+
+ARM_PREFIX = ('upperarm_', 'lowerarm_', 'hand_', 'thumb_', 'index_', 'middle_', 'ring_', 'pinky_')
+
+
+def weights_cleanup(ob):
+    """Normalises the bone weights and keeps the 4 largest influences."""
+    activate([ob])
+    bpy.ops.object.vertex_group_limit_total(group_select_mode='ALL', limit=4)
+    bpy.ops.object.vertex_group_normalize_all(group_select_mode='ALL', lock_active=False)
+    bpy.ops.object.vertex_group_clean(group_select_mode='ALL', limit=0.0001)
+
+
+def max_influences(ob):
+    return max((sum(1 for g in v.groups if g.weight > 0) for v in ob.data.vertices), default=0)
+
+
+def arm_region(ob, prefixes=ARM_PREFIX, limit=0.5):
+    """Vertices whose summed weight of the bones named with `prefixes` is >= limit."""
+    groups = {g.index for g in ob.vertex_groups if g.name.startswith(prefixes)}
+    out = np.zeros(len(ob.data.vertices), bool)
+    for v in ob.data.vertices:
+        out[v.index] = sum(g.weight for g in v.groups if g.group in groups) >= limit
+    return out
+
+
+def set_fpbit(ob):
+    m = get_attr(ob)
+    m = np.where(arm_region(ob), m & ~(1 << FPBIT), m | (1 << FPBIT))
+    set_attr(ob, m)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 6: plate carrier
+
+def support(pts2, centre, angles):
+    """Support function of a 2D point set around `centre` for each angle (distance of the supporting line)."""
+    d = np.stack([np.cos(angles), np.sin(angles)], 1)
+    return ((pts2 - centre) @ d.T).max(0)
+
+
+def smooth_circ(a, n=2, axis=-1):
+    for _ in range(n):
+        a = (np.roll(a, 1, axis) + 2 * a + np.roll(a, -1, axis)) / 4
+    return a
+
+
+class Geo:
+    def __init__(self):
+        self.v, self.f, self.m = [], [], []
+
+    def add(self, pts):
+        i = len(self.v)
+        self.v.extend(tuple(map(float, p)) for p in pts)
+        return i
+
+    def face(self, idx, mat):
+        self.f.append(tuple(idx))
+        self.m.append(mat)
+
+    def slab(self, inner, outer, mat, close_u=False):
+        """Closed solid between two grids inner[k][j], outer[k][j] (k rows, j columns)."""
+        K, J = len(inner), len(inner[0])
+        a = self.add([p for row in inner for p in row])
+        b = self.add([p for row in outer for p in row])
+        I = lambda k, j: a + k * J + (j % J)
+        O = lambda k, j: b + k * J + (j % J)
+        jr = J if close_u else J - 1
+        for k in range(K - 1):
+            for j in range(jr):
+                self.face((O(k, j), O(k, j + 1), O(k + 1, j + 1), O(k + 1, j)), mat)
+                self.face((I(k, j), I(k + 1, j), I(k + 1, j + 1), I(k, j + 1)), mat)
+        for j in range(jr):
+            self.face((I(0, j), I(0, j + 1), O(0, j + 1), O(0, j)), mat)
+            self.face((O(K - 1, j), O(K - 1, j + 1), I(K - 1, j + 1), I(K - 1, j)), mat)
+        if not close_u:
+            for k in range(K - 1):
+                self.face((I(k, 0), O(k, 0), O(k + 1, 0), I(k + 1, 0)), mat)
+                self.face((O(k, J - 1), I(k, J - 1), I(k + 1, J - 1), O(k + 1, J - 1)), mat)
+
+    def sweep(self, path, side, normal, w, t, mat):
+        """Rectangular strip w (along side) x t (along normal) swept along path; normal points outward."""
+        inner, outer = [], []
+        for p, s, n in zip(path, side, normal):
+            p, s, n = Vector(p), Vector(s).normalized(), Vector(n).normalized()
+            inner.append([p - s * w / 2, p + s * w / 2])
+            outer.append([p - s * w / 2 + n * t, p + s * w / 2 + n * t])
+        # slab over a 2-column grid: rows = path samples
+        self.slab(inner, outer, mat)
+
+    def box(self, c, size, mat, rot=None):
+        c, (sx, sy, sz) = Vector(c), size
+        R = rot or Matrix.Identity(3)
+        pts = [c + R @ Vector((x * sx / 2, y * sy / 2, z * sz / 2)) for z in (-1, 1) for y in (-1, 1) for x in (-1, 1)]
+        i = self.add(pts)
+        for q in ((0, 2, 3, 1), (4, 5, 7, 6), (0, 1, 5, 4), (2, 6, 7, 3), (0, 4, 6, 2), (1, 3, 7, 5)):
+            self.face([i + x for x in q], mat)
+
+    def to_object(self, name, mats):
+        me = bpy.data.meshes.new(name)
+        me.from_pydata(self.v, [], self.f)
+        for m in mats:
+            me.materials.append(m)
+        me.polygons.foreach_set('material_index', self.m)
+        me.validate()
+        ob = bpy.data.objects.new(name, me)
+        bpy.context.scene.collection.objects.link(ob)
+        return ob
+
+
+def load_np_image(path, size, colorspace='sRGB'):
+    img = bpy.data.images.load(path, check_existing=False)
+    img.colorspace_settings.name = colorspace
+    img.scale(size, size)
+    px = np.empty(size * size * 4, np.float32)
+    img.pixels.foreach_get(px)
+    bpy.data.images.remove(img)
+    return px.reshape(size, size, 4)
+
+
+def np_image(name, arr, path, fmt='JPEG', colorspace='sRGB'):
+    h, w = arr.shape[:2]
+    img = bpy.data.images.new(name, w, h, alpha=False)
+    img.colorspace_settings.name = colorspace
+    img.pixels.foreach_set(np.ascontiguousarray(arr, np.float32).ravel())
+    img.filepath_raw = path
+    img.file_format = fmt
+    img.save(filepath=path, quality=88) if fmt == 'JPEG' else img.save(filepath=path)
+    img.source = 'FILE'
+    img.reload()
+    return img
+
+
+def vest_materials():
+    """vest_cordura / vest_webbing: tiling rough_linen (Poly Haven, CC0), tinted; shared roughness and normal maps."""
+    if 'vest_cordura' in bpy.data.materials:
+        return bpy.data.materials['vest_cordura'], bpy.data.materials['vest_webbing']
+    os.makedirs(TMP, exist_ok=True)
+    S = 1024
+    diff = load_np_image(LINEN.format('diff'), S)
+    arm = load_np_image(LINEN.format('arm'), S, 'Non-Color')
+    lum = diff[..., :3].mean(2)
+    lum = lum / lum.mean()
+    imgs = {}
+    for key, hexc in (('cordura', '4d523a'), ('webbing', '3f4330')):
+        tint = np.array([int(hexc[i:i + 2], 16) / 255 for i in (0, 2, 4)], np.float32)
+        col = np.ones((S, S, 4), np.float32)  # byte images: `pixels` hold the stored (sRGB) values
+        col[..., :3] = np.clip(lum[..., None] * tint, 0, 1)
+        imgs[key] = np_image(f'vest_{key}_color', col, os.path.join(TMP, f'vest_{key}_color.jpg'))
+    rough = np.zeros((S, S, 4), np.float32)
+    rough[..., 0] = 1.0
+    rough[..., 1] = np.clip(arm[..., 1] * 1.1, 0, 1)
+    rough[..., 3] = 1.0
+    imgs['rough'] = np_image('vest_rough', rough, os.path.join(TMP, 'vest_rough.jpg'), colorspace='Non-Color')
+    nrm = np_image('vest_normal', load_np_image(LINEN.format('nor_gl'), S, 'Non-Color'), os.path.join(TMP, 'vest_normal.jpg'),
+                   colorspace='Non-Color')
+    out = []
+    for key in ('cordura', 'webbing'):
+        m = bpy.data.materials.new(f'vest_{key}')
+        nt = m.node_tree
+        bsdf = nt.nodes['Principled BSDF']
+        bsdf.inputs['Metallic'].default_value = 0.0
+        tc = nt.nodes.new('ShaderNodeTexImage')
+        tc.image = imgs[key]
+        nt.links.new(tc.outputs['Color'], bsdf.inputs['Base Color'])
+        tr = nt.nodes.new('ShaderNodeTexImage')
+        tr.image = imgs['rough']
+        sep = nt.nodes.new('ShaderNodeSeparateColor')
+        nt.links.new(tr.outputs['Color'], sep.inputs['Color'])
+        nt.links.new(sep.outputs['Green'], bsdf.inputs['Roughness'])
+        tn = nt.nodes.new('ShaderNodeTexImage')
+        tn.image = nrm
+        nm = nt.nodes.new('ShaderNodeNormalMap')
+        nm.inputs['Strength'].default_value = 0.8
+        nt.links.new(tn.outputs['Color'], nm.inputs['Color'])
+        nt.links.new(nm.outputs['Normal'], bsdf.inputs['Normal'])
+        out.append(m)
+    return out
+
+
+def build_vest(body, arm, meshes):
+    H = BODIES[body]['size']
+    suits = sorted({lk[2] for lk in LOOKS if lk[0] == body})
+    pts = []
+    for key in ['body'] + suits:
+        ob = meshes[key]
+        co = mesh_co(ob)
+        keep = ~arm_region(ob) & ~arm_region(ob, ('head', 'neck_01'), 0.3)
+        pts.append(co[keep])
+    bco = pts[0]
+    sco = np.concatenate(pts[1:])
+    N = 64
+    th = np.linspace(0, 2 * np.pi, N, endpoint=False)
+    zs = np.linspace(0.58 * H, 0.78 * H, 8)
+    cy = float(np.median(bco[(np.abs(bco[:, 2] - 0.68 * H) < 0.01), 1]))
+    centre = np.array([0.0, cy])
+    R = np.zeros((len(zs), N))
+    for k, z in enumerate(zs):
+        b = bco[np.abs(bco[:, 2] - z) < 0.01][:, :2]
+        s = sco[np.abs(sco[:, 2] - z) < 0.01][:, :2]
+        rb = support(b, centre, th) + 0.035
+        rs = support(s, centre, th) + 0.012 if len(s) else rb
+        R[k] = np.maximum(rb, rs)
+    R = smooth_circ(R, 3)
+    for k in range(1, len(zs) - 1):
+        R[k] = np.maximum(R[k], (R[k - 1] + R[k + 1]) / 2 * 0.98)
+
+    Rp = smooth_circ(R.max(0), 4)  # rigid plates: one profile for all heights
+
+    def ring_pt(k_or_z, ang, off, plate=False):
+        """Point on the shell at height z (interpolated between slices), angle `ang`, radial offset `off`."""
+        z = k_or_z
+        if plate:
+            a = (ang % (2 * np.pi)) / (2 * np.pi) * N
+            j0, g = int(a) % N, a - int(a)
+            r = Rp[j0] * (1 - g) + Rp[(j0 + 1) % N] * g + off
+            return Vector((centre[0] + r * math.cos(ang), centre[1] + r * math.sin(ang), z))
+        kf = np.clip((z - zs[0]) / (zs[-1] - zs[0]) * (len(zs) - 1), 0, len(zs) - 1)
+        k0 = int(min(kf, len(zs) - 2))
+        f = kf - k0
+        a = (ang % (2 * np.pi)) / (2 * np.pi) * N
+        j0 = int(a) % N
+        g = a - int(a)
+        r0 = R[k0, j0] * (1 - g) + R[k0, (j0 + 1) % N] * g
+        r1 = R[k0 + 1, j0] * (1 - g) + R[k0 + 1, (j0 + 1) % N] * g
+        r = r0 * (1 - f) + r1 * f + off
+        return Vector((centre[0] + r * math.cos(ang), centre[1] + r * math.sin(ang), z))
+
+    g = Geo()
+    C, W = 0, 1  # material slots: cordura, webbing
+    front, back = -math.pi / 2, math.pi / 2
+    arc = math.radians(50)
+    PZ = np.linspace(zs[0], zs[-1], 9)
+    plate = {}
+    for name, a0 in (('front', front), ('back', back)):
+        angs = np.linspace(a0 - arc, a0 + arc, 15)
+        inner = [[ring_pt(z, a, 0.004, True) for a in angs] for z in PZ]
+        outer = [[ring_pt(z, a, 0.034, True) for a in angs] for z in PZ]
+        g.slab(inner, outer, C)
+        plate[name] = (angs, outer)
+    # Cummerbund: full ring 0.58-0.68 H, 12 mm.
+    cz = np.linspace(0.58 * H, 0.68 * H, 4)
+    angs = np.linspace(0, 2 * np.pi, 48, endpoint=False)
+    g.slab([[ring_pt(z, a, -0.004) for a in angs] for z in cz], [[ring_pt(z, a, 0.008) for a in angs] for z in cz],
+           C, close_u=True)
+    # Shoulder straps in the planes x = +-0.09: follow the body/suit surface + 12 mm.
+    allp = np.concatenate([bco, sco])
+    ztop = zs[-1]
+    for sx in (-0.09, 0.09):
+        sel = allp[(np.abs(allp[:, 0] - sx) < 0.015) & (allp[:, 2] > ztop - 0.12)]
+        cyz = np.array([cy, ztop - 0.06])
+        phis = np.linspace(0.0, np.pi, 41)
+        dirs = np.stack([-np.cos(phis), np.sin(phis)], 1)
+        rho = ((sel[:, 1:] - cyz) @ dirs.T).max(0)
+        rho = np.convolve(np.pad(rho, 3, mode='edge'), np.ones(7) / 7, 'valid')
+        path, side, nrm = [], [], []
+        for phi, d, r in zip(phis, dirs, rho):
+            y, z = cyz + d * (r + 0.012)
+            if z < ztop - 0.05:
+                continue
+            path.append((sx, y, z))
+            side.append((1, 0, 0))
+            nrm.append((0, d[0], d[1]))
+        g.sweep(path, side, nrm, 0.05, 0.01, W)
+    # Magazine pouches on the lower front.
+    f_angs, f_outer = plate['front']
+    fo = np.array([[tuple(p) for p in row] for row in f_outer])  # (rows, cols, 3)
+
+    def front_y(x, z):
+        k = int(np.argmin(np.abs(PZ - z)))
+        row = fo[k]
+        j = int(np.argmin(np.abs(row[:, 0] - x)))
+        return float(row[j, 1])
+
+    pz0 = 0.595 * H
+    for px in (-0.09, 0.0, 0.09):
+        yb = min(front_y(px - 0.04, pz0 + 0.06), front_y(px + 0.04, pz0 + 0.06), front_y(px, pz0 + 0.06)) + 0.004
+        g.box((px, yb - 0.0175, pz0 + 0.06), (0.085, 0.035, 0.12), C)
+        g.box((px, yb - 0.0175, pz0 + 0.125), (0.089, 0.039, 0.01), W)          # flap top
+        g.box((px, yb - 0.0395, pz0 + 0.1), (0.089, 0.006, 0.06), W)            # flap front
+    # MOLLE rows: 25 mm strips every 38 mm on the front plate above the pouches and on the cummerbund sides.
+    def band(z0, a0, a1, off, n=12, plate=False):
+        angs = np.linspace(a0, a1, n)
+        inner = [[ring_pt(z, a, off, plate) for a in angs] for z in (z0, z0 + 0.025)]
+        outer = [[ring_pt(z, a, off + 0.003, plate) for a in angs] for z in (z0, z0 + 0.025)]
+        g.slab(inner, outer, W)
+
+    z = pz0 + 0.14
+    while z + 0.025 < zs[-1] - 0.015:
+        band(z, front - arc + 0.08, front + arc - 0.08, 0.036, plate=True)
+        z += 0.038
+    for z in (0.58 * H + 0.02, 0.58 * H + 0.058):
+        band(z, front + arc + 0.05, back - arc - 0.05, 0.010)
+        band(z, back + arc + 0.05, front - arc - 0.05 + 2 * np.pi, 0.010)
+    # Drag handle on the back top.
+    b_angs, b_outer = plate['back']
+    yb = max(p.y for p in b_outer[-1])
+    path, side, nrm = [], [], []
+    for t in np.linspace(0, np.pi, 13):
+        path.append((0.05 * math.cos(t), yb + 0.004, zs[-1] - 0.03 + 0.05 * math.sin(t)))
+        side.append((0, 1, 0))
+        nrm.append((math.cos(t), 0, math.sin(t)))
+    g.sweep(path, side, nrm, 0.025, 0.004, W)
+
+    mats = vest_materials()
+    ob = g.to_object('vest', mats)
+    activate([ob])
+    bev = ob.modifiers.new('bevel', 'BEVEL')
+    bev.width = 0.003
+    bev.segments = 1
+    bev.limit_method = 'ANGLE'
+    bev.angle_limit = math.radians(30)
+    bev.use_clamp_overlap = True
+    bpy.ops.object.modifier_apply(modifier=bev.name)
+    bpy.ops.object.shade_smooth()
+    vest_uv(ob)
+    # Skin weights from the body.
+    ob.parent = arm
+    body_ob = meshes['body']
+    for vg in body_ob.vertex_groups:
+        ob.vertex_groups.new(name=vg.name)
+    dt = ob.modifiers.new('weights', 'DATA_TRANSFER')
+    dt.object = body_ob
+    dt.use_vert_data = True
+    dt.data_types_verts = {'VGROUP_WEIGHTS'}
+    dt.vert_mapping = 'POLYINTERP_NEAREST'
+    dt.layers_vgroup_select_src = 'ALL'
+    dt.layers_vgroup_select_dst = 'NAME'
+    bpy.ops.object.modifier_apply(modifier=dt.name)
+    weights_cleanup(ob)
+    am = ob.modifiers.new('Armature', 'ARMATURE')
+    am.object = arm
+    set_attr(ob, np.full(len(ob.data.vertices), 1 << FPBIT))
+    meshes['vest'] = ob
+    return ob
+
+
+def vest_uv(ob):
+    """Planar UVs by the dominant normal axis, 1 UV unit = 0.35 m (webbing x3)."""
+    me = ob.data
+    uv = me.uv_layers.new(name='UVMap')
+    for poly in me.polygons:
+        n = poly.normal
+        ax = max(range(3), key=lambda i: abs(n[i]))
+        k = 3.0 if poly.material_index == 1 else 1.0
+        for li in poly.loop_indices:
+            co = me.vertices[me.loops[li].vertex_index].co
+            u, v = [co[i] for i in range(3) if i != ax]
+            uv.data[li].uv = (u / 0.35 * k, v / 0.35 * k)
+
+
+def make_vest_item(vest):
+    ob = vest.copy()
+    ob.data = vest.data.copy()
+    ob.name = ob.data.name = 'vest_item'
+    bpy.context.scene.collection.objects.link(ob)
+    ob.parent = None
+    ob.modifiers.clear()
+    ob.vertex_groups.clear()
+    ob.matrix_world = Matrix.Identity(4)
+    ob.data.transform(Matrix.Rotation(-math.pi / 2, 4, 'X'))
+    co = mesh_co(ob)
+    lo = co.min(0)
+    hi = co.max(0)
+    ob.data.transform(Matrix.Translation((-(lo[0] + hi[0]) / 2, -(lo[1] + hi[1]) / 2, -lo[2])))
+    return ob
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 7: animations
+
+def bone_order(arm):
+    def depth(b):
+        return 0 if b.parent is None else 1 + depth(b.parent)
+    return sorted(arm.data.bones, key=depth)
+
+
+def fk(arm, basis):
+    """Armature-space pose matrices for a {bone: basis Matrix} dict (missing = identity)."""
+    M = {}
+    for b in bone_order(arm):
+        B = basis.get(b.name, Matrix.Identity(4))
+        if b.parent:
+            M[b.name] = M[b.parent.name] @ (b.parent.matrix_local.inverted() @ b.matrix_local) @ B
+        else:
+            M[b.name] = b.matrix_local @ B
+    return M
+
+
+def basis_from(arm, M):
+    out = {}
+    for b in arm.data.bones:
+        if b.name not in M:
+            continue
+        if b.parent:
+            out[b.name] = (b.parent.matrix_local.inverted() @ b.matrix_local).inverted() @ \
+                M[b.parent.name].inverted() @ M[b.name]
+        else:
+            out[b.name] = b.matrix_local.inverted() @ M[b.name]
+    return out
+
+
+def import_ual():
+    bpy.context.scene.render.fps = FPS
+    bpy.context.scene.render.fps_base = 1
+    before = set(bpy.data.objects)
+    acts_before = set(bpy.data.actions)
+    bpy.ops.import_scene.gltf(filepath=UAL)
+    new = [o for o in bpy.data.objects if o not in before]
+    src = next(o for o in new if o.type == 'ARMATURE')
+    for o in new:
+        if o is not src:
+            bpy.data.objects.remove(o, do_unlink=True)
+    assert src.matrix_world == Matrix.Identity(4), src.matrix_world
+    acts = {a.name: a for a in bpy.data.actions if a not in acts_before}
+    return src, acts
+
+
+def write_action(arm, name, frames, loc_bones=('pelvis',)):
+    """frames: list of {bone: basis Matrix}. Keys rotation (and location for loc_bones) at frames 0..n-1."""
+    act = bpy.data.actions.new(name)
+    act.use_fake_user = True
+    arm.animation_data_create()
+    arm.animation_data.action = act
+    bones = list(frames[0].keys())
+    n = len(frames)
+    xs = np.arange(n, dtype=np.float32)
+    for bn in bones:
+        pb = arm.pose.bones[bn]
+        pb.rotation_mode = 'QUATERNION'
+        qs = []
+        prev = None
+        for fr in frames:
+            q = fr[bn].to_quaternion()
+            if prev is not None and q.dot(prev) < 0:
+                q = -q
+            qs.append(q)
+            prev = q
+        chans = [(f'pose.bones["{bn}"].rotation_quaternion', [[q[i] for q in qs] for i in range(4)])]
+        if bn in loc_bones:
+            chans.append((f'pose.bones["{bn}"].location', [[fr[bn].translation[i] for fr in frames] for i in range(3)]))
+        for path, comps in chans:
+            for i, vals in enumerate(comps):
+                fc = act.fcurve_ensure_for_datablock(arm, path, index=i, group_name=bn)
+                fc.keyframe_points.add(n)
+                co = np.empty(n * 2, np.float32)
+                co[0::2] = xs
+                co[1::2] = vals
+                fc.keyframe_points.foreach_set('co', co)
+                for kp in fc.keyframe_points:
+                    kp.interpolation = 'LINEAR'
+                fc.update()
+    arm.animation_data.action = None
+    return act
+
+
+def retarget(src, arm, src_act, name, loop):
+    scn = bpy.context.scene
+    src.animation_data_create()
+    src.animation_data.action = src_act
+    if src.animation_data.action_slot is None and len(src_act.slots):
+        src.animation_data.action_slot = src_act.slots[0]
+    f0, f1 = (int(round(x)) for x in src_act.frame_range)
+    inv = {t: s for s, t in BONE_MAP.items()}
+    S0 = {s: src.data.bones[s].matrix_local.to_quaternion() for s in BONE_MAP}
+    T0, Cq = {}, {}
+    for s, t in BONE_MAP.items():
+        sb, tb = src.data.bones[s], arm.data.bones[t]
+        T0[t] = tb.matrix_local.to_quaternion()
+        Cq[t] = (tb.tail_local - tb.head_local).normalized().rotation_difference(
+            (sb.tail_local - sb.head_local).normalized())
+    hips_rest = src.data.bones['DEF-hips'].head_local.copy()
+    pel_rest = arm.data.bones['pelvis'].head_local.copy()
+    ratio = pel_rest.z / hips_rest.z
+    order = bone_order(arm)
+    frames, foot = [], []
+    for f in range(f0, f1 + 1):
+        scn.frame_set(f)
+        M = {}
+        for b in order:
+            tn = b.name
+            Rrel = (b.parent.matrix_local.inverted() @ b.matrix_local) if b.parent else b.matrix_local
+            base = (M[b.parent.name] @ Rrel) if b.parent else Rrel
+            if tn in inv:
+                spb = src.pose.bones[inv[tn]]
+                q = spb.matrix.to_quaternion() @ S0[inv[tn]].inverted() @ Cq[tn] @ T0[tn]
+            else:
+                q = base.to_quaternion()
+            if tn == 'pelvis':
+                head = pel_rest + (src.pose.bones['DEF-hips'].matrix.translation - hips_rest) * ratio
+            else:
+                head = base.translation
+            M[tn] = Matrix.LocRotScale(head, q, None)
+        B = basis_from(arm, M)
+        B.pop('Root', None)
+        frames.append(B)
+        foot.append(-M['foot_l'].translation.y)
+    if loop:
+        frames[-1] = frames[0]
+    act = write_action(arm, name, frames)
+    dur = (len(frames) - 1) / FPS
+    speed = 2 * (max(foot) - min(foot)) / dur if dur > 0 else 0
+    return act, frames, speed
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 8: aim poses
+
+def load_weapons():
+    """Returns ({w: grips}, {w: root object or None}). Grips in the weapon frame: {grip: (pos, fwd, palm)}."""
+    grips, roots = {}, {}
+    if os.path.exists(WEAPONS_GLB):
+        before = set(bpy.data.objects)
+        bpy.ops.import_scene.gltf(filepath=WEAPONS_GLB)
+        new = [o for o in bpy.data.objects if o not in before]
+        for w in WEAPONS:
+            root = next((o for o in new if o.name.split('.')[0] == f'w_{w}'), None)
+            if root is None:
+                continue
+            roots[w] = root
+            inv = root.matrix_world.inverted()
+            gw = {}
+            for o in root.children_recursive:
+                key = o.get('role', o.name.split('.')[0])
+                if key in ('grip_r', 'grip_l'):
+                    gw[key] = (tuple(inv @ o.matrix_world.translation), _n(*o['fwd']), _n(*o['palm']))
+            grips[w] = gw if len(gw) == 2 else GRIPS_PLAN[w]
+        for o in new:
+            if not any(o is r or o in r.children_recursive for r in roots.values()):
+                bpy.data.objects.remove(o, do_unlink=True)
+        for r in roots.values():
+            r.hide_render = True
+            for c in r.children_recursive:
+                c.hide_render = True
+    for w in WEAPONS:
+        if w not in grips:
+            grips[w] = GRIPS_PLAN[w]
+            roots[w] = None
+    return grips, roots
+
+
+def standin(w):
+    """Simple box stand-in of a weapon (used only for previews when weapons.glb is missing)."""
+    L = {'pm': (0.03, 0.16, 0.03, -0.05), 'ak74m': (0.05, 0.94, 0.06, 0.2), 'svd': (0.05, 1.22, 0.06, 0.25),
+         'rpg7': (0.04, 0.95, 0.04, 0.0)}[w]
+    g = Geo()
+    g.box((0, L[3], 0.0), L[:3], 0)
+    g.box((0, -0.03 if w != 'rpg7' else 0.0, -0.06), (0.028, 0.035, 0.11), 0)
+    m = bpy.data.materials.get('standin') or bpy.data.materials.new('standin')
+    m.diffuse_color = (0.05, 0.05, 0.05, 1)
+    ob = g.to_object(f'standin_{w}', [m])
+    root = bpy.data.objects.new(f'w_{w}', None)
+    bpy.context.scene.collection.objects.link(root)
+    ob.parent = root
+    return root
+
+
+def eval_bbox_centre(ob):
+    dg = bpy.context.evaluated_depsgraph_get()
+    ev = ob.evaluated_get(dg)
+    me = ev.to_mesh()
+    co = np.empty(len(me.vertices) * 3, np.float32)
+    me.vertices.foreach_get('co', co)
+    ev.to_mesh_clear()
+    co = co.reshape(-1, 3) @ np.array(ob.matrix_world.to_3x3()).T + np.array(ob.matrix_world.translation)
+    return Vector(((co.min(0) + co.max(0)) / 2).tolist())
+
+
+def apply_pose(arm, basis):
+    for pb in arm.pose.bones:
+        pb.rotation_mode = 'QUATERNION'
+        pb.matrix_basis = basis.get(pb.name, Matrix.Identity(4))
+    bpy.context.view_layer.update()
+
+
+def hand_frame(arm, side, body_ob):
+    """Rest data of a hand: rotation, fwd (wrist -> knuckles), palm normal, palm-centre offset in bone space."""
+    bones = arm.data.bones
+    h = bones[f'hand_{side}']
+    head = h.head_local
+    fwd = (bones[f'middle_01_{side}'].head_local - head).normalized()
+    across = bones[f'index_01_{side}'].head_local - bones[f'pinky_01_{side}'].head_local
+    n = fwd.cross(across).normalized()
+    # Fingers curl toward the palm: the finger tips deviate from the first-phalanx line toward the palm side.
+    dev = Vector()
+    for f in ('index', 'middle', 'ring', 'pinky'):
+        b1, b3 = bones[f'{f}_01_{side}'], bones[f'{f}_03_{side}']
+        d1 = (b1.tail_local - b1.head_local).normalized()
+        tip = b3.tail_local - b1.head_local
+        dev += tip - d1 * tip.dot(d1)
+    if dev.dot(n) < 0:
+        n = -n
+    mid = head + (bones[f'middle_01_{side}'].head_local - head) * 0.5
+    # Palm surface: ray from the axis point along the palm normal to the skin.
+    dg = bpy.context.evaluated_depsgraph_get()
+    tree = BVHTree.FromObject(body_ob, dg)
+    hit = tree.ray_cast(mid, n, 0.1)
+    depth = (hit[0] - mid).length if hit[0] is not None else 0.012
+    palm = mid + n * depth
+    Rh = h.matrix_local.to_3x3()
+    return dict(Rh=Rh, fwd=fwd, n=n, palm_bone=Rh.inverted() @ (palm - head), depth=depth)
+
+
+def frame3(a, b):
+    """Rotation matrix whose columns are a, b' (b orthogonalised to a), a x b'."""
+    a = a.normalized()
+    b = (b - a * b.dot(a)).normalized()
+    return Matrix((a, b, a.cross(b))).transposed()
+
+
+def two_bone(M, arm, side, wrist, pole, Hrot):
+    """Analytic 2-bone IK: upperarm/lowerarm keep the rest elbow hinge; the hand gets the world rotation Hrot."""
+    bones = arm.data.bones
+    ub, lb = bones[f'upperarm_{side}'], bones[f'lowerarm_{side}']
+    L1, L2 = ub.length, lb.length
+    # Rest hinge axis and rest triads.
+    du_r = (ub.tail_local - ub.head_local).normalized()
+    dl_r = (lb.tail_local - lb.head_local).normalized()
+    hinge_r = du_r.cross(dl_r).normalized()
+    S = M[f'upperarm_{side}'].translation
+    D = wrist - S
+    dist = min(D.length, (L1 + L2) * 0.9999)
+    u = D.normalized()
+    v = (pole - S) - u * (pole - S).dot(u)
+    v.normalize()
+    a = (L1 * L1 - L2 * L2 + dist * dist) / (2 * dist)
+    hh = math.sqrt(max(L1 * L1 - a * a, 0))
+    elbow = S + u * a + v * hh
+    wr = S + u * dist
+    du, dl = (elbow - S).normalized(), (wr - elbow).normalized()
+    hinge = du.cross(dl).normalized()
+    for b, d_r, d in ((ub, du_r, du), (lb, dl_r, dl)):
+        Rr = b.matrix_local.to_3x3()
+        Q = frame3(d, hinge) @ frame3(d_r, hinge_r).inverted() @ Rr
+        head = S if b is ub else elbow
+        M[b.name] = Matrix.LocRotScale(head, Q.to_quaternion(), None)
+    # Hand: wrist twist split 50/50 between lowerarm and hand.
+    Ql = M[lb.name].to_quaternion()
+    rel = Ql.inverted() @ Hrot.to_quaternion()
+    swing, twist = swing_twist_y(rel)
+    half = Quaternion((0, 1, 0), twist * 0.5)
+    M[lb.name] = Matrix.LocRotScale(elbow, Ql @ half, None)
+    M[f'hand_{side}'] = Matrix.LocRotScale(wr, Hrot.to_quaternion(), None)
+    return (wrist - wr).length
+
+
+def swing_twist_y(q):
+    tw = Quaternion((q.w, 0, q.y, 0))
+    if tw.magnitude < 1e-9:
+        return q, 0.0
+    tw.normalize()
+    ang = 2 * math.atan2(tw.y, tw.w)
+    return q @ tw.inverted(), ang
+
+
+def descendants(arm, name):
+    out = []
+    stack = [arm.data.bones[name]]
+    while stack:
+        b = stack.pop()
+        out.append(b.name)
+        stack.extend(b.children)
+    return out
+
+
+def finger_flex(side):
+    if side == 'r':
+        f = {'index': (15, 20, 10), 'middle': (60, 75, 45), 'ring': (60, 75, 45), 'pinky': (60, 75, 45),
+             'thumb': (25, 20, 15)}
+    else:
+        f = {'index': (50, 65, 40), 'middle': (50, 65, 40), 'ring': (50, 65, 40), 'pinky': (50, 65, 40),
+             'thumb': (30, 20, 10)}
+    return {f'{k}_0{i + 1}_{side}': a for k, v in f.items() for i, a in enumerate(v)}
+
+
+def flex_basis(arm, bone, n_palm, deg):
+    """Basis rotation that curls a finger bone toward the palm by `deg`: axis = bone Y x palm normal (rest)."""
+    R = arm.data.bones[bone].matrix_local.to_3x3()
+    axis = R.col[1].cross(n_palm).normalized()
+    return Matrix.Rotation(math.radians(deg), 4, R.inverted() @ axis)
+
+
+def rotate_world(arm, B, bone, q):
+    """Pre-multiplies the world rotation of `bone` by q (about its head); children follow."""
+    M = fk(arm, B)
+    m = M[bone]
+    M[bone] = Matrix.LocRotScale(m.translation, q @ m.to_quaternion(), None)
+    B[bone] = basis_from(arm, M)[bone]
+
+
+def set_world_rot(arm, B, bone, q):
+    M = fk(arm, B)
+    M[bone] = Matrix.LocRotScale(M[bone].translation, q, None)
+    B[bone] = basis_from(arm, M)[bone]
+
+
+AIM_TWIST = math.radians(-35)
+AIM_LEAN = math.radians(8)  # torso leans forward into the weapon  # bladed stance: the torso turns right, the left shoulder comes forward
+
+
+def aim_base(arm, idle0):
+    """Idle frame 0 below the spine; the upper body from the neutral MPFB rest pose, turned for a bladed stance
+    (spine 1/3 of the turn per bone, clavicles with the chest), neck and head upright and facing forward."""
+    B = dict(idle0)
+    turn = {'spine_01': AIM_TWIST / 3, 'spine_02': AIM_TWIST * 2 / 3, 'spine_03': AIM_TWIST,
+            'clavicle_l': AIM_TWIST, 'clavicle_r': AIM_TWIST, 'neck_01': 0.0, 'head': 0.0}
+    lean = {'spine_01': AIM_LEAN / 3, 'spine_02': AIM_LEAN * 2 / 3}
+    for bn, a in turn.items():
+        q = Quaternion((1, 0, 0), lean.get(bn, AIM_LEAN if bn.startswith(('spine', 'clav')) else 0.0))
+        set_world_rot(arm, B, bn, q @ Quaternion((0, 0, 1), a) @ arm.data.bones[bn].matrix_local.to_quaternion())
+    return B
+
+
+def aim_pose(arm, meshes, base, E0, w, grips, extra=0.0, fwd_scale=1.0, slide=0.0):
+    """Returns (basis dict of the upper body, weapon root world matrix, residuals mm, eye point).
+    `extra` (degrees) turns the chest (spine_03) further right (and leans it forward by extra/2) for a long reach; neck and head keep facing forward.
+    The weapon stays at the eye point E0 of the base pose (the first-person camera uses E0); E = the moved eye."""
+    B = dict(base)
+    M0 = fk(arm, B)
+    if extra:
+        rotate_world(arm, B, 'spine_03', Quaternion((1, 0, 0), math.radians(extra) * 0.5) @
+                     Quaternion((0, 0, 1), -math.radians(extra)))
+        for bn in ('neck_01', 'head'):
+            set_world_rot(arm, B, bn, M0[bn].to_quaternion())
+    M1 = fk(arm, B)
+    E = M1['head'] @ M0['head'].inverted() @ E0
+    Rw = Matrix.Rotation(math.pi, 4, 'Z')  # weapon +Y -> -Y, +X -> -X, +Z -> +Z
+    off = Vector(FP_OFFSET[w])
+    off.y *= fwd_scale
+    W = Matrix.Translation(E0 + Rw.to_3x3() @ off) @ Rw
+    res = {}
+    hf = {s: hand_frame(arm, s, meshes['body']) for s in ('r', 'l')}
+    for side in ('r', 'l'):
+        pos, fwd, palm = grips[w][f'grip_{side}']
+        pos = Vector(pos) - Vector((0, slide if side == 'l' else 0.0, 0))  # support hand slides back on the handguard
+        G = W @ pos
+        fwd_c = W.to_3x3() @ Vector(fwd)
+        palm_c = W.to_3x3() @ Vector(palm)
+        h = hf[side]
+        Q = frame3(fwd_c, palm_c) @ frame3(h['fwd'], h['n']).inverted()
+        Hrot = Q @ h['Rh']
+        wrist = G - Hrot @ h['palm_bone']
+        sgn = 1 if side == 'r' else -1
+        pole = E + Rw.to_3x3() @ Vector((0.45 * sgn, 0.0 if side == 'r' else 0.1, -0.6))
+        # Protract / raise the clavicle while the wrist is out of reach (1 degree steps, max 30).
+        cl = f'clavicle_{side}'
+        ub, lb = arm.data.bones[f'upperarm_{side}'], arm.data.bones[f'lowerarm_{side}']
+        reach = (ub.length + lb.length) * 0.995
+        for _ in range(30):
+            M = fk(arm, B)
+            S = M[f'upperarm_{side}'].translation
+            if (wrist - S).length <= reach:
+                break
+            C = M[cl].translation
+            step = (S - C).normalized().rotation_difference((wrist - C).normalized())
+            ax, ang = step.to_axis_angle()
+            rotate_world(arm, B, cl, Quaternion(ax, min(ang, math.radians(1.0))))
+        M = fk(arm, B)
+        two_bone(M, arm, side, wrist, pole, Hrot)
+        B.update(basis_from(arm, M))
+        for bn, deg in finger_flex(side).items():
+            B[bn] = flex_basis(arm, bn, h['n'], deg)
+        M = fk(arm, B)
+        palm_now = M[f'hand_{side}'] @ h['palm_bone']
+        res[side] = (palm_now - G).length * 1000
+    upper = set(descendants(arm, 'spine_01'))
+    return {k: v for k, v in B.items() if k in upper}, W, res, E
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 9-11: export, previews
+
+def prepare_materials(meshes):
+    alpha_keys = {'eyebrows', 'eyelashes'} | {lk[4] for lk in LOOKS}
+    done = set()
+    for key, ob in meshes.items():
+        for m in ob.data.materials:
+            if m is None or m.name in done or not m.use_nodes:
+                continue
+            done.add(m.name)
+            nt = m.node_tree
+            am = nt.nodes.get('AlphaMapTexture')
+            bsdf = nt.nodes.get('Principled BSDF')
+            if am is not None:
+                nt.nodes.remove(am)
+            if key in alpha_keys and bsdf is not None and nt.nodes.get('DiffuseTexture'):
+                nt.links.new(nt.nodes['DiffuseTexture'].outputs['Alpha'], bsdf.inputs['Alpha'])
+                m.blend_method = 'HASHED' if hasattr(m, 'blend_method') else None
+            for n in nt.nodes:
+                if n.type != 'TEX_IMAGE' or n.image is None:
+                    continue
+                img = n.image
+                if img.name in done:
+                    continue
+                done.add(img.name)
+                if img.filepath.startswith(TMP):
+                    continue
+                size = 2048 if (key == 'body' and n.name == 'DiffuseTexture') else 1024
+                w, h = img.size
+                if max(w, h) > size:
+                    img.scale(min(w, size), min(h, size))
+                os.makedirs(TMP, exist_ok=True)
+                alpha = key in alpha_keys and n.name == 'DiffuseTexture'
+                if not alpha and n.name == 'DiffuseTexture' and img.channels == 4:
+                    # Opaque export: fill transparent texels (cut-outs) with the mean opaque colour.
+                    px = np.empty(img.size[0] * img.size[1] * 4, np.float32)
+                    img.pixels.foreach_get(px)
+                    px = px.reshape(-1, 4)
+                    cut = px[:, 3] < 0.5
+                    if cut.any() and (~cut).any():
+                        px[cut, :3] = px[~cut, :3].mean(0)
+                        px[:, 3] = 1.0
+                        img.pixels.foreach_set(px.ravel())
+                ext = 'png' if alpha else 'jpg'
+                p = os.path.join(TMP, f'{key}_{n.name}_{bpy.path.clean_name(img.name)}.{ext}')
+                img.filepath_raw = p
+                img.file_format = 'PNG' if alpha else 'JPEG'
+                img.save(filepath=p, quality=88) if not alpha else img.save(filepath=p)
+                img.reload()
+
+
+def export(body, arm, meshes):
+    path = os.path.join(PUB, f'chars_{body}.glb')
+    activate([arm] + list(meshes.values()), arm)
+    bpy.ops.export_scene.gltf(
+        filepath=path, export_format='GLB', use_selection=True, export_animation_mode='ACTIONS',
+        export_animations=True, export_skins=True, export_attributes=True, export_morph=False, export_yup=True,
+        export_image_format='AUTO', export_jpeg_quality=88, export_image_quality=88, export_extras=False,
+        export_apply=False, export_force_sampling=True, export_optimize_animation_size=False,
+        export_optimize_animation_keep_anim_armature=False, export_def_bones=False, export_rest_position_armature=True,
+        export_texcoords=True, export_normals=True, export_tangents=False, export_materials='EXPORT',
+        export_all_influences=False)
+    return path
+
+
+def setup_render(w, h):
+    scn = bpy.context.scene
+    scn.render.engine = 'BLENDER_EEVEE'
+    scn.render.resolution_x, scn.render.resolution_y = w, h
+    scn.render.resolution_percentage = 100
+    scn.render.film_transparent = False
+    scn.render.image_settings.file_format = 'PNG'
+    if scn.world is None:
+        scn.world = bpy.data.worlds.new('w')
+    scn.world.use_nodes = True
+    bg = scn.world.node_tree.nodes['Background']
+    bg.inputs['Color'].default_value = (0.55, 0.57, 0.6, 1)
+    bg.inputs['Strength'].default_value = 0.8
+    if 'prev_sun' not in bpy.data.objects:
+        sun = bpy.data.objects.new('prev_sun', bpy.data.lights.new('prev_sun', 'SUN'))
+        sun.data.energy = 3.0
+        sun.rotation_euler = (math.radians(50), 0, math.radians(-30))
+        scn.collection.objects.link(sun)
+        cam = bpy.data.objects.new('prev_cam', bpy.data.cameras.new('prev_cam'))
+        scn.collection.objects.link(cam)
+        scn.camera = cam
+    return bpy.data.objects['prev_cam']
+
+
+def look_at(cam, eye, target):
+    cam.location = eye
+    d = Vector(target) - Vector(eye)
+    cam.rotation_euler = d.to_track_quat('-Z', 'Y').to_euler()
+
+
+def render_to(path):
+    bpy.context.scene.render.filepath = path
+    bpy.ops.render.render(write_still=True)
+
+
+def combine(paths, out):
+    imgs = [bpy.data.images.load(p, check_existing=False) for p in paths]
+    arrs = []
+    for im in imgs:
+        a = np.empty(im.size[0] * im.size[1] * 4, np.float32)
+        im.pixels.foreach_get(a)
+        arrs.append(a.reshape(im.size[1], im.size[0], 4))
+    full = np.concatenate(arrs, 1)
+    img = bpy.data.images.new(os.path.basename(out), full.shape[1], full.shape[0])
+    img.pixels.foreach_set(full.ravel())
+    img.filepath_raw = out
+    img.file_format = 'PNG'
+    img.save()
+    for im in imgs + [img]:
+        bpy.data.images.remove(im)
+    for p in paths:
+        os.remove(p)
+
+
+def show_look(meshes, look, vest=False, fp=False):
+    """Preview visibility: hides body vertices of the look (_mask bit) with a temporary Mask modifier."""
+    suit, shoes, hair = LOOKS[look][2:5] if look is not None else (None, None, None)
+    for key, ob in meshes.items():
+        vis = key in ('body', 'eyes', 'eyebrows', 'eyelashes', suit, shoes, hair) or (key == 'vest' and vest)
+        if key == 'vest_item':
+            vis = False
+        ob.hide_render = not vis
+        for m in list(ob.modifiers):
+            if m.type == 'MASK':
+                ob.modifiers.remove(m)
+        if vis and look is not None and '_mask' in ob.data.attributes:
+            bits = (1 << look) | ((1 << FPBIT) if fp else 0)
+            hide = (get_attr(ob) & bits) != 0
+            if not hide.any():
+                continue
+            vg = ob.vertex_groups.get('_prev') or ob.vertex_groups.new(name='_prev')
+            vg.remove(list(range(len(ob.data.vertices))))
+            vg.add([int(i) for i in np.nonzero(hide)[0]], 1.0, 'REPLACE')
+            mm = ob.modifiers.new('_prev', 'MASK')
+            mm.vertex_group = '_prev'
+            mm.invert_vertex_group = True
+            # mask before the armature: modifier order is irrelevant for vertex selection
+    bpy.context.view_layer.update()
+
+
+def clear_preview(meshes):
+    for ob in meshes.values():
+        for m in list(ob.modifiers):
+            if m.type == 'MASK':
+                ob.modifiers.remove(m)
+        vg = ob.vertex_groups.get('_prev')
+        if vg:
+            ob.vertex_groups.remove(vg)
+        ob.hide_render = False
+
+
+def preview_looks(body, arm, meshes, pose):
+    os.makedirs(PREV, exist_ok=True)
+    cam = setup_render(600, 1600)
+    cam.data.type = 'ORTHO'
+    cam.data.ortho_scale = 2.0
+    apply_pose(arm, pose)
+    for look, lk in enumerate(LOOKS):
+        if lk[0] != body:
+            continue
+        show_look(meshes, look)
+        parts = []
+        for tag, eye in (('front', (0, -6, 0.95)), ('side', (6, 0, 0.95))):
+            look_at(cam, eye, (0, 0, 0.95))
+            p = os.path.join(PREV, f'_look_{look}_{tag}.png')
+            render_to(p)
+            parts.append(p)
+        combine(parts, os.path.join(PREV, f'look_{look}.png'))
+    look = next(i for i, lk in enumerate(LOOKS) if lk[0] == body)
+    show_look(meshes, look, vest=True)
+    parts = []
+    for tag, eye in (('front', (0, -6, 0.95)), ('side', (6, 0, 0.95)), ('back', (0, 6, 0.95))):
+        look_at(cam, eye, (0, 0, 0.95))
+        p = os.path.join(PREV, f'_vest_{tag}.png')
+        render_to(p)
+        parts.append(p)
+    combine(parts, os.path.join(PREV, f'vest_{body}.png'))
+    clear_preview(meshes)
+
+
+def preview_aim(body, arm, meshes, w, basis, W, roots, E):
+    cam = setup_render(600, 700)
+    cam.data.type = 'PERSP'
+    cam.data.lens = 50
+    look = next(i for i, lk in enumerate(LOOKS) if lk[0] == body)
+    show_look(meshes, look)
+    apply_pose(arm, basis)
+    root = roots.get(w) or standin(w)
+    root.matrix_world = W
+    for o in [root] + list(root.children_recursive):
+        o.hide_render = False
+    bpy.context.view_layer.update()
+    M = fk(arm, basis)
+    tgt = (M['hand_r'].translation + M['hand_l'].translation) / 2
+    parts = []
+    for tag, off in (('r', (-0.55, -0.55, 0.15)), ('l', (0.6, -0.5, 0.1)), ('top', (-0.25, -0.3, 0.75)),
+                     ('side', (-1.6, 0.0, 0.05))):
+        look_at(cam, tgt + Vector(off), tgt)
+        p = os.path.join(PREV, f'_aim_{w}_{body}_{tag}.png')
+        render_to(p)
+        parts.append(p)
+    combine(parts, os.path.join(PREV, f'aim_{w}_{body}.png'))
+    for o in [root] + list(root.children_recursive):
+        o.hide_render = True
+    clear_preview(meshes)
+
+
+def to_three(v):
+    return [round(float(v[0]), 4), round(float(v[2]), 4), round(float(-v[1]), 4)]
+
+
+def mat_to_three(W):
+    Cm = Matrix(((1, 0, 0, 0), (0, 0, 1, 0), (0, -1, 0, 0), (0, 0, 0, 1)))
+    T = Cm @ W @ Cm.inverted()
+    q = T.to_quaternion()
+    return dict(pos=[round(x, 5) for x in T.translation], quat=[round(q.x, 6), round(q.y, 6), round(q.z, 6), round(q.w, 6)])
+
+
+def tri_count(ob):
+    return sum(len(p.vertices) - 2 for p in ob.data.polygons)
+
+
+def build_body(body, grips, roots, meta):
+    t0 = time.time()
+    arm, meshes = build_human(body)
+    for key, ob in meshes.items():
+        weights_cleanup(ob)
+    suits = {lk[2] for lk in LOOKS if lk[0] == body}
+    for key in ['body'] + sorted(suits):
+        set_fpbit(meshes[key])
+    build_vest(body, arm, meshes)
+    if body == 'm':
+        meshes['vest_item'] = make_vest_item(meshes['vest'])
+    prepare_materials(meshes)
+    log(body, 'meshes', f'{time.time() - t0:.1f}s')
+
+    src, acts = import_ual()
+    speeds, clip_frames = {}, {}
+    for name, sname in CLIPS:
+        act, frames, speed = retarget(src, arm, acts[sname], name, loop=sname.endswith('_Loop'))
+        clip_frames[name] = frames
+        if name in SPEED_CLIPS:
+            speeds[name] = round(speed, 4)
+        log(body, 'clip', name, '<-', sname, 'frames', len(frames), 'speed' if name in SPEED_CLIPS else '',
+            round(speed, 3) if name in SPEED_CLIPS else '')
+    bpy.data.objects.remove(src, do_unlink=True)
+    for a in acts.values():
+        bpy.data.actions.remove(a)
+    log(body, 'retarget', f'{time.time() - t0:.1f}s')
+
+    idle0 = clip_frames['Idle'][0]
+    base = aim_base(arm, idle0)
+    apply_pose(arm, base)
+    eye = eval_bbox_centre(meshes['eyes'])
+    aim = {}
+    for w in WEAPONS:
+        # Out of reach (short arms): turn/lean the chest (<= 24 deg), slide the support hand back on the handguard
+        # (<= 3 cm, as the plan allows for a grip), pull the weapon closer to the eye (forward offset x 1 .. 0.86).
+        cands = [(fs, sl, ex) for fs in (1.0, 0.96, 0.92, 0.88, 0.86) for sl in ((0.0,) if w == 'pm' else
+                 (0.0, 0.01, 0.02, 0.03)) for ex in range(0, 25, 2)]
+        cands.sort(key=lambda c: (1 - c[0]) / 0.04 + c[1] / 0.01 + c[2] / 6)
+        for fs, slide, extra in cands:
+            upper, W, res, E = aim_pose(arm, meshes, base, eye, w, grips, extra, fs, slide)
+            if max(res.values()) < 3:
+                break
+        write_action(arm, f'Aim_{w}', [upper, upper], loc_bones=())
+        aim[w] = (upper, W, res, E)
+        log(body, f'Aim_{w}', 'grip residual mm r', round(res['r'], 2), 'l', round(res['l'], 2),
+            'OK' if max(res.values()) < 3 else 'FAIL', 'forward offset x', round(fs, 2), 'grip_l slide mm', round(slide * 1000),
+            'extra chest turn', extra,
+            'deg, head eye shift mm',
+            round((E - eye).length * 1000, 1))
+    meta['eye'][body] = to_three(eye)
+    meta['aim'][body] = {w: mat_to_three(aim[w][1]) for w in WEAPONS}
+    log(body, 'eye (three.js)', meta['eye'][body])
+
+    # Previews (Idle frame 0 for looks; aim poses with the weapon).
+    if not os.environ.get('K16_NO_LOOKS'):
+        preview_looks(body, arm, meshes, idle0)
+    for w in WEAPONS:
+        full = dict(idle0)
+        full.update(aim[w][0])
+        preview_aim(body, arm, meshes, w, full, aim[w][1], roots, eye)
+    apply_pose(arm, {})
+    log(body, 'previews', f'{time.time() - t0:.1f}s')
+
+    for ob in meshes.values():
+        if ob.name != 'vest_item':
+            ob.parent = arm
+    acts = sorted(a.name for a in bpy.data.actions if a.use_fake_user)
+    log(body, 'clips', len(acts), acts)
+    for key, ob in sorted(meshes.items()):
+        log(body, 'mesh', key, 'tris', tri_count(ob), 'max influences', max_influences(ob) if ob.vertex_groups else 0)
+    meta['clips'].update({k: meta['clips'].get(k, {}) for k in SPEED_CLIPS})
+    for k, v in speeds.items():
+        meta['clips'][k][body] = v
+        if body == 'm':
+            meta['clips'][k]['speed'] = v
+    path = export(body, arm, meshes)
+    log(body, 'export', path, f'{os.path.getsize(path) / 1e6:.2f} MB', f'{time.time() - t0:.1f}s')
+
+
+def main():
+    if not os.environ.get('BLENDER_USER_RESOURCES'):
+        sys.exit('BLENDER_USER_RESOURCES is not set: this would change the Blender profile of the owner')
+    if PKG not in bpy.context.preferences.addons:
+        bpy.ops.preferences.addon_enable(module=PKG)
+    bodies = os.environ.get('K16_BODIES', 'm,f').split(',')
+    meta_path = os.path.join(PUB, 'chars_meta.json')
+    meta = {'looks': [dict(body=lk[0], name=lk[1], meshes=list(lk[2:5])) for lk in LOOKS],
+            'clips': {}, 'eye': {}, 'aim': {}}
+    if os.path.exists(meta_path):
+        old = json.load(open(meta_path))
+        for k in ('clips', 'eye', 'aim'):
+            meta[k] = old.get(k, {})
+    for body in bodies:
+        clear_scene()
+        grips, roots = load_weapons()
+        log('weapons.glb', 'found' if any(roots.values()) else 'missing: plan grip table + stand-in boxes')
+        build_body(body, grips, roots, meta)
+    with open(meta_path, 'w', encoding='utf-8') as f:
+        json.dump(meta, f, ensure_ascii=False, indent=1)
+    log('meta', meta_path)
+
+
+if __name__ == '__main__':
+    main()

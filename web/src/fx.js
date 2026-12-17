@@ -1,0 +1,532 @@
+import * as THREE from 'three';
+
+// Shot effects: bullet holes and stains (decals), dust, chips, sparks, blood, muzzle flashes, rocket trails.
+// Atlases from blender/build_props.py: fx/decals.png + fx/decals_n.png (4 x 4 tiles), fx/particles.png (4 x 2 tiles).
+
+const SURFACES = {
+  plaster: ['plaster', 'whitewash', 'ceiling', 'wallpaper', 'wallpaper_hall', 'kitchen_paint', 'stairpaint', 'insert', 'screen', 'stone', 'plinth', 'concrete', 'porch', 'moss', 'curb', 'terrazzo', 'roof', 'insulation', 'seam'],
+  brick: ['brick'],
+  wood: ['door_planks', 'bench_wood', 'parquet', 'boards', 'door_white', 'door_apartment', 'handrail', 'frame', 'frame_door'],
+  metal: ['galvanized', 'grate', 'drip', 'metal_dark', 'flashing', 'vent', 'sign'],
+  tile: ['tile_floor', 'tile_wall', 'kitchen_floor'],
+  soft: ['linoleum', 'mat'],
+  asphalt: ['asphalt'],
+  grass: ['grass'],
+};
+const SURFACE_OF = new Map();
+for (const [s, names] of Object.entries(SURFACES)) for (const n of names) SURFACE_OF.set(n, s);
+
+/** Surface class of a building material: plaster, brick, wood, metal, tile, soft, asphalt or grass. */
+export function surfaceOf(materialName = '') {
+  return SURFACE_OF.get(materialName.replace(/^k16_/, '')) ?? 'plaster';
+}
+
+// decal atlas tiles
+export const TILE = {
+  plasterA: 0, plasterB: 1, plasterSoft: 2, brick: 3, woodA: 4, woodB: 5, metal: 6, ceramic: 7, asphalt: 8,
+  bloodA: 9, bloodB: 10, drops: 11, scorch: 12, woundCloth: 13, woundSkin: 14, armorScuff: 15,
+};
+const HOLE_TILES = { plaster: [0, 1], soft: [2], brick: [3], wood: [4, 5], metal: [6], tile: [7], asphalt: [8], grass: [] };
+const HOLE_SIZE = { metal: 0.05, asphalt: 0.08 };
+// particle atlas tiles
+const P = { smoke: 0, dust: 1, spark: 2, drop: 3, chip: 4, glitter: 5, flashSide: 6, flashFront: 7 };
+const BLOOD_WALL = { pm: 0.25, ak74m: 0.35, svd: 0.5, rpg7: 0.5 };
+const FLASH = { pm: 0.12, ak74m: 0.25, svd: 0.3, rpg7: 0.6 };
+
+const DECALS = 2048;
+const DOOR_DECALS = 16, DOOR_TOTAL = 64;
+const CAP_NORMAL = 2200, CAP_ADD = 800;
+
+const rand = (a, b) => a + Math.random() * (b - a);
+const pick = (a) => a[Math.floor(Math.random() * a.length)];
+
+const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _z = new THREE.Vector3(0, 0, 1);
+const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _n = new THREE.Vector3(), _ray = new THREE.Ray();
+const _dn = new THREE.Vector3(), _roll = new THREE.Quaternion(), _zero = new THREE.Matrix4().makeScale(0, 0, 0), _c = new THREE.Color();
+const DOWN = new THREE.Vector3(0, -1, 0);
+
+// a random unit vector inside the cone of half-angle `ang` around the unit vector `axis`
+function coneDir(axis, ang, out) {
+  const cosA = Math.cos(ang);
+  const z = cosA + Math.random() * (1 - cosA), phi = Math.random() * Math.PI * 2, r = Math.sqrt(1 - z * z);
+  _w.set(r * Math.cos(phi), r * Math.sin(phi), z);
+  _q.setFromUnitVectors(_z, axis);
+  return out.copy(_w).applyQuaternion(_q);
+}
+
+/**
+ * @param {object} o
+ * @param {THREE.Scene} o.scene
+ * @param {import('three/addons/math/Octree.js').Octree} o.octree    building collision (triangles carry `surface`)
+ * @param {object} o.world     destruction.world: rayDistance, sdf (holes)
+ */
+export function createFx({ scene, octree, world }) {
+  const loader = new THREE.TextureLoader();
+  const srgb = (t) => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; };
+  const decalTex = srgb(loader.load('fx/decals.png'));
+  const decalNor = loader.load('fx/decals_n.png');
+  decalNor.anisotropy = 4;
+  const partTex = srgb(loader.load('fx/particles.png'));
+
+  // ---------------------------------------------------------------- decals
+  const decalMat = new THREE.MeshStandardMaterial({
+    map: decalTex, normalMap: decalNor, transparent: true, depthWrite: false, roughness: 0.85,
+    polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
+  });
+  decalMat.onBeforeCompile = (shader) => {
+    shader.vertexShader = 'attribute float aTile;\n' + shader.vertexShader.replace('#include <uv_vertex>', `#include <uv_vertex>
+      vec2 k16Tile = vec2(mod(aTile, 4.0), 3.0 - floor(aTile / 4.0));
+      vMapUv = (vMapUv + k16Tile) * 0.25;
+      vNormalMapUv = (vNormalMapUv + k16Tile) * 0.25;`);
+  };
+  decalMat.customProgramCacheKey = () => 'k16decal';
+  const plane = new THREE.PlaneGeometry(1, 1);
+
+  function decalMesh(cap) {
+    const geo = plane.clone();
+    const tiles = new THREE.InstancedBufferAttribute(new Float32Array(cap), 1);
+    tiles.setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute('aTile', tiles);
+    const mesh = new THREE.InstancedMesh(geo, decalMat, cap);
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    for (let i = 0; i < cap; i++) mesh.setMatrixAt(i, _zero);
+    mesh.frustumCulled = false;
+    mesh.receiveShadow = true;
+    mesh.renderOrder = 1;
+    return mesh;
+  }
+  const decals = decalMesh(DECALS);
+  decals.count = 0;
+  scene.add(decals);
+  const decalPos = new Float32Array(DECALS * 3);
+  const decalLive = new Uint8Array(DECALS);
+  let decalNext = 0, decalCount = 0, holeCheck = 0;
+
+  // world matrix of a decal at `p` on the plane with normal `n`: 3 mm off the surface, random roll
+  function decalMatrix(p, n, size, out) {
+    _q.setFromUnitVectors(_z, _n.copy(n).normalize());
+    _roll.setFromAxisAngle(_z, Math.random() * Math.PI * 2);
+    _q.multiply(_roll);
+    const s = size * rand(0.8, 1.2);
+    return out.compose(_v.copy(p).addScaledVector(_n, 0.003), _q, _s.set(s, s, s));
+  }
+
+  function decal(point, normal, tile, size) {
+    const i = decalNext;
+    decalNext = (decalNext + 1) % DECALS;
+    decals.setMatrixAt(i, decalMatrix(point, normal, size, _m));
+    decals.geometry.attributes.aTile.setX(i, tile);
+    decals.geometry.attributes.aTile.needsUpdate = true;
+    decals.instanceMatrix.needsUpdate = true;
+    point.toArray(decalPos, i * 3);
+    if (!decalLive[i]) decalCount++;
+    decalLive[i] = 1;
+    decals.count = Math.max(decals.count, i + 1);
+  }
+  function killDecal(i) {
+    if (!decalLive[i]) return;
+    decalLive[i] = 0;
+    decalCount--;
+    decals.setMatrixAt(i, _zero);
+    decals.instanceMatrix.needsUpdate = true;
+  }
+
+  // door decals: one small InstancedMesh per door node, 64 in all (the oldest is reused)
+  const doorRing = [];      // { mesh, slot } oldest first
+  function decalOnDoor(doorNode, point, normal, tile, size) {
+    let mesh = doorNode.userData.fxDecals;
+    if (!mesh) {
+      mesh = doorNode.userData.fxDecals = decalMesh(DOOR_DECALS);
+      mesh.userData.used = [];      // slot order, oldest first
+      doorNode.add(mesh);
+    }
+    if (doorRing.length >= DOOR_TOTAL) freeDoorSlot(doorRing[0]);
+    let slot = -1;
+    for (let s = 0; s < DOOR_DECALS; s++) if (!mesh.userData.used.includes(s)) { slot = s; break; }
+    if (slot < 0) {
+      slot = mesh.userData.used[0];
+      freeDoorSlot(doorRing.find((e) => e.mesh === mesh && e.slot === slot));
+    }
+    doorNode.updateWorldMatrix(true, false);
+    const lp = doorNode.worldToLocal(_w.copy(point));
+    const ln = _dn.copy(normal).transformDirection(_m.copy(doorNode.matrixWorld).invert());
+    mesh.setMatrixAt(slot, decalMatrix(lp, ln, size, _m));
+    mesh.geometry.attributes.aTile.setX(slot, tile);
+    mesh.geometry.attributes.aTile.needsUpdate = true;
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.userData.used.push(slot);
+    doorRing.push({ mesh, slot });
+  }
+  function freeDoorSlot(e) {
+    doorRing.splice(doorRing.indexOf(e), 1);
+    e.mesh.userData.used.splice(e.mesh.userData.used.indexOf(e.slot), 1);
+    e.mesh.setMatrixAt(e.slot, _zero);
+    e.mesh.instanceMatrix.needsUpdate = true;
+  }
+
+  // ---------------------------------------------------------------- particles
+  // Camera-facing quads. Each particle either turns by `rot` or stretches along an axis (its velocity, or a fixed axis).
+  const VERT = /* glsl */ `
+    attribute vec3 iPos;
+    attribute vec4 iAxis;     // xyz direction, w length factor (<= 1: no stretch, rotate instead)
+    attribute vec4 iColor;
+    attribute vec3 iMisc;     // size, rotation, tile
+    varying vec2 vUv;
+    varying vec4 vColor;
+    #include <fog_pars_vertex>
+    void main() {
+      vec4 mvPosition = viewMatrix * vec4(iPos, 1.0);
+      vec2 c = position.xy;
+      float size = iMisc.x;
+      vec2 off;
+      if (iAxis.w > 1.001) {
+        vec2 a = (viewMatrix * vec4(iAxis.xyz, 0.0)).xy;
+        float l = length(a);
+        vec2 d = l > 1e-4 ? a / l : vec2(0.0, 1.0);
+        off = d * c.y * size * mix(1.0, iAxis.w, l) + vec2(-d.y, d.x) * c.x * size;
+      } else {
+        float s = sin(iMisc.y), co = cos(iMisc.y);
+        off = mat2(co, s, -s, co) * c * size;
+      }
+      mvPosition.xy += off;
+      gl_Position = projectionMatrix * mvPosition;
+      vUv = (uv + vec2(mod(iMisc.z, 4.0), 1.0 - floor(iMisc.z / 4.0))) * vec2(0.25, 0.5);
+      vColor = iColor;
+      #include <fog_vertex>
+    }`;
+  const FRAG = /* glsl */ `
+    uniform sampler2D map;
+    uniform float gain;
+    varying vec2 vUv;
+    varying vec4 vColor;
+    #include <fog_pars_fragment>
+    void main() {
+      vec4 t = texture2D(map, vUv);
+      float a = t.a * vColor.a;
+      if (a < 0.004) discard;
+      gl_FragColor = vec4(t.rgb * vColor.rgb * gain, a);
+      #ifdef ADDITIVE
+      gl_FragColor.rgb *= a;
+      #endif
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+      #include <fog_fragment>
+    }`;
+
+  class Particles {
+    constructor(cap, additive) {
+      this.cap = cap;
+      this.n = 0;
+      const g = new THREE.InstancedBufferGeometry();
+      g.index = plane.index;
+      g.setAttribute('position', plane.attributes.position);
+      g.setAttribute('uv', plane.attributes.uv);
+      const attr = (k) => {
+        const a = new THREE.InstancedBufferAttribute(new Float32Array(cap * k), k);
+        a.setUsage(THREE.DynamicDrawUsage);
+        return a;
+      };
+      this.aPos = attr(3);
+      this.aAxis = attr(4);
+      this.aColor = attr(4);
+      this.aMisc = attr(3);
+      g.setAttribute('iPos', this.aPos);
+      g.setAttribute('iAxis', this.aAxis);
+      g.setAttribute('iColor', this.aColor);
+      g.setAttribute('iMisc', this.aMisc);
+      g.instanceCount = 0;
+      const mat = new THREE.ShaderMaterial({
+        vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: false, fog: true,
+        blending: additive ? THREE.CustomBlending : THREE.NormalBlending,
+        uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { map: { value: null }, gain: { value: additive ? 1.0 : 0.6 } }]),
+        defines: additive ? { ADDITIVE: '' } : {},
+      });
+      if (additive) {
+        mat.blendSrc = THREE.OneFactor;
+        mat.blendDst = THREE.OneFactor;
+        mat.blendEquation = THREE.AddEquation;
+      }
+      mat.uniforms.map.value = partTex;
+      this.mesh = new THREE.Mesh(g, mat);
+      this.mesh.frustumCulled = false;
+      this.mesh.renderOrder = 3;
+      // state, one record of S floats per particle
+      this.s = new Float32Array(cap * Particles.S);
+      this.geo = g;
+    }
+    // record layout
+    static S = 26;
+    add(o) {
+      if (this.n >= this.cap) return;
+      const s = this.s, b = this.n++ * Particles.S;
+      s[b] = o.p.x; s[b + 1] = o.p.y; s[b + 2] = o.p.z;
+      s[b + 3] = o.v.x; s[b + 4] = o.v.y; s[b + 5] = o.v.z;
+      s[b + 6] = 0; s[b + 7] = o.life;
+      s[b + 8] = o.s0; s[b + 9] = o.s1;
+      s[b + 10] = o.r; s[b + 11] = o.g; s[b + 12] = o.b; s[b + 13] = o.a;
+      s[b + 14] = o.tile; s[b + 15] = o.drag; s[b + 16] = o.gravity; s[b + 17] = o.stretch;
+      s[b + 18] = o.rot; s[b + 19] = o.spin;
+      s[b + 20] = o.ax; s[b + 21] = o.ay; s[b + 22] = o.az; s[b + 23] = o.alen;
+      s[b + 24] = o.floor; s[b + 25] = o.flags;
+    }
+    update(dt) {
+      const s = this.s, S = Particles.S;
+      const pos = this.aPos.array, axis = this.aAxis.array, col = this.aColor.array, misc = this.aMisc.array;
+      let i = 0;
+      while (i < this.n) {
+        const b = i * S;
+        s[b + 6] += dt;
+        if (s[b + 6] >= s[b + 7]) {
+          this.n--;
+          if (i < this.n) s.copyWithin(b, this.n * S, this.n * S + S);
+          continue;
+        }
+        const flags = s[b + 25];
+        const resting = flags & 4;
+        if (!resting) {
+          const damp = Math.exp(-s[b + 15] * dt);
+          s[b + 3] *= damp; s[b + 4] *= damp; s[b + 5] *= damp;
+          s[b + 4] -= s[b + 16] * 9.81 * dt;
+          s[b] += s[b + 3] * dt; s[b + 1] += s[b + 4] * dt; s[b + 2] += s[b + 5] * dt;
+          s[b + 18] += s[b + 19] * dt;
+          // landing on the floor found at spawn: a blood drop leaves a stain, glass glitter stays
+          if (s[b + 4] < 0 && s[b + 1] < s[b + 24] + 0.003) {
+            if (flags & 1) {
+              if (Math.random() < 0.4) decal(_v.set(s[b], s[b + 24], s[b + 2]), _n.set(0, 1, 0), TILE.drops, rand(0.05, 0.12));
+              s[b + 6] = s[b + 7];
+              i++;
+              continue;
+            }
+            s[b + 1] = s[b + 24] + 0.003;
+            s[b + 3] = s[b + 4] = s[b + 5] = 0;
+            s[b + 25] = flags | 4;
+          }
+        }
+        const t = s[b + 6] / s[b + 7];
+        const fade = flags & 2 ? Math.min(1, (1 - t) / 0.1) : 1 - t;
+        const o3 = i * 3, o4 = i * 4;
+        pos[o3] = s[b]; pos[o3 + 1] = s[b + 1]; pos[o3 + 2] = s[b + 2];
+        if (s[b + 23] > 1) {
+          axis[o4] = s[b + 20]; axis[o4 + 1] = s[b + 21]; axis[o4 + 2] = s[b + 22]; axis[o4 + 3] = s[b + 23];
+        } else if (s[b + 17] > 0 && !resting) {
+          const sp = Math.hypot(s[b + 3], s[b + 4], s[b + 5]);
+          axis[o4] = s[b + 3] / (sp || 1); axis[o4 + 1] = s[b + 4] / (sp || 1); axis[o4 + 2] = s[b + 5] / (sp || 1);
+          axis[o4 + 3] = 1.002 + s[b + 17] * sp;
+        } else axis[o4 + 3] = 1;
+        col[o4] = s[b + 10]; col[o4 + 1] = s[b + 11]; col[o4 + 2] = s[b + 12]; col[o4 + 3] = s[b + 13] * fade;
+        misc[o3] = s[b + 8] + (s[b + 9] - s[b + 8]) * Math.sqrt(t);
+        misc[o3 + 1] = s[b + 18];
+        misc[o3 + 2] = s[b + 14];
+        i++;
+      }
+      this.geo.instanceCount = this.n;
+      for (const a of [this.aPos, this.aAxis, this.aColor, this.aMisc]) {
+        a.clearUpdateRanges();
+        a.addUpdateRange(0, this.n * a.itemSize);
+        a.needsUpdate = true;
+      }
+    }
+  }
+  const normal = new Particles(CAP_NORMAL, false);
+  const additive = new Particles(CAP_ADD, true);
+  scene.add(normal.mesh, additive.mesh);
+
+  const rec = { p: new THREE.Vector3(), v: new THREE.Vector3() };
+  const _dir = new THREE.Vector3();
+  const range = (x) => (Array.isArray(x) ? rand(x[0], x[1]) : x);
+
+  /**
+   * Emits `n` particles. spec: { n, p, v (base velocity), dir + cone (rad) + speed [a, b], spread (random m/s),
+   * tile, color (hex), alpha, size [s0, s1] (or number), life [a, b], drag, gravity (x 9.81), stretch (s per m/s),
+   * axis (fixed stretch direction) + axisLen, spin (rad/s), jitter (m), floor (y, NaN = none), stain (blood drops),
+   * hold (fade only at the end), additive }
+   */
+  function particles(spec) {
+    const sys = spec.additive ? additive : normal;
+    _c.set(spec.color ?? 0xffffff);
+    const size = Array.isArray(spec.size) ? spec.size : [spec.size ?? 0.1, spec.size ?? 0.1];
+    for (let k = 0; k < (spec.n ?? 1); k++) {
+      rec.p.copy(spec.p);
+      if (spec.jitter) rec.p.x += rand(-1, 1) * spec.jitter, rec.p.y += rand(-1, 1) * spec.jitter, rec.p.z += rand(-1, 1) * spec.jitter;
+      rec.v.set(0, 0, 0);
+      if (spec.v) rec.v.copy(spec.v);
+      if (spec.dir) rec.v.addScaledVector(coneDir(spec.dir, spec.cone ?? 0, _dir), range(spec.speed ?? 1));
+      if (spec.spread) rec.v.add(_dir.randomDirection().multiplyScalar(spec.spread * Math.random()));
+      const jit = spec.sizeJitter ?? 0.25;
+      const f = 1 + rand(-jit, jit);
+      rec.life = range(spec.life ?? 1) * rand(0.85, 1.15);
+      rec.s0 = size[0] * f; rec.s1 = size[1] * f;
+      rec.r = _c.r; rec.g = _c.g; rec.b = _c.b; rec.a = spec.alpha ?? 1;
+      rec.tile = spec.tile ?? 0;
+      rec.drag = spec.drag ?? 0.5;
+      rec.gravity = spec.gravity ?? 0;
+      rec.stretch = spec.stretch ?? 0;
+      rec.rot = Math.random() * Math.PI * 2;
+      rec.spin = rand(-1, 1) * (spec.spin ?? 0);
+      if (spec.axis) { rec.ax = spec.axis.x; rec.ay = spec.axis.y; rec.az = spec.axis.z; rec.alen = spec.axisLen ?? 2; }
+      else rec.alen = 0;
+      rec.floor = spec.floor ?? -1e9;
+      rec.flags = (spec.stain ? 1 : 0) | (spec.hold ? 2 : 0);
+      sys.add(rec);
+    }
+  }
+
+  // floor height under `p` (one ray down), or -1e9
+  function floorUnder(p, max = 6) {
+    _ray.set(p, DOWN);
+    const d = world.rayDistance(_ray, max);
+    return d < max ? p.y - d : -1e9;
+  }
+
+  // ---------------------------------------------------------------- recipes
+  const _refl = new THREE.Vector3(), _back = new THREE.Vector3();
+  const DUST = { plaster: 0xcfcac0, soft: 0x6b5d4f, brick: 0xb0644a, wood: 0x8a6a48, metal: 0x8c8c8a, tile: 0xd8d6d0, asphalt: 0x5d5d5a, grass: 0x7a6a55 };
+  const CHIP = { plaster: 0xe8e4dc, soft: 0x6b5d4f, brick: 0x8a3b26, wood: 0xa07850, metal: 0x9a9ea2, tile: 0xf0f0ec, asphalt: 0x3a3a38, grass: 0x4a3a28 };
+
+  function dust(p, n, color, count, soft) {
+    particles({ n: count, p, v: _v.copy(n).multiplyScalar(1.2), spread: 0.6, tile: P.dust, color, alpha: soft ? 0.5 : 0.7, size: [0.08, 0.35], life: 0.9, drag: 3 });
+  }
+  function chips(p, refl, color, count, size = 0.012, axis = false) {
+    particles({ n: count, p, dir: refl, cone: 35 * Math.PI / 180, speed: [1.8, 3.6], tile: P.chip, color, size, life: 0.8, gravity: 1, drag: 0.6, spin: 14, stretch: axis ? 0.6 : 0, hold: true });
+  }
+  function sparks(p, dir, count, speed = [6, 9], size = 0.025) {
+    particles({ n: count, p, dir, cone: 0.7, speed, tile: P.spark, color: 0xffd27a, size, life: 0.25, gravity: 1, drag: 0.8, stretch: 0.012, additive: true });
+  }
+
+  /**
+   * A bullet hits a building surface: hole decal and particles. `dir` = shot direction. With `doorNode` the hole
+   * goes onto that door leaf (it moves with the door); the particles stay in the world.
+   */
+  function impact(point, normal, surface, dir, doorNode = null) {
+    const tiles = HOLE_TILES[surface] ?? HOLE_TILES.plaster;
+    if (tiles.length) {
+      if (doorNode) decalOnDoor(doorNode, point, normal, pick(tiles), HOLE_SIZE[surface] ?? 0.07);
+      else decal(point, normal, pick(tiles), HOLE_SIZE[surface] ?? 0.07);
+    }
+    _refl.copy(dir).addScaledVector(normal, -2 * dir.dot(normal)).normalize();
+    const p = _back.copy(point).addScaledVector(normal, 0.01);
+    switch (surface) {
+      case 'metal':
+        sparks(p, _refl, 12);
+        dust(p, normal, DUST.metal, 3, true);
+        break;
+      case 'wood':
+        dust(p, normal, DUST.wood, 4, true);
+        particles({ n: 6, p, dir: _refl, cone: 0.6, speed: [1.5, 3.5], tile: P.chip, color: CHIP.wood, size: 0.012, life: 0.8, gravity: 1, drag: 0.6, stretch: 0.35, hold: true });
+        break;
+      case 'tile':
+        chips(p, _refl, CHIP.tile, 8);
+        dust(p, normal, DUST.tile, 4);
+        break;
+      case 'asphalt':
+      case 'grass':
+        dust(p, normal, DUST[surface], 8, true);
+        if (surface === 'grass') chips(p, _refl, CHIP.grass, 5, 0.02);
+        break;
+      default:      // plaster, soft, brick
+        dust(p, normal, DUST[surface] ?? DUST.plaster, 10);
+        chips(p, _refl, CHIP[surface] ?? CHIP.plaster, 6);
+    }
+  }
+
+  /** A bullet hits flesh: mist, droplets (stains on the floor) and a splat on the wall behind (within 2.5 m). */
+  function blood(point, dir, weapon = 'ak74m') {
+    const floor = floorUnder(point);
+    particles({ n: 6, p: point, spread: 0.6, tile: P.smoke, color: 0x7a0a0a, alpha: 0.7, size: [0.05, 0.25], life: 0.3, drag: 4 });
+    particles({ n: 18, p: point, dir, cone: 25 * Math.PI / 180, speed: [2, 5], tile: P.drop, color: 0x5a0a0a, size: 0.012, life: 1.6, gravity: 1, drag: 0.3, stretch: 0.02, floor, stain: true, hold: true });
+    particles({ n: 4, p: point, dir: _back.copy(dir).negate(), cone: 0.6, speed: [1, 2.5], tile: P.drop, color: 0x5a0a0a, size: 0.01, life: 1.6, gravity: 1, drag: 0.3, stretch: 0.02, floor, stain: true, hold: true });
+    _ray.set(point, dir);
+    const d = world.rayDistance(_ray, 2.5, _n);
+    if (d < 2.5) decal(_v.copy(point).addScaledVector(dir, d), _w.copy(_n), Math.random() < 0.5 ? TILE.bloodA : TILE.bloodB, BLOOD_WALL[weapon] ?? 0.35);
+  }
+
+  /** A bullet hits the plate carrier: fabric dust, fibres, a few sparks. */
+  function armorHit(point, normal, dir) {
+    dust(point, normal, 0x5a5e48, 8, true);
+    particles({ n: 4, p: point, dir: normal, cone: 0.8, speed: [1, 2.5], tile: P.chip, color: 0x3e4230, size: 0.012, life: 0.7, gravity: 1, drag: 1, stretch: 0.3, hold: true });
+    _refl.copy(dir).addScaledVector(normal, -2 * dir.dot(normal)).normalize();
+    sparks(point, _refl, 3, [3, 5], 0.015);
+  }
+
+  // nearest building triangle within `r` of `p`: { point, normal, surface }
+  const _tris = [], _sph = new THREE.Sphere(), _cp = new THREE.Vector3();
+  function nearestSurface(p, r) {
+    _tris.length = 0;
+    _sph.set(p, r);
+    octree.getSphereTriangles(_sph, _tris);
+    let best = r * r, hit = null;
+    for (const t of _tris) {
+      t.closestPointToPoint(p, _cp);
+      const d = _cp.distanceToSquared(p);
+      if (d >= best || world.sdf(_cp.x, _cp.y, _cp.z) < 0) continue;
+      best = d;
+      hit = { point: _cp.clone(), normal: t.getNormal(new THREE.Vector3()), surface: t.surface ?? 'plaster' };
+    }
+    if (hit && hit.normal.dot(_v.subVectors(p, hit.point)) < 0) hit.normal.negate();
+    return hit;
+  }
+
+  /** Rocket blast: scorch on the surface it hit and chips of that surface (fire and smoke: destruction.js). */
+  function blast(point, normal, surface) {
+    let p = point;
+    if (!normal) {
+      const s = nearestSurface(point, 1.5);
+      if (!s) return;
+      p = s.point;
+      normal = s.normal;
+      surface ??= s.surface;
+    }
+    surface ??= 'plaster';
+    decal(p, normal, TILE.scorch, 2.2);
+    const q = _back.copy(p).addScaledVector(normal, 0.05);
+    particles({ n: 30, p: q, dir: normal, cone: 1.2, speed: [3, 9], tile: P.chip, color: CHIP[surface] ?? CHIP.plaster, size: 0.03, life: 1.4, gravity: 1, drag: 0.3, spin: 12, hold: true, sizeJitter: 0.6 });
+  }
+
+  /** One step of a rocket trail: smoke puff and the motor flame. */
+  function trail(pos) {
+    particles({ n: 1, p: pos, spread: 0.3, tile: P.smoke, color: 0x8c8c88, alpha: 0.55, size: [0.1, 0.8], life: 1.5, drag: 1.2, spin: 0.6 });
+    particles({ n: 1, p: pos, tile: P.spark, color: 0xffb060, size: 0.22, life: 0.05, additive: true });
+  }
+
+  /** Muzzle flash of a weapon at `pos` along `dir` (the RPG-7 also flashes backward). */
+  function muzzle(pos, dir, weapon = 'ak74m') {
+    const L = FLASH[weapon] ?? 0.25;
+    const side = (d, len) => particles({ n: 1, p: _v.copy(pos).addScaledVector(d, len / 2), tile: P.flashSide, color: 0xffe0a0, size: len * 0.5, axis: d, axisLen: 2, life: 0.05, additive: true, sizeJitter: 0.1 });
+    side(dir, L);
+    if (weapon === 'rpg7') side(_n.copy(dir).negate(), 0.8);
+    particles({ n: 1, p: _w.copy(pos).addScaledVector(dir, 0.02), tile: P.flashFront, color: 0xffe0a0, size: 0.15, life: 0.05, additive: true });
+  }
+
+  return {
+    surfaceOf,
+    impact,
+    decal,
+    decalOnDoor,
+    blood,
+    armorHit,
+    blast,
+    trail,
+    muzzle,
+    particles,
+    floorUnder,
+    /** Removes all decals and particles (house rebuilt). */
+    clear() {
+      for (let i = 0; i < DECALS; i++) killDecal(i);
+      decals.count = 0;
+      decalNext = 0;
+      while (doorRing.length) freeDoorSlot(doorRing[0]);
+      normal.n = additive.n = 0;
+    },
+    update(dt) {
+      normal.update(dt);
+      additive.update(dt);
+      // a blast hole takes the decals on its wall with it: 128 decals per frame
+      for (let k = 0; k < 128 && decalCount; k++) {
+        holeCheck = (holeCheck + 1) % Math.max(1, decals.count);
+        const i = holeCheck;
+        if (decalLive[i] && world.sdf(decalPos[i * 3], decalPos[i * 3 + 1], decalPos[i * 3 + 2]) < -0.02) killDecal(i);
+      }
+    },
+    stats: () => ({ decals: decalCount + doorRing.length, particles: normal.n + additive.n }),
+  };
+}

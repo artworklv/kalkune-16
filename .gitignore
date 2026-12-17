@@ -2,3 +2,6 @@
 *.blend1
 web/node_modules/
 web/dist/
+.blender-user/
+data/mpfb/
+blender/previews/

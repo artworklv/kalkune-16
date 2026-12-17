@@ -36,4 +36,8 @@ canvas.gl { display: block; }
 #dead { left: 50%; top: 38%; transform: translateX(-50%); font-size: 18px; }
 #hurt { position: absolute; inset: 0; background: #b00; opacity: 0; }
 #hurt.on { opacity: .35; }
+#blood { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 1s ease-out; background: radial-gradient(ellipse at center, rgba(90, 0, 0, 0) 45%, rgba(110, 0, 0, .55) 75%, rgba(60, 0, 0, .9) 100%); }
+#blood.on { transition: none; }
+#join .look { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; font-size: 15px; }
+#look { flex: 1; padding: 9px 10px; font-size: 15px; border: 1px solid #355; border-radius: 6px; background: #12191b; color: #eef1f2; }
 #cross.hit { background: #ff3b30; }

@@ -17,16 +17,32 @@ the kill feed shows it to all players.
 
 ## Multiplayer
 
-On entry the page asks for a name (`Играть`) or starts the spectator mode (`Только наблюдать`). The model is loaded and
+On entry the page asks for a name (`Играть`) and a look (`Внешность`: 5 men and 3 women in different clothes), or starts
+the spectator mode (`Только наблюдать`). The model is loaded and
 the collision data is built only after this choice (`?debug` loads at once). Up to 100 players share
-the house. A player starts at a random point of the yard round the house with 100 HP and no weapon. Weapons (pistol, assault rifle, rifle, bazooka,
-C4) and armor vests lie in random flats; walk over one to take it. Left mouse button fires, 1–5 or the wheel select a weapon.
+the house. A player starts at a random point of the yard round the house with 100 HP and no weapon. Weapons (ПМ, АК-74М, СВД,
+РПГ-7, C4) and armor vests lie in random flats; walk over one to take it. Left mouse button fires, 1–5 or the wheel select a weapon.
 A dead player loses weapons and armor and returns after 5 s. The plan (M) and the minimap show the items of the floor.
 A spectator flies through the walls (WASD, Space up, C down, Shift fast), is not visible and cannot shoot or open doors.
 
 The server is the private repo `kalkune-16-server` (Rust, WebSocket), at `wss://k16.70-34-221-126.sslip.io/ws`.
 `bunx vite` connects to `ws://127.0.0.1:8787/ws`; `?server=<ws url>` selects another server.
 `web/src/net.js` is the link, `web/src/game.js` holds the players, weapons, items and the combat HUD.
+
+## Weapons, characters, hits and glass
+
+The weapons are models of the Makarov PM, the AK-74M, the SVD (with the PSO-1 scope) and the RPG-7 (PG-7V grenade), built
+from their real dimensions with baked textures (`blender/build_props.py`); the armor is an olive plate carrier. The
+players are MPFB2 humans (MakeHuman, CC0) in 8 looks, animated by retargeted mocap (Quaternius Universal Animation
+Library, CC0): idle, walk, jog, sprint, crouch, jump, an aim pose per weapon, the upper body follows the look pitch
+(`blender/build_chars.py`, `web/src/actors.js`). The own arms and weapon are drawn in first person with bob, sway and
+recoil.
+
+A bullet leaves a hole that matches the surface (plaster, brick, wood, metal, tile, asphalt) with dust, chips or sparks
+(`web/src/fx.js`). A hit on a player paints a wound into the clothes or the skin, sprays blood (also on the wall behind),
+and the body flinches; a hit on the vest leaves a scuff. A killed player falls as a ragdoll (Rapier physics) and drops
+the weapon. A shot breaks window and door glass from the impact point: radial cracks, shards that fall and bounce, jagged
+remains in the frame (`web/src/glass.js`). The server keeps the broken panes and mends them after 5 minutes.
 
 ## Destruction and collapse
 
@@ -53,6 +69,11 @@ The charge is the CC0 model "C4 Explosive" (3dmodelscc0, "Free CC0 Guns & Explos
    It writes `web/public/k16.glb` and `web/public/k16_meta.json`. `blender/Kalkuni16.blend` is the saved scene.
 4. `/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup --python tools/make_c4.py` — writes
    `web/public/c4.glb` (the C4 charge and the radio detonator).
+5. `/Applications/Blender.app/Contents/MacOS/Blender -b -P blender/build_props.py` — writes `web/public/weapons.glb` and
+   the effect atlases `web/public/fx/`.
+6. `tools/setup_mpfb.sh` (once: MPFB2 and the MakeHuman assets into the project Blender profile `.blender-user/`), then
+   `BLENDER_USER_RESOURCES=$PWD/.blender-user /Applications/Blender.app/Contents/MacOS/Blender -b -P blender/build_chars.py` —
+   writes `web/public/chars_m.glb`, `chars_f.glb` and `chars_meta.json`. It reads the grips from `weapons.glb`.
 
 ## Sounds
 

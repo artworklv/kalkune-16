@@ -1,21 +1,23 @@
 import * as THREE from 'three';
 import { createNet } from './net.js';
-import { surfaceOf } from './audio.js';
 
 // Multiplayer layer: the other players, weapons, armor, items, rockets, C4 charges and the combat HUD.
-// The server (repo kalkune-16-server) owns HP, armor, ammo, items, deaths, respawns, charges, wall holes and the
-// collapse of the house. This client owns its movement and reports its hits. The weapon numbers come from the
-// server (`welcome`); names and looks are here. Holes, effects and the collapse are drawn by destruction.js.
+// The server (repo kalkune-16-server) owns HP, armor, ammo, items, deaths, respawns, charges, wall holes, broken
+// glass and the collapse of the house. This client owns its movement and reports its hits and the glass panes its
+// shots break. The weapon numbers come from the server (`welcome`); names and looks are here. Characters are
+// actors.js, bullet holes and particles fx.js, glass glass.js; holes, blasts and the collapse destruction.js.
 
 const WEAPONS = [
-  { name: 'Пистолет', color: 0x2b2b2b, size: [0.05, 0.10, 0.20], spread: 0.006 },
-  { name: 'Автомат', color: 0x4a3b2a, size: [0.06, 0.12, 0.60], spread: 0.012 },
-  { name: 'Винтовка', color: 0x3b4a2a, size: [0.05, 0.10, 0.95], spread: 0 },
-  { name: 'Базука', color: 0x56603a, size: [0.14, 0.14, 1.00], spread: 0 },
-  { name: 'C4', color: 0x8a7a55, size: [0.12, 0.08, 0.25], spread: 0 },
+  { name: 'ПМ', id: 'pm', spread: 0.006 },
+  { name: 'АК-74М', id: 'ak74m', spread: 0.012 },
+  { name: 'СВД', id: 'svd', spread: 0 },
+  { name: 'РПГ-7', id: 'rpg7', spread: 0 },
+  { name: 'C4', id: 'c4', spread: 0 },
 ];
-const ARMOR = { name: 'Бронежилет', color: 0x3d6fb3, size: [0.45, 0.5, 0.2] };
+const ARMOR = { name: 'Бронежилет' };
 const KINDS = [...WEAPONS, ARMOR];     // item kind k: 0..4 = weapon index, 5 = armor
+const TEST_RANGE = [80, 150, 400];     // k16.test.shoot without the server rules
+const DUMMY_ID = 60000;                // offline test players (k16.test.dummy) start here
 const BAZOOKA = 3;
 const C4 = 4;
 const ARMOR_KIND = 5;
@@ -34,36 +36,33 @@ const unit = (v) => [Math.round(v.x * 1e4) / 1e4, Math.round(v.y * 1e4) / 1e4, M
 const clock = () => performance.now() / 1000;
 
 export function setupGame(ctx) {
-  const { scene, camera, world, destruction, c4Models, audio } = ctx;
+  const { scene, camera, world, destruction, c4Models, fx, glass, actors, audio } = ctx;
   const $ = (id) => document.getElementById(id);
-  const ui = { stats: $('stats'), feed: $('feed'), toast: $('toast'), dead: $('dead'), online: $('online'), hurt: $('hurt'), cross: $('cross'), ruin: $('ruin'), cheat: $('cheat') };
+  const ui = { stats: $('stats'), feed: $('feed'), toast: $('toast'), dead: $('dead'), online: $('online'), hurt: $('hurt'), cross: $('cross'), ruin: $('ruin'), blood: $('blood'), cheat: $('cheat') };
 
-  let mode = 'menu', alive = false, welcomed = false, myId = 0, myName = '';
+  let mode = 'menu', alive = false, welcomed = false, myId = 0, myName = '', myLook = 0;
   let hp = 0, armor = 0, cur = -1;
   const ammo = [-1, -1, -1, -1, -1];
   let rules = null, rocketRule = null, c4Rule = null, collapseRule = null;   // from `welcome`
-  let firing = false, active = false, lastFire = 0, lastSend = 0, lastWheel = 0, kick = 0, spin = 0;
+  let firing = false, active = false, lastFire = 0, lastSend = 0, lastWheel = 0, kick = 0;
   let killer = 0, killedBy = 0, deadUntil = 0, deadText = '', ruinText = '', retryTimer = 0, toastTimer = 0;
   let fuse = 0;                  // index in FUSES
   let ruin = 0;                  // destroyed part of the wall area
   let collapseAt = 0;            // clock time of the collapse start, 0 = the house stands
   let detonatorShow = 0;         // seconds the detonator stays in the hand after a press
+  let deathAt = 0;               // clock time of the own death: the view falls to the floor
+  const punch = { pitch: 0, yaw: 0, t: 0 };   // view punch of a hit, visual only
+  let lastBlast = null;          // { p, t } of the last rocket or C4 blast: the push of a ragdoll
+  let fp = null;                 // first-person arms and weapon (actors.js)
+  let testWeapon = -1;           // k16.test.equip without the server
 
   const players = new Map();     // id -> remote player
   const items = new Map();       // id -> { id, k, p, mesh, asked }
-  const rockets = new Map();     // rid -> { owner, o, d, t0, s, reach, mesh }
+  const rockets = new Map();     // rid -> { owner, o, d, t0, s, reach, mesh, trail }
   const charges = new Map();     // id -> { id, by, p, n, end (clock time, 0 = radio), group, led, screen }
-  const hitMeshes = [];          // bodies of the remote players
+  const lastHit = new Map();     // victim id -> { dir, point, part, w, t }: the push of a ragdoll
   const tracers = [];            // pooled lines
 
-  // ---------------------------------------------------------------- shared looks
-  const kindGeo = KINDS.map((k) => new THREE.BoxGeometry(...k.size));
-  const kindMat = KINDS.map((k) => new THREE.MeshStandardMaterial({ color: k.color, roughness: 0.55, metalness: 0.3, emissive: k.color, emissiveIntensity: 0.35 }));
-  const bodyGeo = new THREE.CapsuleGeometry(0.3, 1.15, 4, 8);
-  const visorGeo = new THREE.BoxGeometry(0.3, 0.12, 0.1);
-  const visorMat = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.3 });
-  const rocketGeo = new THREE.CylinderGeometry(0.05, 0.05, 0.5);
-  const rocketMat = new THREE.MeshStandardMaterial({ color: 0x332b22, emissive: 0xff7a1a, emissiveIntensity: 2 });
   const tracerMat = new THREE.LineBasicMaterial({ color: 0xffe9a8, transparent: true, opacity: 0.85 });
   const UP = new THREE.Vector3(0, 1, 0);
 
@@ -82,58 +81,32 @@ export function setupGame(ctx) {
   const screenGeo = new THREE.PlaneGeometry(0.056, 0.028).rotateX(-Math.PI / 2);
   const chargeTop = c4Models ? new THREE.Box3().setFromObject(c4Models.charge).max.y : 0.08;
 
-  // First-person models: drawn with depth squeezed toward the near plane, so they keep their own depth order
-  // (a detailed model is not convex) but never cut into a wall in front of the player.
-  function handMaterial(src) {
-    const m = src.clone();
-    m.onBeforeCompile = (s) => {
-      s.vertexShader = s.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\ngl_Position.z = mix(-gl_Position.w, gl_Position.z, 0.02);');
-    };
-    m.customProgramCacheKey = () => 'k16-hand';
-    return m;
-  }
-  function handModel(src) {
-    const g = src.clone();
-    g.traverse((o) => {
-      if (!o.isMesh) return;
-      o.material = handMaterial(o.material);
-      o.castShadow = false;
-      o.renderOrder = 999;
-    });
-    return g;
-  }
-
-  // ---------------------------------------------------------------- first-person weapon
-  // Drawn over the world, so the barrel does not cut into a near wall.
+  // ---------------------------------------------------------------- first-person C4 and detonator
+  // The guns are held by the first-person arms (actors.js). The charge lies in the right palm, the radio
+  // detonator in the left hand; all on the first-person layer, drawn over the world (no cut into a near wall).
   const hand = new THREE.Group();
   hand.position.set(0.22, -0.2, -0.45);
-  const handMeshes = WEAPONS.map((w, i) => {
-    if (i === C4 && c4Models) {
-      // the charge in the right hand, lying in the palm
-      const m = handModel(c4Models.charge);
-      m.position.set(-0.02, -0.03, 0.05);
-      m.rotation.set(0.5, 0.25, 0);
-      m.visible = false;
-      hand.add(m);
-      return m;
-    }
-    const mat = kindMat[i].clone();
-    mat.depthTest = false;
-    mat.transparent = true;
-    const m = new THREE.Mesh(kindGeo[i], mat);
-    m.position.z = 0.15 - w.size[2] / 2;      // the rear end stays near the hand
-    m.renderOrder = 999;
-    m.visible = false;
-    hand.add(m);
-    return m;
-  });
-  // the radio detonator in the left hand
-  const detonator = c4Models ? handModel(c4Models.detonator) : new THREE.Group();
+  const c4Hand = c4Models ? c4Models.charge.clone() : new THREE.Group();
+  c4Hand.position.set(-0.02, -0.03, 0.05);
+  c4Hand.rotation.set(0.5, 0.25, 0);
+  c4Hand.visible = false;
+  hand.add(c4Hand);
+  const detonator = c4Models ? c4Models.detonator.clone() : new THREE.Group();
   detonator.position.set(-0.4, -0.08, 0.06);
   detonator.rotation.set(0.25, 0.35, 0.1);
   detonator.visible = false;
   hand.add(detonator);
+  hand.traverse((o) => {
+    o.layers.set(ctx.fpLayer);
+    if (o.isMesh) o.castShadow = false;
+  });
   camera.add(hand);
+
+  function setLook(look) {
+    if (fp && fp.look === look) return;
+    fp?.dispose();
+    fp = actors.createFirstPerson(look);
+  }
 
   // ---------------------------------------------------------------- HUD (textContent only: the names come from other users)
   function flasher(el, cls, ms) {
@@ -206,8 +179,12 @@ export function setupGame(ctx) {
   }
 
   function showWeapon() {
-    for (let i = 0; i < handMeshes.length; i++) handMeshes[i].visible = alive && i === cur;
+    c4Hand.visible = alive && cur === C4;
     detonator.visible = alive && (cur === C4 || detonatorShow > 0);
+    if (!fp) return;
+    const w = testWeapon >= 0 ? testWeapon : alive && cur >= 0 && cur < C4 ? cur : -1;
+    fp.setWeapon(w);
+    fp.setVisible(w >= 0);
   }
 
   const nameOf = (id) => (id === myId ? myName : players.get(id)?.name) ?? `Игрок ${id}`;
@@ -231,60 +208,45 @@ export function setupGame(ctx) {
     map.colorSpace = THREE.SRGBColorSpace;
     const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map, depthWrite: false }));
     sprite.scale.set(1.2, 0.3, 1);
-    sprite.position.y = 2.05;
+    sprite.visible = false;
     return sprite;
   }
 
-  function addPlayer(id, name) {
-    const group = new THREE.Group();
-    const color = new THREE.Color().setHSL(((id * 47) % 360) / 360, 0.55, 0.45);
-    const body = new THREE.Mesh(bodyGeo, new THREE.MeshStandardMaterial({ color, roughness: 0.8 }));
-    body.position.y = 0.875;
-    body.userData.pid = id;
-    // visor, gun and name go down together when the player crouches
-    const upper = new THREE.Group();
-    const visor = new THREE.Mesh(visorGeo, visorMat);
-    visor.position.set(0, 1.55, -0.27);       // yaw 0 looks to -z
-    const gun = new THREE.Mesh(kindGeo[0], kindMat[0]);
-    gun.position.set(0.25, 1.25, -0.35);
-    gun.visible = false;
+  function addPlayer(id, name, look = 0) {
     const tag = nameSprite(name);
-    upper.add(visor, gun, tag);
-    group.add(body, upper);
-    group.visible = false;                    // until the first snapshot or `spawn`
-    scene.add(group);
-    hitMeshes.push(body);
+    scene.add(tag);
     players.set(id, {
-      id, name, group, body, upper, gun, tag, alive: false, crouched: false, weapon: NO_WEAPON, fresh: true,
-      from: new THREE.Vector3(), to: new THREE.Vector3(), yawFrom: 0, yawTo: 0, pitch: 0, t0: 0, walk: audio.walker(false),
+      id, name, look, actor: actors.create(look), tag, alive: false, crouched: false, weapon: NO_WEAPON, armored: false, fresh: true,
+      from: new THREE.Vector3(), to: new THREE.Vector3(), pos: new THREE.Vector3(), vel: new THREE.Vector3(),
+      yawFrom: 0, yawTo: 0, yaw: 0, pitch: 0, t0: 0, walk: audio.walker(false),
     });
   }
 
   function removePlayer(pl) {
-    scene.remove(pl.group);
-    pl.body.material.dispose();
+    pl.actor.dispose();
+    scene.remove(pl.tag);
     pl.tag.material.map.dispose();
     pl.tag.material.dispose();
-    hitMeshes.splice(hitMeshes.indexOf(pl.body), 1);
     players.delete(pl.id);
+    lastHit.delete(pl.id);
   }
 
-  function setPose(pl, isCrouched, isAlive, weapon) {
+  function setPose(pl, isCrouched, isAlive, weapon, armored) {
     pl.alive = isAlive;
-    pl.group.visible = isAlive;
-    if (pl.crouched !== isCrouched) {
-      pl.crouched = isCrouched;
-      pl.body.scale.y = isCrouched ? 0.5 : 1;
-      pl.body.position.y = isCrouched ? 0.44 : 0.875;
-      pl.upper.position.y = isCrouched ? -0.85 : 0;
-    }
+    // alive again without a `spawn` (joined while the player was dead): a fresh body
+    if (isAlive && !pl.actor.alive) pl.actor.respawn();
+    pl.crouched = isCrouched;
     if (pl.weapon !== weapon) {
       pl.weapon = weapon;
-      pl.gun.visible = weapon < WEAPONS.length;
-      if (pl.gun.visible) {
-        pl.gun.geometry = kindGeo[weapon];
-        pl.gun.material = kindMat[weapon];
-      }
+      pl.actor.setWeapon(weapon < C4 ? weapon : -1);
+    }
+    if (pl.armored !== armored) {
+      pl.armored = armored;
+      pl.actor.setArmor(armored);
+    }
+    if (!isAlive && pl.actor.alive) {
+      pl.actor.group.visible = false;       // dead before this client saw the kill: no body
+      pl.tag.visible = false;
     }
   }
 
@@ -295,44 +257,77 @@ export function setupGame(ctx) {
     for (let i = 0, at = 2; i < count; i++, at += 13) {
       const pl = players.get(view.getUint16(at, true));
       if (!pl) continue;                      // the own id
-      pl.from.copy(pl.group.position);        // the pose on screen now
-      pl.yawFrom = pl.group.rotation.y;
+      pl.from.copy(pl.pos);                   // the pose on screen now
+      pl.yawFrom = pl.yaw;
+      _c.copy(pl.to);
       pl.to.set(view.getInt16(at + 2, true) / 100, view.getInt16(at + 4, true) / 100, view.getInt16(at + 6, true) / 100);
       pl.yawTo = view.getInt16(at + 8, true) / 10000;
       pl.pitch = view.getInt8(at + 10) / 80;
       if (pl.fresh || pl.from.distanceToSquared(pl.to) > 25) {
         pl.from.copy(pl.to);
+        pl.pos.copy(pl.to);
         pl.yawFrom = pl.yawTo;
+        pl.vel.set(0, 0, 0);
         pl.fresh = false;
-      }
+      } else pl.vel.lerp(_c.subVectors(pl.to, _c).divideScalar(SNAP_DT), 0.5);
       pl.t0 = now;
       const flags = view.getUint8(at + 11);
-      setPose(pl, (flags & 1) !== 0, (flags & 2) !== 0, view.getUint8(at + 12));
+      setPose(pl, (flags & 1) !== 0, (flags & 2) !== 0, view.getUint8(at + 12), (flags & 4) !== 0);
     }
   }
 
+  const _st = { pos: null, yaw: 0, pitch: 0, crouched: false, vel: null, onFloor: true };
   function movePlayers(now, dt) {
+    if (!players.size) return;
+    actors.beginFrame(camera);
     for (const pl of players.values()) {
-      if (!pl.alive) continue;
+      if (!pl.alive) {
+        // a ragdoll
+        if (!pl.actor.alive) pl.actor.update(dt, null);
+        continue;
+      }
       // `now` is the frame time: it can be a little before the time of a snapshot that came in this frame
       const a = THREE.MathUtils.clamp((now - pl.t0) / SNAP_DT, 0, 1);
       const turn = pl.yawTo - pl.yawFrom;
-      pl.group.position.lerpVectors(pl.from, pl.to, a);
-      pl.group.rotation.y = pl.yawFrom + (turn - TWO_PI * Math.round(turn / TWO_PI)) * a;
-      pl.gun.rotation.x = pl.pitch;
-      pl.walk(pl.group.position, dt, pl.crouched);
+      pl.pos.lerpVectors(pl.from, pl.to, a);
+      pl.yaw = pl.yawFrom + (turn - TWO_PI * Math.round(turn / TWO_PI)) * a;
+      _st.pos = pl.pos;
+      _st.yaw = pl.yaw;
+      _st.pitch = pl.pitch;
+      _st.crouched = pl.crouched;
+      _st.vel = pl.vel;
+      _st.onFloor = Math.abs(pl.vel.y) < 1.2;
+      pl.actor.update(dt, _st);
+      pl.actor.updateWounds();
+      pl.walk(pl.pos, dt, pl.crouched);
+      pl.tag.visible = pl.actor.group.visible;
+      if (pl.tag.visible) pl.actor.tagPos(pl.tag.position);
     }
   }
 
   // ---------------------------------------------------------------- items
+  // Real models of real size, lying on the floor: a gun on its side, the vest on its back.
   function addItem(it) {
-    let mesh;
+    const mesh = new THREE.Group();
+    let model;
     if (it.k === C4 && c4Models) {
-      mesh = new THREE.Group().add(c4Models.charge.clone());
-      mesh.children[0].position.y = -chargeTop / 2;
-    } else mesh = new THREE.Mesh(kindGeo[it.k], kindMat[it.k]);
-    mesh.position.set(it.p[0], it.p[1] + 0.9, it.p[2]);
-    if (it.k !== ARMOR_KIND) mesh.scale.setScalar(2);      // a weapon of real size is hard to find in a room
+      model = c4Models.charge.clone();
+    } else if (it.k === ARMOR_KIND) model = actors.vestItem() ?? new THREE.Group();
+    else {
+      model = actors.weaponModel(it.k);
+      model.rotation.z = Math.PI / 2;
+    }
+    mesh.add(model);
+    mesh.position.fromArray(it.p);
+    mesh.rotation.y = it.id * 2.39996;
+    mesh.updateMatrixWorld(true);
+    model.position.y = it.p[1] - new THREE.Box3().setFromObject(model).min.y + 0.002;
+    mesh.traverse((o) => {
+      if (o.isMesh) {
+        o.castShadow = false;
+        o.receiveShadow = true;
+      }
+    });
     scene.add(mesh);
     items.set(it.id, { id: it.id, k: it.k, p: it.p, mesh, asked: 0 });
   }
@@ -361,49 +356,56 @@ export function setupGame(ctx) {
   // A door leaf that stands: not hidden (ruins, distance) and not inside a wall hole.
   const doorStands = (h) => h.object.userData.door.node.visible && world.sdf(h.point.x, h.point.y, h.point.z) > 0;
 
-  // Distance to the first wall, window glass or door leaf on the ray, not more than `range`. Holes let it pass.
-  // `surface` gets the surface class of what the ray hit (audio.js), or null if nothing is in reach.
-  let surface = null;
+  // The first wall or door leaf on the ray, not more than `range` away; holes let it pass. Glass is glass.js.
+  // { dist, point, normal (against the ray), surface (fx.js name, null = nothing in reach), door }
   const _tri = { tri: null };
-  function reach(o, d, range) {
+  function reachInfo(o, d, range) {
     _ray.origin.copy(o);
     _ray.direction.copy(d);
+    const info = { dist: 0, point: new THREE.Vector3(), normal: new THREE.Vector3(), surface: null, door: null };
+    info.dist = world.rayDistance(_ray, range, info.normal, _tri);
+    if (_tri.tri) info.surface = _tri.tri.surface ?? 'plaster';
     rc.set(o, d);
-    rc.far = world.rayDistance(_ray, range, null, _tri);
-    surface = _tri.tri ? _tri.tri.surface ?? 'plaster' : null;      // the triangles of the rubble have no class
-    const door = rc.intersectObjects(ctx.doorMeshes, false).find(doorStands);
-    if (!door) return rc.far;
-    surface = surfaceOf(door.object.material.name);
-    return door.distance;
-  }
-
-  // The sounds of a shot of another player from `o` to `p`. The server does not tell what the bullet hit: the model
-  // of the house and the places of the players do.
-  function hearShot(w, o, p) {
-    audio.shot(w, o);
-    audio.whiz(o, p);
-    if (p.distanceToSquared(camera.position) > 3600) return;
-    const len = _d.subVectors(p, o).length();
-    if (len < 0.01) return;
-    const back = Math.min(len, 0.5);
-    reach(_o.copy(p).addScaledVector(_d.divideScalar(len), -back), _d, back + 0.2);
-    if (surface) audio.impact(surface, p);
-    else {
-      for (const pl of players.values()) {
-        const f = pl.group.position;
-        if (pl.alive && Math.hypot(p.x - f.x, p.z - f.z) < 0.5 && p.y > f.y - 0.1 && p.y < f.y + 1.9) {
-          audio.impact('flesh', p);
-          break;
-        }
-      }
+    rc.far = info.dist;
+    const door = rc.intersectObjects(ctx.doorMeshes, false).find((h) => h.object.userData.pane === undefined && doorStands(h));
+    if (door) {
+      info.dist = door.distance;
+      info.door = door.object.userData.door;
+      info.surface = 'wood';
+      info.normal.copy(door.face.normal).transformDirection(door.object.matrixWorld);
+      if (info.normal.dot(d) > 0) info.normal.negate();
     }
+    info.point.copy(o).addScaledVector(d, info.dist);
+    return info;
   }
 
-  // First living remote player on the ray of `rc`.
-  function firstLiving() {
-    for (const pl of players.values()) if (pl.alive) pl.group.updateMatrixWorld();
-    for (const h of rc.intersectObjects(hitMeshes, false)) if (players.get(h.object.userData.pid).alive) return h;
-    return null;
+  // Distance to the first wall, door leaf or glass pane on the ray (rockets).
+  function reach(o, d, range) {
+    const dist = reachInfo(o, d, range).dist;
+    const pane = glass.firstPane(o, d, dist);
+    return pane ? pane.t : dist;
+  }
+
+  // Nearest living remote player on the ray within `far`: { pl, h: { dist, part, point } } or null.
+  function firstLiving(o, d, far) {
+    _ray.origin.copy(o);
+    _ray.direction.copy(d);
+    let best = null;
+    for (const pl of players.values()) {
+      if (!pl.alive || !pl.actor.alive) continue;
+      const h = pl.actor.raycast(_ray, best ? best.h.dist : far);
+      if (h) best = { pl, h };
+    }
+    return best;
+  }
+
+  /** Everything a bullet meets: walls/doors, the player it hits, the glass it breaks before that. */
+  function traceShot(o, d, range) {
+    const info = reachInfo(o, d, range);
+    const target = firstLiving(o, d, info.dist);
+    const dist = target ? target.h.dist : info.dist;
+    const panes = glass.rayPanes(o, d, dist);
+    return { info, target, dist, panes };
   }
 
   function tracer(a, b, now) {
@@ -443,38 +445,128 @@ export function setupGame(ctx) {
       _d.normalize();
     }
     audio.shot(cur);
-    if (cur === BAZOOKA) net.send({ t: 'fire', w: cur, o: point(_o), d: unit(_d) });
-    else {
-      let dist = reach(_o, _d, rule.range);
-      rc.far = dist;
-      const h = firstLiving();
-      if (h) dist = h.distance;
-      _p.copy(_o).addScaledVector(_d, dist);
-      net.send({ t: 'fire', w: cur, o: point(_o), d: unit(_d), hit: h ? h.object.userData.pid : null, p: point(_p) });
-      tracer(camera.localToWorld(_a.set(0.22, -0.18, -0.8)), _p, now);
-      if (h) audio.impact('flesh', _p);
-      else if (surface) audio.impact(surface, _p);
+    if (cur === BAZOOKA) {
+      fp?.fire();
+      net.send({ t: 'fire', w: cur, o: point(_o), d: unit(_d) });
+    } else {
+      const tr = traceShot(_o, _d, rule.range);
+      _p.copy(_o).addScaledVector(_d, tr.dist);
+      const g = tr.panes.map((x) => x.i);
+      const hit = tr.target ? tr.target.pl.id : null;
+      net.send({ t: 'fire', w: cur, o: point(_o), d: unit(_d), hit, p: point(_p), g });
+      applyShot(_o, _d, _p, cur, hit, g, myId, tr);
     }
     showStats();
   }
 
+  /**
+   * The look of a shot, for the own shots (`tr` = the trace already made) and for the `shot` events of others:
+   * tracer from the muzzle, broken glass, a wound with blood and a flinch, or a bullet hole with dust.
+   */
+  function applyShot(o, d, p, w, hit, g, shooter, tr = null) {
+    const now = clock();
+    const wid = WEAPONS[w]?.id ?? 'pm';
+    o = o.clone();
+    d = d.clone().normalize();
+    p = p.clone();
+    const len = o.distanceTo(p);
+    // muzzle and tracer
+    let from = null;
+    if (shooter === myId) {
+      fp?.fire();
+      from = fp?.muzzleWorld(new THREE.Vector3());
+    } else {
+      const pl = players.get(shooter);
+      if (pl?.alive && pl.actor.weapon) {
+        pl.actor.fireAnim(wid);
+        from = pl.actor.muzzleWorld(new THREE.Vector3());
+      }
+      if (p.distanceToSquared(camera.position) < 3600 || o.distanceToSquared(camera.position) < 3600) {
+        audio.shot(w, o);
+        audio.whiz(o, p);
+      }
+    }
+    tracer(from ?? camera.localToWorld(_a.set(0.22, -0.18, -0.8)), p, now);
+    // glass on the way
+    if (g?.length) {
+      const along = tr ? tr.panes : glass.rayPanes(o, d, len + 0.5);
+      for (const i of g) {
+        const at = along.find((x) => x.i === i)?.point ?? null;
+        glass.breakPane(i, at, d, 1, o);
+        glassSound(at ?? p);
+      }
+    }
+    // a player
+    const victim = hit != null ? players.get(hit) : null;
+    if (victim) {
+      hitPlayer(victim, o, d, p, wid, tr?.target?.h);
+      return;
+    }
+    if (hit === myId) return;           // the own body: `hurt` shows it
+    const info = tr ? tr.info : reachInfo(o, d, len + 0.05);
+    if (!info.surface || info.point.distanceTo(p) > 0.1) return;
+    fx.impact(info.point, info.normal, info.surface, d, info.door?.node);
+    audio.impact(info.surface, info.point);
+  }
+
+  function glassSound(at) {
+    audio.impact('glass', at);
+    audio.play('glass_break', at);
+    audio.play('glass_shards', at, 1, 0.25);
+  }
+
+  function hitPlayer(pl, o, d, p, wid, h) {
+    const actor = pl.actor;
+    if (!actor.alive) return;
+    _ray.origin.copy(o);
+    _ray.direction.copy(d);
+    h ??= actor.raycast(_ray, o.distanceTo(p) + 1) ?? actor.nearestPart(p);
+    if (!h.dist) h.dist = o.distanceTo(h.point);
+    // the visible surface: clothes, skin or the vest
+    const ref = actor.refine(_ray, h.dist + 0.4);
+    const at = ref ? ref.point : h.point;
+    if (ref) actor.wound(ref);
+    if (ref?.kind === 'vest') fx.armorHit(at, _n.copy(d).negate(), d);
+    else fx.blood(at, d, wid);
+    audio.impact(ref?.kind === 'vest' ? 'armor' : 'flesh', at);
+    actor.hitReact(h.part, d, wid);
+    lastHit.set(pl.id, { dir: d.clone(), point: at.clone(), part: h.part, w: wid, t: clock() });
+  }
+
   // ---------------------------------------------------------------- rockets
+  const FORWARD = new THREE.Vector3(0, 0, -1);
   function addRocket(ev, now) {
     const o = new THREE.Vector3().fromArray(ev.o);
     const d = new THREE.Vector3().fromArray(ev.d).normalize();
-    const mesh = new THREE.Mesh(rocketGeo, rocketMat);
-    mesh.quaternion.setFromUnitVectors(UP, d);
+    const mesh = actors.pg7v();
+    mesh.quaternion.setFromUnitVectors(FORWARD, d);
     mesh.position.copy(o);
     scene.add(mesh);
-    if (ev.id !== myId) audio.shot(BAZOOKA, o);      // the own launch sounded in tryFire()
+    if (ev.id !== myId) {
+      players.get(ev.id)?.actor.fireAnim('rpg7');
+      audio.shot(BAZOOKA, o);      // the own launch sounded in tryFire()
+    }
+    fx.muzzle(o, d, 'rpg7');
     rockets.set(ev.rid, { owner: ev.id, o, d, t0: now, s: 0, reach: reach(o, d, rocketRule.speed * rocketRule.life), mesh, sound: audio.loop('rocket_fly_loop', o) });
+  }
+
+  /** Scorch and chips on the surface a blast at `p` came from (rocket: along `d`; C4: into its normal `n`). */
+  function blastMark(p, d) {
+    _o.copy(p).addScaledVector(d, -0.3);
+    const info = reachInfo(_o, d, 0.8);
+    fx.blast(p, info.surface ? info.normal : null, info.surface);
+  }
+
+  /** Glass panes in sight of a blast. */
+  function blastGlass(p, radius) {
+    return glass.panesNear(_c.fromArray(p), radius);
   }
 
   function removeRocket(rid) {
     const r = rockets.get(rid);
     if (!r) return;
-    scene.remove(r.mesh);
     r.sound?.stop();
+    scene.remove(r.mesh);
     rockets.delete(rid);
   }
 
@@ -490,28 +582,36 @@ export function setupGame(ctx) {
     return world.rayDistance(_ray, dist) >= dist - 0.3;
   }
 
-  // Only the owner of a rocket decides where it explodes and who is in sight of the blast.
+  // Only the owner of a rocket decides where it explodes, who is in sight of the blast and which glass breaks.
   function explode(rid, r, at) {
     _p.copy(r.o).addScaledVector(r.d, at);
     _a.copy(_p).addScaledVector(r.d, -0.1);   // a step back out of the wall
     const v = [];
-    for (const pl of players.values()) if (pl.alive && exposed(_a, _p, pl.group.position, pl.crouched)) v.push(pl.id);
+    for (const pl of players.values()) if (pl.alive && exposed(_a, _p, pl.pos, pl.crouched)) v.push(pl.id);
     if (alive && exposed(_a, _p, ctx.feet(), ctx.view().crouched)) v.push(myId);
-    net.send({ t: 'boom', id: rid, p: point(_p), v });
-    removeRocket(rid);
+    const g = blastGlass(point(_a), rocketRule.radius);
+    net.send({ t: 'boom', id: rid, p: point(_p), v, g });
+    // the server answers with `boom`; until then the rocket stays where it hit
+    r.mesh.visible = false;
+    r.sound?.stop();
+    r.sound = null;
+    r.exploded = clock();
   }
 
-  function moveRockets(now) {
+  function moveRockets(now, dt) {
     for (const [rid, r] of rockets) {
+      if (r.exploded) {
+        if (now - r.exploded > 2) removeRocket(rid);      // the server refused the blast
+        continue;
+      }
       const s = (now - r.t0) * rocketRule.speed;
       if (r.owner === myId) {
         let at = -1;
         const end = Math.min(s, r.reach);
         if (end > r.s) {
-          rc.set(_o.copy(r.o).addScaledVector(r.d, r.s), r.d);
-          rc.far = end - r.s;
-          const h = firstLiving();
-          if (h) at = r.s + h.distance;
+          _o.copy(r.o).addScaledVector(r.d, r.s);
+          const h = firstLiving(_o, r.d, end - r.s);
+          if (h) at = r.s + h.h.dist;
         }
         if (at < 0 && s >= r.reach) at = r.reach - 0.05;
         if (at >= 0) { explode(rid, r, at); continue; }
@@ -519,6 +619,7 @@ export function setupGame(ctx) {
       r.s = s;
       r.mesh.position.copy(r.o).addScaledVector(r.d, s);
       r.sound?.move(r.mesh.position);
+      if (dt > 0) fx.trail(r.mesh.position, r.d);
     }
   }
 
@@ -543,7 +644,7 @@ export function setupGame(ctx) {
     lastFire = now;
     kick = 0.08;
     _p.copy(_o).addScaledVector(_d, dist);
-    net.send({ t: 'plant', p: point(_p), n: unit(_n), fuse: FUSES[fuse] });      // the sound comes with `charge`
+    net.send({ t: 'plant', p: point(_p), n: unit(_n), fuse: FUSES[fuse] });
   }
 
   function screenTexture() {
@@ -578,7 +679,7 @@ export function setupGame(ctx) {
     const led = new THREE.Mesh(ledGeo, new THREE.MeshBasicMaterial({ color: 0x220000 }));
     led.position.set(0.027, chargeTop + 0.027, 0.036);
     group.add(led);
-    const c = { id: ev.id, by: ev.by, p: ev.p, n: ev.n, end: ev.fuse > 0 ? now + ev.fuse : 0, group, led, screen: null, shown: '', lit: false };
+    const c = { id: ev.id, by: ev.by, p: ev.p, n: ev.n, end: ev.fuse > 0 ? now + ev.fuse : 0, group, led, screen: null, shown: '' };
     if (c.end) {
       c.screen = new THREE.Mesh(screenGeo, new THREE.MeshBasicMaterial({ map: screenTexture(), toneMapped: false }));
       c.screen.position.set(-0.006, chargeTop + 0.0265, 0.018);
@@ -646,7 +747,7 @@ export function setupGame(ctx) {
 
   // ---------------------------------------------------------------- session
   function clearWorld() {
-    for (const pl of [...players.values()]) removePlayer(pl);
+    for (const pl of [...players.values()]) if (pl.id < DUMMY_ID) removePlayer(pl);
     for (const id of [...items.keys()]) removeItem(id);
     for (const rid of [...rockets.keys()]) removeRocket(rid);
     for (const id of [...charges.keys()]) removeCharge(id);
@@ -659,6 +760,7 @@ export function setupGame(ctx) {
     ammo.fill(-1);
     cur = -1;
     deadUntil = 0;
+    deathAt = 0;
     showWeapon();
     showStats();
     showOnline();
@@ -684,8 +786,9 @@ export function setupGame(ctx) {
         welcomed = true;
         for (const p of ev.players) {
           if (p.id === myId) myName = p.name;
-          else addPlayer(p.id, p.name);
+          else addPlayer(p.id, p.name, p.look ?? 0);
         }
+        glass.setBroken(ev.glass ?? []);
         for (const it of ev.items) addItem(it);
         for (const d of ctx.doors) d.target = 0;
         for (const [i, a] of ev.doors) if (ctx.doors[i]) ctx.doors[i].target = a;
@@ -717,7 +820,7 @@ export function setupGame(ctx) {
         break;
       }
       case 'joined':
-        addPlayer(ev.id, ev.name);
+        addPlayer(ev.id, ev.name, ev.look ?? 0);
         showOnline();
         break;
       case 'left': {
@@ -731,18 +834,24 @@ export function setupGame(ctx) {
           ctx.place(ev.p[0], ev.p[1], ev.p[2], ev.yaw);
           alive = true;
           deadUntil = 0;
+          deathAt = 0;
           lastSend = 0;
+          showWeapon();
           break;
         }
         const pl = players.get(ev.id);
         if (!pl) break;
+        pl.actor.respawn();
+        pl.weapon = NO_WEAPON;
+        pl.armored = false;
         pl.to.fromArray(ev.p);
         pl.from.copy(pl.to);
-        pl.group.position.copy(pl.to);
-        pl.yawFrom = pl.yawTo = pl.group.rotation.y = ev.yaw;
+        pl.pos.copy(pl.to);
+        pl.vel.set(0, 0, 0);
+        pl.yawFrom = pl.yawTo = pl.yaw = ev.yaw;
         pl.t0 = clock();
         pl.fresh = false;
-        setPose(pl, false, true, NO_WEAPON);
+        setPose(pl, false, true, NO_WEAPON, false);
         break;
       }
       case 'inv':
@@ -757,33 +866,54 @@ export function setupGame(ctx) {
         showWeapon();
         showStats();
         break;
-      case 'shot':
-        tracer(_a.fromArray(ev.o), _p.fromArray(ev.p), clock());
-        hearShot(ev.w, _a, _p);
+      case 'shot': {
+        _o.fromArray(ev.o);
+        _p.fromArray(ev.p);
+        applyShot(_o, _d.subVectors(_p, _o).normalize(), _p, ev.w, ev.hit ?? null, ev.g, ev.id);
         break;
+      }
       case 'rocket':
         addRocket(ev, clock());
         break;
-      case 'boom':
+      case 'boom': {
+        const r = rockets.get(ev.rid);
+        const p = new THREE.Vector3().fromArray(ev.p);
         removeRocket(ev.rid);
         destruction.blast(ev.p, 1, ev.hole);
+        blastMark(p, r ? r.d : _d.set(0, -1, 0));
+        for (const i of ev.g ?? []) glass.breakPane(i, null, null, 3, p);
+        if (ev.g?.length) glassSound(p);
+        lastBlast = { p, t: clock() };
         ruin = ev.ruin;
-        audio.play('explosion', _p.fromArray(ev.p));
-        if (ev.hole > 0) audio.play('wall_debris', _p, 1, 0.3);
+        audio.play('explosion', p);
+        if (ev.hole > 0) audio.play('wall_debris', p, 1, 0.3);
         break;
+      }
       case 'charge':
         addCharge(ev, clock());
         audio.play('weapon_pickup', ev.by === myId ? null : _p.fromArray(ev.p));
         showStats();
         break;
-      case 'blast':
+      case 'blast': {
+        const c = charges.get(ev.id);
         removeCharge(ev.id);
         destruction.blast(ev.p, 3, ev.hole);
+        const p = new THREE.Vector3().fromArray(ev.p);
+        blastMark(p, c ? _n.fromArray(c.n).negate() : _n.set(0, -1, 0));
+        // the server keeps only the panes of shots and rockets: the glass of a C4 blast breaks on each client
+        const panes = blastGlass(ev.p, c4Rule.hole);
+        for (const i of panes) glass.breakPane(i, null, null, 3, p);
+        if (panes.length) glassSound(p);
+        lastBlast = { p, t: clock() };
         ruin = ev.ruin;
-        audio.play('explosion', _p.fromArray(ev.p));
-        audio.play('c4_blast', _p);
-        if (ev.hole > 0) audio.play('wall_debris', _p, 1, 0.3);
+        audio.play('explosion', p);
+        audio.play('c4_blast', p);
+        if (ev.hole > 0) audio.play('wall_debris', p, 1, 0.3);
         showStats();
+        break;
+      }
+      case 'mend':
+        glass.mend(ev.i);
         break;
       case 'defused': {
         const c = charges.get(ev.id);
@@ -812,10 +942,12 @@ export function setupGame(ctx) {
         ruin = 0;
         for (const id of [...items.keys()]) removeItem(id);
         for (const it of ev.items) addItem(it);
+        glass.mendAll();
         toast('Дом отстроен заново');
         break;
       case 'hurt':
         flashHurt();
+        hurtView(ev.by, ev.dmg);
         audio.impact(armor > 0 ? 'armor' : 'flesh', null);     // `armor` is the value before this hit
         audio.play('hurt');
         break;
@@ -847,15 +979,16 @@ export function setupGame(ctx) {
           cur = -1;
           killer = ev.by;
           deadUntil = clock() + RESPAWN;
+          deathAt = clock();
           showWeapon();
           showStats();
         } else {
           const pl = players.get(ev.id);
           if (pl) {
-            setPose(pl, pl.crouched, false, NO_WEAPON);
-            _p.copy(pl.group.position).y += 1;
+            killActor(pl);
+            _p.copy(pl.pos).y += 1;
             audio.play('death', _p);
-            audio.play('body_fall', pl.group.position, 1, 0.5);
+            audio.play('body_fall', pl.pos, 1, 0.5);
           }
         }
         break;
@@ -876,21 +1009,145 @@ export function setupGame(ctx) {
     }
   }
 
+  // ---------------------------------------------------------------- deaths and hits of the own player
+  function killActor(pl) {
+    const now = clock();
+    const lh = lastHit.get(pl.id);
+    let cause = {};
+    if (lh && now - lh.t < 0.5) cause = lh;
+    else if (lastBlast && now - lastBlast.t < 0.5) cause = { blast: lastBlast.p };
+    pl.alive = false;
+    pl.tag.visible = false;
+    pl.actor.die(cause);
+  }
+
+  // View punch away from the attacker and a blood vignette, by the damage.
+  function hurtView(by, dmg) {
+    const k = 0.04 * dmg / 25;
+    const att = players.get(by);
+    const v = ctx.view();
+    if (att) {
+      const f = ctx.feet();
+      _v3.subVectors(f, att.pos).setY(0);
+      const len = _v3.length() || 1;
+      const fx_ = -Math.sin(v.yaw), fz = -Math.cos(v.yaw);
+      const along = (_v3.x * fx_ + _v3.z * fz) / len;            // + = the shot came from behind
+      const right = (_v3.x * -fz + _v3.z * fx_) / len;           // + = pushed to the right
+      punch.pitch += -along * k;
+      punch.yaw += -right * k;
+    } else punch.pitch += k;
+    punch.t = 0.3;
+    const el = ui.blood;
+    el.classList.add('on');
+    el.style.opacity = String(Math.min(0.8, dmg / 60));
+    setTimeout(() => {
+      el.classList.remove('on');
+      el.style.opacity = '0';
+    }, 60);
+  }
+  const _v3 = new THREE.Vector3();
+  const _offset = { dy: 0, roll: 0, pitch: 0, yaw: 0 };
+
   const net = createNet({
-    onOpen: () => net.send({ t: 'join', name: myName, spec: mode === 'spec' }),
+    onOpen: () => net.send({ t: 'join', name: myName, spec: mode === 'spec', look: myLook }),
     onClose,
     onEvent,
     onSnapshot,
   });
 
-  function start(newMode, name) {
+  function start(newMode, name, look = 0) {
     clearTimeout(retryTimer);
     clearWorld();
     mode = newMode;
     myName = name;
+    myLook = look;
+    if (newMode === 'play') setLook(look);
     ctx.onMode(newMode);
     net.connect();
   }
+
+  // ---------------------------------------------------------------- scripted checks (k16.test, ?debug only)
+  let nextDummy = DUMMY_ID;
+  const test = {
+    /** An offline player that stands still: { look, feet, yaw, weapon index (255 = none), armour }. */
+    dummy(look, x, feet, z, yaw = 0, weapon = NO_WEAPON, armored = false, pitch = 0) {
+      const id = nextDummy++;
+      addPlayer(id, `Манекен ${id - DUMMY_ID + 1}`, look);
+      const pl = players.get(id);
+      pl.to.set(x, feet, z);
+      pl.from.copy(pl.to);
+      pl.pos.copy(pl.to);
+      pl.yawFrom = pl.yawTo = pl.yaw = yaw;
+      pl.pitch = pitch;
+      pl.fresh = false;
+      setPose(pl, false, true, weapon, armored);
+      return id;
+    },
+    /** Moves a dummy (feet) with a velocity, for walk animations. */
+    move(id, x, feet, z, yaw, vx = 0, vz = 0, crouched = false) {
+      const pl = players.get(id);
+      pl.to.set(x, feet, z);
+      pl.from.copy(pl.to);
+      pl.yawFrom = pl.yawTo = yaw;
+      pl.vel.set(vx, 0, vz);
+      pl.crouched = crouched;
+    },
+    remove(id) {
+      const pl = players.get(id);
+      if (pl) removePlayer(pl);
+    },
+    /** The first-person weapon without the server; -1 = none. */
+    equip(w) {
+      if (!fp) setLook(myLook);
+      testWeapon = w;
+      showWeapon();
+    },
+    look(l) {
+      myLook = l;
+      setLook(l);
+      showWeapon();
+    },
+    /** The local shot of weapon `w` along the view, without the network and the ammo. */
+    shoot(w = 0) {
+      camera.updateMatrixWorld(true);
+      _o.copy(camera.getWorldPosition(new THREE.Vector3()));
+      camera.getWorldDirection(_d);
+      const tr = traceShot(_o, _d, TEST_RANGE[w] ?? 150);
+      _p.copy(_o).addScaledVector(_d, tr.dist);
+      const g = tr.panes.map((x) => x.i);
+      const hit = tr.target ? tr.target.pl.id : null;
+      applyShot(_o, _d, _p, w, hit, g, myId, tr);
+      return {
+        surface: tr.target ? null : tr.info.surface, panes: g, p: point(_p),
+        hit: tr.target ? { id: hit, part: tr.target.h.part, uv: tr.target.pl.actor.lastWoundUv ?? null } : null,
+      };
+    },
+    kill(id) {
+      const pl = players.get(id);
+      if (pl) killActor(pl);
+    },
+    respawn(id) {
+      const pl = players.get(id);
+      if (!pl) return;
+      pl.actor.respawn();
+      setPose(pl, false, true, pl.weapon === NO_WEAPON ? NO_WEAPON : pl.weapon, pl.armored);
+      pl.alive = true;
+    },
+    /** A rocket blast at a point: effects, glass and the push of ragdolls; no hole, no damage. */
+    blast(x, y, z) {
+      const p = new THREE.Vector3(x, y, z);
+      destruction.blast([x, y, z], 1, 0);
+      fx.blast(p, null, null);
+      for (const i of glass.panesNear(p, 5)) glass.breakPane(i, null, null, 3, p);
+      lastBlast = { p, t: clock() };
+    },
+    stats() {
+      let wounds = 0;
+      for (const pl of players.values()) for (const rec of pl.actor.wounds.values()) wounds += rec.list.length;
+      return { ...fx.stats(), ...glass.stats(), ...actors.stats(), wounds };
+    },
+    players,
+  };
 
   function selectWeapon(i) {
     if (!alive || !(ammo[i] >= 0)) return;      // also an index that is not a weapon
@@ -903,8 +1160,23 @@ export function setupGame(ctx) {
   return {
     get mode() { return mode; },
     get alive() { return alive; },
-    join: (name) => start('play', name),
+    join: (name, look = 0) => start('play', name, look),
     spectate: () => start('spec', ''),
+    test,
+    /** Visual offsets of the view: the fall of a dead player and the punch of a hit. */
+    viewOffset() {
+      _offset.dy = 0;
+      _offset.roll = 0;
+      if (deathAt) {
+        const k = Math.min(1, (clock() - deathAt) / 0.7);
+        const e = k * k;
+        _offset.dy = e * 1.28;
+        _offset.roll = e * 1.2;
+      }
+      _offset.pitch = punch.pitch;
+      _offset.yaw = punch.yaw;
+      return _offset;
+    },
     fire(down) {
       firing = down;
       if (!down) return;
@@ -973,10 +1245,16 @@ export function setupGame(ctx) {
       active = isActive;
       if (!active) firing = false;
       movePlayers(now, dt);
-      spin += 1.5 * dt;
-      for (const it of items.values()) it.mesh.rotation.y = spin;
-      moveRockets(now);
+      moveRockets(now, dt);
       moveEffects(now);
+      if (fp) fp.update(dt, ctx.motion());
+      // the punch of a hit fades in 0.3 s
+      if (punch.t > 0) {
+        punch.t -= dt;
+        const f = Math.exp(-dt / 0.1);
+        punch.pitch *= f;
+        punch.yaw *= f;
+      } else punch.pitch = punch.yaw = 0;
       moveCharges(now);
       showRuin(now);
       if (detonatorShow > 0) {
@@ -1032,10 +1310,10 @@ export function setupGame(ctx) {
       if (mode !== 'spec') return;
       g.fillStyle = '#111';
       for (const pl of players.values()) {
-        const dy = pl.group.position.y - levelZ;
+        const dy = pl.pos.y - levelZ;
         if (!pl.alive || dy < -0.6 || dy >= 2.2) continue;
         g.beginPath();
-        g.arc(pl.group.position.x * scale, pl.group.position.z * scale, 3, 0, TWO_PI);
+        g.arc(pl.pos.x * scale, pl.pos.z * scale, 3, 0, TWO_PI);
         g.fill();
       }
     },
@@ -1043,7 +1321,7 @@ export function setupGame(ctx) {
       mode, alive, connected: net.connected, id: myId, hp, armor, ammo: [...ammo], cur, fuse: FUSES[fuse], ruin,
       holes: destruction.holes.length, ruined: destruction.ruined, collapsing: destruction.collapsing,
       charges: [...charges.values()].map((c) => ({ id: c.id, by: c.by, p: c.p, fuse: c.end ? Math.max(0, c.end - clock()) : 0 })),
-      players: [...players.values()].map((pl) => ({ id: pl.id, name: pl.name, alive: pl.alive, x: pl.group.position.x, y: pl.group.position.y, z: pl.group.position.z })),
+      players: [...players.values()].map((pl) => ({ id: pl.id, name: pl.name, look: pl.look, alive: pl.alive, armored: pl.armored, x: pl.pos.x, y: pl.pos.y, z: pl.pos.z })),
       items: [...items.values()].map((it) => ({ id: it.id, k: it.k, p: it.p })),
     }),
   };

@@ -5,7 +5,11 @@ import { Capsule } from 'three/addons/math/Capsule.js';
 import { setupAutumn } from './autumn.js';
 import { setupGame } from './game.js';
 import { setupDestruction } from './destruction.js';
-import { setupAudio, surfaceOf } from './audio.js';
+import { setupAudio } from './audio.js';
+import { createPhysics } from './physics.js';
+import { createFx, surfaceOf } from './fx.js';
+import { createGlass } from './glass.js';
+import { loadActors } from './actors.js';
 
 // World: three x = along the building (0..64 m, sections A..D), y = up, z = plan depth
 // (0 = entrance facade axis, 9.8 = rear facade axis), as exported by blender/build_k16.py.
@@ -49,14 +53,21 @@ document.body.prepend(renderer.domElement);
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.05, 600);
 camera.rotation.order = 'YXZ';
-scene.add(camera);      // the first-person weapon is a child of the camera
+scene.add(camera);      // the first-person arms and weapon are children of the camera
+// The first-person arms and weapon: layer FP_LAYER, drawn by their own camera over the world (autumn.js).
+const FP_LAYER = 2;
+const fpCamera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.01, 10);
+fpCamera.layers.set(FP_LAYER);
+camera.add(fpCamera);
 
 // sky, light, weather and colour grading: late October in Latgale
-const autumn = setupAutumn(renderer, scene, camera);
+const autumn = setupAutumn(renderer, scene, camera, fpCamera, FP_LAYER);
 
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
+  fpCamera.aspect = camera.aspect;
+  fpCamera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
   autumn.resize();
 });
@@ -83,10 +94,13 @@ addEventListener('keydown', (e) => {
 });
 addEventListener('keyup', (e) => { if (e.target !== nameInput) keys[e.code] = false; });
 let yaw = 0, pitch = 0;
+let mouseDX = 0, mouseDY = 0;     // turn since the last frame: the first-person weapon sways behind it
 document.addEventListener('mousemove', (e) => {
   if (document.pointerLockElement !== document.body) return;
   yaw -= e.movementX * 0.0022;
   pitch = THREE.MathUtils.clamp(pitch - e.movementY * 0.0022, -1.5, 1.5);
+  mouseDX += e.movementX * 0.0022;
+  mouseDY += e.movementY * 0.0022;
 });
 document.addEventListener('mousedown', (e) => { if (e.button === 0 && document.pointerLockElement === document.body) game?.fire(true); });
 document.addEventListener('mouseup', (e) => { if (e.button === 0) game?.fire(false); });
@@ -116,12 +130,21 @@ function startPlay() {
     return;
   }
   localStorage.setItem('k16.name', name);
+  const look = +lookSelect.value || 0;
+  localStorage.setItem('k16.look', String(look));
   nameInput.blur();     // else the name field takes the game keys
   choose(() => {
     document.body.requestPointerLock();
-    game.join(name);
+    game.join(name, look);
   });
 }
+// the 8 looks of the characters (blender/build_chars.py): body and clothes, sent to the server on `join`
+const lookSelect = $('look');
+fetch('chars_meta.json').then((r) => r.json()).then((m) => {
+  m.looks.forEach((l, i) => lookSelect.add(new Option(l.name, String(i))));
+  lookSelect.value = localStorage.getItem('k16.look') ?? '0';
+  if (lookSelect.selectedIndex < 0) lookSelect.value = '0';
+}).catch((e) => console.error('chars_meta.json', e));
 function onMode(mode, text = '') {
   const menu = mode === 'menu';
   joinBox.hidden = !menu;
@@ -162,6 +185,10 @@ let c4Models = null;        // charge and detonator (c4.glb)
 const audio = setupAudio({ camera, doors });
 const walk = audio.walker(true);
 const toggleRain = () => audio.rain(autumn.toggleRain());
+let physics = null;         // Rapier world: glass shards, ragdolls (physics.js)
+let fx = null;              // bullet holes, dust, sparks, blood (fx.js)
+let glass = null;           // breakable panes (glass.js)
+let actors = null;          // characters and weapons (actors.js)
 
 function progress(p, text) {
   bar.style.width = `${Math.round(p * 100)}%`;
@@ -185,15 +212,17 @@ async function load() {
   for (const node of [...gltf.scene.children]) {
     const name = node.name;
     const base = name.split('__')[0];      // static cells are exported as solid__B_F2, deco__A_site, ...
-    const collide = base === 'solid' || base === 'glass' || name === 'col';
+    const collide = base === 'solid' || name === 'col';
+    // breakable panes (pane__<i>, also inside door nodes) collide through glass.js and cast no shadow
     node.traverse((o) => {
       if (!o.isMesh) return;
       if (collide) o.layers.enable(COLLIDE_LAYER);
       const mat = o.material;
       if (mat.map) mat.map.anisotropy = maxAniso;
       if (mat.transparent) { mat.depthWrite = false; o.renderOrder = 2; }
-      o.castShadow = base !== 'glass' && name !== 'col';
-      o.receiveShadow = base !== 'glass';
+      const pane = base === 'pane' || paneIndex(o) >= 0;
+      o.castShadow = !pane && name !== 'col';
+      o.receiveShadow = !pane;
     });
     if (name === 'col') node.visible = false;
     if (name.startsWith('door_')) addDoor(node);
@@ -201,6 +230,7 @@ async function load() {
   autumn.patch(gltf.scene);
   scene.add(gltf.scene);
   buildOctree(gltf.scene);
+  physics = await createPhysics(octree);
   destruction = setupDestruction({ renderer, scene, camera, root: gltf.scene, octree, meta, doors, audio });
   world = destruction.world;
   audio.scan(gltf.scene, destruction);
@@ -215,11 +245,22 @@ async function load() {
       o.customDepthMaterial = destruction.depthMaterial;
     });
   }
+  fx = createFx({ scene, octree, world });
+  glass = createGlass({ scene, meta, root: gltf.scene, doors, physics, fx, destruction, world });
+  batches.push(...glass.batches);
+  progress(0.95, 'Загрузка персонажей…');
+  actors = await loadActors({ scene, camera, physics, fx, fpLayer: FP_LAYER, onProgress: (p) => progress(0.95 + 0.05 * p) });
   renderer.shadowMap.needsUpdate = true;
   progress(1, 'Готово.');
 }
 
-// The collision octree, as Octree.fromGraphNode, with the surface class of each triangle (sounds of bullets and steps).
+// Index of a breakable pane object (pane__<i>, or the mesh inside it), else -1.
+function paneIndex(o) {
+  const m = /^pane__(\d+)$/.exec(o.name) ?? /^pane__(\d+)$/.exec(o.parent?.name ?? '');
+  return m ? +m[1] : -1;
+}
+
+// The collision octree, as Octree.fromGraphNode, with the surface class of each triangle (bullet effects, sounds of bullets and steps).
 function buildOctree(root) {
   root.updateWorldMatrix(true, true);
   root.traverse((obj) => {
@@ -249,7 +290,7 @@ function batchCells(root) {
   root.updateMatrixWorld(true);
   const groups = new Map();
   for (const node of [...root.children]) {
-    if (!/^(solid|deco|glass)__/.test(node.name)) continue;
+    if (!/^(solid|deco)__/.test(node.name)) continue;
     const code = destruction.cellCode(node.name);
     node.traverse((o) => {
       if (!o.isMesh) return;
@@ -297,7 +338,13 @@ function addDoor(node) {
     box.union(b);
   });
   const door = { node, box, target: 0, angle: 0, openAngle: node.userData.open ?? Math.PI / 2, kind: node.userData.kind ?? 'door', fixed: !!node.userData.fixed };
-  node.traverse((o) => { if (o.isMesh) { o.userData.door = door; doorMeshes.push(o); } });
+  node.traverse((o) => {
+    if (!o.isMesh) return;
+    o.userData.door = door;
+    const pane = paneIndex(o);
+    if (pane >= 0) o.userData.pane = pane;      // glass of the leaf: shots break it (glass.js) instead of stopping
+    doorMeshes.push(o);
+  });
   doors.push(door);
 }
 
@@ -327,6 +374,7 @@ function onCollapse(age) {
 function onRebuild() {
   setCulling(true);
   ride = null;
+  fx.clear();           // a new house: no bullet holes
   for (const d of doors) d.target = d.angle = d.node.rotation.y = 0;
   // a player on the heap over the footprint would stand inside the walls of the new house: to the street
   const x = player.start.x, z = player.start.z, feet = player.start.y - RADIUS;
@@ -357,16 +405,19 @@ function standFree() {
 }
 
 function collide() {
-  const r = world.capsuleIntersect(player);
   onFloor = false;
-  if (r) {
-    onFloor = r.normal.y > 0.35;
-    if (!onFloor) velocity.addScaledVector(r.normal, -r.normal.dot(velocity));
-    else if (velocity.y < 0) velocity.y = 0;
-    if (r.normal.y < -0.5 && onLadder && !crouched) { crouched = true; setHeight(CROUCH_H); }
-    player.translate(r.normal.multiplyScalar(r.depth));
-  }
+  respond(world.capsuleIntersect(player));
+  respond(glass.collide(player));       // whole window panes
   collideDoors();
+}
+function respond(r) {
+  if (!r) return;
+  if (r.normal.y > 0.35) {
+    onFloor = true;
+    if (velocity.y < 0) velocity.y = 0;
+  } else velocity.addScaledVector(r.normal, -r.normal.dot(velocity));
+  if (r.normal.y < -0.5 && onLadder && !crouched) { crouched = true; setHeight(CROUCH_H); }
+  player.translate(r.normal.multiplyScalar(r.depth));
 }
 
 const _p = new THREE.Vector3(), _q = new THREE.Vector3(), _d = new THREE.Vector3(), _quat = new THREE.Quaternion();
@@ -639,7 +690,12 @@ function syncCamera() {
   camera.position.copy(player.end);
   camera.position.y += RADIUS - EYE_DROP;
   camera.position.add(destruction.shake(_shake));
-  camera.rotation.set(pitch, yaw, 0);
+  // visual only: the fall of a dead player, the punch of a hit (yaw/pitch stay as aimed)
+  const off = game?.viewOffset();
+  if (off) {
+    camera.position.y -= off.dy;
+    camera.rotation.set(pitch + off.pitch, yaw + off.yaw, off.roll);
+  } else camera.rotation.set(pitch, yaw, 0);
 }
 function frame(now = performance.now()) {
   const dt = Math.min(0.05, (now - last) / 1000);
@@ -661,6 +717,9 @@ function frame(now = performance.now()) {
     }
     // the steps below run also in the pause: doors, players and shots come from the network
     animateDoors(dt);
+    physics.step(dt);
+    glass.update(dt);
+    fx.update(dt);
     syncCamera();
     audio.update();
     autumn.update(dt);
@@ -689,11 +748,22 @@ function frame(now = performance.now()) {
 }
 
 const _feet = new THREE.Vector3(), _view = { yaw: 0, pitch: 0, crouched: false };
+const _motion = { speed: 0, onFloor: true, dx: 0, dy: 0 };
 let loading = null;
 const loadWorld = () => loading ??= load().then(() => {
   placePlayer(meta.spawn.x, meta.spawn.y, meta.spawn.z, Math.PI);
   game = setupGame({
     scene, camera, world, destruction, c4Models, doors, doorMeshes, audio, place: placePlayer, onMode, onCollapse, onRebuild,
+    actors, fx, glass, physics, fpLayer: FP_LAYER,
+    // the own movement and the mouse turn of this frame: bob and sway of the first-person weapon
+    motion: () => {
+      _motion.speed = Math.hypot(velocity.x, velocity.z);
+      _motion.onFloor = onFloor;
+      _motion.dx = mouseDX;
+      _motion.dy = mouseDY;
+      mouseDX = mouseDY = 0;
+      return _motion;
+    },
     feet: () => _feet.set(player.start.x, player.start.y - RADIUS, player.start.z),
     view: () => {
       _view.yaw = yaw;
@@ -707,6 +777,7 @@ const loadWorld = () => loading ??= load().then(() => {
     // scripted play for automated checks: k16.place(x, feetY, z, yaw), k16.keys.KeyW = true, k16.state()
     window.k16 = {
       keys, doors, octree, world, destruction, player, THREE, velocity, collide, collideDoors, step, controls, renderer, scene, camera,
+      fx, glass, physics,
       place: placePlayer,
       look: (y, p = 0) => { yaw = y; pitch = p; },
       interact: () => { updateAim(); interact(); },
@@ -715,7 +786,9 @@ const loadWorld = () => loading ??= load().then(() => {
       audio,
       // multiplayer: nothing connects before join() or spectate(); tick() runs the game layer in a hidden tab
       game,
-      join: (name) => game.join(name),
+      join: (name, look = 0) => game.join(name, look),
+      actors,
+      test: game.test,
       spectate: () => game.spectate(),
       // the camera matrix is otherwise updated only when a frame is drawn: aim (interact, fire) uses it at once
       tick: (dt = 0.066) => { syncCamera(); camera.updateMatrixWorld(); game.update(dt, performance.now() / 1000, true); },

@@ -456,6 +456,9 @@ class Tr:
 
 GEO = defaultdict(Geo)
 DOORS = []          # (name, Geo, hinge world, open angle, kind, fixed swing)
+# Breakable glass: dict(pts=[4 world points: sill-left, sill-right, top-right, top-left], mat, door=None|door name, uv)
+PANES = []
+DOOR_HINGE = {}     # door name -> hinge (Blender world), filled in main()
 PROPS = []          # (Poly Haven model id, X, Y, Z, rotation about Z, scale) for place_props
 FACADE_OPEN = defaultdict(list)   # 'front' | 'rear' -> [(X0, X1, Z0, Z1)]
 LADDERS = []
@@ -843,11 +846,17 @@ def window_unit(t, along_x, line, sgn, u0, u1, zs, zh, glass='glass'):
     lbox(t, g, along_x, u1 - fw, u1, dc - fd, dc + fd, zs, zh, 'frame')
     lbox(t, g, along_x, u0, u1, dc - fd, dc + fd, zs, zs + fw, 'frame')
     lbox(t, g, along_x, u0, u1, dc - fd, dc + fd, zh - fw, zh, 'frame')
+    ga, gb = u0 + fw, u1 - fw
+    spans = [(ga, gb)]
     if u1 - u0 > 1.0 or glass == 'stair_glass':
         um = (u0 + u1) / 2
         lbox(t, g, along_x, um - fw / 2, um + fw / 2, dc - fd, dc + fd, zs, zh, 'frame')
-    pts = [lpt(along_x, u0 + fw, dc, zs + fw), lpt(along_x, u1 - fw, dc, zs + fw), lpt(along_x, u1 - fw, dc, zh - fw), lpt(along_x, u0 + fw, dc, zh - fw)]
-    t.poly(GEO['glass'], pts, glass, None, [(0, 0), (1, 0), (1, 1), (0, 1)])
+        spans = [(ga, um - fw / 2), (um + fw / 2, gb)]
+    # one breakable pane per sash; the texture spans the whole opening as before (stair windows)
+    for a, b in spans:
+        pts = [lpt(along_x, a, dc, zs + fw), lpt(along_x, b, dc, zs + fw), lpt(along_x, b, dc, zh - fw), lpt(along_x, a, dc, zh - fw)]
+        ua, ub = (a - ga) / (gb - ga), (b - ga) / (gb - ga)
+        PANES.append(dict(pts=[t.P(*p) for p in pts], mat=glass, door=None, uv=[(ua, 0), (ub, 0), (ub, 1), (ua, 1)]))
     d_in = line + sgn * 0.15
     # the inner sill board stands 8 mm proud of the wall top in the opening, so that the two faces are not coplanar
     lbox(t, g, along_x, u0 - 0.05, u1 + 0.05, min(line + sgn * 0.08, d_in + sgn * 0.06), max(line + sgn * 0.08, d_in + sgn * 0.06), zs - 0.035, zs + 0.008, 'frame')
@@ -867,7 +876,7 @@ def door_leaf(name, t, along_x, line, u0, u1, z0, z1, depth_c, thick, mat, swing
         lbox(t, g, along_x, u0 + fw, u1 - fw, depth_c - thick / 2, depth_c + thick / 2, z0, glass_top, mat)
         lbox(t, g, along_x, u0 + fw, u1 - fw, depth_c - thick / 2, depth_c + thick / 2, z1 - fw, z1, mat)
         pts = [lpt(along_x, u0 + fw, depth_c, glass_top), lpt(along_x, u1 - fw, depth_c, glass_top), lpt(along_x, u1 - fw, depth_c, z1 - fw), lpt(along_x, u0 + fw, depth_c, z1 - fw)]
-        t.poly(g, pts, 'glass', None, [(0, 0), (1, 0), (1, 1), (0, 1)])
+        PANES.append(dict(pts=[t.P(*p) for p in pts], mat='glass', door=name, uv=[(0, 0), (1, 0), (1, 1), (0, 1)]))
     else:
         lbox(t, g, along_x, u0, u1, depth_c - thick / 2, depth_c + thick / 2, z0, z1, mat)
         # handle
@@ -1435,6 +1444,20 @@ def make_object(name, g, coll, mats, loc=(0, 0, 0), props=None):
     return ob
 
 
+def pane_meta(p):
+    """A pane in three.js coordinates: corner `o`, edge `u` (along the sill), edge `v` (up), material, the door name
+    (door panes are relative to the door hinge), and the texture range along `u` (`uv`: u0, u1)."""
+    def conv(x, y, z):
+        return [round(x, 4), round(z, 4), round(-y, 4)]
+    base = DOOR_HINGE[p['door']] if p['door'] else (0.0, 0.0, 0.0)
+    pts = [[c - b for c, b in zip(q, base)] for q in p['pts']]
+    o = pts[0]
+    u = [a - b for a, b in zip(pts[1], o)]
+    v = [a - b for a, b in zip(pts[3], o)]
+    return dict(o=conv(*o), u=conv(*u), v=conv(*v), m=p['mat'], door=p['door'],
+                uv=[round(p['uv'][0][0], 4), round(p['uv'][1][0], 4)])
+
+
 def write_meta():
     apts = defaultdict(lambda: dict(rooms=0, names=[]))
     for lvl in FLOORS:
@@ -1450,6 +1473,7 @@ def write_meta():
         apartments={k: dict(rooms=v['rooms']) for k, v in sorted(apts.items())},
         ladders=LADDERS,
         spawn=dict(x=24.0, y=EL['ground'], z=-9.0, yaw=0.0),
+        panes=[pane_meta(p) for p in PANES],
     )
     with open(os.path.join(PUB, 'k16_meta.json'), 'w', encoding='utf-8') as fh:
         json.dump(meta, fh, ensure_ascii=False)
@@ -1473,8 +1497,21 @@ def main():
             make_object(f'{name}__{key}', g, coll, mats)
     col = make_object('col', GEO['col'], coll, mats)
     col.hide_render = True
+    door_obs = {}
     for name, g, hinge, angle, kind, fixed in DOORS:
-        make_object(name, g, coll, mats, hinge, {'open': angle, 'kind': kind, **({'fixed': 1} if fixed else {})})
+        door_obs[name] = make_object(name, g, coll, mats, hinge, {'open': angle, 'kind': kind, **({'fixed': 1} if fixed else {})})
+        DOOR_HINGE[name] = hinge
+    # breakable panes: one object each; a door pane is a child of its leaf (the door object sits at the hinge,
+    # unrotated, so the pane keeps its world position)
+    for i, pane in enumerate(PANES):
+        gp = Geo()
+        gp.poly(pane['pts'], pane['mat'], None, pane['uv'])
+        if pane['door']:
+            ob = make_object(f'pane__{i}', gp, coll, mats, DOOR_HINGE[pane['door']])
+            ob.parent = door_obs[pane['door']]
+            ob.location = (0, 0, 0)
+        else:
+            make_object(f'pane__{i}', gp, coll, mats)
     place_props(coll)
     apts = write_meta()
     out = os.path.join(PUB, 'k16.glb')
@@ -1485,6 +1522,7 @@ def main():
         per_floor[k.split('-')[1]][v['rooms']] += 1
     print('apartments', len(apts), {f: dict(c) for f, c in sorted(per_floor.items())})
     print('doors', len(DOORS), 'ladders', len(LADDERS))
+    print('panes', len(PANES), 'door panes', sum(1 for p in PANES if p['door']))
     for n in ('solid', 'deco', 'glass', 'col'):
         print(n, len(GEO[n].F), 'faces')
     print('glb', out, os.path.getsize(out) // 1024, 'KiB')

@@ -1,0 +1,2 @@
+Quaternius Universal Animation Library (https://quaternius.com), CC0 (public domain).
+glTF conversion: https://raw.githubusercontent.com/J-Ponzo/gltf-universal-animation-library/main/glTF/

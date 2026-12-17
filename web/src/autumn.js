@@ -271,7 +271,11 @@ const GradeShader = {
     }`,
 };
 
-export function setupAutumn(renderer, scene, camera) {
+/**
+ * `fpCamera` draws the first-person arms and weapon (objects on layer `fpLayer`) after the world, on a cleared depth
+ * buffer: they never cut into a near wall. The lights shine on both layers; sky and drizzle stay on layer 0.
+ */
+export function setupAutumn(renderer, scene, camera, fpCamera, fpLayer) {
   const time = { value: 0 };
   const rain = { value: 1 };
   renderer.toneMapping = THREE.AgXToneMapping;
@@ -292,9 +296,11 @@ export function setupAutumn(renderer, scene, camera) {
   scene.environmentIntensity = 1.0;
   pmrem.dispose();
 
-  scene.add(new THREE.HemisphereLight(0xa9b3ba, 0x5f584a, 0.9));
-  scene.add(new THREE.AmbientLight(0xc8d0d6, 0.22));
+  const hemi = new THREE.HemisphereLight(0xa9b3ba, 0x5f584a, 0.9);
+  const ambient = new THREE.AmbientLight(0xc8d0d6, 0.22);
+  scene.add(hemi, ambient);
   const sun = new THREE.DirectionalLight(0xf1dfc2, 1.1);
+  for (const l of [hemi, ambient, sun]) l.layers.enable(fpLayer);
   const center = new THREE.Vector3(32, 0, 4.9);
   sun.position.copy(center).addScaledVector(sunDir, 110);
   sun.target.position.copy(center);
@@ -312,6 +318,18 @@ export function setupAutumn(renderer, scene, camera) {
   const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
   const composer = new EffectComposer(renderer, target);
   composer.addPass(new RenderPass(scene, camera));
+  const fpPass = new RenderPass(scene, fpCamera);
+  fpPass.clear = false;
+  fpPass.clearDepth = true;
+  // the world is already in the buffer: the arms are drawn without the background
+  const renderWorld = fpPass.render.bind(fpPass);
+  fpPass.render = (...args) => {
+    const bg = scene.background;
+    scene.background = null;
+    renderWorld(...args);
+    scene.background = bg;
+  };
+  composer.addPass(fpPass);
   const grade = new ShaderPass(GradeShader);
   composer.addPass(grade);
   composer.addPass(new OutputPass());

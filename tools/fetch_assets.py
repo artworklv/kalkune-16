@@ -1,7 +1,10 @@
-"""Download the Poly Haven assets (CC0) of the entrance and the site into data/polyhaven/.
+"""Download the CC0 assets of the build scripts.
 
-Textures: 1k JPG colour (sRGB) and OpenGL normal maps. Models: 1k glTF with their textures.
-The build script (blender/build_k16.py) reads them from there. Files that exist are kept.
+data/polyhaven/: Poly Haven textures of the entrance and the site (1k JPG colour and OpenGL normal maps), models
+(1k glTF), and the prop textures of the weapons and the vest (2k colour, normal, AO/roughness/metal).
+data/ual/: Quaternius Universal Animation Library (glTF), the character animations.
+data/mpfb/: the MPFB2 Blender extension and the MakeHuman system assets (characters, clothes); not in git.
+The build scripts read them from there. Files that exist are kept.
 """
 import json
 import os
@@ -23,6 +26,24 @@ TEXTURES = {
     'rough_pine_door': 'bench boards (tinted red-brown)',
     'leafy_grass': 'lawn',
 }
+# 2k maps of the weapons (blender/build_props.py) and of the vest (blender/build_chars.py)
+PROP_TEXTURES = {
+    'metal_plate': 'blued/parkerized steel micro detail',
+    'ash_veneer': 'SVD and RPG-7 laminated wood (tinted)',
+    'rough_linen': 'Cordura weave of the vest',
+}
+UAL = 'https://raw.githubusercontent.com/J-Ponzo/gltf-universal-animation-library/main/glTF/'
+UAL_FILES = ('AnimationLibrary_Godot_Standard.gltf', 'AnimationLibrary_Godot_Standard.bin')
+MPFB = {
+    'add-on-mpfb-v2.0.18.zip': [
+        'https://extensions.blender.org/download/sha256:c075b3e9b94b8e5556a5f03f4653602d02ea306de08126e8f55ed6dee28a2dad'
+        '/add-on-mpfb-v2.0.18.zip'
+    ],
+    'makehuman_system_assets_cc0.zip': [
+        'https://files.makehumancommunity.org/asset_packs/makehuman_system_assets/makehuman_system_assets_cc0.zip',
+        'https://files2.makehumancommunity.org/asset_packs/makehuman_system_assets/makehuman_system_assets_cc0.zip',
+    ],
+}
 MODELS = {
     'water_manhole_cover': 'manhole on the pad',
     'shrub_04': 'bush east of the bench',
@@ -31,7 +52,7 @@ MODELS = {
 
 
 def get(url):
-    return urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=60).read()
+    return urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=600).read()
 
 
 def save(url, path):
@@ -55,8 +76,30 @@ def main():
         save(g['url'], os.path.join(OUT, 'models', mid, os.path.basename(g['url'])))
         for rel, info in g['include'].items():
             save(info['url'], os.path.join(OUT, 'models', mid, rel))
+    for tid in PROP_TEXTURES:
+        files = json.loads(get(API + tid))
+        for key, suffix in (('Diffuse', 'diff'), ('nor_gl', 'nor_gl'), ('arm', 'arm')):
+            save(files[key]['2k']['jpg']['url'], os.path.join(OUT, 'textures', f'{tid}_{suffix}_2k.jpg'))
     with open(os.path.join(OUT, 'LICENSE.txt'), 'w', encoding='utf-8') as fh:
         fh.write('All files in this folder come from https://polyhaven.com and are CC0 (public domain).\n')
+
+    ual = os.path.join(ROOT, 'data', 'ual')
+    for name in UAL_FILES:
+        save(UAL + name, os.path.join(ual, name))
+    with open(os.path.join(ual, 'LICENSE.txt'), 'w', encoding='utf-8') as fh:
+        fh.write('Quaternius Universal Animation Library (https://quaternius.com), CC0 (public domain).\n'
+                 f'glTF conversion: {UAL}\n')
+
+    for name, urls in MPFB.items():
+        path = os.path.join(ROOT, 'data', 'mpfb', name)
+        for url in urls:
+            try:
+                save(url, path)
+                break
+            except OSError as e:
+                print(f'failed: {url}: {e}')
+        else:
+            raise SystemExit(f'cannot download {name}')
 
 
 if __name__ == '__main__':
