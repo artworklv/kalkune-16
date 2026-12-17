@@ -1,0 +1,22 @@
+html, body { margin: 0; height: 100%; overflow: hidden; background: #1b1f22; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; color: #eef1f2; }
+canvas.gl { display: block; }
+#overlay { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(12, 16, 18, 0.72); z-index: 10; }
+#overlay.hidden { display: none; }
+.panel { width: min(560px, 90vw); background: #1f2a2e; border: 1px solid #355; border-radius: 10px; padding: 26px 30px; box-shadow: 0 10px 40px rgba(0, 0, 0, .5); }
+.panel h1 { margin: 0 0 4px; font-size: 30px; color: #7fd0c0; }
+.panel .sub { margin: 0 0 16px; color: #a9b8bb; font-size: 14px; }
+#progress { height: 6px; background: #12191b; border-radius: 3px; overflow: hidden; }
+#bar { height: 100%; width: 0; background: #2aa18c; transition: width .2s; }
+#status { font-size: 13px; color: #9bb; margin: 8px 0 14px; min-height: 1em; }
+.keys { width: 100%; border-collapse: collapse; font-size: 14px; margin-bottom: 18px; }
+.keys td { padding: 3px 0; border-bottom: 1px solid #2c3a3e; }
+.keys td:first-child { width: 150px; color: #7fd0c0; font-weight: 600; }
+#play { width: 100%; padding: 12px; font-size: 16px; font-weight: 600; border: 0; border-radius: 6px; background: #2aa18c; color: #fff; cursor: pointer; }
+#play:disabled { background: #3a4a4d; cursor: default; }
+#hud { position: fixed; inset: 0; pointer-events: none; z-index: 5; }
+#loc { position: absolute; left: 14px; top: 12px; padding: 8px 12px; background: rgba(15, 22, 24, .72); border-radius: 6px; font-size: 15px; line-height: 1.4; max-width: 60vw; }
+#loc b { color: #7fd0c0; }
+#cross { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; background: rgba(255, 255, 255, .85); box-shadow: 0 0 2px #000; }
+#hint { position: absolute; left: 50%; top: calc(50% + 28px); transform: translateX(-50%); font-size: 14px; padding: 4px 10px; border-radius: 4px; background: rgba(15, 22, 24, .7); display: none; }
+#minimap { position: absolute; right: 14px; top: 12px; border-radius: 8px; background: rgba(15, 22, 24, .72); }
+#bigmap { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); width: min(1200px, 96vw); border-radius: 8px; background: rgba(240, 244, 243, .95); display: none; }

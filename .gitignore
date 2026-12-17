@@ -1,0 +1,4 @@
+.DS_Store
+*.blend1
+web/node_modules/
+web/dist/

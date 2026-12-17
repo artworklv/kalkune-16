@@ -1,0 +1,1306 @@
+"""Build Kalkūnes iela 16 in Blender from data/plan.json and export the game assets.
+
+Run inside Blender: through Blender MCP (execute_blender_code with
+`exec(open(path).read(), {'__file__': path, '__name__': '__main__'})`) or headless with
+`blender -b -P blender/build_k16.py`.
+
+Outputs:
+  web/public/k16.glb        building, ground, doors (glTF, Y up)
+  web/public/k16_meta.json  rooms, apartments, plan lines for the minimap, ladder zones, spawn
+
+Blender axes: X along the building (0..64 m, sections A B C D left to right from the entrance side),
+Y = -plan_y (the entrance facade is at Y = 0, the rear facade at Y = -9.8), Z up.
+"""
+import bpy, json, math, os, re
+from collections import defaultdict
+import numpy as np
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PLAN = json.load(open(os.path.join(ROOT, 'data', 'plan.json'), encoding='utf-8'))
+SRC_TEX = os.path.join(ROOT, 'data', 'tex')
+TEX_OUT = os.path.join(ROOT, 'blender', 'tex')
+PUB = os.path.join(ROOT, 'web', 'public')
+os.makedirs(TEX_OUT, exist_ok=True)
+os.makedirs(PUB, exist_ok=True)
+
+EL = PLAN['elevations']
+LEVELS = ['B1', 'F1', 'F2', 'F3', 'F4', 'F5', 'AT']
+FLOORS = ['F1', 'F2', 'F3', 'F4', 'F5']
+FH = 2.8           # floor to floor
+SLAB = 0.22        # floor slab thickness
+LEN, DEPTH = 64.0, 9.8
+SECTIONS = {'A': (0.0, 1, 'A'), 'B': (16.0, 1, 'B'), 'C': (48.0, -1, 'B'), 'D': (64.0, -1, 'A')}
+ROOF_EDGE, ROOF_MID, ROOF_T, PARAPET = EL['roof_edge'], EL['roof_mid'], 0.25, EL['parapet']
+STAIR_X = (6.4, 9.6)
+BAND_L, BAND_R = (6.54, 7.74), (8.26, 9.46)   # flight bands of an A-type stair
+Y_MID0, Y_MID1, Y_MAIN = 0.15, 1.32, 3.56       # landings (sheet 09)
+WIN_SILL, WIN_HEAD, BDOOR_SILL = 0.87, 2.27, 0.10   # sheet 10, relative to the floor
+DOOR_H = 2.05
+ROOM_TYPES = {'Кухня', 'Площадка', 'Проход', 'Тех.', 'Сети', 'Спуск'}
+APT_RE = re.compile(r'^([A-D])-(F\d)-([LMR])$')
+
+# ----------------------------------------------------------------------------- textures
+
+RNG = np.random.default_rng(1616)
+
+
+def noise(h, w, gh, gw):
+    """Tileable value noise, gh x gw lattice."""
+    g = RNG.random((gh, gw))
+    ys, xs = np.arange(h) * gh / h, np.arange(w) * gw / w
+    y0, x0 = ys.astype(int), xs.astype(int)
+    fy, fx = ys - y0, xs - x0
+    fy, fx = (fy * fy * (3 - 2 * fy))[:, None], (fx * fx * (3 - 2 * fx))[None, :]
+    y1, x1 = (y0 + 1) % gh, (x0 + 1) % gw
+    a, b, c, d = g[np.ix_(y0, x0)], g[np.ix_(y0, x1)], g[np.ix_(y1, x0)], g[np.ix_(y1, x1)]
+    return (a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy
+
+
+def fbm(h, w, base=4, octaves=5, aniso=(1, 1)):
+    out, amp, tot = np.zeros((h, w)), 1.0, 0.0
+    for o in range(octaves):
+        n = base * 2 ** o
+        out += amp * noise(h, w, max(1, n * aniso[0]), max(1, n * aniso[1]))
+        tot += amp
+        amp *= 0.5
+    return out / tot
+
+
+def rgb(c):
+    return np.array([int(c[i:i + 2], 16) / 255 for i in (1, 3, 5)])
+
+
+def colorize(t, c0, c1):
+    return c0[None, None, :] * (1 - t[..., None]) + c1[None, None, :] * t[..., None]
+
+
+def load_pixels(path):
+    img = bpy.data.images.load(path, check_existing=True)
+    w, h = img.size
+    a = np.empty(w * h * 4, np.float32)
+    img.pixels.foreach_get(a)
+    return img, a.reshape(h, w, 4)
+
+
+def save_image(name, arr, noncolor=False):
+    h, w = arr.shape[:2]
+    if arr.shape[2] == 3:
+        arr = np.concatenate([arr, np.ones((h, w, 1))], 2)
+    path = os.path.join(TEX_OUT, name + '.png')
+    tmp = bpy.data.images.new('_tmp_' + name, w, h, alpha=False)
+    tmp.pixels.foreach_set(np.clip(arr, 0, 1).astype(np.float32).ravel())
+    tmp.filepath_raw = path
+    tmp.file_format = 'PNG'
+    tmp.save()
+    bpy.data.images.remove(tmp)
+    old = bpy.data.images.get(name + '.png')
+    if old:
+        bpy.data.images.remove(old)
+    img = bpy.data.images.load(path)
+    if noncolor:
+        img.colorspace_settings.name = 'Non-Color'
+    return img
+
+
+def height_to_normal(hm, strength):
+    dx = (np.roll(hm, -1, 1) - np.roll(hm, 1, 1)) * 0.5 * strength
+    dy = (np.roll(hm, -1, 0) - np.roll(hm, 1, 0)) * 0.5 * strength
+    n = np.dstack([-dx, -dy, np.ones_like(hm)])
+    n /= np.linalg.norm(n, axis=2, keepdims=True)
+    return n * 0.5 + 0.5
+
+
+def grid_lines(h, w, nx, ny, width):
+    yy, xx = np.mgrid[0:h, 0:w]
+    gx = (xx % (w / nx)) < width
+    gy = (yy % (h / ny)) < width
+    return gx | gy
+
+
+def make_textures():
+    T = {}
+    # --- the six pairs from sheet 12, used as they are (colour sRGB, height -> normal map)
+    strength = {'stone': 6.0, 'insert': 10.0, 'screen': 3.0, 'entrance_door': 4.0, 'canopy': 4.0}
+    for name in ['stone', 'insert', 'screen', 'entrance_door', 'stair_window', 'canopy']:
+        cimg = bpy.data.images.load(os.path.join(SRC_TEX, f'{name}_color.png'), check_existing=True)
+        T[name] = cimg
+        if name in strength:
+            _, hp = load_pixels(os.path.join(SRC_TEX, f'{name}_height.png'))
+            T[name + '_n'] = save_image(f'{name}_normal', height_to_normal(hp[..., 0], strength[name]), True)
+    # plinth: canopy concrete, tinted to the plinth colour of sheet 10
+    _, cp = load_pixels(os.path.join(SRC_TEX, 'canopy_color.png'))
+    tint = rgb('#aaa291') / cp[..., :3].reshape(-1, 3).mean(0)
+    T['plinth'] = save_image('plinth', cp[..., :3] * tint[None, None, :])
+    S = 512
+    # --- interior and site materials, procedural
+    f = fbm(S, S, 2, 6)
+    T['ceiling'] = save_image('ceiling', colorize(f, rgb('#e9e7e1'), rgb('#f6f5f1')))
+    T['plaster'] = save_image('plaster', colorize(f, rgb('#dcd8cf'), rgb('#ebe8e1')))
+    # parquet: board rows 0.1 m wide, random lengths, grain along the board
+    yy, xx = np.mgrid[0:S, 0:S]
+    rows = 10
+    row = yy * rows // S
+    off = RNG.random(rows) * S
+    length = (S * (0.35 + 0.3 * RNG.random(rows))).astype(int)
+    board = ((xx + off[row]) // length[row]).astype(int) + row * 97
+    tone = RNG.random(4096)[board % 4096]
+    grain = fbm(S, S, 3, 5, aniso=(8, 1))
+    v = 0.25 + 0.45 * tone + 0.3 * grain
+    par = colorize(v, rgb('#6e4523'), rgb('#b47c48'))
+    seam = ((yy % (S // rows)) < 2) | (((xx + off[row]) % length[row]) < 2)
+    par[seam] *= 0.55
+    T['parquet'] = save_image('parquet', par)
+    T['linoleum'] = save_image('linoleum', colorize(0.6 * fbm(S, S, 6, 4) + 0.4 * fbm(S, S, 32, 2), rgb('#8a6a4a'), rgb('#b39270')))
+    chk = (((xx // (S // 4)) + (yy // (S // 4))) % 2).astype(float)
+    T['kitchen_floor'] = save_image('kitchen_floor', colorize(0.75 * chk + 0.25 * fbm(S, S, 8, 4), rgb('#7d5a3c'), rgb('#d8c7a3')))
+    tile_tone = RNG.random((5, 5))[(yy * 5 // S), (xx * 5 // S)]
+    tf = colorize(0.6 * tile_tone + 0.4 * fbm(S, S, 16, 3), rgb('#8b4a33'), rgb('#b0694b'))
+    tf[grid_lines(S, S, 5, 5, 3)] = rgb('#5a524a')
+    T['tile_floor'] = save_image('tile_floor', tf)
+    tw = colorize(0.3 * RNG.random((4, 4))[(yy * 4 // S), (xx * 4 // S)] + 0.7 * fbm(S, S, 4, 3), rgb('#c9dbe0'), rgb('#eef3f2'))
+    tw[grid_lines(S, S, 4, 4, 3)] = rgb('#9fa7a6')
+    T['tile_wall'] = save_image('tile_wall', tw)
+    # wallpaper: cream with vertical stripes and a small repeated motif
+    stripe = (np.sin(xx / S * 2 * math.pi * 6) > 0.85).astype(float)
+    dots = ((((xx + (yy // 64 % 2) * 32) % 64 - 32) ** 2 + ((yy % 64) - 32) ** 2) < 60).astype(float)
+    wp = colorize(0.15 * f + 0.45 * stripe + 0.6 * dots, rgb('#e8dcc0'), rgb('#b9a27a'))
+    T['wallpaper'] = save_image('wallpaper', wp)
+    band = 0.5 + 0.5 * np.sin(xx / S * 2 * math.pi * 4)
+    T['wallpaper_hall'] = save_image('wallpaper_hall', colorize(0.35 * f + 0.25 * band, rgb('#d9ccad'), rgb('#b8a37f')))
+    T['kitchen_paint'] = save_image('kitchen_paint', colorize(f, rgb('#d9dcb8'), rgb('#e9ebcf')))
+    # staircase paint: oil paint up to 1.5 m, a dark line, whitewash above (texture height = 2.8 m)
+    H, W = 1024, 64
+    z = (np.arange(H) / H * FH)[:, None] * np.ones((1, W))
+    nf = fbm(H, W, 4, 4)
+    sp = np.where((z < 1.5)[..., None], colorize(nf, rgb('#4f7c78'), rgb('#5f8d88')), colorize(nf, rgb('#dad8cf'), rgb('#ecebe4')))
+    sp[(z > 1.5) & (z < 1.52)] = rgb('#2f3b3a')
+    T['stairpaint'] = save_image('stairpaint', sp)
+    T['whitewash'] = save_image('whitewash', colorize(0.7 * f + 0.3 * fbm(S, S, 24, 3), rgb('#9d9a92'), rgb('#d4d2ca')))
+    bd = ((xx // (S // 8)) * 31 % 7) / 7.0
+    boards = colorize(0.5 * bd + 0.5 * fbm(S, S, 2, 5, aniso=(1, 10)), rgb('#5e5242'), rgb('#9a8a70'))
+    boards[(xx % (S // 8)) < 3] *= 0.5
+    T['boards'] = save_image('boards', boards)
+    spk = (RNG.random((S, S)) > 0.985).astype(float)
+    terr = colorize(0.6 * fbm(S, S, 16, 3), rgb('#8f8a82'), rgb('#b9b4aa'))
+    terr[spk > 0] = rgb('#3c3a37')
+    terr[(RNG.random((S, S)) > 0.99)] = rgb('#d8d2c4')
+    T['terrazzo'] = save_image('terrazzo', terr)
+    T['roof'] = save_image('roof', colorize(fbm(S, S, 8, 5), rgb('#3b3d40'), rgb('#5a5c5f')))
+    T['grass'] = save_image('grass', colorize(0.6 * fbm(S, S, 8, 6) + 0.4 * RNG.random((S, S)), rgb('#3f5a2a'), rgb('#7a9447')))
+    T['asphalt'] = save_image('asphalt', colorize(0.5 * fbm(S, S, 8, 4) + 0.5 * RNG.random((S, S)), rgb('#3d3e40'), rgb('#6d6e70')))
+    T['insulation'] = save_image('insulation', colorize(fbm(S, S, 6, 6, aniso=(1, 6)), rgb('#b7a46a'), rgb('#e0cf95')))
+    return T
+
+
+# ----------------------------------------------------------------------------- materials
+
+# name: (texture key or hex colour, uv tile (m) or 'fit', roughness, metallic, normal key, alpha)
+MATDEF = {
+    'stone': ('stone', (1.35, 1.35), 0.9, 0, 'stone_n', None),
+    'plinth': ('plinth', (2.0, 2.0), 0.9, 0, 'canopy_n', None),
+    'concrete': ('canopy', (2.5, 2.5), 0.9, 0, 'canopy_n', None),
+    'insert': ('insert', 'fit', 0.85, 0, 'insert_n', None),
+    'screen': ('screen', 'fit', 0.8, 0, 'screen_n', None),
+    'entrance_door': ('entrance_door', 'fit', 0.6, 0, 'entrance_door_n', None),
+    'stair_glass': ('stair_window', 'fit', 0.1, 0, None, 0.55),
+    'glass': ('#7c95a0', None, 0.05, 0, None, 0.32),
+    'seam': ('#e3ded2', None, 0.8, 0, None, None),
+    'frame': ('#eeeeea', None, 0.5, 0, None, None),
+    'frame_door': ('#e8e5dc', None, 0.5, 0, None, None),
+    'drip': ('#3c4144', None, 0.5, 0.6, None, None),
+    'metal_dark': ('#2e3235', None, 0.5, 0.6, None, None),
+    'handrail': ('#5a3a22', None, 0.5, 0, None, None),
+    'flashing': ('#5d6266', None, 0.6, 0.4, None, None),
+    'vent': ('#9b5a3f', None, 0.7, 0.2, None, None),
+    'basement_glass': ('#25292b', None, 0.3, 0, None, None),
+    'door_white': ('#e6e2d8', None, 0.5, 0, None, None),
+    'door_apartment': ('#5b3a28', None, 0.55, 0, None, None),
+    'ceiling': ('ceiling', (2.0, 2.0), 0.95, 0, None, None),
+    'plaster': ('plaster', (2.0, 2.0), 0.95, 0, None, None),
+    'parquet': ('parquet', (1.0, 1.0), 0.6, 0, None, None),
+    'linoleum': ('linoleum', (1.0, 1.0), 0.5, 0, None, None),
+    'kitchen_floor': ('kitchen_floor', (0.6, 0.6), 0.45, 0, None, None),
+    'tile_floor': ('tile_floor', (0.5, 0.5), 0.4, 0, None, None),
+    'tile_wall': ('tile_wall', (0.6, 0.6), 0.3, 0, None, None),
+    'wallpaper': ('wallpaper', (0.53, 0.53), 0.9, 0, None, None),
+    'wallpaper_hall': ('wallpaper_hall', (0.6, 0.6), 0.9, 0, None, None),
+    'kitchen_paint': ('kitchen_paint', (1.5, 1.5), 0.6, 0, None, None),
+    'stairpaint': ('stairpaint', (0.5, FH), 0.7, 0, None, None),
+    'whitewash': ('whitewash', (2.0, 2.0), 0.95, 0, None, None),
+    'boards': ('boards', (1.2, 1.2), 0.85, 0, None, None),
+    'terrazzo': ('terrazzo', (1.0, 1.0), 0.5, 0, None, None),
+    'roof': ('roof', (2.0, 2.0), 0.9, 0, None, None),
+    'grass': ('grass', (4.0, 4.0), 1.0, 0, None, None),
+    'asphalt': ('asphalt', (3.0, 3.0), 0.95, 0, None, None),
+    'insulation': ('insulation', (1.0, 1.0), 1.0, 0, None, None),
+}
+
+
+def srgb_to_linear(c):
+    return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+
+
+def make_materials(T):
+    M = {}
+    for name, (tex, tile, rough, metal, nkey, alpha) in MATDEF.items():
+        m = bpy.data.materials.new('k16_' + name)
+        m.use_nodes = True
+        nt = m.node_tree
+        bsdf = next(n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED')
+        if tex.startswith('#'):
+            bsdf.inputs['Base Color'].default_value = (*srgb_to_linear(rgb(tex)), 1.0)
+        else:
+            tn = nt.nodes.new('ShaderNodeTexImage')
+            tn.image = T[tex]
+            nt.links.new(tn.outputs['Color'], bsdf.inputs['Base Color'])
+        bsdf.inputs['Roughness'].default_value = rough
+        bsdf.inputs['Metallic'].default_value = metal
+        if nkey:
+            tn = nt.nodes.new('ShaderNodeTexImage')
+            tn.image = T[nkey]
+            nm = nt.nodes.new('ShaderNodeNormalMap')
+            nt.links.new(tn.outputs['Color'], nm.inputs['Color'])
+            nt.links.new(nm.outputs['Normal'], bsdf.inputs['Normal'])
+        if alpha is not None:
+            bsdf.inputs['Alpha'].default_value = alpha
+            try:
+                m.surface_render_method = 'BLENDED'
+            except (AttributeError, TypeError):
+                m.blend_method = 'BLEND'
+            m.use_backface_culling = False
+        else:
+            m.use_backface_culling = True
+        M[name] = m
+    return M
+
+
+# ----------------------------------------------------------------------------- geometry
+
+class Geo:
+    def __init__(self):
+        self.V, self.F, self.UV, self.M = [], [], [], []
+
+    def poly(self, pts, mat, nh=None, uv=None):
+        n = newell(pts)
+        if nh is not None and n[0] * nh[0] + n[1] * nh[1] + n[2] * nh[2] < 0:
+            pts = pts[::-1]
+            n = (-n[0], -n[1], -n[2])
+            if uv is not None:
+                uv = uv[::-1]
+        if uv is None:
+            uv = auto_uv(pts, n, mat)
+        b = len(self.V)
+        self.V.extend(pts)
+        self.F.append(tuple(range(b, b + len(pts))))
+        self.UV.extend(uv)
+        self.M.append(mat)
+
+
+def newell(p):
+    nx = ny = nz = 0.0
+    for i in range(len(p)):
+        a, b = p[i], p[(i + 1) % len(p)]
+        nx += (a[1] - b[1]) * (a[2] + b[2])
+        ny += (a[2] - b[2]) * (a[0] + b[0])
+        nz += (a[0] - b[0]) * (a[1] + b[1])
+    l = math.sqrt(nx * nx + ny * ny + nz * nz) or 1.0
+    return (nx / l, ny / l, nz / l)
+
+
+def plane_axes(n):
+    ax = max(range(3), key=lambda i: abs(n[i]))
+    return {0: (1, 2), 1: (0, 2), 2: (0, 1)}[ax]
+
+
+def auto_uv(pts, n, mat):
+    tile = MATDEF[mat][1]
+    a, b = plane_axes(n)
+    if tile == 'fit':
+        ua = [p[a] for p in pts]
+        vb = [p[b] for p in pts]
+        u0, u1, v0, v1 = min(ua), max(ua), min(vb), max(vb)
+        return [((p[a] - u0) / ((u1 - u0) or 1), (p[b] - v0) / ((v1 - v0) or 1)) for p in pts]
+    su, sv = tile if tile else (1.0, 1.0)
+    return [(p[a] / su, p[b] / sv) for p in pts]
+
+
+BOX_FACES = {'-z': ((0, 3, 2, 1), (0, 0, -1)), '+z': ((4, 5, 6, 7), (0, 0, 1)), '-y': ((0, 1, 5, 4), (0, -1, 0)),
+             '+y': ((2, 3, 7, 6), (0, 1, 0)), '-x': ((3, 0, 4, 7), (-1, 0, 0)), '+x': ((1, 2, 6, 5), (1, 0, 0))}
+
+
+def box(g, X0, X1, Y0, Y1, Z0, Z1, mat, skip=()):
+    if X1 - X0 < 1e-3 or Y1 - Y0 < 1e-3 or Z1 - Z0 < 1e-3:
+        return
+    c = [(X0, Y0, Z0), (X1, Y0, Z0), (X1, Y1, Z0), (X0, Y1, Z0), (X0, Y0, Z1), (X1, Y0, Z1), (X1, Y1, Z1), (X0, Y1, Z1)]
+    for k, (idx, n) in BOX_FACES.items():
+        if k in skip:
+            continue
+        pts = [c[i] for i in idx]
+        m = mat(k, tuple(sum(p[i] for p in pts) / 4 for i in range(3)), n) if callable(mat) else mat
+        if m:
+            g.poly(pts, m, n)
+
+
+def hexa(g, c, mat):
+    """Convex hexahedron from 8 corners in box order (bottom 0-3, top 4-7)."""
+    ctr = tuple(sum(p[i] for p in c) / 8 for i in range(3))
+    for k, (idx, _) in BOX_FACES.items():
+        pts = [c[i] for i in idx]
+        fc = tuple(sum(p[i] for p in pts) / 4 for i in range(3))
+        nh = tuple(fc[i] - ctr[i] for i in range(3))
+        m = mat(k, fc, nh) if callable(mat) else mat
+        if m:
+            g.poly(pts, m, nh)
+
+
+def beam(g, p0, p1, w, h, mat):
+    """Box of section w (horizontal) x h around the segment p0-p1."""
+    d = np.subtract(p1, p0).astype(float)
+    L = np.linalg.norm(d)
+    if L < 1e-4:
+        return
+    d /= L
+    up = np.array([0.0, 0.0, 1.0])
+    side = np.cross(d, up)
+    if np.linalg.norm(side) < 1e-6:
+        side = np.array([1.0, 0.0, 0.0])
+    side /= np.linalg.norm(side)
+    up2 = np.cross(side, d)
+    p0, p1 = np.array(p0, float), np.array(p1, float)
+    c = []
+    for z in (-h / 2, h / 2):
+        for (pp, s) in ((p0, -1), (p1, -1), (p1, 1), (p0, 1)):
+            c.append(tuple(pp + side * s * w / 2 + up2 * z))
+    hexa(g, c, mat)
+
+
+def cylinder(g, cx, cy, z0, z1, r, mat, n=12):
+    pts = [(cx + r * math.cos(2 * math.pi * i / n), cy + r * math.sin(2 * math.pi * i / n)) for i in range(n)]
+    for i in range(n):
+        a, b = pts[i], pts[(i + 1) % n]
+        g.poly([(a[0], a[1], z0), (b[0], b[1], z0), (b[0], b[1], z1), (a[0], a[1], z1)], mat, ((a[0] + b[0]) / 2 - cx, (a[1] + b[1]) / 2 - cy, 0))
+    g.poly([(p[0], p[1], z1) for p in pts], mat, (0, 0, 1))
+    g.poly([(p[0], p[1], z0) for p in pts], mat, (0, 0, -1))
+
+
+class Tr:
+    """Section-local (x along, y = plan depth from the entrance axis, z) -> Blender world."""
+
+    def __init__(self, off, sign):
+        self.off, self.sign = off, sign
+
+    def X(self, x):
+        return self.off + self.sign * x
+
+    def P(self, x, y, z):
+        return (self.off + self.sign * x, -y, z)
+
+    def V(self, v):
+        return (self.sign * v[0], -v[1], v[2])
+
+    def mirror(self):
+        return Tr(self.off + self.sign * 16.0, -self.sign)
+
+    def inv(self, X):
+        return (X - self.off) * self.sign
+
+    def box(self, g, x0, x1, y0, y1, z0, z1, mat, **kw):
+        a, b = sorted((self.X(x0), self.X(x1)))
+        box(g, a, b, -max(y0, y1), -min(y0, y1), min(z0, z1), max(z0, z1), mat, **kw)
+
+    def hexa(self, g, corners, mat):
+        hexa(g, [self.P(*p) for p in corners], mat)
+
+    def beam(self, g, p0, p1, w, h, mat):
+        beam(g, self.P(*p0), self.P(*p1), w, h, mat)
+
+    def poly(self, g, pts, mat, nh=None, uv=None):
+        g.poly([self.P(*p) for p in pts], mat, None if nh is None else self.V(nh), uv)
+
+
+GEO = defaultdict(Geo)
+DOORS = []          # (name, Geo, hinge world, open angle, kind, fixed swing)
+FACADE_OPEN = defaultdict(list)   # 'front' | 'rear' -> [(X0, X1, Z0, Z1)]
+LADDERS = []
+WALL_KEYS = set()
+
+
+def local_x(X):
+    s = min(3, max(0, int(X // 16)))
+    off, sign, _ = SECTIONS['ABCD'[s]]
+    return (X - off) * sign
+
+
+def in_stairhall(X, py):
+    lx = local_x(X)
+    return STAIR_X[0] < lx < STAIR_X[1] and -0.2 < py < 4.9
+
+
+# ----------------------------------------------------------------------------- rooms
+
+def plan_segments(d):
+    segs = [tuple(w['box']) for w in d['walls']]
+    segs += [tuple(o['box']) for o in d['openings']]
+    # section boundaries: the shared wall between two sections is drawn on one sheet only
+    segs += [(0, 0, 0, DEPTH), (16, 0, 16, DEPTH), (0, 0, 16, 0), (0, DEPTH, 16, DEPTH)]
+    return segs
+
+
+def ray(segs, x, y, dx, dy):
+    best = 1e9
+    for x0, y0, x1, y1 in segs:
+        if dy and abs(y0 - y1) < 0.02 and x0 - 0.01 <= x <= x1 + 0.01:
+            t = (y0 - y) * dy
+        elif dx and abs(x0 - x1) < 0.02 and y0 - 0.01 <= y <= y1 + 0.01:
+            t = (x0 - x) * dx
+        else:
+            continue
+        if 0.01 < t < best:
+            best = t
+    return best
+
+
+# ----------------------------------------------------------------------------- flats of the real building
+#
+# Sheet 01: the room split of the PDF is taken from the standard project, there is no plan of the real floors.
+# The owner's description of the real building, for every entrance and every floor: standing on the landing,
+# facing the door straight ahead, the flat on the right (west) has 2 rooms, the flat straight ahead 1 room, the
+# flat on the left (east) 3 rooms. The three flats follow the owner's plans (LAYOUTS); the facade sheets keep
+# their windows, balcony doors and the landing doors. Layout coordinates are x_w, measured from the west edge of
+# the section, and y from the entrance facade, the same in all four sections; C and D come from mirrored sheets.
+
+FLAT_COLOR = {1: '#f9e5ad', 2: '#cfe6f3', 3: '#cae7dd'}   # sheet 03 colours: 1 room yellow, 2 blue, 3 green
+
+# The 3-room flat, from the owner's sketch. It fills the east bay of every section, full depth: x_w 9.6..16 measured
+# from the west edge of the section (the stair hall is 6.4..9.6), y from the entrance facade. Walking in from the
+# landing (east), the left hand is the entrance facade:
+#   corridor straight on, y 3.56..4.9 (the band of the landing), up to the door of room 3 at its far end;
+#   on the left at once the toilet and the shower, two doors; past them a short leg to the left ends at the kitchen
+#   door; the kitchen is on the entrance facade (x 9.6..12.95, y 0..1.9);
+#   room 3 on the entrance side right of the kitchen (x 12.95..16, y 0..4.9);
+#   room 1 behind the bearing wall (door at the far end of the corridor, on the right), walk-through to room 2.
+# The divider kitchen / room 3 is at x 12.95, clear of the facade window 13.07..14.52 of B and D; the rear divider
+# room 1 / room 2 stays at x 13.15. The vent shaft of the sheets (x_w 9.7..10.06, y 2.25..2.6) is in the toilet.
+EAST_BAY = 9.6
+THREE_ROOM = dict(
+    walls=[(9.6, 0, 9.6, 4.02, 0.14), (9.6, 4.86, 9.6, 9.8, 0.14),
+           (9.6, 4.9, 12.1, 4.9, 0.14), (12.9, 4.9, 16, 4.9, 0.14),
+           (12.95, 0, 12.95, 3.7, 0.08), (12.95, 4.55, 12.95, 4.9, 0.08),
+           (13.15, 4.9, 13.15, 5.1, 0.08), (13.15, 5.95, 13.15, 9.8, 0.08),
+           (9.6, 3.56, 10.0, 3.56, 0.08), (10.75, 3.56, 11.2, 3.56, 0.08), (11.95, 3.56, 12.05, 3.56, 0.08),
+           (9.6, 1.9, 12.1, 1.9, 0.08), (12.88, 1.9, 12.95, 1.9, 0.08),
+           (10.85, 1.9, 10.85, 3.56, 0.08), (12.05, 1.9, 12.05, 3.56, 0.08)],
+    # (kind, box, hinge end 'lo'/'hi' along the door line, swing). An interior door opens into its room, like a real
+    # one: an open leaf never lies across the corridor, the kitchen leg or the door to room 2. The landing door has
+    # no fixed swing (it opens away from the player); its hinge is on the bearing-wall side, clear of the toilet door.
+    doors=[('apt_door', (9.6, 4.02, 9.6, 4.86), 'hi', None),
+           ('door', (10.0, 3.56, 10.75, 3.56), 'hi', (0, -1)),     # toilet (leaf parks by the shower partition)
+           ('door', (11.2, 3.56, 11.95, 3.56), 'hi', (0, -1)),     # shower
+           ('door', (12.1, 1.9, 12.88, 1.9), 'hi', (0, -1)),       # kitchen
+           ('door', (12.95, 3.7, 12.95, 4.55), 'hi', (1, 0)),      # room 3
+           ('door', (12.1, 4.9, 12.9, 4.9), 'lo', (0, 1)),         # room 1
+           ('door', (13.15, 5.1, 13.15, 5.95), 'lo', (1, 0))],     # room 1 -> room 2
+    labels=[('Комната 1', 11.4, 7.3), ('Комната 2', 14.6, 7.3), ('Комната 3', 14.5, 2.45), ('Коридор', 11.0, 4.23),
+            ('Кухня', 11.2, 0.95), ('Туалет', 10.22, 2.73), ('Душ', 11.45, 2.73)],
+    # the leg of the corridor to the kitchen door is open to the corridor, so its extent is given instead of found by rays
+    rooms=[('Коридор', (12.05, 1.9, 12.95, 3.56))],
+    fills=[((EAST_BAY, 0, 16, DEPTH), 'R', 3)],
+    clear=lambda b: b[0] >= EAST_BAY - 0.02 and b[2] <= 16.02 and not (abs(b[0] - 16) < 0.02 and abs(b[2] - 16) < 0.02),
+)
+
+# The 2-room flat (owner's sheet "2А", two isolated rooms) and the 1-room flat (sheet "1"). Both sheets have the
+# entrance facade on top and the stairs on the other side; here they are mirrored, as both flats lie west of the
+# landing door they open from.
+# 2 rooms, the west bay: a rooms column x_w 0..3.2, full depth: room 1 on the entrance facade (y 0..4.0, the
+#   entrance-side balcony in A and C), room 2 behind it (y 4.0..9.8, across the line of the bearing wall, as drawn);
+#   east of it, on the entrance side (x_w 3.2..6.4, y 0..4.9): the kitchen on the facade (y 0..2.24), the bathroom
+#   under it (x_w 4.1..6.4, y 2.24..3.7) and the hall along the bearing wall (y 3.7..4.9) with the landing door in
+#   the stair wall; a short leg of the hall runs past the bathroom to the kitchen door. Both room doors open from
+#   the hall, on either side of the room 1 / room 2 divider.
+# 1 room, behind the stairs (x_w 3.2..9.6, y 4.9..9.8), its door straight ahead on the landing: the room on the west
+#   (x_w 3.2..6.78, balcony on the rear facade); the hall at the door (y 4.9..6.0), the bathroom (x_w 7.7..9.6,
+#   y 6.0..7.52), a leg past it to the kitchen on the rear facade (y 7.52..9.8); the room door is on that leg.
+WEST_FLATS = dict(
+    walls=[(3.2, 0, 3.2, 3.18, 0.08), (3.2, 3.93, 3.2, 4.07, 0.08), (3.2, 4.82, 3.2, 4.9, 0.08),
+           (0, 4.0, 3.2, 4.0, 0.08),
+           (3.2, 2.24, 3.3, 2.24, 0.08), (4.05, 2.24, 6.4, 2.24, 0.08),
+           (4.1, 2.24, 4.1, 3.7, 0.08), (4.1, 3.7, 4.18, 3.7, 0.08), (4.93, 3.7, 6.4, 3.7, 0.08),
+           (3.2, 4.9, 6.4, 4.9, 0.14), (3.2, 4.9, 3.2, 9.8, 0.14),
+           (6.78, 4.9, 6.78, 6.1, 0.08), (6.78, 6.9, 6.78, 9.8, 0.08),
+           (7.7, 6.0, 9.6, 6.0, 0.08), (7.7, 6.0, 7.7, 6.06, 0.08), (7.7, 6.81, 7.7, 7.52, 0.08),
+           (6.78, 7.52, 6.86, 7.52, 0.08), (7.62, 7.52, 9.6, 7.52, 0.08)],
+    doors=[('door', (3.3, 2.24, 4.05, 2.24), 'lo', (0, -1)),      # 2 rooms: kitchen
+           ('door', (4.18, 3.7, 4.93, 3.7), 'lo', (0, -1)),       # 2 rooms: bathroom
+           ('door', (3.2, 3.18, 3.2, 3.93), 'hi', (-1, 0)),       # 2 rooms: room 1 (leaf parks along the divider)
+           ('door', (3.2, 4.07, 3.2, 4.82), 'lo', (-1, 0)),       # 2 rooms: room 2
+           ('door', (6.78, 6.1, 6.78, 6.9), 'lo', (-1, 0)),       # 1 room: room
+           ('door', (7.7, 6.06, 7.7, 6.81), 'lo', (1, 0)),        # 1 room: bathroom
+           ('door', (6.86, 7.52, 7.62, 7.52), 'lo', (0, 1))],     # 1 room: kitchen
+    labels=[('Комната 1', 1.6, 2.0), ('Комната 2', 1.6, 6.9), ('Кухня', 4.8, 1.12), ('Санузел', 5.25, 2.97),
+            ('Прихожая', 5.2, 4.3), ('Комната', 5.0, 7.35), ('Прихожая', 8.19, 5.45), ('Санузел', 8.65, 6.76),
+            ('Кухня', 8.19, 8.66)],
+    rooms=[('Прихожая', (3.2, 2.24, 4.1, 3.7)), ('Прихожая', (6.78, 6.0, 7.7, 7.52))],
+    fills=[((0, 0, 3.2, DEPTH), 'L', 2), ((3.2, 0, 6.4, 4.9), 'L', 2), ((3.2, 4.9, 9.6, DEPTH), 'M', 1)],
+    # the west bay and the bay behind the stairs; not the section edge, the stair hall with its walls or the east bay wall
+    clear=lambda b: b[2] <= EAST_BAY + 0.02 and not (b[2] < 0.02 or b[0] > EAST_BAY - 0.02)
+                    and not (b[0] >= STAIR_X[0] - 0.02 and b[3] <= 4.92),
+)
+LAYOUTS = (WEST_FLATS, THREE_ROOM)
+ROOM_TYPES |= {'Комната', 'Комната 1', 'Комната 2', 'Комната 3', 'Прихожая', 'Коридор', 'Санузел', 'Туалет', 'Душ'}
+
+# D is A mirrored: the end-wall window of sheet A (x 0, y 4.66..5.89) lands in room 2 of the 3-room flat and would
+# cut its wall on the line of the bearing wall, so it moves down the end wall (source sheet coordinates).
+MOVE_WINDOW = {'D': [((0, 4.66, 0, 5.89), (0, 5.3, 0, 6.53))]}
+
+
+def _on_seg(box, seg, tol=0.03):
+    """box lies on the axis-aligned segment seg (same line, inside its span)."""
+    if abs(seg[1] - seg[3]) < 0.02:
+        return abs(box[1] - seg[1]) < tol and abs(box[3] - seg[1]) < tol and box[0] >= seg[0] - tol and box[2] <= seg[2] + tol
+    return abs(box[0] - seg[0]) < tol and abs(box[2] - seg[0]) < tol and box[1] >= seg[1] - tol and box[3] <= seg[3] + tol
+
+
+_LEVEL_CACHE = {}
+
+
+def level_data(lvl, sec):
+    """Plan data of one level for one section, with the real flat layout applied to the living floors."""
+    key = (lvl, sec)
+    if key in _LEVEL_CACHE:
+        return _LEVEL_CACHE[key]
+    src = SECTIONS[sec][2]
+    d = json.loads(json.dumps(PLAN['levels'][lvl][src]))
+    if lvl in FLOORS:
+        for old, new in MOVE_WINDOW.get(sec, []):
+            for o in d['openings']:
+                if o['kind'] == 'window' and _on_seg(o['box'], old) and _on_seg(old, o['box']):
+                    o['box'] = list(new)
+            vert = abs(old[0] - old[2]) < 0.02
+            a0, a1, b0, b1 = (old[1], old[3], new[1], new[3]) if vert else (old[0], old[2], new[0], new[2])
+            for w in d['walls']:
+                bx = w['box']
+                if (vert and abs(bx[0] - old[0]) < 0.02 and abs(bx[2] - old[0]) < 0.02) or (not vert and abs(bx[1] - old[1]) < 0.02 and abs(bx[3] - old[1]) < 0.02):
+                    i0, i1 = (1, 3) if vert else (0, 2)
+                    if abs(bx[i1] - a0) < 0.02:
+                        bx[i1] = b0
+                    if abs(bx[i0] - a1) < 0.02:
+                        bx[i0] = b1
+        d['rooms'] = [f for f in d['rooms'] if f['color'] == '#e4ebec']      # the stair hall
+        d['labels'] = [l for l in d['labels'] if not APT_RE.match(l['text'])]
+        for spec in LAYOUTS:
+            apply_layout(d, sec, spec)
+    _LEVEL_CACHE[key] = d
+    return d
+
+
+def apply_layout(d, sec, spec):
+    """Replace the partitions, interior doors and room labels of one part of the section by an owner's plan."""
+    mirrored = SECTIONS[sec][1] < 0
+    xs = (lambda x: 16.0 - x) if mirrored else (lambda x: x)      # x_w <-> sheet x, both ways
+
+    def to_w(b):
+        x0, x1 = sorted((xs(b[0]), xs(b[2])))
+        return [x0, b[1], x1, b[3]]
+
+    def to_s(b):
+        x0, x1 = sorted((xs(b[0]), xs(b[2])))
+        return [round(x0, 3), b[1], round(x1, 3), b[3]]
+
+    clear = spec['clear']
+    d['walls'] = [w for w in d['walls'] if w['t'] >= 0.29 or not clear(to_w(w['box']))]
+    d['openings'] = [o for o in d['openings'] if o['kind'] not in ('door', 'apt_door') or not clear(to_w(o['box']))]
+    d['labels'] = [l for l in d['labels'] if not clear((xs(l['x']), l['y'], xs(l['x']), l['y']))]
+    d['walls'] += [dict(box=to_s(w[:4]), t=w[4]) for w in spec['walls']]
+    for k, b, hinge, swing in spec['doors']:
+        flip = mirrored and abs(b[1] - b[3]) < 0.02          # a door along x runs the other way on a mirrored sheet
+        o = dict(kind=k, box=to_s(b), hinge_end=(hinge == 'hi') != flip)
+        if swing:
+            o['swing'] = [-swing[0] if mirrored else swing[0], swing[1]]
+        d['openings'].append(o)
+    d['labels'] += [dict(text=t, x=round(xs(x), 3), y=y) for t, x, y in spec['labels']]
+    d['labels'] += [dict(text=t, x=round(xs((b[0] + b[2]) / 2), 3), y=(b[1] + b[3]) / 2, rect=to_s(b)) for t, b in spec['rooms']]
+    # flat sides are named on the sheet: a mirrored sheet has its west flat on the right ("R")
+    d['rooms'] += [dict(box=to_s(b), color=FLAT_COLOR[n], side={'L': 'R', 'R': 'L', 'M': 'M'}[side] if mirrored else side)
+                   for b, side, n in spec['fills']]
+
+
+def local_rooms(lvl, d, src):
+    """Rooms of one plan sheet: label -> rectangle bounded by the nearest walls or openings."""
+    segs = plan_segments(d)
+    fills = [dict(box=f['box'], color=f['color'], apt=f'{src}-{lvl}-{f["side"]}' if f.get('side') else None) for f in d['rooms']]
+    inside = lambda b, x, y: b[0] - 0.01 <= x <= b[2] + 0.01 and b[1] - 0.01 <= y <= b[3] + 0.01
+    for l in d['labels']:
+        if APT_RE.match(l['text']):
+            for f in fills:
+                if inside(f['box'], l['x'], l['y']):
+                    f['apt'] = l['text']
+    for _ in range(3):   # same colour, shared edge -> same apartment
+        for f in fills:
+            if f['apt']:
+                continue
+            for g in fills:
+                if g['apt'] and g['color'] == f['color']:
+                    a, b = f['box'], g['box']
+                    touch = (abs(a[2] - b[0]) < 0.02 or abs(b[2] - a[0]) < 0.02) and a[1] < b[3] and b[1] < a[3] or \
+                            (abs(a[3] - b[1]) < 0.02 or abs(b[3] - a[1]) < 0.02) and a[0] < b[2] and b[0] < a[2]
+                    if touch:
+                        f['apt'] = g['apt']
+    rooms = []
+    for l in d['labels']:
+        t, x, y = l['text'], l['x'], l['y']
+        if t not in ROOM_TYPES and not re.fullmatch(r'\d\d', t):
+            continue
+        if 'rect' in l:
+            r = [l['rect'][0], l['rect'][2], l['rect'][1], l['rect'][3]]
+        else:
+            r = [x - ray(segs, x, y, -1, 0), x + ray(segs, x, y, 1, 0), y - ray(segs, x, y, 0, -1), y + ray(segs, x, y, 0, 1)]
+        if max(abs(v) for v in r) > 100:
+            continue
+        name = t if t in ROOM_TYPES else f'Кладовая {t}'
+        cx, cy = (r[0] + r[1]) / 2, (r[2] + r[3]) / 2
+        apt = next((f['apt'] for f in fills if f['apt'] and inside(f['box'], cx, cy)), None)
+        rooms.append(dict(name=name, rect=r, apt=apt))
+    return rooms, fills
+
+
+def world_apt(apt, sec):
+    if not apt:
+        return None
+    m = APT_RE.match(apt)
+    side = m.group(3)
+    if sec in ('C', 'D'):
+        side = {'L': 'R', 'R': 'L', 'M': 'M'}[side]
+    return f'{sec}-{m.group(2)}-{side}'
+
+
+ROOMS = defaultdict(list)   # level -> [dict(name, apt, X0, X1, Y0, Y1)] (Y = plan depth)
+FILLS = defaultdict(list)
+LINES = defaultdict(list)
+
+
+def collect_rooms():
+    for lvl in LEVELS:
+        for sec, (off, sign, src) in SECTIONS.items():
+            t = Tr(off, sign)
+            d = level_data(lvl, sec)
+            rooms, fills = local_rooms(lvl, d, src)
+            for r in rooms:
+                X0, X1 = sorted((t.X(r['rect'][0]), t.X(r['rect'][1])))
+                ROOMS[lvl].append(dict(name=r['name'], apt=world_apt(r['apt'], sec), sec=sec, X0=X0, X1=X1, Y0=r['rect'][2], Y1=r['rect'][3]))
+            for f in fills:
+                X0, X1 = sorted((t.X(f['box'][0]), t.X(f['box'][2])))
+                FILLS[lvl].append(dict(X0=X0, X1=X1, Y0=f['box'][1], Y1=f['box'][3], color=f['color'], apt=world_apt(f['apt'], sec)))
+            for w in d['walls']:
+                x0, y0, x1, y1 = w['box']
+                LINES[lvl].append([round(t.X(x0), 3), y0, round(t.X(x1), 3), y1, w['t']])
+
+
+def room_at(lvl, X, py, slack=0.0):
+    best, bd = None, 1e9
+    for r in ROOMS[lvl]:
+        dx = max(r['X0'] - X, 0, X - r['X1'])
+        dy = max(r['Y0'] - py, 0, py - r['Y1'])
+        dd = math.hypot(dx, dy)
+        if dd < bd:
+            best, bd = r, dd
+    return best if bd <= slack else None
+
+
+_ROOM, _HALL, _BATH = ('Комната', 'Комната 1', 'Комната 2', 'Комната 3'), ('Прихожая', 'Коридор'), ('Санузел', 'Туалет', 'Душ')
+WALL_MAT = {**{n: 'wallpaper' for n in _ROOM}, **{n: 'wallpaper_hall' for n in _HALL}, **{n: 'tile_wall' for n in _BATH}, 'Кухня': 'kitchen_paint'}
+FLOOR_MAT = {**{n: 'parquet' for n in _ROOM}, **{n: 'linoleum' for n in _HALL}, **{n: 'tile_floor' for n in _BATH}, 'Кухня': 'kitchen_floor'}
+FLOOR_LIFT = {**{n: 0.006 for n in _ROOM}, **{n: 0.005 for n in _HALL}, **{n: 0.008 for n in _BATH}, 'Кухня': 0.007}
+
+
+def interior_mat(lvl, X, Y, Z):
+    py = -Y
+    if lvl == 'AT':
+        return 'concrete'
+    if in_stairhall(X, py):
+        return 'stairpaint'
+    if lvl == 'B1':
+        return 'whitewash'
+    r = room_at(lvl, X, py, 0.6)
+    return WALL_MAT.get(r['name'], 'plaster') if r else 'plaster'
+
+
+def outer(c, n):
+    X, Y, _ = c
+    return (n[1] > 0.5 and abs(Y - 0.15) < 2e-3) or (n[1] < -0.5 and abs(Y + 9.95) < 2e-3) or \
+           (n[0] < -0.5 and abs(X + 0.15) < 2e-3) or (n[0] > 0.5 and abs(X - 64.15) < 2e-3)
+
+
+def facade_mat(Z):
+    return 'plinth' if Z < -0.05 else 'stone'
+
+
+def wall_resolver(lvl, ext, along_x):
+    def f(k, c, n):
+        X, Y, Z = c
+        if k in ('+z', '-z'):
+            return 'flashing' if Z > PARAPET - 0.01 else 'concrete'
+        if outer(c, n):
+            return facade_mat(Z)
+        jamb = (k in ('+x', '-x')) if along_x else (k in ('+y', '-y'))
+        if ext and (jamb or Z > ROOF_EDGE + ROOF_T - 0.01):
+            return facade_mat(Z)
+        return interior_mat(lvl, X + n[0] * 0.1, Y + n[1] * 0.1, Z)
+    return f
+
+
+def wall_z(lvl, t):
+    z0 = EL[lvl]
+    if lvl == 'B1':
+        return [(z0, 0.0)]
+    if lvl == 'AT':
+        if t >= 0.29:
+            return [(z0, ROOF_EDGE + ROOF_T), (ROOF_EDGE + ROOF_T, PARAPET)]
+        return [(z0, ROOF_EDGE)]
+    return [(z0, z0 + FH)]
+
+
+def split_z(lvl, za, zb):
+    if lvl == 'AT' and za < ROOF_EDGE + ROOF_T < zb:
+        return [(za, ROOF_EDGE + ROOF_T), (ROOF_EDGE + ROOF_T, zb)]
+    return [(za, zb)]
+
+
+def add_wall(g, lvl, t, along_x, u0, u1, line, th, za, zb):
+    """Wall piece in section-local coordinates, dedupe shared section walls."""
+    if along_x:
+        x0, x1, y0, y1 = u0, u1, line - th / 2, line + th / 2
+    else:
+        x0, x1, y0, y1 = line - th / 2, line + th / 2, u0, u1
+    a, b = sorted((t.X(x0), t.X(x1)))
+    for z0, z1 in split_z(lvl, za, zb):
+        key = (round(a, 2), round(b, 2), round(-y1, 2), round(-y0, 2), round(z0, 2), round(z1, 2))
+        if key in WALL_KEYS:
+            continue
+        WALL_KEYS.add(key)
+        box(g, a, b, -y1, -y0, z0, z1, wall_resolver(lvl, th >= 0.29, along_x))
+
+
+def is_stair_front(lvl, along_x, line, u0, u1):
+    return lvl != 'AT' and along_x and abs(line) < 0.02 and u0 >= STAIR_X[0] - 0.01 and u1 <= STAIR_X[1] + 0.01
+
+
+# ----------------------------------------------------------------------------- openings and doors
+
+def lbox(t, g, along_x, u0, u1, d0, d1, z0, z1, mat):
+    if along_x:
+        t.box(g, u0, u1, d0, d1, z0, z1, mat)
+    else:
+        t.box(g, d0, d1, u0, u1, z0, z1, mat)
+
+
+def lpt(along_x, u, d, z):
+    return (u, d, z) if along_x else (d, u, z)
+
+
+def window_unit(t, along_x, line, sgn, u0, u1, zs, zh, glass='glass'):
+    g = GEO['deco']
+    dc, fd, fw = line + sgn * 0.04, 0.035, 0.06
+    lbox(t, g, along_x, u0, u0 + fw, dc - fd, dc + fd, zs, zh, 'frame')
+    lbox(t, g, along_x, u1 - fw, u1, dc - fd, dc + fd, zs, zh, 'frame')
+    lbox(t, g, along_x, u0, u1, dc - fd, dc + fd, zs, zs + fw, 'frame')
+    lbox(t, g, along_x, u0, u1, dc - fd, dc + fd, zh - fw, zh, 'frame')
+    if u1 - u0 > 1.0 or glass == 'stair_glass':
+        um = (u0 + u1) / 2
+        lbox(t, g, along_x, um - fw / 2, um + fw / 2, dc - fd, dc + fd, zs, zh, 'frame')
+    pts = [lpt(along_x, u0 + fw, dc, zs + fw), lpt(along_x, u1 - fw, dc, zs + fw), lpt(along_x, u1 - fw, dc, zh - fw), lpt(along_x, u0 + fw, dc, zh - fw)]
+    t.poly(GEO['glass'], pts, glass, None, [(0, 0), (1, 0), (1, 1), (0, 1)])
+    d_in = line + sgn * 0.15
+    lbox(t, g, along_x, u0 - 0.05, u1 + 0.05, min(line + sgn * 0.08, d_in + sgn * 0.06), max(line + sgn * 0.08, d_in + sgn * 0.06), zs - 0.035, zs, 'frame')
+    d_out = line - sgn * 0.15
+    lbox(t, g, along_x, u0 - 0.02, u1 + 0.02, min(d_out - sgn * 0.06, line - sgn * 0.08), max(d_out - sgn * 0.06, line - sgn * 0.08), zs - 0.035, zs - 0.01, 'drip')
+
+
+def door_leaf(name, t, along_x, line, u0, u1, z0, z1, depth_c, thick, mat, swing_local, kind, glass_top=None,
+              hinge_end=False, fixed=False):
+    """Hinged leaf at u0 (at u1 with hinge_end). swing_local: unit vector in section-local x/y toward which the leaf
+    opens; with fixed the game always opens it that way, otherwise away from the player."""
+    g = Geo()
+    if glass_top:
+        fw = 0.07
+        lbox(t, g, along_x, u0, u0 + fw, depth_c - thick / 2, depth_c + thick / 2, z0, z1, mat)
+        lbox(t, g, along_x, u1 - fw, u1, depth_c - thick / 2, depth_c + thick / 2, z0, z1, mat)
+        lbox(t, g, along_x, u0 + fw, u1 - fw, depth_c - thick / 2, depth_c + thick / 2, z0, glass_top, mat)
+        lbox(t, g, along_x, u0 + fw, u1 - fw, depth_c - thick / 2, depth_c + thick / 2, z1 - fw, z1, mat)
+        pts = [lpt(along_x, u0 + fw, depth_c, glass_top), lpt(along_x, u1 - fw, depth_c, glass_top), lpt(along_x, u1 - fw, depth_c, z1 - fw), lpt(along_x, u0 + fw, depth_c, z1 - fw)]
+        t.poly(g, pts, 'glass', None, [(0, 0), (1, 0), (1, 1), (0, 1)])
+    else:
+        lbox(t, g, along_x, u0, u1, depth_c - thick / 2, depth_c + thick / 2, z0, z1, mat)
+        # handle
+        hz = z0 + 1.0
+        hu0, hu1, hm0, hm1 = (u0 + 0.04, u0 + 0.14, u0 + 0.045, u0 + 0.065) if hinge_end else (u1 - 0.14, u1 - 0.04, u1 - 0.065, u1 - 0.045)
+        for s in (-1, 1):
+            lbox(t, g, along_x, hu0, hu1, depth_c + s * (thick / 2 + 0.045) - 0.012, depth_c + s * (thick / 2 + 0.045) + 0.012, hz - 0.012, hz + 0.012, 'drip')
+            lbox(t, g, along_x, hm0, hm1, *sorted((depth_c + s * thick / 2, depth_c + s * (thick / 2 + 0.045))), hz - 0.01, hz + 0.01, 'drip')
+    ha, hb = (u1, u0) if hinge_end else (u0, u1)
+    hinge = t.P(*lpt(along_x, ha, depth_c, z0))
+    end = t.P(*lpt(along_x, hb, depth_c, z0))
+    dx, dy = end[0] - hinge[0], end[1] - hinge[1]
+    sw = t.V((swing_local[0], swing_local[1], 0))
+    angle = math.pi / 2 if (-dy * sw[0] + dx * sw[1]) > 0 else -math.pi / 2
+    DOORS.append((name, g, hinge, angle * 0.94, kind, fixed))
+
+
+def lining(t, along_x, u0, u1, line, th, z0, zh):
+    g = GEO['deco']
+    d0, d1 = line - th / 2 - 0.012, line + th / 2 + 0.012
+    lbox(t, g, along_x, u0, u0 + 0.03, d0, d1, z0, zh, 'frame_door')
+    lbox(t, g, along_x, u1 - 0.03, u1, d0, d1, z0, zh, 'frame_door')
+    lbox(t, g, along_x, u0, u1, d0, d1, zh - 0.03, zh, 'frame_door')
+
+
+def wall_thickness(d, along_x, line, u0, u1, default):
+    best = 0
+    for w in d['walls']:
+        x0, y0, x1, y1 = w['box']
+        if along_x and abs(y0 - y1) < 0.02 and abs(y0 - line) < 0.02 and (abs(x1 - u0) < 0.03 or abs(x0 - u1) < 0.03):
+            best = max(best, w['t'])
+        if not along_x and abs(x0 - x1) < 0.02 and abs(x0 - line) < 0.02 and (abs(y1 - u0) < 0.03 or abs(y0 - u1) < 0.03):
+            best = max(best, w['t'])
+    return best or default
+
+
+def facade_side(along_x, line):
+    if along_x and abs(line) < 0.02:
+        return 'front'
+    if along_x and abs(line - DEPTH) < 0.02:
+        return 'rear'
+    return None
+
+
+def register_open(t, along_x, line, u0, u1, z0, z1):
+    side = facade_side(along_x, line)
+    if side:
+        a, b = sorted((t.X(u0), t.X(u1)))
+        FACADE_OPEN[side].append((a, b, z0, z1))
+
+
+# ----------------------------------------------------------------------------- level builder
+
+def build_level(lvl):
+    z0 = EL[lvl]
+    gs = GEO['solid']
+    for sec, (off, sign, src) in SECTIONS.items():
+        t = Tr(off, sign)
+        d = level_data(lvl, sec)
+        segs = plan_segments(d)
+        ends = set()
+        for o in d['openings']:
+            x0, y0, x1, y1 = o['box']
+            ends.add((round(x0, 1), round(y0, 1)))
+            ends.add((round(x1, 1), round(y1, 1)))
+        # walls
+        for w in d['walls']:
+            x0, y0, x1, y1 = w['box']
+            th = w['t']
+            along_x = abs(y0 - y1) < 0.02
+            u0, u1, line = (x0, x1, y0) if along_x else (y0, y1, x0)
+            if u1 - u0 < 0.02 or is_stair_front(lvl, along_x, line, u0, u1):
+                continue
+            e0 = 0 if (round(x0, 1), round(y0, 1)) in ends else th / 2
+            e1 = 0 if (round(x1, 1), round(y1, 1)) in ends else th / 2
+            for za, zb in wall_z(lvl, th):
+                add_wall(gs, lvl, t, along_x, u0 - e0, u1 + e1, line, th, za, zb)
+        # openings
+        for i, o in enumerate(d['openings']):
+            kind = o['kind']
+            x0, y0, x1, y1 = o['box']
+            along_x = abs(y0 - y1) < 0.02
+            u0, u1, line = (x0, x1, y0) if along_x else (y0, y1, x0)
+            if is_stair_front(lvl, along_x, line, u0, u1):
+                continue
+            ext = kind in ('window', 'ext_door')
+            th = wall_thickness(d, along_x, line, u0, u1, 0.3 if ext else 0.08)
+            ztop = max(zb for _, zb in wall_z(lvl, th))
+            sgn = 1 if line < (DEPTH / 2 if along_x else 8.0) else -1
+            if kind == 'window':
+                hole = (z0 + WIN_SILL, z0 + WIN_HEAD)
+            elif kind == 'ext_door' and lvl == 'B1':
+                hole = (-0.76, -0.44)
+            elif kind == 'ext_door' and lvl == 'AT':
+                hole = (14.47, 14.65)
+            elif kind == 'ext_door':
+                hole = (z0 + BDOOR_SILL, z0 + WIN_HEAD)
+            else:
+                hole = (z0, z0 + (2.0 if lvl == 'B1' else DOOR_H))
+            add_wall(gs, lvl, t, along_x, u0, u1, line, th, z0, hole[0])
+            add_wall(gs, lvl, t, along_x, u0, u1, line, th, hole[1], ztop)
+            name = f'door_{lvl}_{sec}_{i}'
+            if kind == 'window':
+                window_unit(t, along_x, line, sgn, u0, u1, *hole)
+                register_open(t, along_x, line, u0, u1, *hole)
+            elif kind == 'ext_door' and lvl == 'B1':
+                lbox(t, GEO['deco'], along_x, u0, u1, line - 0.02, line + 0.02, *hole, 'basement_glass')
+            elif kind == 'ext_door' and lvl == 'AT':
+                lbox(t, GEO['deco'], along_x, u0, u1, line - 0.01, line + 0.01, *hole, 'vent')
+            elif kind == 'ext_door':
+                lining(t, along_x, u0, u1, line, 0.12, hole[0], hole[1])
+                n = (0, sgn) if along_x else (sgn, 0)
+                door_leaf(name, t, along_x, line, u0 + 0.03, u1 - 0.03, hole[0], hole[1] - 0.03, line + sgn * 0.04, 0.06, 'frame', n, 'balcony', glass_top=hole[0] + 0.8)
+                register_open(t, along_x, line, u0, u1, *hole)
+            else:
+                lining(t, along_x, u0, u1, line, th, z0, hole[1])
+                cx, cy = ((u0 + u1) / 2, line) if along_x else (line, (u0 + u1) / 2)
+                if 'swing' in o:
+                    n = tuple(o['swing'])
+                    mat = 'door_white'
+                elif kind == 'apt_door':
+                    vx, vy = cx - 8.0, cy - 2.45
+                    n = (0, 1 if vy > 0 else -1) if along_x else (1 if vx > 0 else -1, 0)
+                    mat = 'door_apartment'
+                else:
+                    if along_x:
+                        n = (0, 1) if ray(segs, cx, cy + 0.05, 0, 1) > ray(segs, cx, cy - 0.05, 0, -1) else (0, -1)
+                    else:
+                        n = (1, 0) if ray(segs, cx + 0.05, cy, 1, 0) > ray(segs, cx - 0.05, cy, -1, 0) else (-1, 0)
+                    mat = 'boards' if lvl == 'B1' else 'door_white'
+                door_leaf(name, t, along_x, line, u0 + 0.03, u1 - 0.03, z0 + 0.01, hole[1] - 0.04, line, 0.04, mat, n, kind,
+                          hinge_end=o.get('hinge_end', False), fixed='swing' in o)
+        # slabs and floors
+        if lvl == 'B1':
+            t.box(gs, 0, 16, 0, DEPTH, z0 - 0.3, z0, slab_resolver(lvl))
+        elif lvl == 'AT':
+            hatch = hatch_local(sec)
+            hx0, hy0, hx1, hy1 = hatch
+            for r in ((0, 16, 0, hy0), (0, 16, hy1, DEPTH), (0, hx0, hy0, hy1), (hx1, 16, hy0, hy1)):
+                t.box(gs, r[0], r[1], r[2], r[3], z0 - SLAB, z0, slab_resolver('AT_slab'))
+            build_attic(t, d, hatch)
+        else:
+            for r in ((0, STAIR_X[0], 0, DEPTH), (STAIR_X[1], 16, 0, DEPTH), (STAIR_X[0], STAIR_X[1], Y_MAIN, DEPTH)):
+                t.box(gs, r[0], r[1], r[2], r[3], z0 - SLAB, z0, slab_resolver(lvl))
+            for sx0, sy0, sx1, sy1 in d['shafts']:
+                t.box(gs, sx0, sx1, sy0, sy1, z0, z0 + FH, lambda k, c, n: 'concrete' if k in ('+z', '-z') else interior_mat(lvl, c[0] + n[0] * 0.1, c[1] + n[1] * 0.1, c[2]))
+            for b in d['balconies']:
+                build_balcony(t, lvl, b)
+    if lvl in FLOORS:
+        for r in ROOMS[lvl]:
+            m = FLOOR_MAT.get(r['name'])
+            if m:
+                zf = z0 + FLOOR_LIFT[r['name']]
+                GEO['deco'].poly([(r['X0'], -r['Y0'], zf), (r['X1'], -r['Y0'], zf), (r['X1'], -r['Y1'], zf), (r['X0'], -r['Y1'], zf)], m, (0, 0, 1))
+
+
+def slab_resolver(lvl):
+    def f(k, c, n):
+        X, Y, Z = c
+        if k == '+z':
+            if lvl == 'AT_slab':
+                return 'concrete'
+            return 'terrazzo' if in_stairhall(X, -Y) and lvl != 'B1' else 'concrete'
+        if k == '-z':
+            return None if lvl == 'B1' else ('concrete' if lvl == 'F1' else 'ceiling')
+        return 'concrete'
+    return f
+
+
+def build_balcony(t, lvl, b):
+    z0 = EL[lvl]
+    x0, y0, x1, y1 = b
+    front = y1 <= 0.01
+    yw = -0.15 if front else DEPTH + 0.15
+    yo = y0 if front else y1
+    gs, gd, gc = GEO['solid'], GEO['deco'], GEO['col']
+    t.box(gs, x0, x1, min(yw, yo), max(yw, yo), z0 - 0.14, z0 - 0.04, 'concrete')
+    t.box(gs, x0, x1, *sorted((yw, yw + (yo - yw) * 0.2)), z0 - 0.30, z0 - 0.14, 'concrete')
+    out = 1 if yo > yw else -1
+    zs0, zs1, zr = z0 + 0.04, z0 + 0.90, z0 + 0.99
+    xm = (x0 + x1) / 2
+    for a, c in ((x0 + 0.03, xm - 0.025), (xm + 0.025, x1 - 0.03)):
+        t.box(gs, a, c, *sorted((yo, yo + out * 0.02)), zs0, zs1, 'screen')
+    for xs in (x0, x1):
+        t.box(gs, xs - 0.015, xs + 0.015, *sorted((yw, yo)), zs0, zs1, 'metal_dark')
+    for xp in (x0, xm, x1):
+        t.box(gd, xp - 0.025, xp + 0.025, yo - 0.025, yo + 0.025, z0 - 0.04, zr, 'metal_dark')
+    t.beam(gd, (x0, yo, zr), (x1, yo, zr), 0.05, 0.05, 'metal_dark')
+    for xs in (x0, x1):
+        t.beam(gd, (xs, yw, zr), (xs, yo, zr), 0.05, 0.05, 'metal_dark')
+    t.box(gc, x0, x1, *sorted((yo, yo + out * 0.04)), z0 - 0.04, z0 + 1.25, 'concrete')
+    for xs in (x0, x1):
+        t.box(gc, xs - 0.02, xs + 0.02, *sorted((yw, yo)), z0 - 0.04, z0 + 1.25, 'concrete')
+
+
+def build_attic(t, d, hatch):
+    z0 = EL['AT']
+    gs, gd = GEO['solid'], GEO['deco']
+    hx0, hy0, hx1, hy1 = hatch
+    w0, w1 = sorted(d['walkway'])
+    for r in ((0, 16, 0.15, hy0), (0, hx0, hy0, w0), (hx1, 16, hy0, w0), (0, 16, w1, DEPTH - 0.15)):
+        if r[1] > r[0] and r[3] > r[2]:
+            t.box(gs, r[0], r[1], r[2], r[3], z0, z0 + 0.15, 'insulation')
+    t.box(gs, 0, 16, max(w0, hy1), w1, z0, z0 + 0.04, 'boards')
+    for sx0, sy0, sx1, sy1 in d['supports']:
+        t.box(gs, sx0, sx1, sy0, sy1, z0, ROOF_EDGE, 'concrete')
+    for sx0, sy0, sx1, sy1 in d['shafts']:
+        t.box(gs, sx0, sx1, sy0, sy1, z0, 15.95, lambda k, c, n: 'flashing' if k == '+z' else ('plaster' if c[2] < ROOF_EDGE else 'stone'))
+        t.box(gd, sx0 - 0.06, sx1 + 0.06, sy0 - 0.06, sy1 + 0.06, 15.95, 16.03, 'flashing')
+
+
+def stair_frame(sec):
+    """A-type stair coordinates -> world, the same way round in every entrance.
+
+    The PDF mirrors the stairs in B and D (sheet 09). In the real building every entrance is alike: from the
+    street, the door on the right opens on the flight up and the door on the left on the flight down to the
+    basement. Seen from the street (facing +y) the right hand is toward -x, so the A-type flight up (band R)
+    is mirrored onto the west side of every stair hall.
+    """
+    off, sign, _ = SECTIONS[sec]
+    return Tr(off + sign * 8.0 + 8.0, -1)
+
+
+def hatch_local(sec):
+    """Attic hatch of sheet 08 (A-type coordinates, over the dead end of the 5th floor landing) in the section frame."""
+    off, sign, _ = SECTIONS[sec]
+    t, ts = Tr(off, sign), stair_frame(sec)
+    h = PLAN['levels']['AT']['A']['hatch']
+    x0, x1 = sorted((t.inv(ts.X(h[0])), t.inv(ts.X(h[2]))))
+    return [x0, h[1], x1, h[3]]
+
+
+def build_stairs(sec):
+    off, sign, src = SECTIONS[sec]
+    t = Tr(off, sign)
+    ts = stair_frame(sec)
+    gs, gd, gc = GEO['solid'], GEO['deco'], GEO['col']
+    fac = PLAN['facade'][src]
+
+    def flight(band, ya, za, yb, zb, n, inner):
+        L = abs(yb - ya)
+        dirn = 1 if yb > ya else -1
+        gd_ = L / (n - 1)
+        r = (zb - za) / n
+        pitch = lambda y: za + (y - ya) * dirn * (zb - za) / L
+        soff = lambda y: pitch(y) - 0.19
+        x0, x1 = band
+        for i in range(1, n):
+            ys, ye = ya + dirn * (i - 1) * gd_, ya + dirn * i * gd_
+            top = za + i * r
+            c = [(x0, ys, soff(ys)), (x1, ys, soff(ys)), (x1, ye, soff(ye)), (x0, ye, soff(ye)),
+                 (x0, ys, top), (x1, ys, top), (x1, ye, top), (x0, ye, top)]
+            ts.hexa(gd, c, lambda k, cc, nn: 'terrazzo' if k == '+z' else 'concrete')
+        e = 0.06 * dirn
+        c = [(x0, ya - e, za - 0.12), (x1, ya - e, za - 0.12), (x1, yb + e, zb - 0.12), (x0, yb + e, zb - 0.12),
+             (x0, ya - e, za), (x1, ya - e, za), (x1, yb + e, zb), (x0, yb + e, zb)]
+        ts.hexa(gc, c, 'concrete')
+        # railing on the stair-well side
+        h = 0.94
+        ts.beam(gd, (inner, ya, za + h), (inner, yb, zb + h), 0.05, 0.05, 'handrail')
+        for i in range(1, n):
+            yc = ya + dirn * (i - 0.5) * gd_
+            ts.beam(gd, (inner, yc, za + i * r), (inner, yc, pitch(yc) + h), 0.018, 0.018, 'metal_dark')
+        c = [(inner - 0.02, ya, za), (inner + 0.02, ya, za), (inner + 0.02, yb, zb), (inner - 0.02, yb, zb),
+             (inner - 0.02, ya, za + 1.1), (inner + 0.02, ya, za + 1.1), (inner + 0.02, yb, zb + 1.1), (inner - 0.02, yb, zb + 1.1)]
+        ts.hexa(gc, c, 'concrete')
+
+    def rail(x0, x1, y, z):
+        ts.beam(gd, (x0, y, z + 0.94), (x1, y, z + 0.94), 0.05, 0.05, 'handrail')
+        for x in np.arange(x0 + 0.1, x1, 0.15):
+            ts.box(gd, x - 0.009, x + 0.009, y - 0.009, y + 0.009, z, z + 0.94, 'metal_dark')
+        ts.box(gc, x0, x1, y - 0.02, y + 0.02, z, z + 1.1, 'concrete')
+
+    sx0, sx1 = STAIR_X
+    land = lambda k, c, n: 'terrazzo' if k == '+z' else ('ceiling' if k == '-z' else 'concrete')
+    # Entrance of the real building: two street doors under the canopy. One opens on the short flight up to
+    # the 1st floor (6 risers, sheet 09), the other on the flight down to the basement. A partition between
+    # the two flight bands closes the basement stair off from the staircase, up to the mid landing and the
+    # underside line of the first flight.
+    zb = EL['B1']
+    stair_door, cellar_door = (8.36, 9.36), (6.62, 7.52)
+    door_top = 1.15                                   # under the mid landing (+1.20 underside)
+    px0, px1 = BAND_L[1] + 0.02, BAND_L[1] + 0.12      # partition
+    ts.box(gs, px1, sx1, Y_MID0, 2.06, -1.10, -0.90, land)          # staircase side, in front of the flight up
+    ts.box(gs, sx0, px0, Y_MID0, Y_MID1, -1.10, -0.90, land)        # basement side, top of the flight down
+    flight(BAND_R, 2.06, -0.90, Y_MAIN, 0.0, 6, BAND_R[0])
+    flight(BAND_L, Y_MAIN, zb, Y_MID1, -0.90, 10, BAND_L[1])
+    part = wall_resolver('F1', False, False)
+    ts.box(gs, px0, px1, Y_MID0, Y_MID1, zb, FH / 2 - 0.2, part)
+    ts.hexa(gs, [(px0, Y_MID1, zb), (px1, Y_MID1, zb), (px1, Y_MAIN, zb), (px0, Y_MAIN, zb),
+                 (px0, Y_MID1, FH / 2), (px1, Y_MID1, FH / 2), (px1, Y_MAIN, 0.0), (px0, Y_MAIN, 0.0)], part)
+    # closes the gap between the partition and the flight up, down to the basement floor
+    ts.hexa(gs, [(px1, 2.06, zb), (BAND_R[0], 2.06, zb), (BAND_R[0], Y_MAIN, zb), (px1, Y_MAIN, zb),
+                 (px1, 2.06, -0.90), (BAND_R[0], 2.06, -0.90), (BAND_R[0], Y_MAIN, 0.0), (px1, Y_MAIN, 0.0)],
+            lambda k, c, n: 'terrazzo' if k == '+z' else 'concrete')
+    for lvl in FLOORS[:-1]:
+        z = EL[lvl]
+        flight(BAND_L, Y_MAIN, z, Y_MID1, z + FH / 2, 9, BAND_L[1])
+        ts.box(gs, sx0, sx1, Y_MID0, Y_MID1, z + FH / 2 - 0.2, z + FH / 2, land)
+        flight(BAND_R, Y_MID1, z + FH / 2, Y_MAIN, z + FH, 9, BAND_R[0])
+        rail(BAND_L[1], BAND_R[0], Y_MAIN, z)
+        rail(BAND_L[1], BAND_R[0], Y_MID1, z + FH / 2)
+    rail(sx0 + 0.07, BAND_R[0], Y_MAIN, EL['F5'])
+    # front wall of the staircase: one wall from the basement to the attic floor, with both doors and the stair windows
+    # (built in the stair frame ts; the stair windows of sheet 10 are given in the section frame t)
+    loc = lambda x: ts.inv(t.X(x))
+    stair_windows = [(*sorted((loc(w[0]), loc(w[2]))), w[1], w[3]) for w in fac['stair_windows']]
+    holes = [(*stair_door, -0.90, door_top), (*cellar_door, -0.90, door_top)] + stair_windows
+    xs = sorted({sx0, sx1, *[h[0] for h in holes], *[h[1] for h in holes]})
+    zs = sorted({EL['B1'], 0.0, EL['AT'], *[h[2] for h in holes], *[h[3] for h in holes]})
+    for xa, xb in zip(xs, xs[1:]):
+        run = None
+        for za, zb in zip(zs, zs[1:]):
+            xm, zm = (xa + xb) / 2, (za + zb) / 2
+            filled = not any(h[0] < xm < h[1] and h[2] < zm < h[3] for h in holes)
+            if filled and run is None:
+                run = za
+            if not filled and run is not None:
+                add_wall(gs, 'F1', ts, True, xa, xb, 0.0, 0.3, run, za)
+                run = None
+        if run is not None:
+            add_wall(gs, 'F1', ts, True, xa, xb, 0.0, 0.3, run, zs[-1])
+    for wx0, wx1, wz0, wz1 in stair_windows:
+        window_unit(ts, True, 0.0, 1, wx0, wx1, wz0, wz1, 'stair_glass')
+        register_open(ts, True, 0.0, wx0, wx1, wz0, wz1)
+    for (dx0, dx1), name, kind in ((stair_door, f'door_entrance_{sec}', 'entrance'), (cellar_door, f'door_cellar_{sec}', 'basement')):
+        lining(ts, True, dx0, dx1, 0.0, 0.3, -0.90, door_top)
+        door_leaf(name, ts, True, 0.0, dx0 + 0.03, dx1 - 0.03, -0.90, door_top - 0.03, -0.07, 0.06, 'entrance_door', (0, -1), kind)
+        register_open(ts, True, 0.0, dx0, dx1, -0.90, door_top)
+    # canopy, porch, round posts
+    cx0, cz0, cx1, cz1 = fac['canopy']
+    t.box(gs, cx0, cx1, -2.65, -0.15, cz0, cz1, 'concrete')
+    t.box(gs, cx0, cx1, -2.65, -0.15, EL['ground'], EL['entry'], 'concrete')
+    for p in fac['posts']:
+        X, Y, _ = t.P((p[0] + p[2]) / 2, -2.45, 0)
+        cylinder(gs, X, Y, EL['entry'], cz0, 0.08, 'concrete')
+    # ladder to the attic hatch (sheet 09): at the far edge of the hatch
+    hx0, hy0, hx1, hy1 = hatch_local(sec)
+    ly = hy1 - 0.06
+    for xr in (hx0 + 0.12, hx1 - 0.12):
+        t.box(gd, xr - 0.02, xr + 0.02, ly - 0.02, ly + 0.02, EL['F5'], EL['AT'] + 0.9, 'metal_dark')
+    for z in np.arange(EL['F5'] + 0.3, EL['AT'] + 0.6, 0.3):
+        t.beam(gd, (hx0 + 0.12, ly, z), (hx1 - 0.12, ly, z), 0.025, 0.025, 'metal_dark')
+    a, b = sorted((t.X(hx0), t.X(hx1)))
+    LADDERS.append(dict(X0=a, X1=b, Y0=hy0, Y1=hy1, Z0=EL['F5'], Z1=EL['AT'] + 0.4))
+
+
+def build_envelope():
+    gs, gd = GEO['solid'], GEO['deco']
+    # roof: two slopes toward the middle, inside the parapet
+    x0, x1 = 0.15, LEN - 0.15
+    for ya, yb in ((0.15, DEPTH / 2), (DEPTH / 2, DEPTH - 0.15)):
+        za = ROOF_EDGE if ya < 1 else ROOF_MID
+        zb = ROOF_MID if ya < 1 else ROOF_EDGE
+        c = [(x0, -ya, za), (x1, -ya, za), (x1, -yb, zb), (x0, -yb, zb),
+             (x0, -ya, za + ROOF_T), (x1, -ya, za + ROOF_T), (x1, -yb, zb + ROOF_T), (x0, -yb, zb + ROOF_T)]
+        hexa(gs, c, lambda k, cc, n: 'roof' if k == '+z' else 'concrete')
+    # facade seams at sill and head level (sheet 10), cut at openings
+    for side, Y, out in (('front', 0.15, 1), ('rear', -9.95, -1)):
+        for lvl in FLOORS:
+            for dz in (0.84, 2.30):
+                zc = EL[lvl] + dz
+                cuts = sorted((a, b) for a, b, z0, z1 in FACADE_OPEN[side] if z0 - 0.02 < zc < z1 + 0.02)
+                x = -0.15
+                for a, b in cuts + [(LEN + 0.15, LEN + 0.15)]:
+                    if a > x:
+                        box(gd, x, a, *sorted((Y, Y + out * 0.012)), zc - 0.0125, zc + 0.0125, 'seam')
+                    x = max(x, b)
+    # inter-window inserts on the entrance facade
+    for sec, (off, sign, src) in SECTIONS.items():
+        t = Tr(off, sign)
+        for ix0, iz0, ix1, iz1 in PLAN['facade'][src]['inserts']:
+            t.box(gd, ix0, ix1, -0.165, -0.15, iz0, iz1, 'insert')
+    # site: grass with a hole for the footprint, asphalt drive and a concrete apron
+    G = EL['ground']
+    for r in ((-240, -0.3, -240, 240), (64.3, 304, -240, 240), (-0.3, 64.3, 0.3, 240), (-0.3, 64.3, -240, -10.1)):
+        box(gs, r[0], r[1], r[2], r[3], G - 0.4, G, lambda k, c, n: 'grass' if k == '+z' else None)
+    box(gd, -12, 76, 3.4, 9.4, G, G + 0.01, lambda k, c, n: 'asphalt' if k == '+z' else None)
+    for r in ((-0.15, 64.15, 0.15, 1.0), (-0.15, 64.15, -10.8, -9.95), (-1.0, -0.15, -10.8, 1.0), (64.15, 65.0, -10.8, 1.0)):
+        box(gd, r[0], r[1], r[2], r[3], G, G + 0.02, 'concrete')
+    for sec, (off, sign, src) in SECTIONS.items():
+        t = Tr(off, sign)
+        cx0, _, cx1, _ = PLAN['facade'][src]['canopy']
+        t.box(gd, cx0 + 0.6, cx1 - 0.6, -3.6, -2.65, G, G + 0.012, 'asphalt')
+
+
+# ----------------------------------------------------------------------------- objects and export
+
+def clear_scene():
+    for o in list(bpy.data.objects):
+        bpy.data.objects.remove(o, do_unlink=True)
+    for coll in (bpy.data.meshes, bpy.data.materials, bpy.data.images, bpy.data.collections):
+        for b in list(coll):
+            if b.users == 0 or (coll is bpy.data.collections and b.name == 'K16'):
+                coll.remove(b)
+
+
+def make_object(name, g, coll, mats, loc=(0, 0, 0), props=None):
+    if not g.F:
+        return None
+    names = sorted(set(g.M))
+    idx = {m: i for i, m in enumerate(names)}
+    me = bpy.data.meshes.new(name)
+    V = np.array(g.V, np.float64) - np.array(loc)
+    me.from_pydata(V.tolist(), [], g.F)
+    uv = me.uv_layers.new(name='UVMap')
+    uv.data.foreach_set('uv', np.array(g.UV, np.float32).ravel())
+    me.polygons.foreach_set('material_index', np.array([idx[m] for m in g.M], np.int32))
+    me.polygons.foreach_set('use_smooth', np.zeros(len(g.F), bool))
+    for m in names:
+        me.materials.append(mats[m])
+    me.update()
+    ob = bpy.data.objects.new(name, me)
+    ob.location = loc
+    for k, v in (props or {}).items():
+        ob[k] = v
+    coll.objects.link(ob)
+    return ob
+
+
+def write_meta():
+    apts = defaultdict(lambda: dict(rooms=0, names=[]))
+    for lvl in FLOORS:
+        for r in ROOMS[lvl]:
+            if r['apt']:
+                a = apts[r['apt']]
+                a['names'].append(r['name'])
+                if r['name'] in ('Гостиная', 'Спальня') or r['name'].startswith('Комната'):
+                    a['rooms'] += 1
+    meta = dict(
+        elevations={k: EL[k] for k in LEVELS},
+        levels={lvl: dict(z=EL[lvl], rooms=ROOMS[lvl], fills=FILLS[lvl], walls=LINES[lvl]) for lvl in LEVELS},
+        apartments={k: dict(rooms=v['rooms']) for k, v in sorted(apts.items())},
+        ladders=LADDERS,
+        spawn=dict(x=24.0, y=EL['ground'], z=-9.0, yaw=0.0),
+    )
+    with open(os.path.join(PUB, 'k16_meta.json'), 'w', encoding='utf-8') as fh:
+        json.dump(meta, fh, ensure_ascii=False)
+    return apts
+
+
+def main():
+    clear_scene()
+    coll = bpy.data.collections.new('K16')
+    bpy.context.scene.collection.children.link(coll)
+    T = make_textures()
+    mats = make_materials(T)
+    collect_rooms()
+    for lvl in LEVELS:
+        build_level(lvl)
+    for sec in SECTIONS:
+        build_stairs(sec)
+    build_envelope()
+    make_object('solid', GEO['solid'], coll, mats)
+    make_object('deco', GEO['deco'], coll, mats)
+    make_object('glass', GEO['glass'], coll, mats)
+    col = make_object('col', GEO['col'], coll, mats)
+    col.hide_render = True
+    for name, g, hinge, angle, kind, fixed in DOORS:
+        make_object(name, g, coll, mats, hinge, {'open': angle, 'kind': kind, **({'fixed': 1} if fixed else {})})
+    apts = write_meta()
+    out = os.path.join(PUB, 'k16.glb')
+    bpy.ops.export_scene.gltf(filepath=out, export_format='GLB', use_selection=False, export_extras=True,
+                              export_yup=True, export_apply=False, export_cameras=False, export_lights=False)
+    per_floor = defaultdict(lambda: defaultdict(int))
+    for k, v in apts.items():
+        per_floor[k.split('-')[1]][v['rooms']] += 1
+    print('apartments', len(apts), {f: dict(c) for f, c in sorted(per_floor.items())})
+    print('doors', len(DOORS), 'ladders', len(LADDERS))
+    for n in ('solid', 'deco', 'glass', 'col'):
+        print(n, len(GEO[n].F), 'faces')
+    print('glb', out, os.path.getsize(out) // 1024, 'KiB')
+
+
+if __name__ == '__main__':
+    main()

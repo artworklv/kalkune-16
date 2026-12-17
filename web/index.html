@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Kalkūnes iela 16 — first person</title>
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <div id="overlay">
+    <div class="panel">
+      <h1>Kalkūnes iela 16</h1>
+      <p class="sub">Kalkūni, Augšdaugavas novads · дом на четыре подъезда · 60 квартир · 7 уровней<br />Конец октября, 14:30 · пасмурно, +6 °C, морось</p>
+      <div id="progress"><div id="bar"></div></div>
+      <p id="status">Загрузка модели…</p>
+      <table class="keys">
+        <tr><td>WASD</td><td>движение</td></tr>
+        <tr><td>Мышь</td><td>обзор</td></tr>
+        <tr><td>Shift</td><td>бег</td></tr>
+        <tr><td>Space</td><td>прыжок</td></tr>
+        <tr><td>C / Ctrl</td><td>присесть (на чердаке — автоматически)</td></tr>
+        <tr><td>E</td><td>открыть / закрыть дверь</td></tr>
+        <tr><td>W / S у лестницы</td><td>подъём на чердак через люк (5-й этаж)</td></tr>
+        <tr><td>M</td><td>план всего этажа</td></tr>
+        <tr><td>R</td><td>морось вкл. / выкл.</td></tr>
+        <tr><td>Esc</td><td>пауза</td></tr>
+      </table>
+      <button id="play" disabled>Начать</button>
+    </div>
+  </div>
+  <div id="hud">
+    <div id="loc"></div>
+    <div id="cross"></div>
+    <div id="hint"></div>
+    <canvas id="minimap" width="240" height="240"></canvas>
+    <canvas id="bigmap" width="1200" height="260"></canvas>
+  </div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
