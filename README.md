@@ -47,9 +47,14 @@ remains in the frame (`web/src/glass.js`). The server keeps the broken panes and
 ## Destruction and collapse
 
 A rocket blast makes a hole of 1.5 m radius in the walls, a C4 blast one of 4.5 m (`web/src/destruction.js`). The holes
-cut walls, sills, windows and doors, not the floors, the ceilings and the stair halls. The player, bullets, rockets and
-debris pass through them. A ring of broken brick or concrete shows the wall thickness at the edge; soot darkens the
-surfaces near the hole. The HUD shows the destroyed part of the wall area. At 60 % the house collapses: in each section the
+cut walls, sills, windows and doors. Floor slabs, ceilings, balcony slabs and the roof are harder: a hole cuts them
+0.35 m inside its sphere (a rocket on the floor makes a hole of about 1.15 m radius; a rocket at chest height does not
+cut the floor). The stair halls stay. The player, bullets, rockets and debris pass through the holes; a player on a cut
+floor falls to the storey below. A ring of broken brick or concrete shows the wall and slab thickness at the edge, bent
+rebar sticks out of walls of 14 cm and more and out of the slabs; soot darkens the surfaces near the hole. A balcony
+breaks off when the holes take 35 % of its slab or half of its support at the wall: it tips over, falls (and takes the
+balconies below with it when it lands on them) and lies on the ground; its bars stay in the facade. The HUD shows the
+destroyed part of the wall area. At 60 % the house collapses: in each section the
 storey with the most holes fails first, the storeys above it fall on the storeys below (progressive "pancake" collapse),
 the sections follow one another, and a cloud of dust spreads. All players in the house die. The ruins are a heap of
 rubble for 60 s; then the house stands again with new items.

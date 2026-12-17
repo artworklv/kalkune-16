@@ -462,6 +462,8 @@ DOOR_HINGE = {}     # door name -> hinge (Blender world), filled in main()
 PROPS = []          # (Poly Haven model id, X, Y, Z, rotation about Z, scale) for place_props
 FACADE_OPEN = defaultdict(list)   # 'front' | 'rear' -> [(X0, X1, Z0, Z1)]
 LADDERS = []
+# Balconies (game world: x, height y, z = plan y): the client breaks a balcony off when blasts destroy its slab
+BALCONIES = []
 WALL_KEYS = set()
 
 
@@ -1085,6 +1087,8 @@ def build_balcony(t, lvl, b):
     yw = -0.15 if front else DEPTH + 0.15
     yo = y0 if front else y1
     gs, gd, gc = GEO['solid'], GEO['deco'], GEO['col']
+    a, c = sorted((t.X(x0), t.X(x1)))
+    BALCONIES.append(dict(X0=round(a, 3), X1=round(c, 3), Z0=round(min(yw, yo), 3), Z1=round(max(yw, yo), 3), wall=yw, Y=z0, level=lvl))
     t.box(gs, x0, x1, min(yw, yo), max(yw, yo), z0 - 0.14, z0 - 0.04, 'concrete')
     t.box(gs, x0, x1, *sorted((yw, yw + (yo - yw) * 0.2)), z0 - 0.30, z0 - 0.14, 'concrete')
     out = 1 if yo > yw else -1
@@ -1472,6 +1476,7 @@ def write_meta():
         levels={lvl: dict(z=EL[lvl], rooms=ROOMS[lvl], fills=FILLS[lvl], walls=LINES[lvl]) for lvl in LEVELS},
         apartments={k: dict(rooms=v['rooms']) for k, v in sorted(apts.items())},
         ladders=LADDERS,
+        balconies=BALCONIES,
         spawn=dict(x=24.0, y=EL['ground'], z=-9.0, yaw=0.0),
         panes=[pane_meta(p) for p in PANES],
     )
