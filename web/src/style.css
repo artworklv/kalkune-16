@@ -23,11 +23,12 @@ canvas.gl { display: block; }
 #hint { position: absolute; left: 50%; top: calc(50% + 28px); transform: translateX(-50%); font-size: 14px; padding: 4px 10px; border-radius: 4px; background: rgba(15, 22, 24, .7); display: none; }
 #minimap { position: absolute; right: 14px; top: 12px; border-radius: 8px; background: rgba(15, 22, 24, .72); }
 #bigmap { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); width: min(1200px, 96vw); border-radius: 8px; background: rgba(240, 244, 243, .95); display: none; }
-#stats, #feed, #toast, #dead, #online, #ruin { position: absolute; padding: 8px 12px; background: rgba(15, 22, 24, .72); border-radius: 6px; font-size: 15px; line-height: 1.4; }
-#stats:empty, #feed:empty, #toast:empty, #dead:empty, #online:empty, #ruin:empty { display: none; }
+#stats, #feed, #toast, #dead, #online, #clock, #ruin { position: absolute; padding: 8px 12px; background: rgba(15, 22, 24, .72); border-radius: 6px; font-size: 15px; line-height: 1.4; }
+#stats:empty, #feed:empty, #toast:empty, #dead:empty, #online:empty, #clock:empty, #ruin:empty { display: none; }
 #stats { left: 14px; bottom: 14px; font-weight: 600; }
 #feed { left: 14px; top: 60px; max-width: 40vw; }
 #online { right: 14px; top: 262px; }
+#clock { right: 14px; top: 300px; }
 #perf { position: absolute; right: 14px; bottom: 14px; padding: 4px 9px; background: rgba(15, 22, 24, .6); border-radius: 5px; font: 13px/1.4 ui-monospace, Menlo, Consolas, monospace; color: #cfd8d6; }
 #perf:empty { display: none; }
 #toast { left: 50%; top: 68%; transform: translateX(-50%); }
@@ -43,3 +44,16 @@ canvas.gl { display: block; }
 #join .look { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; font-size: 15px; }
 #look { flex: 1; padding: 9px 10px; font-size: 15px; border: 1px solid #355; border-radius: 6px; background: #12191b; color: #eef1f2; }
 #cross.hit { background: #ff3b30; }
+#cross.ads { opacity: 0; }
+#cross.ads.hit { opacity: 1; }
+.gfx { margin: 0 0 16px; font-size: 14px; }
+.gfx summary { cursor: pointer; color: #7fd0c0; font-weight: 600; }
+.gfx label { display: flex; gap: 8px; align-items: center; padding: 3px 0; }
+.gfx input[type=range] { flex: 1; accent-color: #2aa18c; }
+.gfx output { min-width: 3.2em; text-align: right; font-variant-numeric: tabular-nums; }
+.gfx .presets { display: flex; gap: 6px; padding: 3px 0 6px; }
+.gfx .presets button { flex: 1; padding: 6px 0; font-size: 13px; border: 1px solid #355; border-radius: 5px; background: #12191b; color: #eef1f2; cursor: pointer; }
+.gfx select { flex: 1; padding: 7px 8px; font-size: 14px; border: 1px solid #355; border-radius: 6px; background: #12191b; color: #eef1f2; }
+.gfx p { margin: 4px 0 0; font-size: 13px; color: #e0a45a; }
+.gfx p:empty { display: none; }
+.gfx :disabled { opacity: .5; cursor: default; }

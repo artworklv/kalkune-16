@@ -18,6 +18,8 @@ const LOWER_BONES = /^(pelvis|thigh_[lr]|calf_[lr]|foot_[lr]|ball_[lr]|Root)$/;
 const SPINE = ['spine_01', 'spine_02', 'spine_03'];
 const UP = new THREE.Vector3(0, 1, 0);
 const FAR = 90, NEAR_ANIM = 30;
+const SHADOW_NEAR = 12;     // nearer than this a character is drawn also behind the camera: its shadow is in the view
+const SHADOW_LAYER = 3;     // the body that casts the shadow of the own player: only the shadow cameras see it (lights.js)
 
 // Hit capsules: from the head of bone `a` to the head of bone `b` (or `ext` metres past it along a→b), radius `r`.
 // `head` runs 0.22 m from the head bone in the direction neck → head.
@@ -69,6 +71,20 @@ const SPRING_K = 220, SPRING_C = 16;
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3();
 const _c = new THREE.Vector3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _m = new THREE.Matrix4();
 const _m2 = new THREE.Matrix4(), _s = new THREE.Vector3(), _sphere = new THREE.Sphere(), _box = new THREE.Box3();
+const _e = new THREE.Euler(), _q3 = new THREE.Quaternion(), _hipPos = new THREE.Vector3();
+
+// The sight line of each weapon, in the space of the weapon root (three axes, metres; from blender/build_props.py,
+// Blender (x, y, z) mm -> three (x, z, -y)): x, y = the line through the sights along -Z; eye = z of the eye on it;
+// sway = amplitude of the breath sway in the sights (rad); lens = the eye lens of the scope (z, radius);
+// lift = the first-person weapon sits this much higher in the hand (m): the wrist of the aim pose is level with the
+// slide and would hide the sights.
+const SIGHTS = {
+  pm: { x: 0, y: 0.0155, eye: 0.58, sway: 0.0045, lift: 0.04 },                         // front sight top z 15.5 mm
+  ak74m: { x: 0, y: 0.038, eye: 0.15, sway: 0.003 },                                   // front post top z 38 mm
+  svd: { x: -0.004, y: 0.072, eye: 0.218, sway: 0.0035, lens: { z: 0.1505, r: 0.0142 } }, // PSO-1 axis, eye relief 68 mm
+  rpg7: { x: 0, y: 0.056, eye: 0.30, sway: 0.005 },                                    // folding iron sights top z 58 mm
+};
+const HOLD_MAX = 4, HOLD_TIRED = 3;     // s: breath held at most; s of heavier sway after it
 
 // ---------------------------------------------------------------- materials
 const ACTOR_VERTEX = `
@@ -119,7 +135,7 @@ const findNode = (root, role) => {
 };
 
 // ---------------------------------------------------------------- loading
-export async function loadActors({ scene, camera, physics, fx, fpLayer, onProgress }) {
+export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, light, onProgress }) {
   const loader = new GLTFLoader();
   const files = ['chars_m.glb', 'chars_f.glb', 'weapons.glb'];
   const done = [0, 0, 0], total = [1, 1, 1];
@@ -171,6 +187,10 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, onProgre
   }
   const vest = m.scene.getObjectByName('vest_item');
   if (vest) vest.removeFromParent();
+  // the light of the lamps (lights.js) on the weapons and the vest; the bodies get it with their material clones
+  light.patchTree(wf.scene);
+  for (const w of Object.values(weapons)) light.patchTree(w);
+  if (vest) light.patchTree(vest);
 
   // first-person muzzle flash: side flame (particles tile 6) along the barrel and the front star (tile 7)
   const particleTex = new THREE.TextureLoader().load('fx/particles.png');
@@ -198,6 +218,10 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, onProgre
 
   const looks = meta.looks;
   const clipSpeed = (name, body) => meta.clips[name][body] ?? meta.clips[name].speed;
+  // graphics option: the characters of the other players and their guns cast shadows (the own arms never do)
+  let castShadows = false;
+  const all = new Set();      // living Actor objects
+  const setCast = (root, on) => root.traverse((o) => { if (o.isMesh) o.castShadow = on; });
   let frustum = new THREE.Frustum(), camPos = new THREE.Vector3();
 
   /** A skinned clone of the body of `look`; `hide` = mask bits that discard vertices. */
@@ -215,8 +239,9 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, onProgre
       o.visible = firstPerson ? name === 'body' || name === L.meshes[0] : keep.has(name) || isVest;
       if (isVest) { vestMeshes.push(o); o.visible = false; }
       o.material = actorMaterial(o.material, hide);
+      light.patch(o.material);
       if (o.material.transparent) o.renderOrder = 1;
-      o.castShadow = false;
+      o.castShadow = !firstPerson && castShadows;
       o.receiveShadow = true;
       o.frustumCulled = false;
       // static raycast bounds in actor space: the skinned vertices stay within them in every pose
@@ -251,14 +276,18 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, onProgre
 
   // ---------------------------------------------------------------- remote player
   class Actor {
-    constructor(look) {
+    /** `shadowOnly` = the body of the own player: no camera draws it, it only casts a shadow. */
+    constructor(look, shadowOnly = false) {
       this.look = looks[look] ? look : 0;
+      this.shadowOnly = shadowOnly;
       const b = build(this.look, 1 << this.look, false);
       Object.assign(this, b);
+      if (shadowOnly) for (const o of this.meshes) o.layers.set(SHADOW_LAYER);
       this.group = new THREE.Group();
       this.group.add(this.root);
       this.group.visible = false;
       scene.add(this.group);
+      all.add(this);
       this.mixer = new THREE.AnimationMixer(this.root);
       this.base = null;
       this.baseName = '';
@@ -321,6 +350,8 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, onProgre
         this.mixer.clipAction(this.B.lower.Idle).reset().play();
         this.mixer.update(0);
         this.weaponObj = attachWeapon(this.bones, this.B, id, this.root);
+        setCast(this.weaponObj, castShadows);
+        if (this.shadowOnly) this.weaponObj.traverse((o) => o.layers.set(SHADOW_LAYER));
         this.mixer.stopAllAction();
         this.aim.play();
         this.base = null;
@@ -344,7 +375,7 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, onProgre
       _sphere.center.y += 0.9;
       _sphere.radius = 1.3;
       const dist = _sphere.center.distanceTo(camPos);
-      this.group.visible = dist < FAR && frustum.intersectsSphere(_sphere);
+      this.group.visible = this.shadowOnly || (dist < FAR && (dist < SHADOW_NEAR || frustum.intersectsSphere(_sphere)));
       // locomotion
       const s = Math.hypot(st.vel.x, st.vel.z);
       const fx = -Math.sin(st.yaw), fz = -Math.cos(st.yaw);
@@ -678,11 +709,13 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, onProgre
 
     dispose() {
       this.respawn();
+      all.delete(this);
       scene.remove(this.group);
       for (const o of this.meshes) o.material.dispose();
     }
   }
   const live = [];
+  const lensGeo = new THREE.CircleGeometry(1, 48);
 
   // ---------------------------------------------------------------- first person
   class FirstPerson {
@@ -705,6 +738,17 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, onProgre
       this.sway = { x: 0, y: 0, vx: 0, vy: 0 };
       this.kick = { z: 0, vz: 0, p: 0, vp: 0, yw: 0, vyw: 0 };
       this.holder.visible = false;
+      // the holder pose with the sights on the view axis (setWeapon), the breath sway and the held breath
+      this.adsPos = new THREE.Vector3();
+      this.adsQuat = new THREE.Quaternion();
+      this.t = 0;
+      this.hold = 1;
+      this.held = 0;
+      this.tired = 0;
+      this.e = 0;
+      /** Breath sway of the weapon in the sights (rad): the bullet follows it. */
+      this.aimOff = { pitch: 0, yaw: 0 };
+      this.lens = null;
     }
 
     setWeapon(w) {
@@ -714,23 +758,56 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, onProgre
       if (this.weaponObj) this.weaponObj.removeFromParent();
       this.weaponObj = null;
       this.mixer.stopAllAction();
+      this.lens = null;
+      if (scope) scope.lens = null;
       if (!id) { this.holder.visible = false; return; }
       // a still pose: the aim over the first idle frame, as the build placed the eye and the grips
       this.mixer.clipAction(this.B.clips[`Aim_${id}`]).reset().play();
       this.mixer.clipAction(this.B.lower.Idle).reset().play();
       this.mixer.update(0);
       this.weaponObj = attachWeapon(this.bones, this.B, id, this.root);
+      const S = SIGHTS[id];
+      if (S.lift) this.weaponObj.position.add(_a.set(0, S.lift, 0).applyQuaternion(this.weaponObj.quaternion));
       this.weaponObj.traverse((o) => o.layers.set(fpLayer));
       this.flash = makeFlash(id);
       (findNode(this.weaponObj, 'muzzle') ?? this.weaponObj).add(this.flash);
       this.flash.traverse((o) => o.layers.set(fpLayer));
+      // ADS: the holder pose H that puts the sight line on the view axis, the eye `eye` behind the weapon root:
+      // H · W = translation(-x, -y, -eye), W = the weapon in holder space
+      this.holder.position.set(0, 0, 0);
+      this.holder.quaternion.identity();
+      this.holder.updateMatrixWorld(true);
+      _m.copy(this.holder.matrixWorld).invert().multiply(this.weaponObj.matrixWorld);
+      _m2.makeTranslation(-S.x, -S.y, -S.eye).multiply(_m.invert());
+      _m2.decompose(this.adsPos, this.adsQuat, _s);
+      if (S.lens && scope) {
+        this.lens = new THREE.Mesh(lensGeo, scope.material);
+        this.lens.scale.setScalar(S.lens.r);
+        this.lens.position.set(S.x, S.y, S.lens.z);
+        this.lens.layers.set(fpLayer);
+        this.lens.renderOrder = 3;
+        this.lens.visible = false;
+        this.weaponObj.add(this.lens);
+      }
+      if (scope) scope.lens = this.lens;
     }
 
     setVisible(on) { this.holder.visible = on && !!this.weapon; }
 
-    /** `move` = { speed (m/s), onFloor, dx, dy (mouse delta, rad) }. */
-    update(dt, move) {
-      if (!this.holder.visible) return;
+    /**
+     * `move` = { speed (m/s), onFloor, crouched, breath (key held), dx, dy (mouse delta, rad) };
+     * `e` = aim down the sights, eased (0 = hip, 1 = at the eye).
+     */
+    update(dt, move, e = 0) {
+      this.e = e;
+      if (scope) {
+        scope.active = !!this.lens && this.holder.visible && e > 0.01;
+        if (this.lens) this.lens.visible = scope.active;
+      }
+      if (!this.holder.visible) {
+        this.aimOff.pitch = this.aimOff.yaw = 0;
+        return;
+      }
       // walking bob at the step frequency
       if (move.onFloor && move.speed > 0.3) this.bob += dt * Math.PI * 2 * (move.speed / 1.4) * 0.5;
       const amp = move.onFloor ? Math.min(1, move.speed / 3) : 0;
@@ -745,14 +822,48 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, onProgre
         s.y = THREE.MathUtils.clamp(s.y + s.vy * h, -0.03, 0.03);
       }
       // recoil: critically damped springs back to rest (exact step, stable for any dt)
-      const k = this.kick, om = 20, e = Math.exp(-om * dt);
+      const k = this.kick, om = 20, decay = Math.exp(-om * dt);
       for (const [x, v] of [['z', 'vz'], ['p', 'vp'], ['yw', 'vyw']]) {
         const c = k[v] + om * k[x];
-        k[x] = (k[x] + c * dt) * e;
-        k[v] = (k[v] - om * c * dt) * e;
+        k[x] = (k[x] + c * dt) * decay;
+        k[v] = (k[v] - om * c * dt) * decay;
       }
-      this.holder.position.set(bx, -by, k.z);
-      this.holder.rotation.set(s.y + k.p, s.x + k.yw, 0);
+      // breath sway in the sights; Shift holds the breath for up to HOLD_MAX s, then the sway is heavier for a time
+      this.t += dt;
+      let hold = 1;
+      if (this.tired > 0) {
+        this.tired -= dt;
+        this.held = 0;
+        hold = 2.5;
+      } else if (e > 0.9 && move.breath) {
+        this.held += dt;
+        hold = 0.15;
+        if (this.held > HOLD_MAX) {
+          this.tired = HOLD_TIRED;
+          this.held = 0;
+        }
+      } else this.held = 0;
+      this.hold += (hold - this.hold) * Math.min(1, dt * 5);
+      const S = SIGHTS[this.weapon];
+      const A = S.sway * (move.crouched ? 0.6 : 1) * (1 + move.speed / 1.5) * this.hold;
+      const t = this.t;
+      const breathYaw = A * (0.6 * Math.sin(1.3 * t) + 0.4 * Math.sin(0.7 * t + 1));
+      const breathPitch = 0.8 * A * (0.6 * Math.sin(1.9 * t + 0.5) + 0.4 * Math.sin(0.9 * t));
+      _hipPos.set(bx, -by, k.z);
+      if (e > 0) {
+        // the ADS pose turns about the eye
+        const qOff = _q2.setFromEuler(_e.set(breathPitch + 0.3 * s.y + k.p, breathYaw + 0.3 * s.x + k.yw, 0));
+        _a.copy(this.adsPos).applyQuaternion(qOff).add(_b.set(0.15 * bx, -0.15 * by, 0.6 * k.z));
+        _q3.copy(qOff).multiply(this.adsQuat);
+        _q.setFromEuler(_e.set(s.y + k.p, s.x + k.yw, 0));
+        this.holder.position.lerpVectors(_hipPos, _a, e);
+        this.holder.quaternion.slerpQuaternions(_q, _q3, e);
+      } else {
+        this.holder.position.copy(_hipPos);
+        this.holder.rotation.set(s.y + k.p, s.x + k.yw, 0);
+      }
+      this.aimOff.pitch = breathPitch * e;
+      this.aimOff.yaw = breathYaw * e;
       if (this.flash) {
         this.flashT = Math.max(0, (this.flashT ?? 0) - dt);
         this.flash.visible = this.flashT > 0;
@@ -773,6 +884,16 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, onProgre
     dispose() {
       camera.remove(this.holder);
       for (const o of this.meshes) o.material.dispose();
+      if (scope && scope.lens === this.lens) scope.lens = null;
+    }
+
+    /** Screen position [x, y] (NDC) of a point 1 m ahead on the sight line, or null without a weapon. */
+    sightNdc() {
+      if (!this.weaponObj || !this.holder.visible) return null;
+      const S = SIGHTS[this.weapon];
+      camera.updateMatrixWorld(true);
+      const p = this.weaponObj.localToWorld(new THREE.Vector3(S.x, S.y, -1)).project(camera);
+      return [+p.x.toFixed(4), +p.y.toFixed(4)];
     }
 
     /** World position of the muzzle (tracer start). */
@@ -788,6 +909,8 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, onProgre
     looks,
     meta,
     create: (look) => new Actor(look),
+    /** The body that casts the shadow of the own player. Feed it the own state with `update`. */
+    createShadow: (look) => new Actor(look, true),
     createFirstPerson: (look) => new FirstPerson(look),
     weaponModel: (w) => weapons[WEAPON_IDS[w] ?? w].clone(),
     vestItem: () => vest?.clone() ?? null,
@@ -800,6 +923,14 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, onProgre
       camPos.setFromMatrixPosition(cam.matrixWorld);
     },
     stats: () => ({ ragdolls: live.filter((a) => a.ragdoll && !a.ragdoll.frozen).length }),
+    /** Graphics option: the other players and their guns cast shadows. */
+    setShadows(on) {
+      castShadows = on;
+      for (const a of all) {
+        for (const o of a.meshes) o.castShadow = on;
+        if (a.weaponObj) setCast(a.weaponObj, on);
+      }
+    },
   };
 }
 

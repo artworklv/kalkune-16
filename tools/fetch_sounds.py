@@ -132,6 +132,7 @@ SOUNDS = {
     'door_close': [('k-rpg', f'Audio/doorClose_{i}.ogg') for i in (1, 2, 4)],
     'door_creak': [('k-rpg', 'Audio/creak1.ogg'), ('k-rpg', 'Audio/creak2.ogg')],
     'rain_loop': [('rain', '3.ogg')],
+    'switch': [('k-ui', f'Audio/switch_00{i}.ogg') for i in (2, 5)],
     # ---- HUD
     'ui_hit': [('k-ui', 'Audio/tick_001.ogg')],
     'ui_kill': [('k-ui', 'Audio/confirmation_001.ogg')],

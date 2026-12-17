@@ -113,6 +113,8 @@ door_close_3.ogg        Kenney, https://kenney.nl/assets/rpg-audio (doorClose_4.
 door_creak_1.ogg        Kenney, https://kenney.nl/assets/rpg-audio (creak1.ogg)
 door_creak_2.ogg        Kenney, https://kenney.nl/assets/rpg-audio (creak2.ogg)
 rain_loop.ogg           Ylmir, https://opengameart.org/content/rain-loopable (3.ogg)
+switch_1.ogg            Kenney, https://kenney.nl/assets/interface-sounds (switch_002.ogg)
+switch_2.ogg            Kenney, https://kenney.nl/assets/interface-sounds (switch_005.ogg)
 ui_hit.ogg              Kenney, https://kenney.nl/assets/interface-sounds (tick_001.ogg)
 ui_kill.ogg             Kenney, https://kenney.nl/assets/interface-sounds (confirmation_001.ogg)
 ui_click.ogg            Kenney, https://kenney.nl/assets/interface-sounds (click_001.ogg)

@@ -10,10 +10,29 @@ bun install
 bunx vite            # http://localhost:5173
 ```
 
-WASD move, mouse look, Shift run, Space jump, C/Ctrl crouch, E door, M floor plan, W/S on the ladder at the 5th floor hatch.
+WASD move, mouse look, Shift run, Space jump, C/Ctrl crouch, E door or light switch, M floor plan, W/S on the ladder at the 5th floor hatch.
+P opens the time and weather menu in the pause panel: a slider and 6 buttons (dawn, morning, day, sunset, evening, night)
+for the time of day, and a list of the 7 kinds of weather. A living player sets them for all players.
 5 C4, T C4 fuse (radio or timer 5–30 s), F radio detonator, E on a charge defuses it.
-Shift+G cheat menu: a number key gives a weapon with full ammo (1–5), full armor (6) or everything (7);
-the kill feed shows it to all players.
+Shift+G cheat menu: a number key gives a weapon with full ammo (1–5), full armor (6) or everything (7); 8 moves the
+clock of all players 3 hours on, 9 selects the next weather. The kill feed shows each use to all players.
+Right mouse button aims down the sights (the SVD shows its PSO-1 scope); in the sights Shift holds the breath (up to 4 s).
+
+## Shooting
+
+Bullets fly with gravity and air drag (`web/src/ballistics.js`: muzzle speed, drag, zero distance of the sights:
+pistol 25 m, rifles 100 m) and stop after their range or 1.5 s. The shooter's client traces each step of its own
+bullets and reports the end (`fire` → `land`); the server checks the flight and does the damage. The spread depends
+on hip or sights, stance, movement and the burst; each shot kicks the view up, most of the kick returns by itself.
+In the sights the weapon sways with the breath. The SVD scope is a picture in the picture (`web/src/scope.js`,
+6° field, PSO-1-like reticle).
+
+## Graphics options
+
+`Настройки графики` on the start panel (saved in `localStorage` `k16.gfx`, all on by default): ambient occlusion
+(GTAO), dynamic shadows of players, items and rockets (the sun shadow map is drawn each frame), bump mapping of the
+interior finishes from their colour maps, bloom, light shafts toward the sun, and the blur of the view edge in the
+sights.
 
 ## Multiplayer
 
@@ -65,6 +84,17 @@ display. F fires all own radio charges. A blast sets off other charges within 3 
 The charge is the CC0 model "C4 Explosive" (3dmodelscc0, "Free CC0 Guns & Explosives Pack", `data/c4/`);
 `tools/make_c4.py` (Python of Blender) models the radio detonator and writes `web/public/c4.glb`.
 
+## The second house: Kalkūnes iela 18
+
+House 18 stands beyond section D of house 16, at a right angle to it, as OpenStreetMap shows the two houses. It has 3 floors
+and 5 entrances: the blocks B1–B4 in a row (each 2.4 m behind the one before) and the wing B5. Each entrance has two
+street doors: the left door opens on the stairs down to the basement, the right door on the stairs up. On each landing the
+flat on the left has 3 rooms, the flat straight ahead 1 room and the flat on the right 2 rooms (45 flats). The loggias are
+on the side away from the entrances; the basement store rooms have the numbers of the inventory (1–62).
+The walls and doors come from the sheets AR-2, AR-3 and AR-4 of the owner's package (`data/k18/`):
+`tools/extract_k18.py` writes `data/k18/plan.json`, `blender/build_k18.py` builds the house inside `build_k16.py`.
+House 18 is only in the client: it has no wall holes, no collapse and no items. `AGENTS.md`, section 2b, has the decisions.
+
 ## Rebuild the model
 
 1. `python3 tools/extract_plan.py` — reads the vector plans (sheets 02–08), the entrance facade (sheet 10) and the 6 texture pairs (sheet 12) from the PDF into `data/plan.json` and `data/tex/`. Needs poppler (`pdftocairo`, `pdftotext`, `pdfimages`).
@@ -76,13 +106,15 @@ The charge is the CC0 model "C4 Explosive" (3dmodelscc0, "Free CC0 Guns & Explos
    `web/public/c4.glb` (the C4 charge and the radio detonator).
 5. `/Applications/Blender.app/Contents/MacOS/Blender -b -P blender/build_props.py` — writes `web/public/weapons.glb` and
    the effect atlases `web/public/fx/`.
+   `/Applications/Blender.app/Contents/MacOS/Blender -b -P blender/build_lights.py` — writes `web/public/lights.glb` (the
+   lamps, the wall switch and the electrical panel) and the previews `blender/previews/lights_*.png`.
 6. `tools/setup_mpfb.sh` (once: MPFB2 and the MakeHuman assets into the project Blender profile `.blender-user/`), then
    `BLENDER_USER_RESOURCES=$PWD/.blender-user /Applications/Blender.app/Contents/MacOS/Blender -b -P blender/build_chars.py` —
    writes `web/public/chars_m.glb`, `chars_f.glb` and `chars_meta.json`. It reads the grips from `weapons.glb`.
 
 ## Sounds
 
-`web/src/audio.js` plays the sound effects of `web/public/sfx/` (115 files, mono Ogg Vorbis, 1.7 MB, all CC0).
+`web/src/audio.js` plays the sound effects of `web/public/sfx/` (117 files, mono Ogg Vorbis, 1.7 MB, all CC0).
 A sound of another player comes from its place. The page loads the sounds together with the model.
 
 - Weapons: the shot of each weapon (pistol: Walther PPQ, assault rifle: AK-47, rifle: Mosin Nagant), the falling case, the
@@ -93,15 +125,34 @@ A sound of another player comes from its place. The page loads the sounds togeth
   falling plaster, a ricochet, the whiz of a bullet that passes near.
 - Players: steps on concrete, wood, grass, wet ground and the ladder (from the floor finish; faster and louder in a run,
   quiet in a crouch), a jump, a landing, a crouch, pain, death.
-- House: doors, and the rain (quiet and dull in the house; R stops it).
+- House: doors, wall switches, and the rain (louder in heavy rain, quiet and dull in the house, silent in dry weather).
 
 `python3 tools/fetch_sounds.py` makes the files again from Kenney, OpenGameArt and Freesound. Needs `ffmpeg`.
 `web/public/sfx/LICENSE.txt` gives the source of each file. The files `glass_break`, `glass_shards`, `glass_crunch`
 and `punch` have no use yet: the game has no glass that breaks and no blow.
 
-Weather and light (`web/src/autumn.js`): late October in Latgale, about 14:30. Overcast sky shader with the sun 15° above the horizon
-in the south-west, sky reflections (IBL), haze, drizzle (R toggles it), wet facades with streaks and rising damp, puddles with rain rings,
-yellowed lawn with fallen leaves, AgX tone mapping and a muted colour grade.
+## Time of day, weather and light
+
+Late October in Latgale (`web/src/autumn.js`). The game has a clock: one game minute is one real second, a day is 24
+minutes. The sun follows the path of latitude 55.9° (it rises about 07:15 and sets about 16:45), then the moon and the
+stars come. The weather is one of clear, cloudy, overcast, drizzle, rain, fog and wet snow; it changes every 2–5 minutes
+and blends in 20 s: clouds, sun, haze, rain or snow, wet facades with streaks and rising damp, puddles with rain rings.
+The lawn is yellowed, with fallen leaves; AgX tone mapping, bloom and a muted colour grade. The server holds the clock and
+the weather (`env`), so all players see the same; without a server the page starts at 14:30 with drizzle. The HUD shows
+the clock and the weather under the player count.
+
+Lamps (`web/src/lights.js`, models `blender/build_lights.py` from the owner's photos in the local folder `blender/ref/lights/`): each room
+has a Soviet lamp with warm light — a brass chandelier with 5 tulip shades and crystal drops, two fluorescent ceiling
+lamps (amber with wooden ends; flat with a prismatic diffuser), a bare bulb in a black carbolite socket, a "tablet"
+plafond, a silk lampshade with a fringe — and a wall switch at the door (E). Each stair landing has an electrical panel
+with 4 meters, breakers and open leaves, and a bulb above it; each canopy has a lamp, and 2 street lamps stand across
+the drive. At night the lamps of the flats go on and off by a schedule that is the same for all players (rooms in the
+evening, kitchens in the evening and in the morning, about 1 flat in 4 dark); the stair halls and the yard are lit from
+16:40 to 07:20; the basement only by its switch at the stairs. A switch that a player used wins until the schedule changes
+that lamp. A bullet breaks a lamp; the server mends it after 5 minutes.
+The light of a lamp stays in its room (a grid of 5 cm cells tells each surface which 2 lamps shine on it). The 3 lit
+lamps nearest to the camera on its floor are also real point lights: the walls, the doors, the players and the bodies
+cast shadows from them, and the own player has a shadow too.
 
 Sections A and B come from the detail plans; C and D are their mirrors (sheet notes "C и D зеркальны B и A").
 The PDF takes the room split from the standard project (sheet 01). The model follows the real building instead
@@ -120,6 +171,9 @@ round in all four entrances: seen from the street, the right door opens on the f
 the flight down to the basement; a partition separates them.
 Facade, plinth, inter-window inserts, balcony screens and stair windows use the PDF textures
 (colour map as is, height map converted to a normal map). Interior finishes are procedural.
+The windows follow the owner's photos: old wooden double windows with a dark brown frame and white inner sashes
+(3 sashes from 1.4 m width, else 2); the window beside each balcony door is white with 2 sashes. About half of the
+balconies have terracotta boxes of petunias on the rail.
 
 The entrances follow the owner's photo of an entrance: the two street doors are beige board doors in a panel of
 orange brick, the stair door with a wide casing, a house-number plate and a mat; the thin canopy has moss on top and a

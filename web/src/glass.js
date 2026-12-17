@@ -171,8 +171,9 @@ function toGeometry(b) {
  * @param {object} o.fx              fx.js
  * @param {object} o.destruction     destruction.js (shader patch, cells, ruin state)
  * @param {object} o.world           destruction.world (sdf of holes)
+ * @param {object} o.light           lights.js: `patch(material)` adds the light of the lamps
  */
-export function createGlass({ scene, meta, root, doors, physics, fx, destruction, world }) {
+export function createGlass({ scene, meta, root, doors, physics, fx, destruction, world, light }) {
   const { RAPIER } = physics;
   const doorByName = new Map(doors.map((d) => [d.node.name, d]));
   const batches = [];
@@ -208,6 +209,7 @@ export function createGlass({ scene, meta, root, doors, physics, fx, destruction
       m.vertexColors = true;
       m.side = THREE.DoubleSide;
       destruction.patch(m);
+      light.patch(m);
       e.shardMat = m;
     }
     return e.shardMat;

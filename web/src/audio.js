@@ -6,11 +6,11 @@ import * as THREE from 'three';
 
 // Surface class of each building material that does not sound like a wall.
 const SURFACES = {
-  wood: ['door_planks', 'bench_wood', 'parquet', 'boards', 'door_white', 'door_apartment', 'handrail', 'frame', 'frame_door'],
-  metal: ['galvanized', 'grate', 'drip', 'metal_dark', 'flashing', 'vent', 'sign'],
+  wood: ['door_planks', 'bench_wood', 'parquet', 'boards', 'door_white', 'door_apartment', 'handrail', 'frame', 'frame_brown', 'frame_door', 'k18_door'],
+  metal: ['galvanized', 'grate', 'drip', 'metal_dark', 'flashing', 'vent', 'sign', 'k18_gutter'],
   soft: ['linoleum', 'mat'],
   glass: ['glass', 'stair_glass', 'basement_glass'],
-  grass: ['grass'],
+  grass: ['grass', 'soil', 'leaf', 'petal_purple', 'petal_violet', 'petal_magenta', 'petal_pink', 'petal_white'],
 };
 const SURFACE_OF = new Map();
 for (const [s, names] of Object.entries(SURFACES)) for (const n of names) SURFACE_OF.set(n, s);
@@ -37,7 +37,7 @@ const MIX = {
   step_concrete: [0.35, 1.5, 22], step_wood: [0.35, 1.5, 22], step_grass: [0.35, 1.5, 22], step_wet: [0.35, 1.5, 22], step_ladder: [0.4, 1.5, 22],
   jump: [0.3, 1.5, 15], land: [0.6, 2, 25], cloth: [0.3, 1, 8], punch: [0.8, 2, 25],
   hurt: [0.7, 2.5, 30], death: [0.8, 3, 40], body_fall: [0.6, 2, 25],
-  door_open: [0.5, 2, 30], door_close: [0.6, 2.5, 35], door_creak: [0.3, 2, 25],
+  door_open: [0.5, 2, 30], door_close: [0.6, 2.5, 35], door_creak: [0.3, 2, 25], switch: [0.5, 1, 12],
   rain_loop: [0.25, 0, 0], ui_hit: [0.5, 0, 0], ui_kill: [0.5, 0, 0], ui_click: [0.4, 0, 0],
 };
 const HRTF_RANGE = 40;      // m; a sound farther than this uses the cheap panner
@@ -50,7 +50,7 @@ const RAIN_INDOORS = 0.3;   // part of the rain volume that comes through the wa
  */
 export function setupAudio({ camera, doors }) {
   let ctx = null, master = null, rainGain = null, rainFilter = null;
-  let raining = true, rainMix = -1;
+  let rainLevel = 0, wetness = 0, rainMix = -1, rainInside = false;      // the weather of autumn.js: `weather(rain, wet)`
   const buffers = new Map();     // name -> AudioBuffer of each take
   const lastTake = new Map();
   const played = {};             // name -> number of sounds started
@@ -202,7 +202,12 @@ export function setupAudio({ camera, doors }) {
     return _below.tri?.surface ?? 'plaster';
   }
 
-  const indoors = (p) => p.x > 0 && p.x < 64 && p.z > 0 && p.z < 9.8;
+  // Inside the walls of house 16, or of house 18 below its roof (`k18` of k16_meta.json, given by `shelter`).
+  let k18 = null;
+  const inRects = (rects, p) => rects.some(([x0, z0, x1, z1]) => p.x > x0 && p.x < x1 && p.z > z0 && p.z < z1);
+  const indoors = (p) => (p.x > 0 && p.x < 64 && p.z > 0 && p.z < 9.8) || (!!k18 && p.y < k18.roof - 0.3 && inRects(k18.boxes, p));
+  // The floor of a loggia of house 18 is under the roof too: it stays dry.
+  const onLoggia = (p) => !!k18 && p.y > k18.floors.F1 - 0.5 && p.y < k18.roof - 0.3 && inRects(k18.loggias, p);
 
   /**
    * Steps of one player. Returns the function to call in each frame with the feet position:
@@ -249,7 +254,7 @@ export function setupAudio({ camera, doors }) {
       if (walked < 0.7 + 0.16 * speed) return;      // the stride becomes longer with the speed
       walked = 0;
       const surface = floorAt(feet);
-      const wet = raining && !indoors(feet) && surface !== 'wood' && surface !== 'grass';
+      const wet = wetness > 0.5 && !indoors(feet) && !onLoggia(feet) && surface !== 'wood' && surface !== 'grass';
       play(wet ? 'step_wet' : STEP[surface] ?? 'step_concrete', at, THREE.MathUtils.clamp(speed / 5, 0.3, 1) * (crouched ? 0.5 : 1));
     };
   }
@@ -297,19 +302,28 @@ export function setupAudio({ camera, doors }) {
       l.setPosition(p.x, p.y, p.z);
       l.setOrientation(_v.x, _v.y, _v.z, _w.x, _w.y, _w.z);
     }
-    const mix = raining ? (indoors(p) ? RAIN_INDOORS : 1) : 0;
-    if (mix !== rainMix) {
+    const inside = indoors(p);
+    const mix = rainLevel > 0 ? (0.65 + rainLevel) * (inside ? RAIN_INDOORS : 1) : 0;
+    if (Math.abs(mix - rainMix) > 0.01 || inside !== rainInside) {
       rainMix = mix;
+      rainInside = inside;
       rainGain.gain.setTargetAtTime(mix * MIX.rain_loop[0], now, 0.4);
-      rainFilter.frequency.setTargetAtTime(mix === RAIN_INDOORS ? 700 : 20000, now, 0.4);
+      rainFilter.frequency.setTargetAtTime(inside ? 700 : 20000, now, 0.4);
     }
     doorSounds();
   }
 
   return {
     load, scan, update, play, loop, shot, impact, whiz, walker,
-    /** The rain is on or off. Returns `on`. */
-    rain(on) { return raining = on; },
-    state: () => ({ context: ctx?.state ?? 'none', sounds: buffers.size, floors: floors.length, raining, played: { ...played } }),
+    /** House 18 (`k18` of k16_meta.json): `boxes`, `loggias`, `roof`, `floors`. */
+    shelter(house) {
+      k18 = house;
+    },
+    /** The weather: `rain` 0..1 sets the volume of the rain, `wet` above 0.5 makes the steps on the street wet. */
+    weather(rain, wet) {
+      rainLevel = rain;
+      wetness = wet;
+    },
+    state: () => ({ context: ctx?.state ?? 'none', sounds: buffers.size, floors: floors.length, raining: rainLevel > 0, played: { ...played } }),
   };
 }

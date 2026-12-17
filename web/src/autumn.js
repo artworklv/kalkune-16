@@ -3,18 +3,97 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { createScope } from './scope.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 
-// Late October in Latgale (Kalkūni, 55.9° N): about 14:30, the sun 15° above the horizon in the
-// south-west behind thin overcast, +6 °C, drizzle, wet facades, yellowed grass and fallen leaves.
+// Late October in Latgale (Kalkūni, 55.9° N), +6 °C: yellowed grass and fallen leaves. The clock and the weather
+// come from the game server (`setEnv`); without a server the clock starts at 14:30 with drizzle and runs alone.
 // The PDF textures stay as they are: wetness, stains and leaves are layered on top in the shaders.
 
-const SUN_ELEVATION = THREE.MathUtils.degToRad(15);
-const SUN_AZIMUTH = THREE.MathUtils.degToRad(40);   // from the entrance side (-z), toward +x
-const SKY_ZENITH = new THREE.Color(0x737f88);
-const SKY_HORIZON = new THREE.Color(0xa9b0b3);
-const SKY_GROUND = new THREE.Color(0x6d6a5f);
-const FOG_DENSITY = 0.0105;
-const BUILDING = { x0: -0.1, x1: 64.1, z0: -0.1, z1: 9.9, roof: 15.25 };
+const { degToRad: rad, lerp, smoothstep } = THREE.MathUtils;
+
+/** The kinds of weather; the index is `weather` of the server. `sun` and `hemi` are light intensities by day. */
+export const WEATHERS = [
+  { id: 'clear', ru: 'ясно', cover: 0.10, sun: 2.2, hemi: 0.75, fog: 0.0030, rain: 0, snow: 0, wet: 0.15 },
+  { id: 'cloudy', ru: 'облачно', cover: 0.50, sun: 1.6, hemi: 0.85, fog: 0.0045, rain: 0, snow: 0, wet: 0.20 },
+  { id: 'overcast', ru: 'пасмурно', cover: 0.92, sun: 1.1, hemi: 0.90, fog: 0.0075, rain: 0, snow: 0, wet: 0.35 },
+  { id: 'drizzle', ru: 'морось', cover: 0.92, sun: 1.1, hemi: 0.90, fog: 0.0105, rain: 0.35, snow: 0, wet: 1 },
+  { id: 'rain', ru: 'дождь', cover: 1.00, sun: 0.5, hemi: 0.75, fog: 0.0160, rain: 1, snow: 0, wet: 1 },
+  { id: 'fog', ru: 'туман', cover: 0.85, sun: 0.45, hemi: 0.85, fog: 0.0500, rain: 0, snow: 0, wet: 0.6 },
+  { id: 'sleet', ru: 'мокрый снег', cover: 1.00, sun: 0.6, hemi: 0.85, fog: 0.0180, rain: 0.25, snow: 1, wet: 1 },
+];
+const FIELDS = ['cover', 'sun', 'hemi', 'fog', 'rain', 'snow', 'wet'];
+const START_HOUR = 14.5, DAY_RATE = 1 / 60, START_WEATHER = 3;    // as the server (src/game.rs)
+const BLEND_S = 20;         // real seconds from one weather to the next
+const WET_S = 20, DRY_S = 180;
+
+// The path of the sun: latitude 55.9°, declination -12.5° (late October), noon at 12:00. The azimuth offset turns
+// the path so that the sun of 14:30 is 40° from the entrance side (-z) toward +x, 15° high. The moon uses the same
+// path with its own declination, 12.6 h later.
+const LATITUDE = rad(55.9), SUN_DECL = rad(-12.5), MOON_DECL = rad(15), MOON_LAG_H = 12.6, AZIMUTH_OFFSET = rad(2.1);
+/** Direction to the sun (or the moon) at `hour` into `dir`. Returns the elevation (rad). */
+function celestial(hour, decl, dir) {
+  const H = (hour - 12) * Math.PI / 12;
+  const sinEl = Math.sin(LATITUDE) * Math.sin(decl) + Math.cos(LATITUDE) * Math.cos(decl) * Math.cos(H);
+  const az = Math.atan2(Math.sin(H), Math.cos(H) * Math.sin(LATITUDE) - Math.tan(decl) * Math.cos(LATITUDE)) + AZIMUTH_OFFSET;
+  const c = Math.sqrt(1 - sinEl * sinEl);
+  dir.set(Math.sin(az) * c, sinEl, -Math.cos(az) * c);
+  return Math.asin(sinEl);
+}
+
+// Sky colours: clear and overcast, day and night.
+const SKY = {
+  dayClear: [new THREE.Color(0x3b6ea8), new THREE.Color(0xa7c3dc)],      // zenith, horizon
+  dayOver: [new THREE.Color(0x737f88), new THREE.Color(0xa9b0b3)],
+  nightClear: [new THREE.Color(0x04070d), new THREE.Color(0x0a111c)],
+  nightOver: [new THREE.Color(0x090b0f), new THREE.Color(0x14161a)],
+};
+const GROUND_DAY = new THREE.Color(0x6d6a5f), GROUND_NIGHT = new THREE.Color(0x060606);
+const HEMI_OVER = new THREE.Color(0xa9b3ba), HEMI_GROUND = new THREE.Color(0x5f584a);
+const SUN_LOW = new THREE.Color(0xff9a5a), SUN_HIGH = new THREE.Color(0xf1dfc2), MOON = new THREE.Color(0x9db4d8);
+
+// Dry places: under the roof of a house no rain falls and no surface is wet. A place is a rectangle (x0, z0, x1, z1)
+// and the height of its roof. The first place is house 16; `addDry` adds the rectangles of house 18 (k16_meta.json).
+const DRY_MAX = 24;
+const DRY = {
+  uK16Dry: { value: Array.from({ length: DRY_MAX }, () => new THREE.Vector4()) },
+  uK16DryTop: { value: new Array(DRY_MAX).fill(0) },
+  uK16DryCount: { value: 1 },
+};
+DRY.uK16Dry.value[0].set(-0.1, -0.1, 64.1, 9.9);
+DRY.uK16DryTop.value[0] = 15.25;
+// `pad` (m) makes each rectangle wider, `up` (m) lifts each roof.
+const DRY_GLSL = /* glsl */ `
+uniform vec4 uK16Dry[${DRY_MAX}];
+uniform float uK16DryTop[${DRY_MAX}];
+uniform int uK16DryCount;
+bool k16Dry(vec3 p, float pad, float up) {
+  for (int i = 0; i < ${DRY_MAX}; i++) {
+    if (i >= uK16DryCount) break;
+    vec4 b = uK16Dry[i];
+    if (p.x > b.x - pad && p.x < b.z + pad && p.z > b.y - pad && p.z < b.w + pad && p.y < uK16DryTop[i] + up) return true;
+  }
+  return false;
+}
+`;
+// `rects` = [x0, z0, x1, z1] each, with the outer wall faces on their edges; `roof` = the height of the roof surface.
+// An edge moves in by 6 cm, so that the wall face on it is wet. An edge that one other rectangle covers moves out
+// instead: no wet strip between the two.
+function addDry(rects, roof) {
+  const M = 0.06, EPS = 0.01;
+  const covered = (self, x0, z0, x1, z1) => rects.some((r) => r !== self && r[0] <= x0 + EPS && r[2] >= x1 - EPS && r[1] <= z0 + EPS && r[3] >= z1 - EPS);
+  let n = 1;
+  for (const r of rects) {
+    const [x0, z0, x1, z1] = r;
+    const move = (...strip) => (covered(r, ...strip) ? -2 * M : M);     // `strip` = the line 6 cm beyond the edge
+    DRY.uK16Dry.value[n].set(
+      x0 + move(x0 - M, z0, x0 - M, z1), z0 + move(x0, z0 - M, x1, z0 - M),
+      x1 - move(x1 + M, z0, x1 + M, z1), z1 - move(x0, z1 + M, x1, z1 + M));
+    DRY.uK16DryTop.value[n++] = roof - 0.05;
+  }
+  DRY.uK16DryCount.value = n;
+}
 
 // Exterior materials of the GLB (names from blender/build_k16.py) and what the weather does to them.
 const WEATHER = {
@@ -27,6 +106,9 @@ const WEATHER = {
   k16_roof: { wet: 1, puddles: 1 },
   k16_flashing: { wet: 1 },
   k16_metal_dark: { wet: 1 },
+  k16_frame_brown: { wet: 0.6 },
+  k16_planter: { wet: 1 },
+  k16_leaf: { wet: 0.8 },
   k16_drip: { wet: 1 },
   k16_vent: { wet: 1 },
   k16_brick: { wet: 0.7 },
@@ -39,8 +121,22 @@ const WEATHER = {
   k16_mat: { wet: 0.6 },
   k16_asphalt: { wet: 1, puddles: 1, leaves: 0.3 },
   k16_grass: { wet: 0.8, leaves: 1, grass: 1 },
+  // house 18
+  k16_k18_brick: { wet: 0.7 },
+  k16_k18_door: { wet: 0.4 },
+  k16_k18_panel: { wet: 1 },
+  k16_k18_infill: { wet: 0.8 },
+  k16_k18_shield: { wet: 0.8 },
+  k16_k18_gutter: { wet: 1 },
 };
 const INTERIOR_ENV = 0.35;
+
+// Interior finishes and other textures without a normal map: relief from their colour map (graphics option "bump").
+const BUMP = {
+  k16_plaster: 1.5, k16_ceiling: 1, k16_whitewash: 1.5, k16_wallpaper: 2, k16_wallpaper_hall: 2, k16_kitchen_paint: 1,
+  k16_stairpaint: 1.5, k16_tile_wall: 6, k16_tile_floor: 6, k16_kitchen_floor: 3, k16_terrazzo: 1.5, k16_linoleum: 1,
+  k16_parquet: 4, k16_boards: 4, k16_roof: 2, k16_insulation: 3,
+};
 
 const NOISE_GLSL = /* glsl */ `
 float k16hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -59,6 +155,7 @@ float k16fbm(vec2 p) {
 const SURFACE_GLSL = /* glsl */ `
 uniform float uK16Time;
 uniform float uK16Rain;
+uniform float uK16WetAll;
 uniform float uK16Wet;
 uniform float uK16Puddles;
 uniform float uK16Leaves;
@@ -66,6 +163,7 @@ uniform float uK16Grass;
 varying vec3 vK16Pos;
 varying vec3 vK16Nrm;
 ${NOISE_GLSL}
+${DRY_GLSL}
 // one leaf per cell: an ellipse with a random angle, a random autumn colour
 float k16Leaf(vec2 p, float scale, float density, inout vec3 col) {
   vec2 q = p * scale;
@@ -83,16 +181,18 @@ float k16Leaf(vec2 p, float scale, float density, inout vec3 col) {
 }
 `;
 
-function patchSurface(material, cfg, time, rain) {
+function patchSurface(material, cfg, time, rain, wetAll) {
   material.envMapIntensity = 1.0;
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, {
       uK16Time: time,
       uK16Rain: rain,
+      uK16WetAll: wetAll,
       uK16Wet: { value: cfg.wet ?? 0 },
       uK16Puddles: { value: cfg.puddles ?? 0 },
       uK16Leaves: { value: cfg.leaves ?? 0 },
       uK16Grass: { value: cfg.grass ?? 0 },
+      ...DRY,
     });
     shader.vertexShader = 'varying vec3 vK16Pos;\nvarying vec3 vK16Nrm;\n' + shader.vertexShader.replace(
       '#include <project_vertex>',
@@ -102,7 +202,7 @@ function patchSurface(material, cfg, time, rain) {
       .replace('#include <roughnessmap_fragment>', /* glsl */ `#include <roughnessmap_fragment>
       vec3 k16P = vK16Pos;
       vec3 k16N = normalize(vK16Nrm);
-      bool k16Out = k16P.x < ${BUILDING.x0.toFixed(2)} || k16P.x > ${BUILDING.x1.toFixed(2)} || k16P.z < ${BUILDING.z0.toFixed(2)} || k16P.z > ${BUILDING.z1.toFixed(2)} || k16P.y > ${BUILDING.roof.toFixed(2)};
+      bool k16Out = !k16Dry(k16P, 0.0, 0.0);
       float k16Up = clamp(k16N.y, 0.0, 1.0);
       if (uK16Grass > 0.5) {
         // October lawn: tired olive green with straw-coloured patches
@@ -122,12 +222,12 @@ function patchSurface(material, cfg, time, rain) {
         float vert = 1.0 - abs(k16N.y);
         float streak = smoothstep(0.55, 0.95, k16noise(vec2((k16P.x + k16P.z) * 5.5, k16P.y * 0.22))) * vert;
         float damp = 1.0 - smoothstep(-0.9, 0.45, k16P.y);
-        k16Wetness = uK16Wet * clamp(0.42 + 0.58 * k16Up + 0.55 * streak + 0.6 * damp, 0.0, 1.0);
+        k16Wetness = uK16Wet * uK16WetAll * clamp(0.42 + 0.58 * k16Up + 0.55 * streak + 0.6 * damp, 0.0, 1.0);
         diffuseColor.rgb *= 1.0 - 0.36 * k16Wetness;
         roughnessFactor = mix(roughnessFactor, roughnessFactor * 0.42, k16Wetness);
         if (uK16Puddles > 0.0 && k16Up > 0.95) {
           float pn = k16fbm(k16P.xz * 0.17) + 0.22 * k16noise(k16P.xz * 1.9);
-          k16Puddle = smoothstep(0.64, 0.69, pn) * uK16Puddles * (1.0 - k16LeafMask * 0.7);
+          k16Puddle = smoothstep(0.64, 0.69, pn) * uK16Puddles * (1.0 - k16LeafMask * 0.7) * smoothstep(0.3, 0.8, uK16WetAll);
           roughnessFactor = mix(roughnessFactor, 0.025, k16Puddle);
         }
       }`)
@@ -154,19 +254,14 @@ function patchSurface(material, cfg, time, rain) {
   material.needsUpdate = true;
 }
 
-function makeSky(sunDir, time) {
+// `shared` = the uniforms that the sky of the scene and the sky of the environment map share.
+function makeSky(time, shared) {
   const geo = new THREE.SphereGeometry(450, 48, 24);
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
     fog: false,
-    uniforms: {
-      uTime: time,
-      uSun: { value: sunDir.clone() },
-      uZenith: { value: SKY_ZENITH },
-      uHorizon: { value: SKY_HORIZON },
-      uGround: { value: SKY_GROUND },
-    },
+    uniforms: { uTime: time, ...shared },
     vertexShader: /* glsl */ `
       varying vec3 vDir;
       void main() {
@@ -175,25 +270,35 @@ function makeSky(sunDir, time) {
         gl_Position = p.xyww;
       }`,
     fragmentShader: /* glsl */ `
-      uniform float uTime;
-      uniform vec3 uSun, uZenith, uHorizon, uGround;
+      uniform float uTime, uCover, uNight, uDusk;
+      uniform vec3 uSun, uMoon, uZenith, uHorizon, uGround;
       varying vec3 vDir;
       ${NOISE_GLSL}
       void main() {
         vec3 d = normalize(vDir);
         float h = d.y;
         vec3 col = mix(uHorizon, uZenith, smoothstep(0.0, 0.55, h));
-        // low stratocumulus deck drifting from the west
+        // the band of the sunset above the place of the sun
+        vec2 toSun = normalize(uSun.xz + 1e-5);
+        col += vec3(1.0, 0.54, 0.235) * uDusk * (1.0 - 0.8 * uCover) * pow(max(dot(normalize(d.xz + 1e-5), toSun), 0.0), 3.0) * (1.0 - smoothstep(0.0, 0.35, h));
+        // low stratocumulus drifting from the west: single clouds in a clear sky, a closed deck in an overcast sky
         vec2 uv = d.xz / (max(h, 0.0) + 0.12) * 1.6 + vec2(uTime * 0.012, uTime * 0.004);
         float c = k16fbm(uv);
         float c2 = k16fbm(uv * 2.7 + 11.0);
-        float cover = smoothstep(0.3, 0.75, c) * smoothstep(0.0, 0.12, h);
-        col = mix(col, col * vec3(0.80, 0.82, 0.85), cover);
+        float lo = 0.75 - 0.49 * uCover;
+        float cover = smoothstep(lo, lo + 0.45, c) * smoothstep(0.0, 0.12, h);
+        vec3 lit = mix(uHorizon * 1.7 + 0.01, vec3(0.96, 0.95, 0.93), 1.0 - uNight);
+        float clear = 1.0 - cover;
+        // stars and the moon between the clouds
+        float star = step(0.9985, k16hash(floor(d.xz / (h + 0.4) * 300.0))) * step(0.0, h);
+        col += vec3(0.75, 0.8, 0.9) * star * uNight * clear;
+        col += vec3(1.5, 1.52, 1.6) * smoothstep(0.9996, 0.9998, dot(d, uMoon)) * uNight * clear;
+        col = mix(col, mix(lit, col * vec3(0.80, 0.82, 0.85), uCover), cover);
         col = mix(col, col * 1.12, smoothstep(0.55, 0.9, c2) * cover * 0.6);
-        // the sun only as a brighter patch through thin cloud
+        // the sun: a brighter patch through thin cloud, a disc in a clear sky
         float s = max(dot(d, uSun), 0.0);
-        float thin = 1.0 - 0.85 * smoothstep(0.35, 0.8, c);
-        col += vec3(1.0, 0.86, 0.66) * (pow(s, 6.0) * 0.18 + pow(s, 64.0) * 0.35 + pow(s, 900.0) * 1.5 * thin) * thin;
+        float thin = 1.0 - 0.85 * smoothstep(lo + 0.05, lo + 0.5, c);
+        col += vec3(1.0, 0.86, 0.66) * (pow(s, 6.0) * 0.18 + pow(s, 64.0) * 0.35 + pow(s, 900.0) * 1.5 * thin) * thin * (1.0 - uNight);
         if (h < 0.0) col = mix(uHorizon, uGround, smoothstep(0.0, -0.25, h));
         gl_FragColor = vec4(col, 1.0);
       }`,
@@ -204,8 +309,10 @@ function makeSky(sunDir, time) {
   return sky;
 }
 
-function makeDrizzle(time) {
-  const N = 9000;
+// Rain streaks and snow flakes in a box round the camera. `u` = { uFog, uLight } of setupAutumn.
+const DROPS = 16000;
+function makePrecipitation(u) {
+  const N = DROPS;
   const BOX = new THREE.Vector3(46, 22, 46);
   const offsets = new Float32Array(N * 2 * 3);
   const ends = new Float32Array(N * 2);
@@ -220,28 +327,33 @@ function makeDrizzle(time) {
   const mat = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    uniforms: { uTime: time, uCam: { value: new THREE.Vector3() }, uBox: { value: BOX }, uFog: { value: SKY_HORIZON } },
+    uniforms: {
+      uCam: { value: new THREE.Vector3() }, uBox: { value: BOX }, uFog: u.uFog, uLight: u.uLight, ...DRY,
+      uFall: { value: new THREE.Vector3() },      // the way that the drops fell since the start (the speed changes with the weather)
+      uVel: { value: new THREE.Vector3() }, uLen: { value: 0 }, uAlpha: { value: 0 }, uSnow: { value: 0 },
+    },
     vertexShader: /* glsl */ `
-      uniform float uTime;
-      uniform vec3 uCam, uBox;
+      uniform vec3 uCam, uBox, uFall, uVel;
+      uniform float uLen, uAlpha;
       attribute float aEnd;
       varying float vA;
+      ${DRY_GLSL}
       void main() {
-        vec3 vel = vec3(0.9, -6.5, 0.5);                 // drizzle with a light south-west wind
         vec3 base = uCam - uBox * 0.5;
-        vec3 p = base + mod(position * uBox + vel * uTime - base, uBox);
-        p -= vel * 0.035 * aEnd;
+        vec3 p = base + mod(position * uBox + uFall - base, uBox);
+        p -= uVel * uLen * aEnd;
         // dry under the roof
-        bool inside = p.x > -0.2 && p.x < 64.2 && p.z > -0.2 && p.z < 10.0 && p.y < 15.7;
+        bool inside = k16Dry(p, 0.1, 0.45);
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
-        vA = inside ? 0.0 : 0.22 * (1.0 - smoothstep(5.0, 22.0, -mv.z));
+        vA = inside ? 0.0 : uAlpha * (1.0 - smoothstep(5.0, 22.0, -mv.z));
         gl_Position = projectionMatrix * mv;
         if (inside) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
       }`,
     fragmentShader: /* glsl */ `
-      uniform vec3 uFog;
+      uniform vec3 uFog, uLight;
+      uniform float uSnow;
       varying float vA;
-      void main() { gl_FragColor = vec4(uFog * 1.15, vA); }`,
+      void main() { gl_FragColor = vec4(mix(uFog * 1.15, uLight, uSnow), vA); }`,
   });
   const lines = new THREE.LineSegments(geo, mat);
   lines.frustumCulled = false;
@@ -271,53 +383,261 @@ const GradeShader = {
     }`,
 };
 
+// Light shafts from the low sun: the sky pixels (depth 1) on the way from the pixel to the sun, decaying.
+const RaysShader = {
+  uniforms: {
+    tDiffuse: { value: null }, tDepth: { value: null }, uSun: { value: new THREE.Vector2(0.5, 0.5) }, uAspect: { value: 1 },
+    uStrength: { value: 0 }, uColor: { value: new THREE.Color(1.0, 0.88, 0.7).multiplyScalar(0.8) },
+  },
+  vertexShader: /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform sampler2D tDepth;
+    uniform vec2 uSun;
+    uniform float uAspect;
+    uniform float uStrength;
+    uniform vec3 uColor;
+    varying vec2 vUv;
+    void main() {
+      vec3 c = texture2D(tDiffuse, vUv).rgb;
+      vec2 delta = (uSun - vUv) / 40.0;
+      float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+      vec2 uv = vUv + delta * jitter;
+      float acc = 0.0, w = 1.0;
+      for (int i = 0; i < 40; i++) {
+        if (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0) acc += step(0.99999, texture2D(tDepth, uv).x) * w;
+        w *= 0.965;
+        uv += delta;
+      }
+      float fall = 1.0 - smoothstep(0.0, 0.9, length((vUv - uSun) * vec2(uAspect, 1.0)));
+      gl_FragColor = vec4(c + uColor * acc / 40.0 * uStrength * fall, 1.0);
+    }`,
+};
+
+// The eye focuses on the sights: the edge of the view blurs (12 golden-angle taps).
+const AimBlurShader = {
+  uniforms: {
+    tDiffuse: { value: null }, uAmount: { value: 0 }, uInner: { value: 0.1 }, uOuter: { value: 0.4 }, uAspect: { value: 1 },
+    uRes: { value: new THREE.Vector2(1, 1) },
+  },
+  vertexShader: /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform float uAmount;
+    uniform float uInner;
+    uniform float uOuter;
+    uniform float uAspect;
+    uniform vec2 uRes;
+    varying vec2 vUv;
+    void main() {
+      vec4 c0 = texture2D(tDiffuse, vUv);
+      float k = uAmount * smoothstep(uInner, uOuter, length((vUv - 0.5) * vec2(uAspect, 1.0)));
+      if (k < 0.01) { gl_FragColor = c0; return; }
+      vec3 acc = c0.rgb;
+      float r = k * 8.0;
+      for (int i = 0; i < 12; i++) {
+        float a = float(i) * 2.39996;
+        float rr = r * sqrt((float(i) + 0.5) / 12.0);
+        acc += texture2D(tDiffuse, vUv + vec2(cos(a), sin(a)) * rr / uRes).rgb;
+      }
+      gl_FragColor = vec4(acc / 13.0, c0.a);
+    }`,
+};
+
 /**
  * `fpCamera` draws the first-person arms and weapon (objects on layer `fpLayer`) after the world, on a cleared depth
  * buffer: they never cut into a near wall. The lights shine on both layers; sky and drizzle stay on layer 0.
+ * Post-processing: ambient occlusion and light shafts from the world depth (before the arms), the blur of the view
+ * edge in the sights, bloom, the colour grade. `setGraphics` switches the options; the SVD scope draws first.
  */
 export function setupAutumn(renderer, scene, camera, fpCamera, fpLayer) {
   const time = { value: 0 };
-  const rain = { value: 1 };
+  const rain = { value: 0 };          // rings on the puddles
+  const wetAll = { value: WEATHERS[START_WEATHER].wet };
+  const light = { value: new THREE.Color(1, 1, 1) };      // the daylight on particles (fx.js, destruction.js)
   renderer.toneMapping = THREE.AgXToneMapping;
-  renderer.toneMappingExposure = 1.15;
 
-  const sunDir = new THREE.Vector3(Math.sin(SUN_AZIMUTH) * Math.cos(SUN_ELEVATION), Math.sin(SUN_ELEVATION), -Math.cos(SUN_AZIMUTH) * Math.cos(SUN_ELEVATION));
-  scene.background = SKY_HORIZON.clone();
-  scene.fog = new THREE.FogExp2(SKY_HORIZON.getHex(), FOG_DENSITY);
+  // ---- clock and weather
+  const base = { hour: START_HOUR, t: performance.now() / 1000, rate: DAY_RATE };
+  const W = { ...WEATHERS[START_WEATHER] }, from = { ...W };     // the weather now (blended), and at the start of the blend
+  let goal = START_WEATHER, blendStart = -Infinity, blendK = 1, first = true, lastNow = base.t;
+  const absHour = (now) => base.hour + (now - base.t) * base.rate;
+  const st = { abs: START_HOUR, hour: START_HOUR, clock: '', weather: '', ru: '', day: 1, sunEl: 0, rain: 0, wet: 1 };
+  let clockMinute = -1;
 
-  const sky = makeSky(sunDir, time);
+  const sunDir = new THREE.Vector3(), moonDir = new THREE.Vector3(), shadowDir = new THREE.Vector3();
+  const zenith = new THREE.Color(), horizon = new THREE.Color(), ground = new THREE.Color(), _c = new THREE.Color();
+  const skyU = {
+    uSun: { value: sunDir }, uMoon: { value: moonDir }, uZenith: { value: zenith }, uHorizon: { value: horizon }, uGround: { value: ground },
+    uCover: { value: 0 }, uNight: { value: 0 }, uDusk: { value: 0 },
+  };
+  scene.background = horizon;
+  scene.fog = new THREE.FogExp2(0, 0);
+  scene.fog.color = horizon;
+
+  const sky = makeSky(time, skyU);
   scene.add(sky);
 
-  // image-based light from the overcast sky: wet surfaces and glass reflect it
+  // image-based light from the sky: wet surfaces and glass reflect it. It is made again when the sky changes.
   const envScene = new THREE.Scene();
-  envScene.add(makeSky(sunDir, { value: 0 }));
+  envScene.add(makeSky({ value: 0 }, skyU));
   const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromScene(envScene, 0.02, 0.1, 1000).texture;
+  const env = { target: null, day: -1, k: -1, t: -Infinity };
   scene.environmentIntensity = 1.0;
-  pmrem.dispose();
 
   const hemi = new THREE.HemisphereLight(0xa9b3ba, 0x5f584a, 0.9);
   const ambient = new THREE.AmbientLight(0xc8d0d6, 0.22);
   scene.add(hemi, ambient);
+  // one directional light: the sun by day, the moon by night
   const sun = new THREE.DirectionalLight(0xf1dfc2, 1.1);
   for (const l of [hemi, ambient, sun]) l.layers.enable(fpLayer);
-  const center = new THREE.Vector3(32, 0, 4.9);
-  sun.position.copy(center).addScaledVector(sunDir, 110);
+  // the light looks at the middle of the two houses; its shadow camera covers the region of both (`fitShadow`)
+  const center = new THREE.Vector3(50, 0, 32);
   sun.target.position.copy(center);
   sun.castShadow = true;
   sun.shadow.mapSize.set(4096, 4096);
-  Object.assign(sun.shadow.camera, { left: -62, right: 62, top: 34, bottom: -34, near: 20, far: 230 });
+  Object.assign(sun.shadow.camera, { near: 20, far: 230 });
   sun.shadow.bias = -0.0005;
   sun.shadow.normalBias = 0.04;
   sun.shadow.radius = 4;            // soft edges under thin cloud
+  // The map is drawn again only when the light moved by 0.4° (here) or the scene changed (lights.js).
+  sun.shadow.autoUpdate = false;
+  // layers 0 and 31: the shadow map does not depend on the camera that draws (main view, scope)
+  sun.shadow.camera.layers.enable(31);
   scene.add(sun, sun.target);
 
-  const drizzle = makeDrizzle(time);
-  scene.add(drizzle);
+  const drops = makePrecipitation({ uFog: skyU.uHorizon, uLight: light });
+  const dropU = drops.material.uniforms;
+  scene.add(drops);
 
-  const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
+  // Fits the shadow camera to the region x -14..114, y -3..17, z -14..78 (houses 16 and 18 with their yards), seen
+  // along the light. `dir` = the direction to the light; the axes of the camera are x = up × dir and y = dir × x.
+  const SHADOW_MIN = new THREE.Vector3(-14, -3, -14), SHADOW_MAX = new THREE.Vector3(114, 17, 78);
+  const _sx = new THREE.Vector3(), _sy = new THREE.Vector3(), _corner = new THREE.Vector3();
+  function fitShadow(dir) {
+    const cam = sun.shadow.camera;
+    _sx.set(dir.z, 0, -dir.x).normalize();
+    _sy.crossVectors(dir, _sx);
+    cam.left = cam.bottom = Infinity;
+    cam.right = cam.top = -Infinity;
+    for (let i = 0; i < 8; i++) {
+      _corner.set(i & 1 ? SHADOW_MAX.x : SHADOW_MIN.x, i & 2 ? SHADOW_MAX.y : SHADOW_MIN.y, i & 4 ? SHADOW_MAX.z : SHADOW_MIN.z).sub(center);
+      const x = _corner.dot(_sx), y = _corner.dot(_sy);
+      cam.left = Math.min(cam.left, x);
+      cam.right = Math.max(cam.right, x);
+      cam.bottom = Math.min(cam.bottom, y);
+      cam.top = Math.max(cam.top, y);
+    }
+    cam.updateProjectionMatrix();
+  }
+
+  // All that follows from the clock and the weather. `real` = real seconds since the last call.
+  function refresh(now, real) {
+    blendK = Math.min(1, (now - blendStart) / BLEND_S);
+    const to = WEATHERS[goal];
+    for (const f of FIELDS) W[f] = lerp(from[f], to[f], blendK);
+    wetAll.value = wetAll.value < to.wet ? Math.min(to.wet, wetAll.value + real / WET_S) : Math.max(to.wet, wetAll.value - real / DRY_S);
+    rain.value = W.rain;
+
+    const abs = absHour(now), hour = ((abs % 24) + 24) % 24;
+    const el = celestial(hour, SUN_DECL, sunDir), elMoon = celestial(hour + MOON_LAG_H, MOON_DECL, moonDir);
+    const dayF = smoothstep(el, rad(-7), rad(5)), lowF = smoothstep(el, rad(-1), rad(9));
+
+    const dir = el > rad(-4) ? sunDir : moonDir;
+    if (dir === sunDir) {
+      sun.color.lerpColors(SUN_LOW, SUN_HIGH, smoothstep(el, 0, rad(12)));
+      sun.intensity = W.sun * lowF;
+    } else {
+      sun.color.copy(MOON);
+      sun.intensity = 0.09 * (1 - W.cover) * smoothstep(elMoon, 0, rad(10)) * smoothstep(-el, rad(4), rad(8));
+    }
+    sun.position.copy(center).addScaledVector(dir, 110);
+    fitShadow(dir);
+    if (sun.intensity > 0 && dir.angleTo(shadowDir) > rad(0.4)) {
+      shadowDir.copy(dir);
+      sun.shadow.needsUpdate = true;
+    }
+
+    const over = smoothstep(W.cover, 0.2, 0.8);
+    zenith.lerpColors(SKY.nightClear[0], SKY.nightOver[0], over).lerp(_c.lerpColors(SKY.dayClear[0], SKY.dayOver[0], over), dayF);
+    horizon.lerpColors(SKY.nightClear[1], SKY.nightOver[1], over).lerp(_c.lerpColors(SKY.dayClear[1], SKY.dayOver[1], over), dayF);
+    ground.lerpColors(GROUND_NIGHT, GROUND_DAY, dayF);
+    hemi.color.lerpColors(SKY.nightClear[1], SKY.nightOver[1], over).lerp(_c.lerpColors(SKY.dayClear[1], HEMI_OVER, over), dayF);
+    hemi.groundColor.lerpColors(GROUND_NIGHT, HEMI_GROUND, dayF);
+    hemi.intensity = W.hemi * lerp(0.07, 1, dayF);
+    ambient.intensity = 0.22 * lerp(0.25, 1, dayF);
+    renderer.toneMappingExposure = lerp(1.5, 1.15, dayF);
+    scene.fog.density = W.fog;
+    skyU.uCover.value = W.cover;
+    skyU.uNight.value = 1 - dayF;
+    skyU.uDusk.value = Math.exp(-((el / rad(5)) ** 2));
+    light.value.setScalar(lerp(0.1, 1, dayF));
+
+    if ((Math.abs(dayF - env.day) > 0.04 || Math.abs(blendK - env.k) > 0.08 || (blendK === 1 && env.k !== 1)) && now - env.t >= 1) {
+      const next = pmrem.fromScene(envScene, 0.02, 0.1, 1000);
+      scene.environment = next.texture;
+      env.target?.dispose();
+      Object.assign(env, { target: next, day: dayF, k: blendK, t: now });
+    }
+
+    // rain: more and faster drops with `rain`; snow: slow white flakes
+    drops.visible = W.rain > 0;
+    drops.geometry.setDrawRange(0, 2 * Math.round(DROPS * (0.3 + 0.7 * W.rain)));
+    dropU.uVel.value.set(lerp(0.9, 0.6, W.snow), lerp(-6.5 - 4 * W.rain, -2.2, W.snow), lerp(0.5, 0.3, W.snow));
+    dropU.uFall.value.addScaledVector(dropU.uVel.value, Math.min(real, 0.1));
+    dropU.uLen.value = lerp(0.035 + 0.05 * W.rain, 0.006, W.snow);
+    dropU.uAlpha.value = lerp(0.22 * (0.5 + 0.9 * W.rain), 0.8, W.snow);
+    dropU.uSnow.value = W.snow;
+
+    st.abs = abs;
+    st.hour = hour;
+    const minute = Math.floor(hour * 60);
+    if (minute !== clockMinute) {
+      clockMinute = minute;
+      st.clock = `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
+    }
+    st.weather = to.id;
+    st.ru = to.ru;
+    st.day = dayF;
+    st.sunEl = THREE.MathUtils.radToDeg(el);
+    st.rain = W.rain;
+    st.wet = wetAll.value;
+  }
+  refresh(base.t, 0);
+
+  const scope = createScope();
+  const opts = { ao: true, shadows: true, bump: true, bloom: true, rays: true, dof: true };
+
+  // each buffer of the composer has its own depth texture (the clone gets a copy)
+  const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4, depthTexture: new THREE.DepthTexture(1, 1) });
   const composer = new EffectComposer(renderer, target);
-  composer.addPass(new RenderPass(scene, camera));
+  let worldDepth = null;          // depth of the world, before the arms pass clears it
+  const worldPass = new RenderPass(scene, camera);
+  const renderScene = worldPass.render.bind(worldPass);
+  worldPass.render = (r, writeBuffer, readBuffer, ...rest) => {
+    worldDepth = readBuffer.depthTexture;
+    renderScene(r, writeBuffer, readBuffer, ...rest);
+  };
+  composer.addPass(worldPass);
+  // the light shafts read the world depth before the AO pass writes into the buffer that holds it
+  const rays = new ShaderPass(RaysShader);
+  const renderRays = rays.render.bind(rays);
+  rays.render = (...args) => {
+    rays.uniforms.tDepth.value = worldDepth;
+    renderRays(...args);
+  };
+  composer.addPass(rays);
+  // depth only: the normals come from the depth, so the holes and the collapse (shader changes) stay correct
+  const gtao = new GTAOPass(scene, camera, 1, 1, { depthTexture: target.depthTexture },
+    { radius: 0.5, distanceExponent: 1, thickness: 1, scale: 1, samples: 12, distanceFallOff: 1, screenSpaceRadius: false },
+    { lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 8 });
+  gtao.blendIntensity = 0.85;
+  const renderAo = gtao.render.bind(gtao);
+  gtao.render = (...args) => {
+    gtao.gtaoMaterial.uniforms.tDepth.value = gtao.pdMaterial.uniforms.tDepth.value = worldDepth;
+    renderAo(...args);
+  };
+  composer.addPass(gtao);
   const fpPass = new RenderPass(scene, fpCamera);
   fpPass.clear = false;
   fpPass.clearDepth = true;
@@ -330,6 +650,12 @@ export function setupAutumn(renderer, scene, camera, fpCamera, fpLayer) {
     scene.background = bg;
   };
   composer.addPass(fpPass);
+  const aimBlur = new ShaderPass(AimBlurShader);
+  aimBlur.enabled = false;
+  composer.addPass(aimBlur);
+  // the glow round the lamps and the lit windows (the frame is HDR: only values above 1 bloom)
+  const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.3, 0.5, 1.0);
+  composer.addPass(bloom);
   const grade = new ShaderPass(GradeShader);
   composer.addPass(grade);
   composer.addPass(new OutputPass());
@@ -337,11 +663,31 @@ export function setupAutumn(renderer, scene, camera, fpCamera, fpLayer) {
   const resize = () => {
     composer.setPixelRatio(renderer.getPixelRatio());
     composer.setSize(innerWidth, innerHeight);
-    renderer.getDrawingBufferSize(grade.uniforms.uRes.value);
+    const res = renderer.getDrawingBufferSize(grade.uniforms.uRes.value);
+    aimBlur.uniforms.uRes.value.copy(res);
+    aimBlur.uniforms.uAspect.value = rays.uniforms.uAspect.value = res.x / res.y;
+    scope.resize(res.y);
   };
   resize();
 
+  const bumped = [];       // materials of BUMP in the loaded building
+  const applyBump = () => {
+    for (const m of bumped) {
+      m.bumpMap = opts.bump ? m.map : null;
+      m.bumpScale = BUMP[m.name];
+      m.needsUpdate = true;
+    }
+  };
+  const redrawShadows = () => {
+    renderer.shadowMap.needsUpdate = true;
+    sun.shadow.needsUpdate = true;
+  };
+  const _sun = new THREE.Vector3(), _fwd = new THREE.Vector3();
+
   return {
+    scope,
+    /** The dry places of house 18: see `addDry`. */
+    setDry: addDry,
     /** Weather layers on the exterior materials of the loaded building. */
     patch(root) {
       const done = new Set();
@@ -351,23 +697,84 @@ export function setupAutumn(renderer, scene, camera, fpCamera, fpLayer) {
           if (done.has(m)) continue;
           done.add(m);
           const cfg = WEATHER[m.name];
-          if (cfg) patchSurface(m, cfg, time, rain);
+          if (cfg) patchSurface(m, cfg, time, rain, wetAll);
           else m.envMapIntensity = /glass/.test(m.name) ? 1.0 : INTERIOR_ENV;
+          if (BUMP[m.name] && m.map && !m.normalMap) bumped.push(m);
         }
       });
+      applyBump();
     },
     update(dt) {
       time.value += dt;
       grade.uniforms.uTime.value = time.value;
       sky.position.copy(camera.position);
-      drizzle.material.uniforms.uCam.value.copy(camera.position);
+      dropU.uCam.value.copy(camera.position);
+      const now = performance.now() / 1000;
+      refresh(now, now - lastNow);
+      lastNow = now;
+      // light shafts only by day, with the view toward the sun
+      camera.getWorldDirection(_fwd);
+      const facing = smoothstep(_fwd.dot(sunDir), 0, 0.5) * st.day * Math.min(1, sun.intensity);
+      rays.enabled = opts.rays && facing > 0;
+      if (rays.enabled) {
+        _sun.copy(camera.position).addScaledVector(sunDir, 400).project(camera);
+        rays.uniforms.uSun.value.set(_sun.x * 0.5 + 0.5, _sun.y * 0.5 + 0.5);
+        rays.uniforms.uStrength.value = 0.6 * facing;
+      }
     },
-    toggleRain() {
-      drizzle.visible = !drizzle.visible;
-      rain.value = drizzle.visible ? 1 : 0;
-      return drizzle.visible;
+    /** `a` = aim down the sights (0..1); `scoped` = the SVD scope is at the eye (a smaller sharp middle). */
+    setAim(a, scoped) {
+      aimBlur.uniforms.uAmount.value = a;
+      aimBlur.uniforms.uInner.value = scoped ? 0.2 : 0.1;
+      aimBlur.uniforms.uOuter.value = scoped ? 0.3 : 0.4;
+      aimBlur.enabled = opts.dof && a > 0.01;
     },
-    render() { composer.render(); },
+    /** Graphics options: { ao, shadows, bump, bloom, rays, dof } (booleans). */
+    setGraphics(o) {
+      const bump = opts.bump;
+      Object.assign(opts, o);
+      gtao.enabled = opts.ao;
+      bloom.enabled = opts.bloom;
+      if (!opts.rays) rays.enabled = false;
+      if (!opts.dof) aimBlur.enabled = false;
+      if (opts.bump !== bump) applyBump();
+      redrawShadows();      // the casters changed
+    },
+    /**
+     * The clock and the weather of the server: `hour` = game hours since the first midnight (not wrapped at 24),
+     * `rate` = game hours in one real second, `weather` = index of WEATHERS. A field that is not given keeps its
+     * value. A new weather comes in 20 s; the first call, and a call with `instant`, sets it at once.
+     */
+    setEnv({ hour, rate, weather } = {}, instant = false) {
+      const now = performance.now() / 1000;
+      base.hour = hour ?? absHour(now);
+      base.t = now;
+      if (rate !== undefined) base.rate = rate;
+      if (WEATHERS[weather] && weather !== goal) {
+        Object.assign(from, W);
+        goal = weather;
+        blendStart = now;
+        env.k = 0;
+      }
+      if (instant || first) {
+        blendStart = -Infinity;
+        wetAll.value = WEATHERS[goal].wet;
+        env.t = -Infinity;
+      }
+      first = false;
+      refresh(now, 0);
+      lastNow = now;
+    },
+    /** `abs` = game hours since the first midnight, `hour` = hour of the day, `day` = 1 by day and 0 by night. The object is reused. */
+    state: () => st,
+    sun,
+    light,
+    render() {
+      // dynamic shadows: the first render of the frame (scope or main view) draws the shadow map; not at night
+      if (opts.shadows && sun.intensity > 0) redrawShadows();
+      scope.render(renderer, scene, camera);
+      composer.render();
+    },
     resize,
   };
 }

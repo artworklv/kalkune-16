@@ -4,14 +4,14 @@ import * as THREE from 'three';
 // Atlases from blender/build_props.py: fx/decals.png + fx/decals_n.png (4 x 4 tiles), fx/particles.png (4 x 2 tiles).
 
 const SURFACES = {
-  plaster: ['plaster', 'whitewash', 'ceiling', 'wallpaper', 'wallpaper_hall', 'kitchen_paint', 'stairpaint', 'insert', 'screen', 'stone', 'plinth', 'concrete', 'porch', 'moss', 'curb', 'terrazzo', 'roof', 'insulation', 'seam'],
-  brick: ['brick'],
-  wood: ['door_planks', 'bench_wood', 'parquet', 'boards', 'door_white', 'door_apartment', 'handrail', 'frame', 'frame_door'],
-  metal: ['galvanized', 'grate', 'drip', 'metal_dark', 'flashing', 'vent', 'sign'],
+  plaster: ['plaster', 'whitewash', 'ceiling', 'wallpaper', 'wallpaper_hall', 'kitchen_paint', 'stairpaint', 'insert', 'screen', 'stone', 'plinth', 'concrete', 'porch', 'moss', 'curb', 'terrazzo', 'roof', 'insulation', 'seam', 'k18_panel', 'k18_infill', 'k18_shield'],
+  brick: ['brick', 'k18_brick'],
+  wood: ['door_planks', 'bench_wood', 'parquet', 'boards', 'door_white', 'door_apartment', 'handrail', 'frame', 'frame_brown', 'frame_door', 'k18_door'],
+  metal: ['galvanized', 'grate', 'drip', 'metal_dark', 'flashing', 'vent', 'sign', 'k18_gutter'],
   tile: ['tile_floor', 'tile_wall', 'kitchen_floor'],
   soft: ['linoleum', 'mat'],
   asphalt: ['asphalt'],
-  grass: ['grass'],
+  grass: ['grass', 'soil', 'leaf', 'petal_purple', 'petal_violet', 'petal_magenta', 'petal_pink', 'petal_white'],
 };
 const SURFACE_OF = new Map();
 for (const [s, names] of Object.entries(SURFACES)) for (const n of names) SURFACE_OF.set(n, s);
@@ -59,8 +59,10 @@ function coneDir(axis, ang, out) {
  * @param {THREE.Scene} o.scene
  * @param {import('three/addons/math/Octree.js').Octree} o.octree    building collision (triangles carry `surface`)
  * @param {object} o.world     destruction.world: rayDistance, sdf (holes)
+ * @param {object} o.light     lights.js: `patch(material)` adds the light of the lamps
+ * @param {{ value: THREE.Color }} o.ambient   light on smoke, dust and chips (autumn.js `light`)
  */
-export function createFx({ scene, octree, world }) {
+export function createFx({ scene, octree, world, light, ambient }) {
   const loader = new THREE.TextureLoader();
   const srgb = (t) => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; };
   const decalTex = srgb(loader.load('fx/decals.png'));
@@ -80,6 +82,7 @@ export function createFx({ scene, octree, world }) {
       vNormalMapUv = (vNormalMapUv + k16Tile) * 0.25;`);
   };
   decalMat.customProgramCacheKey = () => 'k16decal';
+  light.patch(decalMat);
   const plane = new THREE.PlaneGeometry(1, 1);
 
   function decalMesh(cap) {
@@ -197,6 +200,7 @@ export function createFx({ scene, octree, world }) {
   const FRAG = /* glsl */ `
     uniform sampler2D map;
     uniform float gain;
+    uniform vec3 k16Amb;
     varying vec2 vUv;
     varying vec4 vColor;
     #include <fog_pars_fragment>
@@ -207,6 +211,8 @@ export function createFx({ scene, octree, world }) {
       gl_FragColor = vec4(t.rgb * vColor.rgb * gain, a);
       #ifdef ADDITIVE
       gl_FragColor.rgb *= a;
+      #else
+      gl_FragColor.rgb *= k16Amb;      // the light of the day and of the lamps
       #endif
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
@@ -247,6 +253,7 @@ export function createFx({ scene, octree, world }) {
         mat.blendEquation = THREE.AddEquation;
       }
       mat.uniforms.map.value = partTex;
+      mat.uniforms.k16Amb = ambient;      // shared with autumn.js (a merge would copy it)
       this.mesh = new THREE.Mesh(g, mat);
       this.mesh.frustumCulled = false;
       this.mesh.renderOrder = 3;
@@ -508,6 +515,7 @@ export function createFx({ scene, octree, world }) {
     trail,
     muzzle,
     particles,
+    sparks,
     floorUnder,
     /** Removes all decals and particles (house rebuilt). */
     clear() {

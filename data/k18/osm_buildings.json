@@ -1,0 +1,668 @@
+{
+  "version": 0.6,
+  "generator": "Overpass API 0.7.62.11 87bfad18",
+  "osm3s": {
+    "timestamp_osm_base": "2026-12-17T20:13:07Z",
+    "copyright": "The data included in this document is from www.openstreetmap.org. The data is made available under ODbL."
+  },
+  "elements": [
+
+{
+  "type": "way",
+  "id": 716932376,
+  "bounds": {
+    "minlat": 55.8448823,
+    "minlon": 26.4834788,
+    "maxlat": 55.8452741,
+    "maxlon": 26.4844177
+  },
+  "geometry": [
+    { "lat": 55.8449630, "lon": 26.4844177 },
+    { "lat": 55.8448823, "lon": 26.4843234 },
+    { "lat": 55.8451934, "lon": 26.4834788 },
+    { "lat": 55.8452741, "lon": 26.4835730 },
+    { "lat": 55.8449630, "lon": 26.4844177 }
+  ],
+  "tags": {
+    "addr:city": "Kalkūni",
+    "addr:country": "LV",
+    "addr:district": "Augšdaugavas novads",
+    "addr:housenumber": "20",
+    "addr:postcode": "LV-5449",
+    "addr:street": "Kalkūnes iela",
+    "addr:subdistrict": "Kalkūnes pagasts",
+    "building": "apartments",
+    "ref:LV:addr": "102279705"
+  }
+},
+{
+  "type": "way",
+  "id": 716932377,
+  "bounds": {
+    "minlat": 55.8453828,
+    "minlon": 26.4841738,
+    "maxlat": 55.8456920,
+    "maxlon": 26.4854580
+  },
+  "geometry": [
+    { "lat": 55.8453828, "lon": 26.4842234 },
+    { "lat": 55.8454194, "lon": 26.4844734 },
+    { "lat": 55.8454400, "lon": 26.4844638 },
+    { "lat": 55.8454782, "lon": 26.4847240 },
+    { "lat": 55.8454977, "lon": 26.4847150 },
+    { "lat": 55.8455332, "lon": 26.4849579 },
+    { "lat": 55.8455575, "lon": 26.4849466 },
+    { "lat": 55.8455848, "lon": 26.4851340 },
+    { "lat": 55.8454207, "lon": 26.4852101 },
+    { "lat": 55.8454569, "lon": 26.4854580 },
+    { "lat": 55.8455551, "lon": 26.4854125 },
+    { "lat": 55.8455483, "lon": 26.4853655 },
+    { "lat": 55.8456326, "lon": 26.4853265 },
+    { "lat": 55.8456057, "lon": 26.4851427 },
+    { "lat": 55.8456920, "lon": 26.4851028 },
+    { "lat": 55.8456581, "lon": 26.4848712 },
+    { "lat": 55.8456366, "lon": 26.4848812 },
+    { "lat": 55.8456024, "lon": 26.4846473 },
+    { "lat": 55.8455836, "lon": 26.4846560 },
+    { "lat": 55.8455470, "lon": 26.4844057 },
+    { "lat": 55.8455248, "lon": 26.4844160 },
+    { "lat": 55.8454893, "lon": 26.4841738 },
+    { "lat": 55.8453828, "lon": 26.4842234 }
+  ],
+  "tags": {
+    "addr:city": "Kalkūni",
+    "addr:country": "LV",
+    "addr:district": "Augšdaugavas novads",
+    "addr:housenumber": "18",
+    "addr:postcode": "LV-5449",
+    "addr:street": "Kalkūnes iela",
+    "addr:subdistrict": "Kalkūnes pagasts",
+    "building": "apartments",
+    "ref:LV:addr": "102279674"
+  }
+},
+{
+  "type": "way",
+  "id": 716932378,
+  "bounds": {
+    "minlat": 55.8458458,
+    "minlon": 26.4848061,
+    "maxlat": 55.8464351,
+    "maxlon": 26.4852481
+  },
+  "geometry": [
+    { "lat": 55.8458458, "lon": 26.4850869 },
+    { "lat": 55.8458711, "lon": 26.4852481 },
+    { "lat": 55.8464351, "lon": 26.4849675 },
+    { "lat": 55.8464098, "lon": 26.4848061 },
+    { "lat": 55.8458458, "lon": 26.4850869 }
+  ],
+  "tags": {
+    "addr:city": "Kalkūni",
+    "addr:country": "LV",
+    "addr:district": "Augšdaugavas novads",
+    "addr:housenumber": "16",
+    "addr:postcode": "LV-5449",
+    "addr:street": "Kalkūnes iela",
+    "addr:subdistrict": "Kalkūnes pagasts",
+    "building": "apartments",
+    "building:levels": "5",
+    "design:ref": "Specpr.",
+    "ref:LV:addr": "102279658",
+    "source:website": "https://www.ss.lv/msg/lv/real-estate/flats/daugavpils-and-reg/kalkunes-pag/jlobk.html"
+  }
+},
+{
+  "type": "way",
+  "id": 716932379,
+  "bounds": {
+    "minlat": 55.8464693,
+    "minlon": 26.4851567,
+    "maxlat": 55.8466984,
+    "maxlon": 26.4859621
+  },
+  "geometry": [
+    { "lat": 55.8464693, "lon": 26.4852122 },
+    { "lat": 55.8465808, "lon": 26.4859621 },
+    { "lat": 55.8466984, "lon": 26.4859066 },
+    { "lat": 55.8465871, "lon": 26.4851567 },
+    { "lat": 55.8464693, "lon": 26.4852122 }
+  ],
+  "tags": {
+    "addr:city": "Kalkūni",
+    "addr:country": "LV",
+    "addr:district": "Augšdaugavas novads",
+    "addr:housenumber": "14",
+    "addr:postcode": "LV-5449",
+    "addr:street": "Kalkūnes iela",
+    "addr:subdistrict": "Kalkūnes pagasts",
+    "building": "apartments",
+    "ref:LV:addr": "102279641"
+  }
+},
+{
+  "type": "way",
+  "id": 716932380,
+  "bounds": {
+    "minlat": 55.8463885,
+    "minlon": 26.4861509,
+    "maxlat": 55.8466473,
+    "maxlon": 26.4867054
+  },
+  "geometry": [
+    { "lat": 55.8464761, "lon": 26.4867054 },
+    { "lat": 55.8463885, "lon": 26.4865992 },
+    { "lat": 55.8465597, "lon": 26.4861509 },
+    { "lat": 55.8466473, "lon": 26.4862570 },
+    { "lat": 55.8464761, "lon": 26.4867054 }
+  ],
+  "tags": {
+    "addr:city": "Kalkūni",
+    "addr:country": "LV",
+    "addr:district": "Augšdaugavas novads",
+    "addr:housenumber": "12",
+    "addr:postcode": "LV-5449",
+    "addr:street": "Kalkūnes iela",
+    "addr:subdistrict": "Kalkūnes pagasts",
+    "building": "apartments",
+    "ref:LV:addr": "102279625"
+  }
+},
+{
+  "type": "way",
+  "id": 716932381,
+  "bounds": {
+    "minlat": 55.8458231,
+    "minlon": 26.4861346,
+    "maxlat": 55.8459732,
+    "maxlon": 26.4863078
+  },
+  "geometry": [
+    { "lat": 55.8458231, "lon": 26.4861528 },
+    { "lat": 55.8458292, "lon": 26.4863078 },
+    { "lat": 55.8459732, "lon": 26.4862896 },
+    { "lat": 55.8459670, "lon": 26.4861346 },
+    { "lat": 55.8458231, "lon": 26.4861528 }
+  ],
+  "tags": {
+    "addr:city": "Kalkūni",
+    "addr:country": "LV",
+    "addr:district": "Augšdaugavas novads",
+    "addr:housenumber": "10",
+    "addr:postcode": "LV-5449",
+    "addr:street": "Kalkūnes iela",
+    "addr:subdistrict": "Kalkūnes pagasts",
+    "building": "yes",
+    "ref:LV:addr": "102279600"
+  }
+},
+{
+  "type": "way",
+  "id": 716932383,
+  "bounds": {
+    "minlat": 55.8466856,
+    "minlon": 26.4839242,
+    "maxlat": 55.8471576,
+    "maxlon": 26.4847150
+  },
+  "geometry": [
+    { "lat": 55.8467111, "lon": 26.4842353 },
+    { "lat": 55.8466856, "lon": 26.4840549 },
+    { "lat": 55.8469769, "lon": 26.4839242 },
+    { "lat": 55.8470152, "lon": 26.4841946 },
+    { "lat": 55.8470862, "lon": 26.4841627 },
+    { "lat": 55.8471576, "lon": 26.4846666 },
+    { "lat": 55.8470499, "lon": 26.4847150 },
+    { "lat": 55.8469658, "lon": 26.4841210 },
+    { "lat": 55.8467111, "lon": 26.4842353 }
+  ],
+  "tags": {
+    "abandoned": "yes",
+    "addr:city": "Kalkūni",
+    "addr:country": "LV",
+    "addr:district": "Augšdaugavas novads",
+    "addr:housenumber": "22",
+    "addr:postcode": "LV-5449",
+    "addr:street": "Kalkūnes iela",
+    "addr:subdistrict": "Kalkūnes pagasts",
+    "building": "apartments",
+    "ref:LV:addr": "105936701"
+  }
+},
+{
+  "type": "way",
+  "id": 716932390,
+  "bounds": {
+    "minlat": 55.8465158,
+    "minlon": 26.4878238,
+    "maxlat": 55.8468209,
+    "maxlon": 26.4882847
+  },
+  "geometry": [
+    { "lat": 55.8465158, "lon": 26.4880055 },
+    { "lat": 55.8467537, "lon": 26.4882847 },
+    { "lat": 55.8468209, "lon": 26.4881031 },
+    { "lat": 55.8465830, "lon": 26.4878238 },
+    { "lat": 55.8465158, "lon": 26.4880055 }
+  ],
+  "tags": {
+    "addr:city": "Kalkūni",
+    "addr:country": "LV",
+    "addr:district": "Augšdaugavas novads",
+    "addr:housenumber": "8",
+    "addr:postcode": "LV-5449",
+    "addr:street": "Kalkūnes iela",
+    "addr:subdistrict": "Kalkūnes pagasts",
+    "building": "yes",
+    "ref:LV:addr": "101575556"
+  }
+},
+{
+  "type": "way",
+  "id": 716932400,
+  "bounds": {
+    "minlat": 55.8466143,
+    "minlon": 26.4886819,
+    "maxlat": 55.8467929,
+    "maxlon": 26.4889769
+  },
+  "geometry": [
+    { "lat": 55.8466701, "lon": 26.4886819 },
+    { "lat": 55.8467929, "lon": 26.4888277 },
+    { "lat": 55.8467371, "lon": 26.4889769 },
+    { "lat": 55.8466143, "lon": 26.4888310 },
+    { "lat": 55.8466701, "lon": 26.4886819 }
+  ],
+  "tags": {
+    "addr:city": "Kalkūni",
+    "addr:country": "LV",
+    "addr:district": "Augšdaugavas novads",
+    "addr:housenumber": "7",
+    "addr:postcode": "LV-5449",
+    "addr:street": "Kalkūnes iela",
+    "addr:subdistrict": "Kalkūnes pagasts",
+    "building": "yes",
+    "ref:LV:addr": "102279762"
+  }
+},
+{
+  "type": "way",
+  "id": 716932401,
+  "bounds": {
+    "minlat": 55.8462986,
+    "minlon": 26.4882974,
+    "maxlat": 55.8464842,
+    "maxlon": 26.4886069
+  },
+  "geometry": [
+    { "lat": 55.8463588, "lon": 26.4882974 },
+    { "lat": 55.8464842, "lon": 26.4884490 },
+    { "lat": 55.8464240, "lon": 26.4886069 },
+    { "lat": 55.8462986, "lon": 26.4884553 },
+    { "lat": 55.8463588, "lon": 26.4882974 }
+  ],
+  "tags": {
+    "addr:city": "Kalkūni",
+    "addr:country": "LV",
+    "addr:district": "Augšdaugavas novads",
+    "addr:housenumber": "9",
+    "addr:postcode": "LV-5449",
+    "addr:street": "Kalkūnes iela",
+    "addr:subdistrict": "Kalkūnes pagasts",
+    "building": "yes",
+    "ref:LV:addr": "102279770"
+  }
+},
+{
+  "type": "way",
+  "id": 716932402,
+  "bounds": {
+    "minlat": 55.8460233,
+    "minlon": 26.4879319,
+    "maxlat": 55.8462019,
+    "maxlon": 26.4882269
+  },
+  "geometry": [
+    { "lat": 55.8460791, "lon": 26.4879319 },
+    { "lat": 55.8462019, "lon": 26.4880778 },
+    { "lat": 55.8461461, "lon": 26.4882269 },
+    { "lat": 55.8460233, "lon": 26.4880810 },
+    { "lat": 55.8460791, "lon": 26.4879319 }
+  ],
+  "tags": {
+    "addr:city": "Kalkūni",
+    "addr:country": "LV",
+    "addr:district": "Augšdaugavas novads",
+    "addr:housenumber": "11",
+    "addr:postcode": "LV-5449",
+    "addr:street": "Kalkūnes iela",
+    "addr:subdistrict": "Kalkūnes pagasts",
+    "building": "yes",
+    "ref:LV:addr": "102279617"
+  }
+},
+{
+  "type": "way",
+  "id": 716932408,
+  "bounds": {
+    "minlat": 55.8478996,
+    "minlon": 26.4889010,
+    "maxlat": 55.8484350,
+    "maxlon": 26.4894860
+  },
+  "geometry": [
+    { "lat": 55.8484063, "lon": 26.4889432 },
+    { "lat": 55.8483496, "lon": 26.4889601 },
+    { "lat": 55.8483440, "lon": 26.4889010 },
+    { "lat": 55.8479731, "lon": 26.4890111 },
+    { "lat": 55.8479773, "lon": 26.4890560 },
+    { "lat": 55.8478996, "lon": 26.4890790 },
+    { "lat": 55.8479376, "lon": 26.4894860 },
+    { "lat": 55.8484044, "lon": 26.4893477 },
+    { "lat": 55.8483964, "lon": 26.4892615 },
+    { "lat": 55.8484350, "lon": 26.4892501 },
+    { "lat": 55.8484063, "lon": 26.4889432 }
+  ],
+  "tags": {
+    "addr:city": "Kalkūni",
+    "addr:country": "LV",
+    "addr:district": "Augšdaugavas novads",
+    "addr:housenumber": "2A",
+    "addr:postcode": "LV-5449",
+    "addr:street": "Kalkūnes iela",
+    "addr:subdistrict": "Kalkūnes pagasts",
+    "building": "yes",
+    "ref:LV:addr": "101575548"
+  }
+},
+{
+  "type": "way",
+  "id": 716932411,
+  "bounds": {
+    "minlat": 55.8470796,
+    "minlon": 26.4885641,
+    "maxlat": 55.8471946,
+    "maxlon": 26.4887552
+  },
+  "geometry": [
+    { "lat": 55.8471163, "lon": 26.4885641 },
+    { "lat": 55.8470796, "lon": 26.4886629 },
+    { "lat": 55.8471579, "lon": 26.4887552 },
+    { "lat": 55.8471946, "lon": 26.4886564 },
+    { "lat": 55.8471163, "lon": 26.4885641 }
+  ],
+  "tags": {
+    "addr:city": "Kalkūni",
+    "addr:country": "LV",
+    "addr:district": "Augšdaugavas novads",
+    "addr:housenumber": "6",
+    "addr:postcode": "LV-5449",
+    "addr:street": "Kalkūnes iela",
+    "addr:subdistrict": "Kalkūnes pagasts",
+    "building": "yes",
+    "ref:LV:addr": "102279754"
+  }
+},
+{
+  "type": "way",
+  "id": 716932412,
+  "bounds": {
+    "minlat": 55.8472345,
+    "minlon": 26.4887047,
+    "maxlat": 55.8473661,
+    "maxlon": 26.4889080
+  },
+  "geometry": [
+    { "lat": 55.8472345, "lon": 26.4888236 },
+    { "lat": 55.8473095, "lon": 26.4889080 },
+    { "lat": 55.8473661, "lon": 26.4887485 },
+    { "lat": 55.8473273, "lon": 26.4887047 },
+    { "lat": 55.8473061, "lon": 26.4887644 },
+    { "lat": 55.8472699, "lon": 26.4887237 },
+    { "lat": 55.8472345, "lon": 26.4888236 }
+  ],
+  "tags": {
+    "addr:city": "Kalkūni",
+    "addr:country": "LV",
+    "addr:district": "Augšdaugavas novads",
+    "addr:housenumber": "4",
+    "addr:postcode": "LV-5449",
+    "addr:street": "Kalkūnes iela",
+    "addr:subdistrict": "Kalkūnes pagasts",
+    "building": "yes",
+    "ref:LV:addr": "102279738"
+  }
+},
+{
+  "type": "way",
+  "id": 716932413,
+  "bounds": {
+    "minlat": 55.8469876,
+    "minlon": 26.4890831,
+    "maxlat": 55.8470972,
+    "maxlon": 26.4892701
+  },
+  "geometry": [
+    { "lat": 55.8470256, "lon": 26.4890831 },
+    { "lat": 55.8470972, "lon": 26.4891662 },
+    { "lat": 55.8470592, "lon": 26.4892701 },
+    { "lat": 55.8469876, "lon": 26.4891870 },
+    { "lat": 55.8470256, "lon": 26.4890831 }
+  ],
+  "tags": {
+    "addr:city": "Kalkūni",
+    "addr:country": "LV",
+    "addr:district": "Augšdaugavas novads",
+    "addr:housenumber": "5",
+    "addr:postcode": "LV-5449",
+    "addr:street": "Kalkūnes iela",
+    "addr:subdistrict": "Kalkūnes pagasts",
+    "building": "yes",
+    "ref:LV:addr": "102279746"
+  }
+},
+{
+  "type": "way",
+  "id": 716932414,
+  "bounds": {
+    "minlat": 55.8470887,
+    "minlon": 26.4895596,
+    "maxlat": 55.8472312,
+    "maxlon": 26.4897785
+  },
+  "geometry": [
+    { "lat": 55.8472020, "lon": 26.4895596 },
+    { "lat": 55.8470887, "lon": 26.4896308 },
+    { "lat": 55.8471179, "lon": 26.4897785 },
+    { "lat": 55.8472312, "lon": 26.4897074 },
+    { "lat": 55.8472020, "lon": 26.4895596 }
+  ],
+  "tags": {
+    "addr:city": "Kalkūni",
+    "addr:country": "LV",
+    "addr:district": "Augšdaugavas novads",
+    "addr:housenumber": "3",
+    "addr:postcode": "LV-5449",
+    "addr:street": "Kalkūnes iela",
+    "addr:subdistrict": "Kalkūnes pagasts",
+    "building": "yes",
+    "ref:LV:addr": "102279721"
+  }
+},
+{
+  "type": "way",
+  "id": 716932415,
+  "bounds": {
+    "minlat": 55.8454690,
+    "minlon": 26.4874064,
+    "maxlat": 55.8456850,
+    "maxlon": 26.4877367
+  },
+  "geometry": [
+    { "lat": 55.8456329, "lon": 26.4877367 },
+    { "lat": 55.8456850, "lon": 26.4875834 },
+    { "lat": 55.8455211, "lon": 26.4874064 },
+    { "lat": 55.8454690, "lon": 26.4875596 },
+    { "lat": 55.8456329, "lon": 26.4877367 }
+  ],
+  "tags": {
+    "addr:city": "Kalkūni",
+    "addr:country": "LV",
+    "addr:district": "Augšdaugavas novads",
+    "addr:housenumber": "17",
+    "addr:postcode": "LV-5449",
+    "addr:street": "Kalkūnes iela",
+    "addr:subdistrict": "Kalkūnes pagasts",
+    "building": "yes",
+    "ref:LV:addr": "102279666"
+  }
+},
+{
+  "type": "way",
+  "id": 716932416,
+  "bounds": {
+    "minlat": 55.8449969,
+    "minlon": 26.4867867,
+    "maxlat": 55.8453310,
+    "maxlon": 26.4872539
+  },
+  "geometry": [
+    { "lat": 55.8449969, "lon": 26.4869343 },
+    { "lat": 55.8452782, "lon": 26.4872539 },
+    { "lat": 55.8453310, "lon": 26.4871062 },
+    { "lat": 55.8450498, "lon": 26.4867867 },
+    { "lat": 55.8449969, "lon": 26.4869343 }
+  ],
+  "tags": {
+    "addr:city": "Kalkūni",
+    "addr:country": "LV",
+    "addr:district": "Augšdaugavas novads",
+    "addr:housenumber": "19",
+    "addr:postcode": "LV-5449",
+    "addr:street": "Kalkūnes iela",
+    "addr:subdistrict": "Kalkūnes pagasts",
+    "building": "yes",
+    "ref:LV:addr": "102279682"
+  }
+},
+{
+  "type": "way",
+  "id": 738526410,
+  "bounds": {
+    "minlat": 55.8402522,
+    "minlon": 26.4848819,
+    "maxlat": 55.8403323,
+    "maxlon": 26.4850254
+  },
+  "geometry": [
+    { "lat": 55.8403323, "lon": 26.4849436 },
+    { "lat": 55.8402890, "lon": 26.4848819 },
+    { "lat": 55.8402522, "lon": 26.4849637 },
+    { "lat": 55.8402955, "lon": 26.4850254 },
+    { "lat": 55.8403323, "lon": 26.4849436 }
+  ],
+  "tags": {
+    "addr:city": "Kalkūni",
+    "addr:country": "LV",
+    "addr:district": "Augšdaugavas novads",
+    "addr:housenumber": "25C",
+    "addr:postcode": "LV-5449",
+    "addr:street": "Kalkūnes iela",
+    "addr:subdistrict": "Kalkūnes pagasts",
+    "building": "transformer_tower",
+    "power": "substation",
+    "ref:LV:addr": "106563270",
+    "voltage": "20000"
+  }
+},
+{
+  "type": "way",
+  "id": 765051153,
+  "bounds": {
+    "minlat": 55.8421053,
+    "minlon": 26.4892063,
+    "maxlat": 55.8422139,
+    "maxlon": 26.4894006
+  },
+  "geometry": [
+    { "lat": 55.8422139, "lon": 26.4892843 },
+    { "lat": 55.8421500, "lon": 26.4892063 },
+    { "lat": 55.8421053, "lon": 26.4893226 },
+    { "lat": 55.8421691, "lon": 26.4894006 },
+    { "lat": 55.8422139, "lon": 26.4892843 }
+  ],
+  "tags": {
+    "addr:city": "Kalkūni",
+    "addr:country": "LV",
+    "addr:district": "Augšdaugavas novads",
+    "addr:housenumber": "21D",
+    "addr:postcode": "LV-5449",
+    "addr:street": "Kalkūnes iela",
+    "addr:subdistrict": "Kalkūnes pagasts",
+    "building": "transformer_tower",
+    "power": "substation",
+    "ref:LV:addr": "106541622",
+    "voltage": "20000"
+  }
+},
+{
+  "type": "way",
+  "id": 765051155,
+  "bounds": {
+    "minlat": 55.8467735,
+    "minlon": 26.4852443,
+    "maxlat": 55.8468567,
+    "maxlon": 26.4853817
+  },
+  "geometry": [
+    { "lat": 55.8468567, "lon": 26.4853499 },
+    { "lat": 55.8468410, "lon": 26.4852443 },
+    { "lat": 55.8467735, "lon": 26.4852761 },
+    { "lat": 55.8467892, "lon": 26.4853817 },
+    { "lat": 55.8468567, "lon": 26.4853499 }
+  ],
+  "tags": {
+    "addr:city": "Kalkūni",
+    "addr:country": "LV",
+    "addr:district": "Augšdaugavas novads",
+    "addr:housenumber": "14A",
+    "addr:postcode": "LV-5449",
+    "addr:street": "Kalkūnes iela",
+    "addr:subdistrict": "Kalkūnes pagasts",
+    "building": "service",
+    "power": "substation",
+    "ref:LV:addr": "106000245",
+    "voltage": "10000;400"
+  }
+},
+{
+  "type": "way",
+  "id": 1347100579,
+  "bounds": {
+    "minlat": 55.8474133,
+    "minlon": 26.4896292,
+    "maxlat": 55.8475526,
+    "maxlon": 26.4898860
+  },
+  "geometry": [
+    { "lat": 55.8474747, "lon": 26.4896292 },
+    { "lat": 55.8474133, "lon": 26.4897938 },
+    { "lat": 55.8474912, "lon": 26.4898860 },
+    { "lat": 55.8475526, "lon": 26.4897214 },
+    { "lat": 55.8474747, "lon": 26.4896292 }
+  ],
+  "tags": {
+    "addr:city": "Kalkūni",
+    "addr:country": "LV",
+    "addr:district": "Augšdaugavas novads",
+    "addr:housenumber": "1A",
+    "addr:postcode": "LV-5449",
+    "addr:street": "Kalkūnes iela",
+    "addr:subdistrict": "Kalkūnes pagasts",
+    "building": "yes",
+    "ref:LV:addr": "102279690"
+  }
+}
+
+  ]
+}

@@ -164,11 +164,13 @@ class HoleField {
     this.texture.needsUpdate = true;
   }
 
-  // channel `ch` in metres (+1 = far), trilinear like the GPU
+  // channel `ch` in metres (+1 = far, and outside the box of the field: house 18), trilinear like the GPU
   read(ch, x, y, z) {
-    const fx = Math.min(NX - 1.001, Math.max(0, (x - F_MIN.x) / F_CELL - 0.5));
-    const fy = Math.min(NY - 1.001, Math.max(0, (y - F_MIN.y) / F_CELL - 0.5));
-    const fz = Math.min(NZ - 1.001, Math.max(0, (z - F_MIN.z) / F_CELL - 0.5));
+    const gx = (x - F_MIN.x) / F_CELL, gy = (y - F_MIN.y) / F_CELL, gz = (z - F_MIN.z) / F_CELL;
+    if (gx < 0 || gx > NX || gy < 0 || gy > NY || gz < 0 || gz > NZ) return 1;
+    const fx = Math.min(NX - 1.001, Math.max(0, gx - 0.5));
+    const fy = Math.min(NY - 1.001, Math.max(0, gy - 0.5));
+    const fz = Math.min(NZ - 1.001, Math.max(0, gz - 0.5));
     const i = Math.floor(fx), j = Math.floor(fy), k = Math.floor(fz);
     const tx = fx - i, ty = fy - j, tz = fz - k;
     const d = this.data, a = (i + NX * (j + NY * k)) * 2 + ch, sx = 2, sy = NX * 2, sz = NX * NY * 2;
@@ -194,8 +196,13 @@ varying vec3 vK16dRest;
 varying float vK16dNy;
 varying float vK16dCut;
 ${NOISE_GLSL}
-// red: holes, green: broken-off balconies (metres)
-vec2 k16dField2(vec3 p) { return texture(k16dField, (p - k16dMin) * k16dInv).rg * 2.0 - 1.0; }
+// red: holes, green: broken-off balconies (metres). Outside the box of the field there are none (house 18):
+// without this test the edge texels reach to infinity.
+vec2 k16dField2(vec3 p) {
+  vec3 q = (p - k16dMin) * k16dInv;
+  vec2 s = texture(k16dField, q).rg * 2.0 - 1.0;
+  return any(lessThan(q, vec3(0.0))) || any(greaterThan(q, vec3(1.0))) ? vec2(1.0) : s;
+}
 // Horizontal surfaces cut like slabs (only deep in a hole): floors and ceilings (slab planes), the stair halls,
 // everything outside the walls of the house. Sills, wall tops and lintels inside the house are cut like walls.
 bool k16dKeep(vec3 p) {
@@ -277,8 +284,10 @@ float k16dBurn = 1.0;
  * @param {object} o.meta              k16_meta.json
  * @param {object[]} o.doors           door records of main.js
  * @param {object} [o.physics]         physics.js: its static world gets the cut (setFilter, refresh)
+ * @param {object} o.light             lights.js: `patch(material)` adds the light of the lamps
+ * @param {{ value: THREE.Color }} o.ambient   light on smoke and dust (autumn.js `light`)
  */
-export function setupDestruction({ renderer, scene, camera, root, octree, meta, doors, audio, physics = null }) {
+export function setupDestruction({ renderer, scene, camera, root, octree, meta, doors, audio, physics = null, light, ambient }) {
   const field = new HoleField();
   const holes = [];                  // [x, y, z, r] in the order of the server
 
@@ -331,9 +340,11 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     material.needsUpdate = true;
   }
 
-  // shadows: the same cut and cell transform in the depth pass
+  // shadows: the same cut and cell transform in the depth pass (sun) and in the distance pass (lamps)
   const depthMaterial = new THREE.MeshDepthMaterial();
   patch(depthMaterial);
+  const distanceMaterial = new THREE.MeshDistanceMaterial();
+  patch(distanceMaterial);
 
   // ---------------------------------------------------------------- world collision (holes and ruins)
   let ruined = false;
@@ -512,6 +523,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     for (const m of Array.isArray(o.material) ? o.material : [o.material]) mats[m.name] = m;
   });
   const fallback = new THREE.MeshStandardMaterial({ color: 0x8a8580, roughness: 0.95 });
+  light.patch(fallback);
   const brickMat = mats.k16_brick ?? fallback;
   const concreteMat = mats.k16_concrete ?? mats.k16_plaster ?? fallback;
 
@@ -586,6 +598,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     m.customProgramCacheKey = () => m.name;
     m.userData = {};
     patch(m, { liner: true, slab });
+    light.patch(m);
     return m;
   };
   const liners = {
@@ -765,6 +778,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
   const rebarMat = new THREE.MeshStandardMaterial({ color: 0x4b3326, roughness: 0.62, metalness: 0.55 });
   rebarMat.name = 'k16_rebar';
   patch(rebarMat, { liner: true });
+  light.patch(rebarMat);
   const rebar = new Growable(rebarMat, 30000);
   rebar.mesh.castShadow = false;
   scene.add(rebar.mesh);
@@ -947,6 +961,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
       const m = (src ?? new THREE.MeshStandardMaterial({ color: fallbackColor, roughness: 0.8 })).clone();
       m.onBeforeCompile = () => {};
       m.customProgramCacheKey = () => `${m.name}_falling`;
+      light.patch(m);
       return m;
     };
     return { concrete: own(concreteMat), screen: own(mats.k16_screen, 0x9a9a92), metal: own(mats.k16_metal_dark, 0x2c2c2c) };
@@ -1137,6 +1152,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     const m = src.clone();
     m.onBeforeCompile = () => {};
     m.customProgramCacheKey = () => `${src.name}_debris`;
+    light.patch(m);
     const mesh = new THREE.InstancedMesh(rockGeo, m, DEBRIS_CAP);
     mesh.count = 0;
     mesh.frustumCulled = false;
@@ -1223,7 +1239,8 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
         depthWrite: false,
         blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
         fog: true,
-        uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog]),
+        // smoke and dust take the light of the day and of the lamps; fire shines by itself
+        uniforms: { ...THREE.UniformsUtils.merge([THREE.UniformsLib.fog]), k16Amb: additive ? { value: new THREE.Color(1, 1, 1) } : ambient },
         vertexShader: /* glsl */ `
           attribute vec4 aOff;   // centre, size
           attribute vec4 aCol;   // colour, alpha
@@ -1241,6 +1258,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
             #include <fog_vertex>
           }`,
         fragmentShader: /* glsl */ `
+          uniform vec3 k16Amb;
           varying vec4 vCol;
           varying vec2 vUv;
           #include <fog_pars_fragment>
@@ -1251,7 +1269,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
             float lump = 0.82 + 0.18 * sin(atan(d.y, d.x) * 5.0 + vCol.a * 7.0);
             float a = vCol.a * smoothstep(1.0, 0.25, r / lump);
             if (a < 0.004) discard;
-            gl_FragColor = vec4(vCol.rgb, a);
+            gl_FragColor = vec4(vCol.rgb * k16Amb, a);
             #include <fog_fragment>
           }`,
       });
@@ -1488,8 +1506,8 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     }
   }
 
-  // Doors are separate nodes: they follow the transform of their cell.
-  const doorRest = doors.map((d) => {
+  // Doors are separate nodes: they follow the transform of their cell. The doors of house 18 (`k18`) stay.
+  const doorRest = doors.filter((d) => !d.k18).map((d) => {
     const p = d.node.position;
     const sec = Math.min(3, Math.max(0, Math.floor(p.x / 16)));
     const lvl = p.y < 0 ? 0 : Math.min(6, Math.floor(p.y / FH) + 1);
@@ -1535,6 +1553,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
     geo.computeVertexNormals();
     const mat = new THREE.MeshStandardMaterial({ map: concreteMat.map, normalMap: concreteMat.normalMap, vertexColors: true, roughness: 0.97 });
+    light.patch(mat);
     // the mesh grows from the ground (y scale about the ground level)
     const heap = new THREE.Mesh(geo.clone().translate(0, -ground, 0), mat);
     heap.position.y = ground;
@@ -1578,18 +1597,19 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
       spawnChunk(debrisSets[r() < 0.45 ? 0 : 1], h.point.setY(h.point.y + size * 0.1), _w.set(0, 0, 0), size, false);
     }
     ruined = true;
-    for (const d of doors) d.node.visible = false;
+    for (const d of doors) if (!d.k18) d.node.visible = false;
     renderer.shadowMap.needsUpdate = true;
   }
 
-  // the site cells stay with the batches (no collision mesh of their own): keep their geometry for the heap octree
-  const siteNodes = [];
-  root.traverse((o) => { if (/^solid__[A-D]_site$/.test(o.name)) siteNodes.push(o); });
+  // the site cells stay with the batches (no collision mesh of their own): keep their geometry for the heap octree.
+  // House 18 does not fall: all its cells and its collision helper stay too.
+  const siteNodes = root.children.filter((o) => /^(solid__[A-D]_site|solid__K\d_\w+|col__K18)$/.test(o.name));
 
   return {
     world,
     patch,
     depthMaterial,
+    distanceMaterial,
     holes,
     get ruined() { return ruined; },
     get collapsing() { return !!sim; },

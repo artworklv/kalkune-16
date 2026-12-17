@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createNet } from './net.js';
+import { BULLETS, MAX_FLIGHT, ZERO, stepBullet } from './ballistics.js';
 
 // Multiplayer layer: the other players, weapons, armor, items, rockets, C4 charges and the combat HUD.
 // The server (repo kalkune-16-server) owns HP, armor, ammo, items, deaths, respawns, charges, wall holes, broken
@@ -7,12 +8,15 @@ import { createNet } from './net.js';
 // shots break. The weapon numbers come from the server (`welcome`); names and looks are here. Characters are
 // actors.js, bullet holes and particles fx.js, glass glass.js; holes, blasts and the collapse destruction.js.
 
+// hip / ads = cone half-angle of the spread (rad); kick = [pitch up, ± random yaw, yaw drift to the right] (rad) of
+// the view per shot; heat = spread added per shot of a burst (rad); fov = field of view in the sights (°);
+// adsTime = seconds to raise the weapon to the eye.
 const WEAPONS = [
-  { name: 'ПМ', id: 'pm', spread: 0.006 },
-  { name: 'АК-74М', id: 'ak74m', spread: 0.012 },
-  { name: 'СВД', id: 'svd', spread: 0 },
-  { name: 'РПГ-7', id: 'rpg7', spread: 0 },
-  { name: 'C4', id: 'c4', spread: 0 },
+  { name: 'ПМ', id: 'pm', hip: 0.030, ads: 0.0030, kick: [0.022, 0.008, 0], heat: 0, fov: 60, adsTime: 0.18 },
+  { name: 'АК-74М', id: 'ak74m', hip: 0.040, ads: 0.0015, kick: [0.012, 0.006, 0.002], heat: 0.0015, fov: 55, adsTime: 0.28 },
+  { name: 'СВД', id: 'svd', hip: 0.050, ads: 0.0004, kick: [0.045, 0.010, 0], heat: 0, fov: 55, adsTime: 0.35 },
+  { name: 'РПГ-7', id: 'rpg7', hip: 0.025, ads: 0.0020, kick: [0.015, 0.004, 0], heat: 0, fov: 60, adsTime: 0.40 },
+  { name: 'C4', id: 'c4' },
 ];
 const ARMOR = { name: 'Бронежилет' };
 const KINDS = [...WEAPONS, ARMOR];     // item kind k: 0..4 = weapon index, 5 = armor
@@ -29,6 +33,11 @@ const SEND_DT = 0.066;                 // state rate = server tick
 const SNAP_DT = 0.0667;
 const RESPAWN = 5;                     // seconds, as on the server
 const TWO_PI = 2 * Math.PI;
+const STREAK = 2.5;                    // m: length of the visible streak of a bullet
+const HEAT_MAX = 0.01, HEAT_DECAY = 0.01;
+// the view returns RECOVER_DELAY s after the last shot; for an automatic weapon 1.5 shot intervals, so that a burst
+// climbs and the climb returns after it
+const RECOVER_DELAY = 0.08, RECOVER_TAU = 0.18;
 
 const round2 = (n) => Math.round(n * 100) / 100;
 const point = (v) => [round2(v.x), round2(v.y), round2(v.z)];
@@ -37,6 +46,7 @@ const clock = () => performance.now() / 1000;
 
 export function setupGame(ctx) {
   const { scene, camera, world, destruction, c4Models, fx, glass, actors, audio } = ctx;
+  const HIP_FOV = camera.fov;
   const $ = (id) => document.getElementById(id);
   const ui = { stats: $('stats'), feed: $('feed'), toast: $('toast'), dead: $('dead'), online: $('online'), hurt: $('hurt'), cross: $('cross'), ruin: $('ruin'), blood: $('blood'), cheat: $('cheat') };
 
@@ -55,26 +65,40 @@ export function setupGame(ctx) {
   let lastBlast = null;          // { p, t } of the last rocket or C4 blast: the push of a ragdoll
   let fp = null;                 // first-person arms and weapon (actors.js)
   let testWeapon = -1;           // k16.test.equip without the server
+  let aimHeld = false;           // right mouse button
+  let ads = 0, adsE = 0, adsW = -1;   // aim down the sights: 0 = hip .. 1 = at the eye; eased; weapon of the aim
+  let heat = 0;                  // spread of a burst (rad)
+  let debt = 0, since = 1;       // recoil the view takes back by itself (rad); seconds since the last shot
+  let recoverDelay = RECOVER_DELAY;
+  let shotSeq = 0;               // number of the last own bullet (`s` in `fire` and `land`)
+  let castShadows = false;       // graphics option: items, rockets and charges cast shadows
+  let serverLights = false;      // the server knows the clock, the weather, the switches and the lamps
+  let shade = null, shadeLook = -1;      // the body that casts the shadow of the own player (actors.js)
+  const mv = { speed: 0, onFloor: true, crouched: false };   // own movement of the last update: the spread
 
   const players = new Map();     // id -> remote player
   const items = new Map();       // id -> { id, k, p, mesh, asked }
   const rockets = new Map();     // rid -> { owner, o, d, t0, s, reach, mesh, trail }
   const charges = new Map();     // id -> { id, by, p, n, end (clock time, 0 = radio), group, led, screen }
   const lastHit = new Map();     // victim id -> { dir, point, part, w, t }: the push of a ragdoll
-  const tracers = [];            // pooled lines
+  // bullets in flight: { own, s, id (shooter), w, o, p, v, t, flown, g (panes broken), line, whizzed, from, stopped }
+  const bullets = [];
+  const streaks = [];            // pooled lines
 
-  const tracerMat = new THREE.LineBasicMaterial({ color: 0xffe9a8, transparent: true, opacity: 0.85 });
+  const tracerMat = new THREE.LineBasicMaterial({ color: 0xffe9a8, transparent: true, opacity: 0.6 });
   const UP = new THREE.Vector3(0, 1, 0);
 
   const rc = new THREE.Raycaster();
   const _ray = new THREE.Ray();
   const _o = new THREE.Vector3(), _d = new THREE.Vector3(), _p = new THREE.Vector3(), _a = new THREE.Vector3(), _c = new THREE.Vector3();
   const _n = new THREE.Vector3(), _q = new THREE.Quaternion();
+  const _right = new THREE.Vector3(), _up = new THREE.Vector3(), _seg = new THREE.Vector3();
 
   // ---------------------------------------------------------------- C4 looks
   // The charge is a CC0 model (data/c4, tools/make_c4.py). The timer module and the radio receiver on top of it
   // are built here: the timer display shows the real countdown.
   const moduleMat = new THREE.MeshStandardMaterial({ color: 0x1b1d1e, roughness: 0.55, metalness: 0.2 });
+  ctx.lights.patch(moduleMat);
   const moduleGeo = new THREE.BoxGeometry(0.075, 0.026, 0.05);
   const antennaGeo = new THREE.CylinderGeometry(0.0025, 0.0018, 0.16, 6).translate(0, 0.08, 0);
   const ledGeo = new THREE.SphereGeometry(0.005, 8, 6);
@@ -108,6 +132,34 @@ export function setupGame(ctx) {
     fp = actors.createFirstPerson(look);
   }
 
+  // The own player has a body: it walks (also on the start panel of ?debug) and is not a spectator.
+  const hasBody = () => mode === 'menu' || (mode === 'play' && alive);
+  const _own = { pos: null, yaw: 0, pitch: 0, crouched: false, vel: null, onFloor: true };
+  // The shadow of the own player: a body of the own look that no camera draws, moved as the own player.
+  function moveShade(dt, motion) {
+    if (!hasBody()) {
+      if (shade) shade.group.visible = false;
+      return;
+    }
+    if (shadeLook !== myLook) {
+      shade?.dispose();
+      shade = actors.createShadow(myLook);
+      shadeLook = myLook;
+    }
+    const v = ctx.view();
+    _own.pos = ctx.feet();
+    _own.yaw = v.yaw;
+    _own.pitch = v.pitch;
+    _own.crouched = v.crouched;
+    _own.vel = ctx.velocity;
+    _own.onFloor = motion.onFloor;
+    const w = testWeapon >= 0 ? testWeapon : mode === 'play' ? cur : -1;
+    shade.setWeapon(w < C4 ? w : -1);
+    shade.setArmor(armor > 0);
+    if (!players.size) actors.beginFrame(camera);      // else movePlayers did it
+    shade.update(dt, _own);
+  }
+
   // ---------------------------------------------------------------- HUD (textContent only: the names come from other users)
   function flasher(el, cls, ms) {
     let timer = 0;
@@ -135,7 +187,8 @@ export function setupGame(ctx) {
   }
 
   // ---------------------------------------------------------------- cheat menu (Shift+G): the server gives the item
-  const CHEATS = [...KINDS.map((k) => k.name), 'Всё сразу'];     // number key n gives kind n - 1; the last one = all
+  // number key n sends kind n - 1: the weapons and the armor, 6 = all, 7 and 8 = the clock and the weather of all players
+  const CHEATS = [...KINDS.map((k) => k.name), 'Всё сразу', 'Время: +3 часа', 'Погода: следующая'];
   let cheatOpen = false;
   function setCheat(open) {
     cheatOpen = open;
@@ -324,7 +377,7 @@ export function setupGame(ctx) {
     model.position.y = it.p[1] - new THREE.Box3().setFromObject(model).min.y + 0.002;
     mesh.traverse((o) => {
       if (o.isMesh) {
-        o.castShadow = false;
+        o.castShadow = castShadows;
         o.receiveShadow = true;
       }
     });
@@ -399,29 +452,194 @@ export function setupGame(ctx) {
     return best;
   }
 
-  /** Everything a bullet meets: walls/doors, the player it hits, the glass it breaks before that. */
+  /** Everything a bullet meets: walls/doors, the player it hits, the glass and the lamps it breaks before that. */
   function traceShot(o, d, range) {
     const info = reachInfo(o, d, range);
     const target = firstLiving(o, d, info.dist);
     const dist = target ? target.h.dist : info.dist;
     const panes = glass.rayPanes(o, d, dist);
-    return { info, target, dist, panes };
+    const lamps = ctx.lights.rayLamps(o, d, dist);
+    return { info, target, dist, panes, lamps };
   }
 
-  function tracer(a, b, now) {
-    let line = tracers.find((t) => !t.visible);
+  // ---------------------------------------------------------------- bullets in flight
+  // A bullet starts at the eye and flies with gravity and drag (ballistics.js). The own client traces each step of
+  // its own bullets against walls, doors, glass and the other players, and reports the end (`land`). The bullets of
+  // the others fly here only for the look and the whiz; their `land` event shows the hit.
+  function streak() {
+    let line = streaks.find((t) => !t.userData.used);
     if (!line) {
       line = new THREE.Line(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3)), tracerMat);
       line.frustumCulled = false;
+      line.visible = false;
       scene.add(line);
-      tracers.push(line);
+      streaks.push(line);
     }
-    const pos = line.geometry.attributes.position;
-    pos.setXYZ(0, a.x, a.y, a.z);
-    pos.setXYZ(1, b.x, b.y, b.z);
+    line.userData.used = true;
+    line.userData.until = 0;
+    return line;
+  }
+
+  function addBullet(own, s, id, w, o, d, from) {
+    const b = {
+      own, s, id, w, o: o.clone(), p: o.clone(), v: d.clone().normalize().multiplyScalar(BULLETS[w].v0), t: 0, flown: 0, g: [], l: [],
+      line: streak(), whizzed: false, from, stopped: false,
+    };
+    bullets.push(b);
+    return b;
+  }
+
+  // `show` = the bullet ends in sight: its last streak stays for two frames (a near hit has no other streak).
+  function dropBullet(b, show = false) {
+    const i = bullets.indexOf(b);
+    if (i >= 0) bullets.splice(i, 1);
+    if (show && !b.stopped) {
+      drawStreak(b);
+      b.line.userData.until = clock() + 0.03;
+    } else {
+      b.line.visible = false;
+      b.line.userData.used = false;
+    }
+  }
+
+  // The streak: from the muzzle on the first frame, then the last STREAK metres of the path.
+  function drawStreak(b) {
+    const pos = b.line.geometry.attributes.position;
+    if (b.from) {
+      pos.setXYZ(0, b.from.x, b.from.y, b.from.z);
+      b.from = null;
+    } else {
+      _a.copy(b.v).normalize().multiplyScalar(-Math.min(STREAK, b.flown)).add(b.p);
+      pos.setXYZ(0, _a.x, _a.y, _a.z);
+    }
+    pos.setXYZ(1, b.p.x, b.p.y, b.p.z);
     pos.needsUpdate = true;
-    line.userData.until = now + 0.08;
-    line.visible = true;
+    b.line.visible = true;
+  }
+
+  /**
+   * Moves a bullet for `dt`. Own bullets: the glass on the step breaks at once; returns { tr, at, d } when the bullet
+   * hits a player, a wall or a door on this step (`at`, `d` = start and direction of the step), { tr: null, at, d } at
+   * the end of the range or of the flight time, else null. Remote bullets return null.
+   */
+  function advance(b, dt) {
+    const prev = b.p.clone();
+    stepBullet(b.p, b.v, BULLETS[b.w].k, dt);
+    b.t += dt;
+    const d = _seg.subVectors(b.p, prev);
+    let len = d.length();
+    d.divideScalar(len || 1);
+    const range = rules ? rules[b.w].range : TEST_RANGE[b.w];
+    let end = b.t >= MAX_FLIGHT;
+    if (b.flown + len >= range) {
+      len = Math.max(0, range - b.flown);
+      b.p.copy(prev).addScaledVector(d, len);
+      end = true;
+    }
+    if (!b.own) {
+      // stop the streak at a wall; the `land` event follows
+      _ray.set(prev, d);
+      const wall = world.rayDistance(_ray, len);
+      if (wall < len) {
+        b.p.copy(prev).addScaledVector(d, wall);
+        len = wall;
+        end = true;
+      }
+      b.stopped = end;
+      if (!b.whizzed && _c.subVectors(camera.position, prev).dot(d) <= len) {
+        b.whizzed = true;
+        audio.whiz(b.o, b.p);
+      }
+      b.flown += len;
+      return null;
+    }
+    const tr = traceShot(prev, d, len);
+    for (const x of tr.panes) {
+      if (b.g.length >= 8) break;
+      glass.breakPane(x.i, x.point, d, 1, prev);
+      glassSound(x.point);
+      b.g.push(x.i);
+    }
+    for (const x of tr.lamps) {
+      if (b.l.length >= 4) break;       // as the server (MAX_LAMPS_SHOT)
+      ctx.lights.breakLamp(x.i, d);
+      b.l.push(x.i);
+    }
+    if (tr.target || tr.info.surface) {
+      b.p.copy(prev).addScaledVector(d, tr.dist);
+      b.flown += tr.dist;
+      return { tr, at: prev, d: d.clone() };
+    }
+    b.flown += len;
+    return end ? { tr: null, at: prev, d: d.clone() } : null;
+  }
+
+  // The end of an own bullet: tell the server, then show the hit.
+  function landOwn(b, res, send = true) {
+    const hit = res.tr?.target ? res.tr.target.pl.id : null;
+    if (send) net.send({ t: 'land', s: b.s, p: point(b.p), hit, g: b.g, l: b.l });
+    dropBullet(b, true);
+    shotLand(res.at, res.d, b.p, b.w, hit, null, res.tr);
+    return hit;
+  }
+
+  function moveBullets(dt) {
+    const now = clock();
+    for (const line of streaks) {
+      if (line.userData.until && now > line.userData.until) {
+        line.visible = false;
+        line.userData.used = false;
+        line.userData.until = 0;
+      }
+    }
+    if (dt <= 0) return;
+    for (const b of [...bullets]) {
+      if (b.own) {
+        const res = advance(b, dt);
+        if (res) landOwn(b, res);
+        else drawStreak(b);
+      } else if (b.t >= MAX_FLIGHT) dropBullet(b);
+      else if (b.stopped) {
+        b.t += dt;
+        b.line.visible = false;
+      } else {
+        advance(b, dt);
+        drawStreak(b);
+      }
+    }
+  }
+
+  // Direction of an own shot: the view, the spread of the stance and the movement, the breath sway in the sights;
+  // a bullet is raised by the zero angle of its sights. `exact` = no spread and no sway (k16.test.shoot).
+  function aimDir(out, w, exact) {
+    camera.updateMatrixWorld();
+    out.set(0, 0, -1).transformDirection(camera.matrixWorld);
+    _right.setFromMatrixColumn(camera.matrixWorld, 0).normalize();
+    _up.setFromMatrixColumn(camera.matrixWorld, 1).normalize();
+    if (!exact) {
+      const W = WEAPONS[w];
+      const m = (mv.crouched ? 0.7 : 1) * (mv.onFloor ? 1 : 2.5) * (1 + Math.min(mv.speed / 3, 2) * (adsE > 0.5 ? 3 : 1));
+      const spread = THREE.MathUtils.lerp(W.hip, W.ads, adsE) * m + heat * (adsE > 0.5 ? 1 : 0.5);
+      const r = spread * Math.sqrt(Math.random()), phi = TWO_PI * Math.random();
+      out.addScaledVector(_right, r * Math.cos(phi)).addScaledVector(_up, r * Math.sin(phi));
+      const off = fp?.aimOff;
+      if (off) out.addScaledVector(_up, off.pitch).addScaledVector(_right, -off.yaw);
+      out.normalize();
+    }
+    if (w < BAZOOKA) out.applyAxisAngle(_right, ZERO[w]);
+    return out;
+  }
+
+  // The view climbs with each shot; most of the climb returns by itself unless the player pulls down.
+  function recoil(w) {
+    const W = WEAPONS[w];
+    const mult = (adsE < 0.5 ? 1.25 : 1) * (mv.crouched ? 0.8 : 1);
+    const kp = W.kick[0] * mult;
+    ctx.turn(-(W.kick[2] + (Math.random() * 2 - 1) * W.kick[1]) * mult, kp);
+    debt += 0.7 * kp;
+    since = 0;
+    recoverDelay = rules?.[w]?.auto ? Math.max(RECOVER_DELAY, 1.5 * rules[w].cd) : RECOVER_DELAY;
+    heat = Math.min(HEAT_MAX, heat + W.heat);
   }
 
   function tryFire(now) {
@@ -435,61 +653,46 @@ export function setupGame(ctx) {
     lastFire = now;
     ammo[cur]--;
     kick = 0.05;
-    const spread = WEAPONS[cur].spread;
     _o.copy(camera.position);
-    camera.getWorldDirection(_d);             // also updates the camera matrix for the muzzle below
-    if (spread) {
-      _d.x += (Math.random() * 2 - 1) * spread;
-      _d.y += (Math.random() * 2 - 1) * spread;
-      _d.z += (Math.random() * 2 - 1) * spread;
-      _d.normalize();
-    }
+    aimDir(_d, cur, false);
     audio.shot(cur);
-    if (cur === BAZOOKA) {
-      fp?.fire();
-      net.send({ t: 'fire', w: cur, o: point(_o), d: unit(_d) });
-    } else {
-      const tr = traceShot(_o, _d, rule.range);
-      _p.copy(_o).addScaledVector(_d, tr.dist);
-      const g = tr.panes.map((x) => x.i);
-      const hit = tr.target ? tr.target.pl.id : null;
-      net.send({ t: 'fire', w: cur, o: point(_o), d: unit(_d), hit, p: point(_p), g });
-      applyShot(_o, _d, _p, cur, hit, g, myId, tr);
+    fp?.fire();
+    if (cur === BAZOOKA) net.send({ t: 'fire', w: cur, o: point(_o), d: unit(_d) });
+    else {
+      const from = fp?.muzzleWorld(new THREE.Vector3()) ?? camera.localToWorld(new THREE.Vector3(0.22, -0.18, -0.8));
+      const b = addBullet(true, ++shotSeq, myId, cur, _o, _d, from);
+      net.send({ t: 'fire', w: cur, o: point(_o), d: unit(_d), s: b.s });
     }
+    recoil(cur);
     showStats();
   }
 
+  /** A bullet of another player leaves the muzzle. */
+  function shotStart(o, d, w, shooter, s) {
+    const pl = players.get(shooter);
+    let from = null;
+    if (pl?.alive && pl.actor.weapon) {
+      pl.actor.fireAnim(WEAPONS[w]?.id ?? 'pm');
+      from = pl.actor.muzzleWorld(new THREE.Vector3());
+    }
+    if (o.distanceToSquared(camera.position) < 3600) audio.shot(w, o);
+    if (BULLETS[w]) addBullet(false, s, shooter, w, o, d, from);
+  }
+
   /**
-   * The look of a shot, for the own shots (`tr` = the trace already made) and for the `shot` events of others:
-   * tracer from the muzzle, broken glass, a wound with blood and a flinch, or a bullet hole with dust.
+   * The end of a bullet: broken glass (`g`: panes to break here; the own bullets broke theirs in flight), a wound
+   * with blood and a flinch, or a bullet hole with dust. `o`, `d` = a point before the end and the direction there;
+   * `tr` = the trace of an own bullet.
    */
-  function applyShot(o, d, p, w, hit, g, shooter, tr = null) {
-    const now = clock();
+  function shotLand(o, d, p, w, hit, g, tr = null) {
     const wid = WEAPONS[w]?.id ?? 'pm';
     o = o.clone();
     d = d.clone().normalize();
     p = p.clone();
     const len = o.distanceTo(p);
-    // muzzle and tracer
-    let from = null;
-    if (shooter === myId) {
-      fp?.fire();
-      from = fp?.muzzleWorld(new THREE.Vector3());
-    } else {
-      const pl = players.get(shooter);
-      if (pl?.alive && pl.actor.weapon) {
-        pl.actor.fireAnim(wid);
-        from = pl.actor.muzzleWorld(new THREE.Vector3());
-      }
-      if (p.distanceToSquared(camera.position) < 3600 || o.distanceToSquared(camera.position) < 3600) {
-        audio.shot(w, o);
-        audio.whiz(o, p);
-      }
-    }
-    tracer(from ?? camera.localToWorld(_a.set(0.22, -0.18, -0.8)), p, now);
     // glass on the way
     if (g?.length) {
-      const along = tr ? tr.panes : glass.rayPanes(o, d, len + 0.5);
+      const along = glass.rayPanes(o, d, len + 0.5);
       for (const i of g) {
         const at = along.find((x) => x.i === i)?.point ?? null;
         glass.breakPane(i, at, d, 1, o);
@@ -503,7 +706,9 @@ export function setupGame(ctx) {
       return;
     }
     if (hit === myId) return;           // the own body: `hurt` shows it
-    const info = tr ? tr.info : reachInfo(o, d, len + 0.05);
+    // the surface: the path bends, so look only along its last metre
+    const near = Math.min(len, 1);
+    const info = tr ? tr.info : reachInfo(_a.copy(p).addScaledVector(d, -near), d, near + 0.05);
     if (!info.surface || info.point.distanceTo(p) > 0.1) return;
     fx.impact(info.point, info.normal, info.surface, d, info.door?.node);
     audio.impact(info.surface, info.point);
@@ -541,6 +746,7 @@ export function setupGame(ctx) {
     const mesh = actors.pg7v();
     mesh.quaternion.setFromUnitVectors(FORWARD, d);
     mesh.position.copy(o);
+    mesh.traverse((x) => { if (x.isMesh) x.castShadow = castShadows; });
     scene.add(mesh);
     if (ev.id !== myId) {
       players.get(ev.id)?.actor.fireAnim('rpg7');
@@ -623,10 +829,6 @@ export function setupGame(ctx) {
     }
   }
 
-  function moveEffects(now) {
-    for (const line of tracers) if (line.visible && now > line.userData.until) line.visible = false;
-  }
-
   // ---------------------------------------------------------------- C4
   // Plant the charge in the hand on the wall, floor or ceiling in front of the player.
   function plant(now) {
@@ -690,7 +892,7 @@ export function setupGame(ctx) {
       antenna.rotation.z = 0.25;
       group.add(antenna);
     }
-    group.traverse((o) => { if (o.isMesh) o.castShadow = false; });
+    group.traverse((o) => { if (o.isMesh) o.castShadow = castShadows; });
     group.position.fromArray(ev.p).addScaledVector(_n.fromArray(ev.n), 0.004);
     group.quaternion.setFromUnitVectors(UP, _n.normalize()).multiply(_q.setFromAxisAngle(UP, ev.id * 2.39));
     scene.add(group);
@@ -751,10 +953,13 @@ export function setupGame(ctx) {
     for (const id of [...items.keys()]) removeItem(id);
     for (const rid of [...rockets.keys()]) removeRocket(rid);
     for (const id of [...charges.keys()]) removeCharge(id);
+    for (const b of [...bullets]) dropBullet(b);
     setCheat(false);
     welcomed = false;
     alive = false;
     firing = false;
+    ads = adsE = 0;
+    heat = debt = 0;
     hp = 0;
     armor = 0;
     ammo.fill(-1);
@@ -799,6 +1004,10 @@ export function setupGame(ctx) {
         }
         destruction.setHoles(ev.holes);
         ruin = ev.ruin;
+        // the clock, the weather, the used switches and the broken lamps (a server without them sends nothing)
+        serverLights = !!ev.env;
+        if (ev.env) ctx.autumn.setEnv(ev.env);
+        ctx.lights.setServer({ sw: ev.sw ?? [], lamps: ev.lamps ?? [] });
         const now = clock();
         for (const c of ev.charges) addCharge(c, now);
         collapseAt = 0;
@@ -866,10 +1075,17 @@ export function setupGame(ctx) {
         showWeapon();
         showStats();
         break;
-      case 'shot': {
+      case 'shot':
+        shotStart(_o.fromArray(ev.o), _d.fromArray(ev.d), ev.w, ev.id, ev.s);
+        break;
+      case 'land': {
+        // a late joiner has no bullet for it: then only the end shows
+        const b = bullets.find((x) => !x.own && x.id === ev.id && x.s === ev.s);
+        if (b) dropBullet(b, true);
         _o.fromArray(ev.o);
         _p.fromArray(ev.p);
-        applyShot(_o, _d.subVectors(_p, _o).normalize(), _p, ev.w, ev.hit ?? null, ev.g, ev.id);
+        shotLand(_o, _d.subVectors(_p, _o).normalize(), _p, ev.w, ev.hit ?? null, ev.g, null);
+        for (const i of ev.l ?? []) ctx.lights.breakLamp(i, _d);      // the own bullets broke their lamps in flight
         break;
       }
       case 'rocket':
@@ -914,6 +1130,23 @@ export function setupGame(ctx) {
       }
       case 'mend':
         glass.mend(ev.i);
+        break;
+      case 'env': {
+        const now = ctx.autumn.state(), hour = now.abs, weather = now.weather;      // `state()` gives one object again and again
+        ctx.autumn.setEnv(ev);
+        if (ev.by != null) {       // a player used the time and weather menu
+          const what = [];
+          if (Math.abs(now.abs - hour) > 0.05) what.push(`время ${now.clock}`);
+          if (now.weather !== weather) what.push(`погода «${now.ru}»`);
+          if (what.length) feed(`${nameOf(ev.by)} установил: ${what.join(', ')}`);
+        }
+        break;
+      }
+      case 'sw':
+        ctx.lights.setOverride(ev.i, ev.on, ev.at);
+        break;
+      case 'relamp':
+        ctx.lights.mend(ev.i);
         break;
       case 'defused': {
         const c = charges.get(ev.id);
@@ -980,6 +1213,7 @@ export function setupGame(ctx) {
           killer = ev.by;
           deadUntil = clock() + RESPAWN;
           deathAt = clock();
+          heat = debt = 0;
           showWeapon();
           showStats();
         } else {
@@ -1047,6 +1281,7 @@ export function setupGame(ctx) {
   }
   const _v3 = new THREE.Vector3();
   const _offset = { dy: 0, roll: 0, pitch: 0, yaw: 0 };
+  const _casters = [];
 
   const net = createNet({
     onOpen: () => net.send({ t: 'join', name: myName, spec: mode === 'spec', look: myLook }),
@@ -1107,21 +1342,25 @@ export function setupGame(ctx) {
       setLook(l);
       showWeapon();
     },
-    /** The local shot of weapon `w` along the view, without the network and the ammo. */
+    /**
+     * The local bullet of weapon `w` (0..2) along the view, without spread, sway, network and ammo. It flies to its
+     * end at once (steps of 1/240 s).
+     */
     shoot(w = 0) {
       camera.updateMatrixWorld(true);
       _o.copy(camera.getWorldPosition(new THREE.Vector3()));
-      camera.getWorldDirection(_d);
-      const tr = traceShot(_o, _d, TEST_RANGE[w] ?? 150);
-      _p.copy(_o).addScaledVector(_d, tr.dist);
-      const g = tr.panes.map((x) => x.i);
-      const hit = tr.target ? tr.target.pl.id : null;
-      applyShot(_o, _d, _p, w, hit, g, myId, tr);
+      const b = addBullet(true, 0, myId, w, _o, aimDir(_d, w, true), null);
+      let res = null;
+      while (!res) res = advance(b, 1 / 240);
+      const tr = res.tr;
+      const hit = landOwn(b, res, false);
       return {
-        surface: tr.target ? null : tr.info.surface, panes: g, p: point(_p),
-        hit: tr.target ? { id: hit, part: tr.target.h.part, uv: tr.target.pl.actor.lastWoundUv ?? null } : null,
+        surface: tr && !tr.target ? tr.info.surface : null, panes: b.g, lamps: b.l, p: point(b.p),
+        hit: tr?.target ? { id: hit, part: tr.target.h.part, uv: tr.target.pl.actor.lastWoundUv ?? null } : null,
       };
     },
+    /** Screen position (NDC x, y) of the sight of the first-person weapon, or null. */
+    sight: () => fp?.sightNdc() ?? null,
     kill(id) {
       const pl = players.get(id);
       if (pl) killActor(pl);
@@ -1149,6 +1388,41 @@ export function setupGame(ctx) {
     players,
   };
 
+  // The weapon that can go to the eye now, or -1.
+  function aimWeapon() {
+    if (testWeapon >= 0) return testWeapon <= BAZOOKA ? testWeapon : -1;
+    return mode === 'play' && alive && active && cur >= 0 && cur <= BAZOOKA ? cur : -1;
+  }
+  const canAim = () => aimWeapon() >= 0;
+
+  // The weapon goes to the eye (or back) in `adsTime`; the view zooms with it. The recoil of the view returns.
+  function updateAim(dt, motion) {
+    const w = aimWeapon();
+    if (w !== adsW) {
+      ads = 0;
+      adsW = w;
+    }
+    if (w >= 0) {
+      const rate = dt / WEAPONS[w].adsTime;
+      ads = aimHeld ? Math.min(1, ads + rate) : Math.max(0, ads - rate);
+    }
+    adsE = ads * ads * (3 - 2 * ads);
+    const fov = w >= 0 ? THREE.MathUtils.lerp(HIP_FOV, WEAPONS[w].fov, adsE) : HIP_FOV;
+    if (Math.abs(fov - camera.fov) > 1e-4) {
+      camera.fov = ctx.fpCamera.fov = fov;
+      camera.updateProjectionMatrix();
+      ctx.fpCamera.updateProjectionMatrix();
+    }
+    heat = Math.max(0, heat - HEAT_DECAY * dt);
+    since += dt;
+    debt = Math.max(0, debt - Math.max(0, motion.dy));     // the player pulls the mouse down: less to return
+    if (since > recoverDelay && debt > 0) {
+      const rec = debt * (1 - Math.exp(-dt / RECOVER_TAU));
+      debt -= rec;
+      ctx.turn(0, -rec);
+    }
+  }
+
   function selectWeapon(i) {
     if (!alive || !(ammo[i] >= 0)) return;      // also an index that is not a weapon
     if (cur !== i) audio.play('weapon_switch');
@@ -1160,6 +1434,27 @@ export function setupGame(ctx) {
   return {
     get mode() { return mode; },
     get alive() { return alive; },
+    /** The right mouse button is held and the weapon is (going) at the eye. */
+    get aiming() { return aimHeld && ads > 0; },
+    /** Aim down the sights, eased: 0 = hip .. 1 = at the eye. */
+    get ads() { return adsE; },
+    /** The PSO-1 scope of the SVD is at the eye. */
+    get scoped() { return adsW >= 0 && WEAPONS[adsW].id === 'svd' && adsE > 0.01; },
+    /** Mouse turn factor: slower when the view is zoomed, and slower again in the scope. */
+    get sensitivity() {
+      return Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) / Math.tan(THREE.MathUtils.degToRad(HIP_FOV / 2)) * (this.scoped ? 0.6 : 1);
+    },
+    /** Walk speed factor: slower with the weapon at the eye. */
+    get moveFactor() { return aimHeld && canAim() ? 0.55 : 1; },
+    aim(down) { aimHeld = down; },
+    /** Graphics option: items, rockets and charges cast shadows. */
+    setShadows(on) {
+      castShadows = on;
+      const set = (root) => root.traverse((o) => { if (o.isMesh) o.castShadow = on; });
+      for (const it of items.values()) set(it.mesh);
+      for (const r of rockets.values()) set(r.mesh);
+      for (const c of charges.values()) set(c.group);
+    },
     /** Round trip to the server in ms, or null. */
     get ping() { return net.ping; },
     join: (name, look = 0) => start('play', name, look),
@@ -1243,13 +1538,46 @@ export function setupGame(ctx) {
     onDoor(i, a) {
       if (mode === 'play') net.send({ t: 'door', i, a });
     },
+    /** The own player can use the time and weather menu: not a spectator; alive, when the server has the clock. */
+    get canSetEnv() { return mode === 'menu' || (mode === 'play' && (alive || !serverLights)); },
+    /**
+     * The time and weather menu: `change` = { hour (of the day, 0..24) } or { weather (index of WEATHERS) }.
+     * `true` = the server sets it for all players (or the own player has no right); `false` = no server clock:
+     * the caller sets it on this page.
+     */
+    sendEnv(change) {
+      if (mode === 'spec') return true;
+      if (mode === 'menu' || !serverLights) return false;
+      if (alive) net.send({ t: 'env', ...change });
+      return true;
+    },
+    /** The own player used wall switch `i`. */
+    onSwitch(i, on) {
+      if (mode === 'play' && serverLights) net.send({ t: 'sw', i, on });
+    },
+    /** The places of all that moves and casts a shadow: the own player, the other players, the bodies that fall. */
+    casters() {
+      _casters.length = 0;
+      if (hasBody()) _casters.push(ctx.feet());
+      for (const pl of players.values()) {
+        if (pl.alive ? pl.actor.alive : pl.actor.ragdoll && !pl.actor.ragdoll.frozen) _casters.push(pl.pos);
+      }
+      return _casters;
+    },
     update(dt, now, isActive) {
       active = isActive;
-      if (!active) firing = false;
+      if (!active) firing = aimHeld = false;
+      const motion = ctx.motion();
+      mv.speed = motion.speed;
+      mv.onFloor = motion.onFloor;
+      mv.crouched = motion.crouched;
+      updateAim(dt, motion);
       movePlayers(now, dt);
+      moveShade(dt, motion);
       moveRockets(now, dt);
-      moveEffects(now);
-      if (fp) fp.update(dt, ctx.motion());
+      moveBullets(dt);
+      if (fp) fp.update(dt, motion, adsE);
+      ui.cross.classList.toggle('ads', adsE > 0.5);
       // the punch of a hit fades in 0.3 s
       if (punch.t > 0) {
         punch.t -= dt;
@@ -1320,7 +1648,7 @@ export function setupGame(ctx) {
       }
     },
     state: () => ({
-      mode, alive, connected: net.connected, id: myId, hp, armor, ammo: [...ammo], cur, fuse: FUSES[fuse], ruin,
+      mode, alive, connected: net.connected, id: myId, hp, armor, ammo: [...ammo], cur, fuse: FUSES[fuse], ruin, ads: adsE, bullets: bullets.length,
       holes: destruction.holes.length, ruined: destruction.ruined, collapsing: destruction.collapsing,
       charges: [...charges.values()].map((c) => ({ id: c.id, by: c.by, p: c.p, fuse: c.end ? Math.max(0, c.end - clock()) : 0 })),
       players: [...players.values()].map((pl) => ({ id: pl.id, name: pl.name, look: pl.look, alive: pl.alive, armored: pl.armored, x: pl.pos.x, y: pl.pos.y, z: pl.pos.z })),
