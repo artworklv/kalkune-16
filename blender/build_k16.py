@@ -11,10 +11,11 @@ Outputs:
 Blender axes: X along the building (0..64 m, sections A B C D left to right from the entrance side),
 Y = -plan_y (the entrance facade is at Y = 0, the rear facade at Y = -9.8), Z up.
 """
-import bpy, json, math, os, re
+import bpy, json, math, os, random, re, zlib
 from collections import defaultdict
-from mathutils import Matrix
+from mathutils import Euler, Matrix, Vector
 import numpy as np
+import importlib.util, types
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLAN = json.load(open(os.path.join(ROOT, 'data', 'plan.json'), encoding='utf-8'))
@@ -242,6 +243,15 @@ MATDEF = {
     'glass': ('#7c95a0', None, 0.05, 0, None, 0.32),
     'seam': ('#e3ded2', None, 0.8, 0, None, None),
     'frame': ('#eeeeea', None, 0.5, 0, None, None),
+    'frame_brown': ('#4e2621', None, 0.55, 0, None, None),   # outer frame and sashes of the old windows (owner's photo)
+    'planter': ('#a9532f', None, 0.8, 0, None, None),         # terracotta flower boxes on the balcony rails
+    'soil': ('#2d231b', None, 1.0, 0, None, None),
+    'leaf': ('#46622f', None, 0.7, 0, None, None),
+    'petal_purple': ('#7a3c9e', None, 0.6, 0, None, None),
+    'petal_violet': ('#54389a', None, 0.6, 0, None, None),
+    'petal_magenta': ('#b52f78', None, 0.6, 0, None, None),
+    'petal_pink': ('#de82b2', None, 0.6, 0, None, None),
+    'petal_white': ('#ebe7ee', None, 0.6, 0, None, None),
     'frame_door': ('#e8e5dc', None, 0.5, 0, None, None),
     'drip': ('#3c4144', None, 0.5, 0.6, None, None),
     'metal_dark': ('#2e3235', None, 0.5, 0.6, None, None),
@@ -270,6 +280,18 @@ MATDEF = {
     'asphalt': ('asphalt', (2.1, 2.1), 0.95, 0, 'asphalt_n', None),
     'insulation': ('insulation', (1.0, 1.0), 1.0, 0, None, None),
 }
+
+
+def load_k18():
+    """Kalkūnes iela 18, the second house on the site (blender/build_k18.py). It is built with the tools of this file."""
+    spec = importlib.util.spec_from_file_location('build_k18', os.path.join(ROOT, 'blender', 'build_k18.py'))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+K18 = load_k18()
+MATDEF.update(K18.MATDEF)
 
 
 def srgb_to_linear(c):
@@ -784,6 +806,8 @@ def wall_resolver(lvl, ext, along_x):
         if outer(c, n):
             return facade_mat(Z)
         jamb = (k in ('+x', '-x')) if along_x else (k in ('+y', '-y'))
+        if ext and jamb and Z > -0.05:
+            return 'concrete'    # smooth concrete reveals, as the head and the sill (owner's photo)
         if ext and (jamb or Z > ROOF_EDGE + ROOF_T - 0.01):
             return facade_mat(Z)
         return interior_mat(lvl, X + n[0] * 0.1, Y + n[1] * 0.1, Z)
@@ -828,31 +852,80 @@ def is_stair_front(lvl, along_x, line, u0, u1):
 
 # ----------------------------------------------------------------------------- openings and doors
 
-def lbox(t, g, along_x, u0, u1, d0, d1, z0, z1, mat):
+def lbox(t, g, along_x, u0, u1, d0, d1, z0, z1, mat, skip=()):
     if along_x:
-        t.box(g, u0, u1, d0, d1, z0, z1, mat)
+        t.box(g, u0, u1, d0, d1, z0, z1, mat, skip=skip)
     else:
-        t.box(g, d0, d1, u0, u1, z0, z1, mat)
+        t.box(g, d0, d1, u0, u1, z0, z1, mat, skip=skip)
+
+
+def wkey(t, along_x, axis, s):
+    """World box face key ('+x', '-y', ...) of the local direction s (+1/-1) along the axis 'u' or 'd'."""
+    v = t.V(lpt(along_x, s if axis == 'u' else 0, s if axis == 'd' else 0, 0))
+    i = 0 if abs(v[0]) > 0.5 else 1
+    return ('+' if v[i] > 0 else '-') + 'xy'[i]
 
 
 def lpt(along_x, u, d, z):
     return (u, d, z) if along_x else (d, u, z)
 
 
-def window_unit(t, along_x, line, sgn, u0, u1, zs, zh, glass='glass'):
+def window_unit(t, along_x, line, sgn, u0, u1, zs, zh, glass='glass', style='brown'):
+    """Window in an opening u0..u1, zs..zh; sgn points into the building.
+    style 'brown': the old wooden double windows of the owner's photo: dark brown frame and outer sashes, white inner
+    sashes; 3 sashes (narrow, wide, narrow) from 1.4 m, else 2. 'white': the white window beside a balcony door
+    (owner's photo), 2 equal sashes. Stair windows (stair_glass) keep a white frame with one centre mullion."""
     g = GEO['deco']
     dc, fd, fw = line + sgn * 0.04, 0.035, 0.06
-    lbox(t, g, along_x, u0, u0 + fw, dc - fd, dc + fd, zs, zh, 'frame')
-    lbox(t, g, along_x, u1 - fw, u1, dc - fd, dc + fd, zs, zh, 'frame')
-    lbox(t, g, along_x, u0, u1, dc - fd, dc + fd, zs, zs + fw, 'frame')
-    lbox(t, g, along_x, u0, u1, dc - fd, dc + fd, zh - fw, zh, 'frame')
+    stair = glass == 'stair_glass'
+    ow = t.V(lpt(along_x, 0, -sgn, 0))       # outward normal (world)
+    out_mat = 'frame_brown' if style == 'brown' and not stair else 'frame'
+
+    def fmat(k, c, n):
+        return 'frame' if n[0] * ow[0] + n[1] * ow[1] + n[2] * ow[2] < -0.5 else out_mat
+
+    w = u1 - u0
+    if stair:
+        ratios, mw = (1, 1), fw
+    elif w < 0.9:
+        ratios, mw = (1,), 0.08
+    elif style == 'brown' and w >= 1.4:
+        ratios, mw = (0.3, 0.4, 0.3), 0.08
+    else:
+        ratios, mw = (1, 1), 0.08
+    # stiles full height, rails between them, mullions between the rails: the faces meet edge to edge.
+    # Faces against the reveal or against another frame part are hidden and left out.
+    um, up = wkey(t, along_x, 'u', -1), wkey(t, along_x, 'u', 1)
+    lbox(t, g, along_x, u0, u0 + fw, dc - fd, dc + fd, zs, zh, fmat, skip=('+z', '-z', um))
+    lbox(t, g, along_x, u1 - fw, u1, dc - fd, dc + fd, zs, zh, fmat, skip=('+z', '-z', up))
+    lbox(t, g, along_x, u0 + fw, u1 - fw, dc - fd, dc + fd, zs, zs + fw, fmat, skip=('-z', um, up))
+    lbox(t, g, along_x, u0 + fw, u1 - fw, dc - fd, dc + fd, zh - fw, zh, fmat, skip=('+z', um, up))
     ga, gb = u0 + fw, u1 - fw
-    spans = [(ga, gb)]
-    if u1 - u0 > 1.0 or glass == 'stair_glass':
-        um = (u0 + u1) / 2
-        lbox(t, g, along_x, um - fw / 2, um + fw / 2, dc - fd, dc + fd, zs, zh, 'frame')
-        spans = [(ga, um - fw / 2), (um + fw / 2, gb)]
-    # one breakable pane per sash; the texture spans the whole opening as before (stair windows)
+    span = gb - ga - mw * (len(ratios) - 1)
+    spans, a = [], ga
+    for i, r in enumerate(ratios):
+        b = a + span * r / sum(ratios)
+        spans.append((a, b))
+        if i < len(ratios) - 1:
+            lbox(t, g, along_x, b, b + mw, dc - fd, dc + fd, zs + fw, zh - fw, fmat, skip=('+z', '-z'))
+            a = b + mw
+    if not stair:
+        # a sash in each light: the outer one 12 mm proud of the frame, the inner one (white) 12 mm into the room;
+        # the glass is between them. The inner sash is wider, so that a white edge shows inside each brown sash
+        # (owner's photo). A 6 mm gap to the frame keeps the faces apart. The faces toward the glass and into the
+        # 6 mm gap are left out.
+        gap = 0.006
+        za, zb = zs + fw + gap, zh - fw - gap
+        layers = ((sorted((dc - sgn * (fd + 0.012), dc - sgn * 0.008)), fmat, wkey(t, along_x, 'd', sgn), 0.045),
+                  (sorted((dc + sgn * 0.008, dc + sgn * (fd + 0.012))), 'frame', wkey(t, along_x, 'd', -sgn), 0.065))
+        for a, b in spans:
+            a, b = a + gap, b - gap
+            for (d0, d1), m, gk, sw in layers:
+                lbox(t, g, along_x, a, b, d0, d1, za, za + sw, m, skip=(gk, '-z', um, up))
+                lbox(t, g, along_x, a, b, d0, d1, zb - sw, zb, m, skip=(gk, '+z', um, up))
+                lbox(t, g, along_x, a, a + sw, d0, d1, za + sw, zb - sw, m, skip=(gk, '+z', '-z', um))
+                lbox(t, g, along_x, b - sw, b, d0, d1, za + sw, zb - sw, m, skip=(gk, '+z', '-z', up))
+    # one breakable pane per light; the texture spans the whole opening as before (stair windows)
     for a, b in spans:
         pts = [lpt(along_x, a, dc, zs + fw), lpt(along_x, b, dc, zs + fw), lpt(along_x, b, dc, zh - fw), lpt(along_x, a, dc, zh - fw)]
         ua, ub = (a - ga) / (gb - ga), (b - ga) / (gb - ga)
@@ -974,6 +1047,7 @@ def build_level(lvl):
             x0, y0, x1, y1 = o['box']
             ends += [(x0, y0), (x1, y1)]
         at_opening = lambda x, y: any(abs(x - a) < 0.03 and abs(y - b) < 0.03 for a, b in ends)
+        balcony_doors = [o['box'] for o in d['openings'] if o['kind'] == 'ext_door'] if lvl in FLOORS else []
         # walls
         for w in d['walls']:
             x0, y0, x1, y1 = w['box']
@@ -1012,7 +1086,8 @@ def build_level(lvl):
             add_wall(gs, lvl, t, along_x, u0, u1, line, th, hole[1], ztop)
             name = f'door_{lvl}_{sec}_{i}'
             if kind == 'window':
-                window_unit(t, along_x, line, sgn, u0, u1, *hole)
+                style = 'white' if any(beside(o['box'], bd) for bd in balcony_doors) else 'brown'
+                window_unit(t, along_x, line, sgn, u0, u1, *hole, style=style)
                 register_open(t, along_x, line, u0, u1, *hole)
             elif kind == 'ext_door' and lvl == 'B1':
                 lbox(t, GEO['deco'], along_x, u0, u1, line - 0.02, line + 0.02, *hole, 'basement_glass')
@@ -1055,8 +1130,8 @@ def build_level(lvl):
                 t.box(gs, r[0], r[1], r[2], r[3], z0 - SLAB, z0, slab_resolver(lvl))
             for sx0, sy0, sx1, sy1 in d['shafts']:
                 t.box(gs, sx0, sx1, sy0, sy1, z0, z0 + FH, lambda k, c, n: 'concrete' if k in ('+z', '-z') else interior_mat(lvl, c[0] + n[0] * 0.1, c[1] + n[1] * 0.1, c[2]))
-            for b in d['balconies']:
-                build_balcony(t, lvl, b)
+            for i, b in enumerate(d['balconies']):
+                build_balcony(t, lvl, b, f'{lvl}-{sec}-{i}')
     if lvl in FLOORS:
         for r in ROOMS[lvl]:
             m = FLOOR_MAT.get(r['name'])
@@ -1078,7 +1153,91 @@ def slab_resolver(lvl):
     return f
 
 
-def build_balcony(t, lvl, b):
+def beside(box, other, gap=0.1):
+    """True if two openings on one wall line are next to each other (a window and its balcony door)."""
+    x0, y0, x1, y1 = box
+    a0, b0, a1, b1 = other
+    if abs(y0 - y1) < 0.02 and abs(b0 - b1) < 0.02 and abs(y0 - b0) < 0.02:
+        return abs(x0 - a1) < gap or abs(a0 - x1) < gap
+    if abs(x0 - x1) < 0.02 and abs(a0 - a1) < 0.02 and abs(x0 - a0) < 0.02:
+        return abs(y0 - b1) < gap or abs(b0 - y1) < gap
+    return False
+
+
+def _unit(v):
+    n = math.sqrt(v[0] ** 2 + v[1] ** 2 + v[2] ** 2)
+    return (v[0] / n, v[1] / n, v[2] / n)
+
+
+def blob(g, c, r, mat, rot):
+    """Octahedron at c (world) with radii r = (rx, ry, rz), turned by the Euler angles rot: a clump of leaves."""
+    R = Euler(rot).to_matrix()
+    cv = Vector(c)
+    ax = [R @ Vector((r[0], 0, 0)), R @ Vector((0, r[1], 0)), R @ Vector((0, 0, r[2]))]
+    px, nx, py, ny, pz, nz = (tuple(cv + s * a) for a in ax for s in (1, -1))
+    for a, b in ((px, py), (py, nx), (nx, ny), (ny, px)):
+        for z in (pz, nz):
+            tri = [a, b, z]
+            m = tuple(sum(p[i] for p in tri) / 3 - c[i] for i in range(3))
+            g.poly(tri, mat, m)
+
+
+def blossom(g, c, nrm, r, mat, phase):
+    """A petunia: a shallow five-sided funnel at c (world) that opens toward nrm, both sides visible."""
+    ref = (0, 0, 1) if abs(nrm[2]) < 0.9 else (1, 0, 0)
+    u = _unit((nrm[1] * ref[2] - nrm[2] * ref[1], nrm[2] * ref[0] - nrm[0] * ref[2], nrm[0] * ref[1] - nrm[1] * ref[0]))
+    v = (nrm[1] * u[2] - nrm[2] * u[1], nrm[2] * u[0] - nrm[0] * u[2], nrm[0] * u[1] - nrm[1] * u[0])
+    rim = []
+    for k in range(5):
+        a = phase + k * 2 * math.pi / 5
+        rim.append(tuple(c[i] + r * (math.cos(a) * u[i] + math.sin(a) * v[i]) for i in range(3)))
+    q = tuple(c[i] - 0.5 * r * nrm[i] for i in range(3))
+    back = tuple(-x for x in nrm)
+    for k in range(5):
+        tri = [q, rim[k], rim[(k + 1) % 5]]
+        g.poly(tri, mat, nrm)
+        g.poly(tri, mat, back)
+
+
+def flower_box(t, x0, x1, yc, out, zb, rnd):
+    """A terracotta box of petunias that hangs on the balcony rail (owner's photo). x0..x1 along the rail, yc the rail
+    line (plan y), out the outward sign of plan y, zb the bottom of the box."""
+    g = GEO['deco']
+    h, dep = 0.14, 0.17
+    ya, yb = yc - dep / 2, yc + dep / 2
+    t.box(g, x0, x1, ya, yb, zb, zb + h, lambda k, c, n: 'soil' if k == '+z' else 'planter')
+    top = zb + h
+    tall = rnd.uniform(0.14, 0.24)      # height of the mound of leaves above the box
+    clumps = []                          # (x, y, z, size, outward lean) in section-local coordinates
+    for _ in range(int((x1 - x0) * 45)):
+        s = rnd.uniform(0.035, 0.06)
+        if rnd.random() < 0.25:          # stems that trail over the outer side of the box
+            x = rnd.uniform(x0 + 0.02, x1 - 0.02)
+            y = yc + out * (dep / 2 + rnd.uniform(0.01, 0.05))
+            z = top - rnd.uniform(0.0, 0.13)
+            lean = 1.0
+        else:
+            x = rnd.uniform(x0 + 0.03, x1 - 0.03)
+            f = rnd.uniform(-0.7, 1.1)  # across the box, a little more on the outer side
+            y = yc + out * f * dep / 2
+            z = top + max(0.0, tall * (1 - 0.6 * f * f) * rnd.uniform(0.3, 1.0))
+            lean = 0.5 + 0.4 * f
+        clumps.append((x, y, z, s, lean))
+        blob(g, t.P(x, y, z), (s * rnd.uniform(1.0, 1.4), s, s * rnd.uniform(0.6, 0.9)), 'leaf',
+             (rnd.uniform(-0.6, 0.6), rnd.uniform(-0.6, 0.6), rnd.uniform(0, math.pi)))
+    # the flowers sit on the outside of the clumps and look up and out
+    colours = rnd.sample(PETALS, rnd.choice((1, 2, 3)))
+    for _ in range(int((x1 - x0) * 70)):
+        x, y, z, s, lean = rnd.choice(clumps)
+        n = _unit((rnd.uniform(-0.6, 0.6), out * (lean + rnd.uniform(-0.2, 0.4)), rnd.uniform(0.3, 1.0)))
+        p = (x + n[0] * s, y + n[1] * s, z + n[2] * s * 0.8)
+        blossom(g, t.P(*p), _unit(t.V(n)), rnd.uniform(0.03, 0.045), rnd.choice(colours), rnd.uniform(0, 1.3))
+
+
+PETALS = ('petal_purple', 'petal_violet', 'petal_magenta', 'petal_pink', 'petal_white')
+
+
+def build_balcony(t, lvl, b, seed):
     z0 = EL[lvl]
     x0, y0, x1, y1 = b
     front = y1 <= 0.01
@@ -1090,7 +1249,8 @@ def build_balcony(t, lvl, b):
     out = 1 if yo > yw else -1
     zs0, zs1, zr = z0 + 0.04, z0 + 0.90, z0 + 0.99
     xm = (x0 + x1) / 2
-    for a, c in ((x0 + 0.03, xm - 0.025), (xm + 0.025, x1 - 0.03)):
+    # two screens with a gap at the middle post (owner's photo)
+    for a, c in ((x0 + 0.03, xm - 0.1), (xm + 0.1, x1 - 0.03)):
         t.box(gs, a, c, *sorted((yo, yo + out * 0.02)), zs0, zs1, 'screen')
     for xs in (x0, x1):
         t.box(gs, xs - 0.015, xs + 0.015, *sorted((yw, yo)), zs0, zs1, 'metal_dark')
@@ -1099,6 +1259,16 @@ def build_balcony(t, lvl, b):
     t.beam(gd, (x0, yo, zr), (x1, yo, zr), 0.05, 0.05, 'metal_dark')
     for xs in (x0, x1):
         t.beam(gd, (xs, yw, zr), (xs, yo, zr), 0.05, 0.05, 'metal_dark')
+    # flower boxes on about half of the balconies, 1 or 2 on the front rail
+    rnd = random.Random(seed)
+    if rnd.random() < 0.55:
+        half = (x1 - x0) / 2
+        n_box = 1 if rnd.random() < 0.6 else 2
+        halves = [rnd.choice((0, 1))] if n_box == 1 else [0, 1]
+        for hh in halves:
+            ln = rnd.uniform(0.5, 0.75)
+            a = x0 + hh * half + rnd.uniform(0.12, half - ln - 0.12)
+            flower_box(t, a, a + ln, yo, out, zr + 0.03, rnd)
     t.box(gc, x0, x1, *sorted((yo, yo + out * 0.04)), z0 - 0.04, z0 + 1.25, 'concrete')
     for xs in (x0, x1):
         t.box(gc, xs - 0.02, xs + 0.02, *sorted((yw, yo)), z0 - 0.04, z0 + 1.25, 'concrete')
@@ -1312,10 +1482,12 @@ def build_envelope():
                     x = max(x, b)
     # site: grass with a hole for the footprint, a concrete apron round the house, the drive behind a curb
     G = EL['ground']
-    for r in ((-240, -0.3, -240, 240), (64.3, 304, -240, 240), (-0.3, 64.3, 0.3, 240), (-0.3, 64.3, -240, -10.1)):
+    # the ground is open also over the basement of house 18
+    for r in K18.rects_minus((-240, 304, -240, 240), [(-0.3, 64.3, -10.1, 0.3)] + K18.ground_holes()):
         box(gs, r[0], r[1], r[2], r[3], G - 0.4, G, lambda k, c, n: 'grass' if k == '+z' else None)
     box(gd, -12, 76, DRIVE[0], DRIVE[1], G, G + 0.01, lambda k, c, n: 'asphalt' if k == '+z' else None)
-    box(gs, -12, 76, DRIVE[0] - 0.15, DRIVE[0], G, G + 0.05, 'curb')
+    # the curb stops at the road between the two houses (K18.ROAD)
+    box(gs, -12, K18.ROAD[0], DRIVE[0] - 0.15, DRIVE[0], G, G + 0.05, 'curb')
     for r in ((-0.15, 64.15, 0.15, 1.0), (-0.15, 64.15, -10.8, -9.95), (-1.0, -0.15, -10.8, 1.0), (64.15, 65.0, -10.8, 1.0)):
         box(gd, r[0], r[1], r[2], r[3], G, G + 0.02, 'concrete')
     for sec in SECTIONS:
@@ -1363,6 +1535,114 @@ def entrance_yard(sec):
     PROPS.append(('water_manhole_cover', cX0 + 0.45, 3.3, G + 0.012, rot[0], 1.0))
     PROPS.append(('shrub_04', cX1 + 2.3, 1.6, G, rot[1], 3.0))
     PROPS.append(('nettle_plant', cX0 - 2.0, 1.25, G, 0.0, 3.0))
+
+
+# ----------------------------------------------------------------------------- lights
+#
+# Light fixtures, wall switches and electrical panels: places only (k16_meta.json). The game draws the models of
+# lights.glb at these places. Table coordinates are x_w and plan y; world X = 16 * section index + x_w.
+
+CEIL = FH - SLAB          # 2.58, the ceiling above the floor level
+SW_H = 1.55               # height of a switch
+# (flat side, room name, lamp (x, y), room rectangles (x0, x1, y0, y1), switch (x, y, nx, ny))
+# The switches of the bathrooms, the toilet and the shower are outside (in the hall or the corridor); the others are
+# in their room.
+FLAT_LIGHTS = [
+    ('L', 'Комната 1', (1.6, 2.0),     [(0, 3.2, 0, 4.0)],                              (3.159, 3.00, -1, 0)),
+    ('L', 'Комната 2', (1.6, 6.9),     [(0, 3.2, 4.0, 9.8)],                            (3.129, 5.00, -1, 0)),
+    ('L', 'Кухня',     (4.8, 1.12),    [(3.2, 6.4, 0, 2.24)],                           (4.23, 2.199, 0, -1)),
+    ('L', 'Санузел',   (5.25, 2.97),   [(4.1, 6.4, 2.24, 3.7)],                         (5.11, 3.741, 0, 1)),
+    ('L', 'Прихожая',  (4.8, 4.3),     [(3.2, 6.4, 3.7, 4.9), (3.2, 4.1, 2.24, 3.7)],   (6.10, 4.829, 0, -1)),
+    ('M', 'Комната',   (4.99, 7.35),   [(3.2, 6.78, 4.9, 9.8)],                         (6.739, 7.08, -1, 0)),
+    ('M', 'Прихожая',  (8.19, 5.45),   [(6.78, 9.6, 4.9, 6.0), (6.78, 7.7, 6.0, 7.52)], (9.529, 5.20, -1, 0)),
+    ('M', 'Санузел',   (8.65, 6.76),   [(7.7, 9.6, 6.0, 7.52)],                         (7.659, 6.99, -1, 0)),
+    ('M', 'Кухня',     (8.19, 8.66),   [(6.78, 9.6, 7.52, 9.8)],                        (7.80, 7.561, 0, 1)),
+    ('R', 'Комната 1', (11.375, 7.35), [(9.6, 13.15, 4.9, 9.8)],                        (13.02, 4.971, 0, 1)),
+    ('R', 'Комната 2', (14.575, 7.35), [(13.15, 16, 4.9, 9.8)],                         (13.191, 6.13, 1, 0)),
+    ('R', 'Комната 3', (14.475, 2.45), [(12.95, 16, 0, 4.9)],                           (12.991, 3.52, 1, 0)),
+    ('R', 'Коридор',   (11.275, 4.23), [(9.6, 12.95, 3.56, 4.9), (12.05, 12.95, 1.9, 3.56)], (9.76, 3.601, 0, 1)),
+    ('R', 'Туалет',    (10.35, 2.9),   [(9.6, 10.85, 1.9, 3.56)],                       (9.90, 3.601, 0, 1)),
+    ('R', 'Душ',       (11.45, 2.73),  [(10.85, 12.05, 1.9, 3.56)],                     (11.02, 3.601, 0, 1)),
+    ('R', 'Кухня',     (11.275, 0.95), [(9.6, 12.95, 0, 1.9)],                          (11.92, 1.859, 0, -1)),
+]
+STAIR_BULB = (6.89, 4.829, 0, -1)     # on the rear wall of the landing, between the door straight ahead and the west flat door
+BULB_H, PANEL_H = 2.20, 1.40          # the bulb; the centre of the panel
+LAMPS, SWITCHES, PANELS = [], [], []  # index order is a network contract with the game server
+
+
+def lamp_kind(apt, name):
+    h = zlib.crc32(f'{apt}:{name}'.encode()) / 2**32
+    if name in ('Комната', 'Комната 1'):
+        return 'chandelier'
+    if name in ('Комната 2', 'Комната 3'):
+        return 'chandelier' if h < 0.45 else 'abazhur' if h < 0.75 else 'plafond'
+    if name == 'Кухня':
+        return 'fluor_wood' if h < 0.40 else 'fluor_flat' if h < 0.75 else 'abazhur'
+    if name in ('Прихожая', 'Коридор'):
+        return 'plafond' if h < 0.55 else 'bulb_ceiling'
+    if name in ('Санузел', 'Душ'):
+        return 'plafond' if h < 0.60 else 'bulb_ceiling'
+    return 'bulb_ceiling'
+
+
+def place_lights():
+    """Fill LAMPS, SWITCHES and PANELS (three.js coordinates: x = X, y = height, z = plan y) and add the collision of
+    the panels and of the street lamp poles. A wall fixture has r = atan2(nx, ny): its normal is the three.js +z of the
+    model turned by r about y."""
+    gc = GEO['col']
+    G = EL['ground']
+
+    def p3(X, h, y):
+        return [round(X, 3), round(h, 3), round(y, 3)]
+
+    def lamp(k, X, h, y, r, lvl, apt, name, rooms, sw, **flags):
+        LAMPS.append(dict(k=k, p=p3(X, h, y), r=round(r, 3), lvl=lvl, apt=apt, name=name,
+                          rooms=[[round(v, 3) for v in q] for q in rooms], sw=sw, **flags))
+        return len(LAMPS) - 1
+
+    def switch(X, h, y, nx, ny, lamps):
+        SWITCHES.append(dict(p=p3(X, h, y), r=round(math.atan2(nx, ny), 3), lamps=lamps))
+
+    for si, sec in enumerate(SECTIONS):
+        X0 = 16.0 * si
+        hall = [[X0 + STAIR_X[0], X0 + STAIR_X[1], 0, 4.9]]
+        # basement: a bulb on the east wall of the stairs, two bulbs on the corridor face of the wall y = 4.9, one switch
+        d = level_data('B1', sec)
+        mirrored = SECTIONS[sec][1] < 0
+        free = []     # (middle x_w, corridor face) of the door-free runs of the wall y = 4.9 outside the stair hall
+        for w in d['walls']:
+            x0, y0, x1, y1 = w['box']
+            if abs(y0 - 4.9) > 0.02 or abs(y1 - 4.9) > 0.02:
+                continue
+            x0, x1 = sorted((16.0 - x0, 16.0 - x1)) if mirrored else (x0, x1)
+            if (x1 <= STAIR_X[0] + 0.001 or x0 >= STAIR_X[1] - 0.001) and x1 - x0 >= 0.4:
+                free.append(((x0 + x1) / 2, 4.9 + w['t'] / 2))
+        hb, sw = -0.60, len(SWITCHES)
+        ids = [lamp('bulb_wall', X0 + 9.529, hb, 4.25, math.atan2(-1, 0), 'B1', None, 'Спуск', hall, sw, stair=True, column=0)]
+        for near in (3.0, 13.0):
+            x, face = min(free, key=lambda f: abs(f[0] - near))
+            ids.append(lamp('bulb_wall', X0 + x, hb, face, math.atan2(0, 1), 'B1', None, 'Проход', [[X0, X0 + 16.0, 4.9, 6.32]], sw))
+        switch(X0 + 9.529, -0.85, 4.55, -1, 0, ids)
+        for col, lvl in enumerate(FLOORS, 1):
+            z = EL[lvl]
+            for side, name, (lx, ly), rects, (sx, sy, nx, ny) in FLAT_LIGHTS:
+                apt = f'{sec}-{lvl}-{side}'
+                k = lamp_kind(apt, name)
+                r = zlib.crc32(f'{apt}:{name}'.encode()) / 2**32 * 2 * math.pi / 5 if k == 'chandelier' else 0.0
+                i = lamp(k, X0 + lx, z + CEIL, ly, r, lvl, apt, name, [[X0 + a, X0 + b, c, e] for a, b, c, e in rects], len(SWITCHES))
+                switch(X0 + sx, z + SW_H, sy, nx, ny, [i])
+            bx, by, nx, ny = STAIR_BULB
+            dead = dict(dead=True) if zlib.crc32(f'dead:{sec}:{lvl}'.encode()) % 100 < 12 else {}
+            lamp('bulb_wall', X0 + bx, z + BULB_H, by, math.atan2(nx, ny), lvl, None, 'Площадка', hall, -1, stair=True, column=col, **dead)
+            PANELS.append(dict(p=p3(X0 + bx, z + PANEL_H, by), r=round(math.atan2(nx, ny), 3)))
+            # collision, 5 mm clear of the wall face (plan y 4.83): the body of the panel and its two open leaves
+            box(gc, X0 + 6.52, X0 + 7.26, -4.825, -4.715, z + 0.94, z + 1.86, 'metal_dark')
+            box(gc, X0 + 7.24, X0 + 7.32, -4.715, -4.36, z + 0.94, z + 1.86, 'metal_dark')
+    for si in range(len(SECTIONS)):      # under the canopy of each entrance
+        lamp('bulkhead', 16.0 * si + 8.06, 1.45, -1.0, 0.0, 'F1', None, 'Подъезд', [], -1, out=True)
+    for X in (16.0, 48.0):               # street lamps on poles behind the drive
+        lamp('street', X, G, -12.6, 0.0, 'F1', None, 'Двор', [], -1, out=True)
+        cylinder(gc, X, 12.6, G, G + 7.2, 0.12, 'concrete', 8)
 
 
 def place_props(coll):
@@ -1474,6 +1754,10 @@ def write_meta():
         ladders=LADDERS,
         spawn=dict(x=24.0, y=EL['ground'], z=-9.0, yaw=0.0),
         panes=[pane_meta(p) for p in PANES],
+        k18=K18.meta(),
+        lamps=LAMPS,
+        switches=SWITCHES,
+        panels=PANELS,
     )
     with open(os.path.join(PUB, 'k16_meta.json'), 'w', encoding='utf-8') as fh:
         json.dump(meta, fh, ensure_ascii=False)
@@ -1485,6 +1769,7 @@ def main():
     coll = bpy.data.collections.new('K16')
     bpy.context.scene.collection.children.link(coll)
     T = make_textures()
+    K18.textures(types.SimpleNamespace(**globals()), T)
     mats = make_materials(T)
     collect_rooms()
     for lvl in LEVELS:
@@ -1492,11 +1777,16 @@ def main():
     for sec in SECTIONS:
         build_stairs(sec)
     build_envelope()
+    place_lights()
     for name in ('solid', 'deco', 'glass'):
         for key, g in split_cells(GEO[name]).items():
             make_object(f'{name}__{key}', g, coll, mats)
     col = make_object('col', GEO['col'], coll, mats)
     col.hide_render = True
+    # house 18: its own cells (solid__K1_F2, ...) and collision helper; its doors and panes are in DOORS and PANES
+    K18.build(types.SimpleNamespace(**globals()))
+    for name, g in K18.objects(types.SimpleNamespace(**globals())):
+        make_object(name, g, coll, mats).hide_render = name.startswith('col')
     door_obs = {}
     for name, g, hinge, angle, kind, fixed in DOORS:
         door_obs[name] = make_object(name, g, coll, mats, hinge, {'open': angle, 'kind': kind, **({'fixed': 1} if fixed else {})})
@@ -1523,6 +1813,7 @@ def main():
     print('apartments', len(apts), {f: dict(c) for f, c in sorted(per_floor.items())})
     print('doors', len(DOORS), 'ladders', len(LADDERS))
     print('panes', len(PANES), 'door panes', sum(1 for p in PANES if p['door']))
+    print('lamps', len(LAMPS), 'switches', len(SWITCHES), 'panels', len(PANELS))
     for n in ('solid', 'deco', 'glass', 'col'):
         print(n, len(GEO[n].F), 'faces')
     print('glb', out, os.path.getsize(out) // 1024, 'KiB')

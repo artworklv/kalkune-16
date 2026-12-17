@@ -5,3 +5,13 @@ web/dist/
 .blender-user/
 data/mpfb/
 blender/previews/
+__pycache__/
+# Reference photos and documents with unknown rights stay on the local disk.
+blender/ref/
+data/k18/docs/
+data/k18/drawings/
+data/k18/photos/
+data/k18/textures/
+data/k18/K18_Guide.pdf
+data/k18/model/building.json
+data/k18/model/build_reference.py

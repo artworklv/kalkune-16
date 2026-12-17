@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { Octree } from 'three/addons/math/Octree.js';
 import { Capsule } from 'three/addons/math/Capsule.js';
-import { setupAutumn } from './autumn.js';
+import { setupAutumn, WEATHERS } from './autumn.js';
+import { setupLights } from './lights.js';
 import { setupGame } from './game.js';
 import { setupDestruction } from './destruction.js';
 import { setupAudio } from './audio.js';
@@ -20,7 +21,7 @@ const STAND_H = 1.75;
 const CROUCH_H = 0.88;
 const EYE_DROP = 0.12;
 const COLLIDE_LAYER = 1;
-const LEVEL_NAMES = { B1: 'Подвал', F1: '1-й этаж', F2: '2-й этаж', F3: '3-й этаж', F4: '4-й этаж', F5: '5-й этаж', AT: 'Технический чердак', entry: 'Входная площадка' };
+const LEVEL_NAMES = { B1: 'Подвал', F1: '1-й этаж', F2: '2-й этаж', F3: '3-й этаж', F4: '4-й этаж', F5: '5-й этаж', AT: 'Технический чердак', entry: 'Входная площадка', RF: 'Крыша' };
 
 const DEBUG = new URLSearchParams(location.search).has('debug');
 const $ = (id) => document.getElementById(id);
@@ -77,7 +78,7 @@ const keys = {};
 let mapOpen = false;
 let game = null;        // multiplayer layer, set after the model is loaded
 addEventListener('keydown', (e) => {
-  // a name is being typed: its letters must not move the player, open the plan or toggle the rain
+  // a name is being typed: its letters must not move the player or open the plan
   if (e.target === nameInput) { if (e.code === 'Enter') startPlay(); return; }
   keys[e.code] = true;
   if (e.code === 'KeyG' && e.shiftKey) game?.toggleCheat();
@@ -89,7 +90,7 @@ addEventListener('keydown', (e) => {
     else game?.selectWeapon(+e.code[5] - 1);
   }
   if (e.code === 'KeyM') { mapOpen = !mapOpen; bigCanvas.style.display = mapOpen ? 'block' : 'none'; }
-  if (e.code === 'KeyR') toggleRain();
+  if (e.code === 'KeyP') openEnvMenu();
   if (e.code === 'Space') e.preventDefault();
 });
 addEventListener('keyup', (e) => { if (e.target !== nameInput) keys[e.code] = false; });
@@ -97,13 +98,22 @@ let yaw = 0, pitch = 0;
 let mouseDX = 0, mouseDY = 0;     // turn since the last frame: the first-person weapon sways behind it
 document.addEventListener('mousemove', (e) => {
   if (document.pointerLockElement !== document.body) return;
-  yaw -= e.movementX * 0.0022;
-  pitch = THREE.MathUtils.clamp(pitch - e.movementY * 0.0022, -1.5, 1.5);
-  mouseDX += e.movementX * 0.0022;
-  mouseDY += e.movementY * 0.0022;
+  const f = 0.0022 * (game?.sensitivity ?? 1);     // slower in the sights (zoom) and in the scope
+  yaw -= e.movementX * f;
+  pitch = THREE.MathUtils.clamp(pitch - e.movementY * f, -1.5, 1.5);
+  mouseDX += e.movementX * f;
+  mouseDY += e.movementY * f;
 });
-document.addEventListener('mousedown', (e) => { if (e.button === 0 && document.pointerLockElement === document.body) game?.fire(true); });
-document.addEventListener('mouseup', (e) => { if (e.button === 0) game?.fire(false); });
+document.addEventListener('mousedown', (e) => {
+  if (document.pointerLockElement !== document.body) return;
+  if (e.button === 0) game?.fire(true);
+  if (e.button === 2) game?.aim(true);
+});
+document.addEventListener('mouseup', (e) => {
+  if (e.button === 0) game?.fire(false);
+  if (e.button === 2) game?.aim(false);
+});
+document.addEventListener('contextmenu', (e) => e.preventDefault());
 document.addEventListener('wheel', (e) => { if (document.pointerLockElement === document.body) game?.cycleWeapon(Math.sign(e.deltaY)); });
 
 // A spectator and a dead player cannot open doors.
@@ -170,7 +180,48 @@ resumeBtn.addEventListener('click', () => {
 document.addEventListener('pointerlockchange', () => {
   const locked = document.pointerLockElement === document.body;
   overlay.classList.toggle('hidden', locked);
+  if (!locked) syncEnvMenu();
 });
+
+// ---------------------------------------------------------------- time and weather menu (pause panel, key P)
+// A living player sets the clock and the weather for all players (the server does it). Before the game, and with a
+// server that has no clock, the menu changes this page only.
+const envBox = $('env'), envHour = $('envhour'), envClock = $('envclock'), envWeather = $('envweather'), envNote = $('envnote');
+WEATHERS.forEach((w, i) => envWeather.add(new Option(w.ru[0].toUpperCase() + w.ru.slice(1), String(i))));
+const clockText = (h) => `${String(Math.floor(h)).padStart(2, '0')}:${String(Math.round((h % 1) * 60)).padStart(2, '0')}`;
+// The controls show the clock and the weather of this moment.
+function syncEnvMenu() {
+  const s = autumn.state();
+  envHour.value = String(Math.floor(s.hour * 4) / 4);
+  envClock.textContent = s.clock;
+  envWeather.value = String(WEATHERS.findIndex((w) => w.id === s.weather));
+  const can = !game || game.canSetEnv;
+  for (const el of envBox.querySelectorAll('input, select, button')) el.disabled = !can;
+  envNote.textContent = can ? '' : 'Время и погоду меняет только живой игрок.';
+}
+// `change` = { hour (of the day, 0..24) } or { weather (index of WEATHERS) }
+function chooseEnv(change) {
+  if (game?.sendEnv(change)) return;        // the server answers with `env` to all players
+  const s = autumn.state();
+  // the clock goes forward to this hour, as on the server
+  autumn.setEnv({ hour: change.hour === undefined ? undefined : s.abs + (((change.hour - s.hour) % 24) + 24) % 24, weather: change.weather });
+}
+function openEnvMenu() {
+  envBox.open = true;
+  syncEnvMenu();
+  document.exitPointerLock();      // the pause panel comes with the mouse pointer
+}
+envHour.addEventListener('input', () => { envClock.textContent = clockText(+envHour.value); });
+envHour.addEventListener('change', () => chooseEnv({ hour: +envHour.value }));
+envWeather.addEventListener('change', () => chooseEnv({ weather: +envWeather.value }));
+for (const button of envBox.querySelectorAll('button[data-hour]')) {
+  button.addEventListener('click', () => {
+    envHour.value = button.dataset.hour;
+    envClock.textContent = clockText(+button.dataset.hour);
+    chooseEnv({ hour: +button.dataset.hour });
+  });
+}
+envBox.addEventListener('toggle', syncEnvMenu);
 
 // ---------------------------------------------------------------- world
 const octree = new Octree();
@@ -182,13 +233,36 @@ let ladders = [];
 let destruction = null;     // holes, collapse, effects (destruction.js)
 let world = null;           // collision with holes and ruins: capsuleIntersect, sphereIntersect, rayDistance
 let c4Models = null;        // charge and detonator (c4.glb)
+let lights = null;          // lamps, switches, panels (lights.js)
 const audio = setupAudio({ camera, doors });
 const walk = audio.walker(true);
-const toggleRain = () => audio.rain(autumn.toggleRain());
 let physics = null;         // Rapier world: glass shards, ragdolls (physics.js)
 let fx = null;              // bullet holes, dust, sparks, blood (fx.js)
 let glass = null;           // breakable panes (glass.js)
 let actors = null;          // characters and weapons (actors.js)
+
+// ---------------------------------------------------------------- graphics options (start panel), kept in localStorage
+const GFX_KEY = 'k16.gfx';
+const gfx = { ao: true, shadows: true, bump: true, bloom: true, rays: true, dof: true };
+try {
+  Object.assign(gfx, JSON.parse(localStorage.getItem(GFX_KEY) || '{}'));
+} catch {
+  // a broken value: the defaults
+}
+function applyGraphics() {
+  autumn.setGraphics(gfx);
+  actors?.setShadows(gfx.shadows);
+  game?.setShadows(gfx.shadows);
+}
+for (const box of document.querySelectorAll('#gfx input[type=checkbox]')) {
+  box.checked = !!gfx[box.name];
+  box.addEventListener('change', () => {
+    gfx[box.name] = box.checked;
+    localStorage.setItem(GFX_KEY, JSON.stringify(gfx));
+    applyGraphics();
+  });
+}
+applyGraphics();
 
 function progress(p, text) {
   bar.style.width = `${Math.round(p * 100)}%`;
@@ -199,8 +273,15 @@ async function load() {
   audio.load();           // the game does not wait for the sounds
   meta = await (await fetch('k16_meta.json')).json();
   ladders = meta.ladders;
+  // house 18: no rain and no wet surfaces under its roof, the sound of a room inside its walls
+  rects18 = [...meta.k18.boxes, ...meta.k18.loggias];
+  bounds18 = [Math.min(...rects18.map((b) => b[0])), Math.min(...rects18.map((b) => b[1])), Math.max(...rects18.map((b) => b[2])), Math.max(...rects18.map((b) => b[3]))];
+  autumn.setDry(rects18, meta.k18.roof);
+  audio.shelter(meta.k18);
+  lights ??= setupLights({ renderer, scene, camera, meta, fpLayer: FP_LAYER, autumn });
   const loader = new GLTFLoader();
   const c4 = loader.loadAsync('c4.glb');
+  const fixtures = loader.loadAsync('lights.glb');
   const gltf = await loader.loadAsync('k16.glb', (e) => {
     if (e.total) progress(0.9 * e.loaded / e.total, `Загрузка модели… ${(e.loaded / 1048576).toFixed(1)} МБ`);
   });
@@ -212,7 +293,8 @@ async function load() {
   for (const node of [...gltf.scene.children]) {
     const name = node.name;
     const base = name.split('__')[0];      // static cells are exported as solid__B_F2, deco__A_site, ...
-    const collide = base === 'solid' || name === 'col';
+    const helper = base === 'col';         // invisible collision helpers: col (house 16), col__K18 (house 18)
+    const collide = base === 'solid' || helper;
     // breakable panes (pane__<i>, also inside door nodes) collide through glass.js and cast no shadow
     node.traverse((o) => {
       if (!o.isMesh) return;
@@ -221,35 +303,42 @@ async function load() {
       if (mat.map) mat.map.anisotropy = maxAniso;
       if (mat.transparent) { mat.depthWrite = false; o.renderOrder = 2; }
       const pane = base === 'pane' || paneIndex(o) >= 0;
-      o.castShadow = !pane && name !== 'col';
+      o.castShadow = !pane && !helper;
       o.receiveShadow = !pane;
     });
-    if (name === 'col') node.visible = false;
+    if (helper) node.visible = false;
     if (name.startsWith('door_')) addDoor(node);
   }
   autumn.patch(gltf.scene);
+  // the light of the lamps: after the weather patch (it does not keep earlier patches)
+  lights.patchTree(gltf.scene);
+  lights.patchTree(c4Scene);
   scene.add(gltf.scene);
   buildOctree(gltf.scene);
   physics = await createPhysics(octree);
-  destruction = setupDestruction({ renderer, scene, camera, root: gltf.scene, octree, meta, doors, audio });
+  destruction = setupDestruction({ renderer, scene, camera, root: gltf.scene, octree, meta, doors, audio, light: lights, ambient: autumn.light });
   world = destruction.world;
+  lights.addFixtures((await fixtures).scene);
   audio.scan(gltf.scene, destruction);
   batchCells(gltf.scene);
-  // door leaves: cut by holes like decoration (every face), moved by their node at a collapse
+  // door leaves: cut by holes like decoration (every face), moved by their node at a collapse.
+  // The doors of house 18 have no cell (-1): nothing cuts or moves them.
   for (const door of doors) {
-    const code = 1000 + destruction.cellAt(door.node.position.x, door.node.position.y);
+    const code = door.k18 ? -1 : 1000 + destruction.cellAt(door.node.position.x, door.node.position.y);
     door.node.traverse((o) => {
       if (!o.isMesh) return;
       o.geometry.setAttribute('k16cell', new THREE.BufferAttribute(new Float32Array(o.geometry.attributes.position.count).fill(code), 1));
       destruction.patch(o.material);
       o.customDepthMaterial = destruction.depthMaterial;
+      o.customDistanceMaterial = destruction.distanceMaterial;
     });
   }
-  fx = createFx({ scene, octree, world });
-  glass = createGlass({ scene, meta, root: gltf.scene, doors, physics, fx, destruction, world });
+  fx = createFx({ scene, octree, world, light: lights, ambient: autumn.light });
+  lights.attach({ world, destruction, audio, fx });
+  glass = createGlass({ scene, meta, root: gltf.scene, doors, physics, fx, destruction, world, light: lights });
   batches.push(...glass.batches);
   progress(0.95, 'Загрузка персонажей…');
-  actors = await loadActors({ scene, camera, physics, fx, fpLayer: FP_LAYER, onProgress: (p) => progress(0.95 + 0.05 * p) });
+  actors = await loadActors({ scene, camera, physics, fx, fpLayer: FP_LAYER, scope: autumn.scope, light: lights, onProgress: (p) => progress(0.95 + 0.05 * p) });
   renderer.shadowMap.needsUpdate = true;
   progress(1, 'Готово.');
 }
@@ -314,6 +403,7 @@ function batchCells(root) {
     batch.renderOrder = meshes[0].renderOrder;
     destruction.patch(material);
     batch.customDepthMaterial = destruction.depthMaterial;
+    batch.customDistanceMaterial = destruction.distanceMaterial;      // the shadows of the lamps (cube maps)
     batches.push(batch);
     root.add(batch);
   }
@@ -337,7 +427,8 @@ function addDoor(node) {
     const b = o.geometry.boundingBox.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld));
     box.union(b);
   });
-  const door = { node, box, target: 0, angle: 0, openAngle: node.userData.open ?? Math.PI / 2, kind: node.userData.kind ?? 'door', fixed: !!node.userData.fixed };
+  // `k18` = a door of house 18 (door_K1_entrance, ...): it stays when house 16 falls
+  const door = { node, box, target: 0, angle: 0, openAngle: node.userData.open ?? Math.PI / 2, kind: node.userData.kind ?? 'door', fixed: !!node.userData.fixed, k18: node.name.startsWith('door_K') };
   node.traverse((o) => {
     if (!o.isMesh) return;
     o.userData.door = door;
@@ -365,6 +456,7 @@ function placePlayer(x, feetY, z, yawRad) {
 
 function onCollapse(age) {
   setCulling(false);
+  lights.collapse();
   const x = player.start.x, z = player.start.z, feet = player.start.y - RADIUS;
   if (game.mode === 'play' && age === 0 && x > -0.3 && x < 64.3 && z > -1.4 && z < 11.2 && feet > -2.6) {
     ride = { cell: destruction.cellAt(x, feet), feet: new THREE.Vector3(x, feet, z) };
@@ -373,6 +465,7 @@ function onCollapse(age) {
 
 function onRebuild() {
   setCulling(true);
+  lights.rebuild();
   ride = null;
   fx.clear();           // a new house: no bullet holes
   for (const d of doors) d.target = d.angle = d.node.rotation.y = 0;
@@ -454,7 +547,9 @@ const fwd = new THREE.Vector3(), side = new THREE.Vector3();
 function controls(dt) {
   fwd.set(-Math.sin(yaw), 0, -Math.cos(yaw));
   side.set(fwd.z, 0, -fwd.x).negate();
-  const accel = (onFloor || onLadder ? 1 : 0.25) * (crouched ? 9 : keys.ShiftLeft || keys.ShiftRight ? 30 : 17);
+  // no sprint with the weapon at the eye (Shift then holds the breath); slower in the sights
+  const sprint = (keys.ShiftLeft || keys.ShiftRight) && !game?.aiming;
+  const accel = (onFloor || onLadder ? 1 : 0.25) * (crouched ? 9 : sprint ? 30 : 17) * (game?.moveFactor ?? 1);
   const feet = player.start.y - RADIUS;
   const atTop = onLadder && feet > ladder.Z1 - 0.45;
   const wish = new THREE.Vector3();
@@ -513,7 +608,7 @@ function step(dt) {
 }
 
 // Spectator: free flight through the walls.
-const FLY_MIN = new THREE.Vector3(-60, -3, -60), FLY_MAX = new THREE.Vector3(124, 60, 70);
+const FLY_MIN = new THREE.Vector3(-60, -3, -60), FLY_MAX = new THREE.Vector3(130, 60, 95);
 function fly(dt) {
   const cp = Math.cos(pitch);
   fwd.set(-Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp);
@@ -530,15 +625,23 @@ function fly(dt) {
 // ---------------------------------------------------------------- doors
 const ray = new THREE.Raycaster();
 ray.far = 2.4;
-let aimed = null;
+let aimed = null, aimedSwitch = null;
 function updateAim() {
   ray.setFromCamera({ x: 0, y: 0 }, camera);
   // a door in a hole or in the ruins is gone; one behind a wall is out of reach
   const hit = ray.intersectObjects(doorMeshes, false)
     .find((h) => h.object.userData.door.node.visible && world.sdf(h.point.x, h.point.y, h.point.z) > 0.05);
   _ray.set(ray.ray.origin, ray.ray.direction);
-  aimed = hit && hit.distance <= world.rayDistance(_ray, ray.far) + 0.05 ? hit.object.userData.door : null;
-  if (aimed) {
+  const wall = world.rayDistance(_ray, ray.far);
+  aimed = hit && hit.distance <= wall + 0.05 ? hit.object.userData.door : null;
+  // a wall switch wins when it is nearer than the door (all switches are in house 16: none in its ruins)
+  const sw = destruction.ruined ? null : lights.aimSwitch(ray.ray);
+  aimedSwitch = sw && sw.dist <= wall + 0.1 && (!aimed || sw.dist < hit.distance) ? sw : null;
+  if (aimedSwitch) {
+    aimed = null;
+    hintEl.textContent = `E — ${aimedSwitch.on ? 'выключить' : 'включить'} свет`;
+    hintEl.style.display = 'block';
+  } else if (aimed) {
     const what = { entrance: 'дверь в подъезд', basement: 'дверь в подвал', apt_door: 'дверь квартиры', balcony: 'балконную дверь', door: 'дверь' }[aimed.kind] || 'дверь';
     hintEl.textContent = `E — ${aimed.target ? 'закрыть' : 'открыть'} ${what}`;
     hintEl.style.display = 'block';
@@ -547,6 +650,10 @@ function updateAim() {
 // A door opens away from the player, so the swinging leaf never sweeps through them. A door with a fixed swing
 // opens into its room, as built, unless the player stands inside its sweep there (e.g. in a small toilet).
 function interact() {
+  if (aimedSwitch) {
+    game?.onSwitch(aimedSwitch.i, lights.toggle(aimedSwitch.i));
+    return;
+  }
   if (!aimed) return;
   if (aimed.target) {
     aimed.target = 0;
@@ -581,8 +688,8 @@ function levelAt(feet) {
   return 'F' + Math.min(5, Math.max(1, Math.floor((feet + 0.6) / 2.8) + 1));
 }
 
-function roomAt(level, x, z) {
-  const lv = meta.levels[level];
+function roomAt(level, x, z, levels = meta.levels) {
+  const lv = levels[level];
   if (!lv) return null;
   let best = null;
   for (const r of lv.rooms) {
@@ -593,17 +700,73 @@ function roomAt(level, x, z) {
   return best;
 }
 
-let lastLoc = '';
+// House 18 (`k18` of k16_meta.json). A rectangle is [x0, z0, x1, z1].
+const inRect = ([x0, z0, x1, z1], x, z, pad = 0) => x > x0 - pad && x < x1 + pad && z > z0 - pad && z < z1 + pad;
+const rectDist = (x0, z0, x1, z1, x, z) => Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(z0 - z, 0, z - z1));
+let rects18 = null, bounds18 = null;     // all rectangles of house 18 (inside and loggias) and their bounds
+function levelAt18(feet) {
+  const f = meta.k18.floors;
+  if (feet < -1.3) return 'B1';
+  if (feet < f.F1 - 0.4) return 'entry';
+  if (feet > meta.k18.roof - 0.3) return 'RF';
+  return feet < f.F2 - 0.6 ? 'F1' : feet < f.F3 - 0.6 ? 'F2' : 'F3';
+}
+const PLAN18 = { B1: 'B1', entry: 'F1', F1: 'F1', F2: 'F2', F3: 'F3', RF: 'F3' };     // the plan drawn for each level
+
+// The location text in house 18, on its loggias and on its roof; null at each other place.
+function locK18(x, z, feet) {
+  const k = meta.k18;
+  if (feet >= k.top) return null;
+  const level = levelAt18(feet);
+  const inside = k.boxes.some((b) => inRect(b, x, z));
+  const loggia = !inside && feet > k.floors.F1 - 0.5 && k.loggias.some((b) => inRect(b, x, z));
+  if (!inside && !loggia) return null;
+  let r = null;
+  if (level === 'RF') r = null;
+  else if (inside) r = roomAt(PLAN18[level], x, z, k.levels);
+  else {
+    // a loggia is outside the walls: it belongs to the flat of the nearest room
+    let near = 2;
+    for (const c of k.levels[PLAN18[level]].rooms) {
+      const d = c.apt ? rectDist(c.X0, c.Y0, c.X1, c.Y1, x, z) : Infinity;
+      if (d < near) { near = d; r = c; }
+    }
+  }
+  let block = r?.sec, far = Infinity;
+  if (!block) {
+    for (const [id, [x0, z0, x1, z1]] of Object.entries(k.blocks)) {
+      const d = rectDist(x0, z0, x1, z1, x, z);
+      if (d < far) { far = d; block = id; }
+    }
+  }
+  let html = `<b>Дом 18 · подъезд ${block}</b> · ${LEVEL_NAMES[level]}`;
+  if (r?.apt) html += ` · кв. <b>${r.apt}</b> (${k.apartments[r.apt].rooms}-комн.)`;
+  if (level === 'RF') return html;
+  if (loggia) html += ' · лоджия';
+  else if (r) html += ` · ${r.name === 'Площадка' ? 'лестничная клетка' : r.name}`;
+  return html;
+}
+
+const clockEl = $('clock');
+let lastLoc = '', lastClock = '';
 function updateHud() {
+  // the game clock and the weather (autumn.js)
+  const env = autumn.state();
+  if (env.clock !== lastClock || clockEl.dataset.w !== env.weather) {
+    lastClock = env.clock;
+    clockEl.dataset.w = env.weather;
+    clockEl.textContent = `${env.clock} · ${env.ru}`;
+  }
   const x = player.start.x, z = player.start.z, feet = player.start.y - RADIUS;
   const inside = x > 0 && x < 64 && z > 0 && z < 9.8;
-  let html;
-  if (!inside) {
+  // house 18 and the yard near it have their own text
+  let html = locK18(x, z, feet) ?? (x > 70 ? `<b>Двор</b> · ${meta.k18.name}, Kalkūni` : null);
+  if (html === null && !inside) {
     html = '<b>Двор</b> · Kalkūnes iela 16, Kalkūni';
     if (z < 0 && x > 0 && x < 64) html += ` · у подъезда ${'ABCD'[Math.floor(x / 16)]}`;
     if (z < 0 && feet > 1) html += ' · балкон';
     if (z > 9.8 && feet > 1) html += ' · балкон (обратный фасад)';
-  } else {
+  } else if (html === null) {
     const level = levelAt(feet);
     const sec = 'ABCD'[Math.min(3, Math.floor(x / 16))];
     html = `<b>Подъезд ${sec}</b> · ${LEVEL_NAMES[level]}`;
@@ -617,11 +780,9 @@ function updateHud() {
   if (html !== lastLoc) { locEl.innerHTML = html; lastLoc = html; }
 }
 
-function drawPlan(ctx, level, cx, cz, scale, w, h, light) {
-  const lv = meta.levels[level === 'entry' ? 'F1' : level];
-  ctx.save();
-  ctx.clearRect(0, 0, w, h);
-  ctx.translate(w / 2 - cx * scale, h / 2 - cz * scale);
+// One level of a house: the room colours, the walls and (`light`) the room names. `turned` = the plan is drawn
+// turned by -90° (drawPlan): the names stay upright.
+function drawLevel(ctx, lv, scale, light, turned) {
   for (const f of lv.fills) {
     ctx.fillStyle = f.color;
     ctx.globalAlpha = light ? 1 : 0.75;
@@ -643,17 +804,34 @@ function drawPlan(ctx, level, cx, cz, scale, w, h, light) {
     ctx.textAlign = 'center';
     const named = new Set();
     for (const r of lv.rooms) {
-      const w = (r.X1 - r.X0) * scale;
+      if (r.part) continue;       // one more rectangle of a room that has its name already (house 18)
+      const w = (turned ? r.Y1 - r.Y0 : r.X1 - r.X0) * scale;
       const label = r.name === 'Туалет' ? 'WC' : r.name;
       if (w < ctx.measureText(label).width * 0.8) continue;   // too narrow for its name (corridor legs)
-      ctx.fillText(label, (r.X0 + r.X1) / 2 * scale, (r.Y0 + r.Y1) / 2 * scale);
+      ctx.save();
+      ctx.translate((r.X0 + r.X1) / 2 * scale, (r.Y0 + r.Y1) / 2 * scale);
+      if (turned) ctx.rotate(Math.PI / 2);
+      ctx.fillText(label, 0, 0);
       if (r.apt && !named.has(r.apt) && /^Комната( 1)?$/.test(r.name)) {
         named.add(r.apt);
-        ctx.fillText(r.apt, (r.X0 + r.X1) / 2 * scale, ((r.Y0 + r.Y1) / 2 + 0.6) * scale);
+        ctx.fillText(r.apt, 0, 0.6 * scale);
       }
+      ctx.restore();
     }
   }
-  game?.drawOnPlan(ctx, lv.z, scale);
+}
+
+// Draws the levels `plans` with the point (cx, cz) at the middle of the canvas; `z` = the feet level of the plan
+// (game.drawOnPlan). `turned` = as sheet АР-3 of house 18: screen x = game z, screen y = -game x. All that is drawn
+// after the turn uses plan coordinates (x * scale, z * scale), so the players, the items and the arrow turn with it.
+function drawPlan(ctx, plans, z, cx, cz, scale, w, h, light, turned = false) {
+  ctx.save();
+  ctx.clearRect(0, 0, w, h);
+  ctx.translate(w / 2, h / 2);
+  if (turned) ctx.rotate(-Math.PI / 2);
+  ctx.translate(-cx * scale, -cz * scale);
+  for (const lv of plans) drawLevel(ctx, lv, scale, light, turned);
+  game?.drawOnPlan(ctx, z, scale);
   // player
   const px = player.start.x * scale, pz = player.start.z * scale;
   ctx.translate(px, pz);
@@ -669,16 +847,37 @@ function drawPlan(ctx, level, cx, cz, scale, w, h, light) {
 }
 
 function updateMaps() {
-  const feet = player.start.y - RADIUS;
-  const level = levelAt(feet);
-  drawPlan(mini, level, player.start.x, player.start.z, 11, 240, 240, false);
+  const x = player.start.x, z = player.start.z, feet = player.start.y - RADIUS;
+  const level = levelAt(feet), level18 = levelAt18(feet);
+  const lv = meta.levels[level === 'entry' ? 'F1' : level], lv18 = meta.k18.levels[PLAN18[level18]];
+  // in house 18 or within 3 m of it: its level for the players and the items, and its plan under key M
+  const at18 = rects18.some((b) => inRect(b, x, z, 3));
+  // the minimap shows 11 m to each side: house 18 only when it is in reach
+  drawPlan(mini, inRect(bounds18, x, z, 12) ? [lv, lv18] : [lv], (at18 ? lv18 : lv).z, x, z, 11, 240, 240, false);
   if (mapOpen) {
-    const s = (bigCanvas.width - 40) / 64;
-    drawPlan(big, level, 32, 4.9, s, bigCanvas.width, bigCanvas.height, true);
+    const h = at18 ? 520 : 260;
+    if (bigCanvas.height !== h) bigCanvas.height = h;
+    let caption, note = '';
+    if (at18) {
+      // house 18 alone, turned as sheet АР-3: the street doors of B1..B4 at the bottom, the wing B5 top left
+      const [x0, z0, x1, z1] = bounds18;
+      const s = Math.min((bigCanvas.width - 40) / (z1 - z0), (h - 70) / (x1 - x0));
+      drawPlan(big, [lv18], lv18.z, (x0 + x1) / 2, (z0 + z1) / 2, s, bigCanvas.width, h, true, true);
+      caption = `Дом 18 · ${LEVEL_NAMES[level18]} — план повёрнут на 90°, как лист АР-3`;
+      note = 'внизу входной фасад с подъездами B1–B4, слева вверху крыло B5; дом 16 — слева внизу, за краем плана';
+    } else {
+      const s = (bigCanvas.width - 40) / 64;
+      drawPlan(big, [lv], lv.z, 32, 4.9, s, bigCanvas.width, h, true);
+      caption = `${LEVEL_NAMES[level]} — сверху входной фасад`;
+    }
     big.fillStyle = '#16303f';
     big.font = 'bold 15px system-ui';
     big.textAlign = 'left';
-    big.fillText(`${LEVEL_NAMES[level]} — сверху входной фасад`, 20, 20);
+    big.fillText(caption, 20, 20);
+    if (note) {
+      big.font = '13px system-ui';
+      big.fillText(note, 20, 38);
+    }
   }
 }
 
@@ -736,12 +935,15 @@ function frame(now = performance.now()) {
     syncCamera();
     audio.update();
     autumn.update(dt);
-    if (active && canAct() && !destruction.ruined) updateAim();
+    const env = autumn.state();
+    audio.weather(env.rain, env.wet);
+    if (active && canAct()) updateAim();      // also over the ruins of house 16: the doors of house 18 stay
     else {
-      aimed = null;
+      aimed = aimedSwitch = null;
       hintEl.style.display = 'none';
     }
     game.update(dt, now / 1000, active);
+    lights.update(dt, game.casters(), yaw + pitch);
     const chargeHint = active ? game.chargeHint() : null;
     if (chargeHint) {
       hintEl.textContent = chargeHint;
@@ -752,26 +954,35 @@ function frame(now = performance.now()) {
     cullTimer -= dt;
     if (cullTimer <= 0) {
       // facade doors stay visible: hiding them would open holes in the facade seen from the yard
-      for (const d of doors) d.node.visible = !destruction.ruined && (d.kind === 'entrance' || d.kind === 'basement' || d.kind === 'balcony' || d.node.position.distanceToSquared(camera.position) < 45 * 45);
+      for (const d of doors) d.node.visible = (d.k18 || !destruction.ruined) && (d.kind === 'entrance' || d.kind === 'basement' || d.kind === 'balcony' || d.node.position.distanceToSquared(camera.position) < 45 * 45);
       cullTimer = 0.5;
     }
   }
+  if (!meta || !game) autumn.update(0);     // the clock of the sky runs also before the model is loaded
+  autumn.setAim(game ? game.ads : 0, game ? game.scoped : false);
   autumn.render();
   requestAnimationFrame(frame);
 }
 
 const _feet = new THREE.Vector3(), _view = { yaw: 0, pitch: 0, crouched: false };
-const _motion = { speed: 0, onFloor: true, dx: 0, dy: 0 };
+const _motion = { speed: 0, onFloor: true, crouched: false, breath: false, dx: 0, dy: 0 };
 let loading = null;
 const loadWorld = () => loading ??= load().then(() => {
   placePlayer(meta.spawn.x, meta.spawn.y, meta.spawn.z, Math.PI);
   game = setupGame({
     scene, camera, world, destruction, c4Models, doors, doorMeshes, audio, place: placePlayer, onMode, onCollapse, onRebuild,
-    actors, fx, glass, physics, fpLayer: FP_LAYER,
+    actors, fx, glass, physics, fpLayer: FP_LAYER, fpCamera, autumn, lights, velocity,
+    // recoil turns the view (rad)
+    turn: (dYaw, dPitch) => {
+      yaw += dYaw;
+      pitch = THREE.MathUtils.clamp(pitch + dPitch, -1.5, 1.5);
+    },
     // the own movement and the mouse turn of this frame: bob and sway of the first-person weapon
     motion: () => {
       _motion.speed = Math.hypot(velocity.x, velocity.z);
       _motion.onFloor = onFloor;
+      _motion.crouched = crouched;
+      _motion.breath = !!(keys.ShiftLeft || keys.ShiftRight);
       _motion.dx = mouseDX;
       _motion.dy = mouseDY;
       mouseDX = mouseDY = 0;
@@ -795,7 +1006,8 @@ const loadWorld = () => loading ??= load().then(() => {
       look: (y, p = 0) => { yaw = y; pitch = p; },
       interact: () => { updateAim(); interact(); },
       map: (on) => { mapOpen = on; bigCanvas.style.display = on ? 'block' : 'none'; },
-      rain: toggleRain,
+      env: autumn,
+      lights,
       audio,
       // multiplayer: nothing connects before join() or spectate(); tick() runs the game layer in a hidden tab
       game,
@@ -805,9 +1017,10 @@ const loadWorld = () => loading ??= load().then(() => {
       spectate: () => game.spectate(),
       // the camera matrix is otherwise updated only when a frame is drawn: aim (interact, fire) uses it at once
       tick: (dt = 0.066) => { syncCamera(); camera.updateMatrixWorld(); game.update(dt, performance.now() / 1000, true); },
-      state: () => ({ x: player.start.x, feet: player.start.y - RADIUS, z: player.start.z, v: velocity.toArray().map((v) => +v.toFixed(2)), onFloor, onLadder, crouched, loc: locEl.textContent, aimed: aimed?.kind ?? null }),
+      state: () => ({ x: player.start.x, feet: player.start.y - RADIUS, z: player.start.z, yaw, pitch, v: velocity.toArray().map((v) => +v.toFixed(2)), onFloor, onLadder, crouched, loc: locEl.textContent, aimed: aimedSwitch ? 'switch' : aimed?.kind ?? null }),
     };
   }
+  applyGraphics();
   camera.position.copy(player.end);
   camera.rotation.set(0, yaw, 0);
   updateHud();

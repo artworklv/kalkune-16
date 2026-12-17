@@ -10,26 +10,50 @@
   <div id="overlay">
     <div class="panel">
       <h1>Kalkūnes iela 16</h1>
-      <p class="sub">Kalkūni, Augšdaugavas novads · дом на четыре подъезда · 60 квартир · 7 уровней<br />Конец октября, 14:30 · пасмурно, +6 °C, морось</p>
+      <p class="sub">Kalkūni, Augšdaugavas novads · дом на четыре подъезда · 60 квартир · 7 уровней<br />Конец октября · погода и время суток меняются</p>
       <div id="progress"><div id="bar"></div></div>
       <p id="status">Введите имя или выберите режим наблюдателя. Модель загрузится после выбора.</p>
       <table class="keys">
         <tr><td>WASD</td><td>движение</td></tr>
         <tr><td>Мышь</td><td>обзор</td></tr>
-        <tr><td>Shift</td><td>бег</td></tr>
+        <tr><td>Shift</td><td>бег; в прицеле — задержать дыхание (до 4 с)</td></tr>
         <tr><td>Space</td><td>прыжок</td></tr>
         <tr><td>C / Ctrl</td><td>присесть (на чердаке — автоматически)</td></tr>
-        <tr><td>E</td><td>открыть / закрыть дверь, обезвредить заряд C4</td></tr>
+        <tr><td>E</td><td>открыть / закрыть дверь, выключатель света, обезвредить заряд C4</td></tr>
         <tr><td>ЛКМ</td><td>огонь; с C4 — заложить заряд на стену, пол или потолок</td></tr>
+        <tr><td>ПКМ</td><td>прицелиться (СВД — прицел ПСО-1)</td></tr>
         <tr><td>1–5 / колесо</td><td>выбор оружия (5 — C4)</td></tr>
         <tr><td>T</td><td>взрыватель C4: радио или таймер 5–30 с</td></tr>
         <tr><td>F</td><td>радиовзрыватель: подорвать свои заряды</td></tr>
-        <tr><td>Shift + G</td><td>чит-меню: оружие, броня или всё сразу (цифрой)</td></tr>
+        <tr><td>Shift + G</td><td>чит-меню: оружие, броня, всё сразу, время +3 ч, погода (цифрой)</td></tr>
         <tr><td>W / S у лестницы</td><td>подъём на чердак через люк (5-й этаж)</td></tr>
         <tr><td>M</td><td>план всего этажа</td></tr>
-        <tr><td>R</td><td>морось вкл. / выкл.</td></tr>
+        <tr><td>P</td><td>меню времени суток и погоды</td></tr>
         <tr><td>Esc</td><td>пауза</td></tr>
       </table>
+      <details id="gfx" class="gfx">
+        <summary>Настройки графики</summary>
+        <label><input type="checkbox" name="ao" /> Затенение в углах (ambient occlusion)</label>
+        <label><input type="checkbox" name="shadows" /> Динамические тени (игроки, предметы, ракеты)</label>
+        <label><input type="checkbox" name="bump" /> Рельеф поверхностей (bump mapping)</label>
+        <label><input type="checkbox" name="bloom" /> Свечение ярких источников (bloom)</label>
+        <label><input type="checkbox" name="rays" /> Лучи света</label>
+        <label><input type="checkbox" name="dof" /> Размытие вне прицела</label>
+      </details>
+      <details id="env" class="gfx">
+        <summary>Время и погода</summary>
+        <label>Время суток <input type="range" id="envhour" min="0" max="23.75" step="0.25" /> <output id="envclock"></output></label>
+        <div class="presets">
+          <button type="button" data-hour="7.25">Рассвет</button>
+          <button type="button" data-hour="9">Утро</button>
+          <button type="button" data-hour="13">День</button>
+          <button type="button" data-hour="16.5">Закат</button>
+          <button type="button" data-hour="18.5">Вечер</button>
+          <button type="button" data-hour="23">Ночь</button>
+        </div>
+        <label>Погода <select id="envweather"></select></label>
+        <p id="envnote"></p>
+      </details>
       <div id="join">
         <input id="name" type="text" maxlength="16" placeholder="Ваше имя" autocomplete="off" />
         <label class="look">Внешность <select id="look"></select></label>
@@ -51,6 +75,7 @@
     <div id="toast"></div>
     <div id="dead"></div>
     <div id="online"></div>
+    <div id="clock"></div>
     <div id="perf"></div>
     <div id="ruin"></div>
     <div id="cheat"></div>
