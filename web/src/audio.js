@@ -29,6 +29,7 @@ const SHOT = ['pistol', 'ak', 'rifle', 'rocket_launch'];     // weapon index of 
 const MIX = {
   pistol: [0.9, 12, 160], ak: [0.9, 14, 180], rifle: [1, 16, 220],
   rocket_launch: [0.9, 10, 120], rocket_fly_loop: [0.5, 4, 60], explosion: [1, 25, 300],
+  c4_blast: [1, 40, 400], c4_beep: [0.35, 1.5, 25], collapse: [1, 40, 500],
   dry_fire: [0.5, 1, 10], shell: [0.2, 1, 8], weapon_pickup: [0.6, 2, 15], weapon_switch: [0.45, 1.5, 12], armor_pickup: [0.6, 2, 15],
   hit_flesh: [0.8, 3, 40], hit_armor: [0.8, 3, 40], hit_wall: [0.7, 3, 50], wall_debris: [0.4, 2, 25], hit_wood: [0.7, 3, 50],
   hit_glass: [0.7, 3, 50], glass_break: [0.9, 5, 70], glass_shards: [0.6, 3, 40], glass_crunch: [0.4, 1.5, 12],
@@ -45,19 +46,19 @@ const RAIN_INDOORS = 0.3;   // part of the rain volume that comes through the wa
 /**
  * @param {object} o
  * @param {THREE.Camera} o.camera   the ears
- * @param {import('three/addons/math/Octree.js').Octree} o.octree   collision of the building (triangles carry `surface`)
  * @param {Array} o.doors           doors of main.js (`node`, `angle`, `kind`)
  */
-export function setupAudio({ camera, octree, doors }) {
+export function setupAudio({ camera, doors }) {
   let ctx = null, master = null, rainGain = null, rainFilter = null;
   let raining = true, rainMix = -1;
   const buffers = new Map();     // name -> AudioBuffer of each take
   const lastTake = new Map();
   const played = {};             // name -> number of sounds started
   const floors = [];             // floor finishes: { tri, y, x0, x1, z0, z1, surface }
+  let house = null;              // destruction.js: `world` (collision, triangles carry `surface`), `collapsing`
   let doorAngles = new Float32Array(0);
 
-  const _ray = new THREE.Ray(), _tris = [], _hit = new THREE.Vector3();
+  const _ray = new THREE.Ray(new THREE.Vector3(), new THREE.Vector3(0, -1, 0)), _below = { tri: null };
   const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _tri = new THREE.Triangle();
 
   // A browser starts the sound only after an action of the user.
@@ -161,9 +162,11 @@ export function setupAudio({ camera, octree, doors }) {
   // ---------------------------------------------------------------- floors
   /**
    * Reads the floor finishes (parquet, linoleum, tile, asphalt, grating) from the `deco__` cells of the loaded model.
-   * They are not in the collision model. Call it before the cells go into the batches.
+   * They are not in the collision model. Call it before the cells go into the batches. `destruction` gives the
+   * collision model and tells when the house is down.
    */
-  function scan(root) {
+  function scan(root, destruction) {
+    house = destruction;
     root.updateWorldMatrix(true, true);
     for (const node of root.children) {
       if (!node.name.startsWith('deco__')) continue;
@@ -186,23 +189,17 @@ export function setupAudio({ camera, octree, doors }) {
     }
   }
 
-  // Surface class of the floor below the feet: the floor finish, else the collision model.
+  // Surface class of the floor below the feet: the floor finish, else the collision model (the rubble has no class).
   function floorAt(feet) {
-    for (const f of floors) {
-      if (feet.x < f.x0 || feet.x > f.x1 || feet.z < f.z0 || feet.z > f.z1 || Math.abs(feet.y - f.y) > 0.25) continue;
-      if (f.tri.containsPoint(_v.set(feet.x, f.y, feet.z))) return f.surface;
+    if (!house.collapsing) {
+      for (const f of floors) {
+        if (feet.x < f.x0 || feet.x > f.x1 || feet.z < f.z0 || feet.z > f.z1 || Math.abs(feet.y - f.y) > 0.25) continue;
+        if (f.tri.containsPoint(_v.set(feet.x, f.y, feet.z))) return f.surface;
+      }
     }
     _ray.origin.set(feet.x, feet.y + 0.3, feet.z);
-    _ray.direction.set(0, -1, 0);
-    _tris.length = 0;
-    octree.getRayTriangles(_ray, _tris);
-    let best = 0.8, surface = 'plaster';
-    for (const t of _tris) {
-      if (!_ray.intersectTriangle(t.a, t.b, t.c, false, _hit) || _ray.origin.y - _hit.y >= best) continue;
-      best = _ray.origin.y - _hit.y;
-      surface = t.surface;
-    }
-    return surface;
+    house.world.rayDistance(_ray, 0.8, null, _below);
+    return _below.tri?.surface ?? 'plaster';
   }
 
   const indoors = (p) => p.x > 0 && p.x < 64 && p.z > 0 && p.z < 9.8;

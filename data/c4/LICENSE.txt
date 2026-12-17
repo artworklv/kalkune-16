@@ -1,0 +1,3 @@
+C4.fbx and the C4_*.png textures: "C4 Explosive" from the "Free CC0 Guns & Explosives Pack" by 3dmodelscc0,
+https://3dmodelscc0.itch.io/free-cc0-guns-explosives-pack — CC0 1.0 (public domain).
+tools/make_c4.py converts them for the game (web/public/c4.glb) and adds the radio detonator.

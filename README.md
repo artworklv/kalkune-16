@@ -11,19 +11,38 @@ bunx vite            # http://localhost:5173
 ```
 
 WASD move, mouse look, Shift run, Space jump, C/Ctrl crouch, E door, M floor plan, W/S on the ladder at the 5th floor hatch.
+5 C4, T C4 fuse (radio or timer 5–30 s), F radio detonator, E on a charge defuses it.
+Shift+G cheat menu: a number key gives a weapon with full ammo (1–5), full armor (6) or everything (7);
+the kill feed shows it to all players.
 
 ## Multiplayer
 
 On entry the page asks for a name (`Играть`) or starts the spectator mode (`Только наблюдать`). The model is loaded and
 the collision data is built only after this choice (`?debug` loads at once). Up to 100 players share
-the house. A player starts on a stair landing with 100 HP and no weapon. Weapons (pistol, assault rifle, rifle, bazooka)
-and armor vests lie in random flats; walk over one to take it. Left mouse button fires, 1–4 or the wheel select a weapon.
+the house. A player starts at a random point of the yard round the house with 100 HP and no weapon. Weapons (pistol, assault rifle, rifle, bazooka,
+C4) and armor vests lie in random flats; walk over one to take it. Left mouse button fires, 1–5 or the wheel select a weapon.
 A dead player loses weapons and armor and returns after 5 s. The plan (M) and the minimap show the items of the floor.
 A spectator flies through the walls (WASD, Space up, C down, Shift fast), is not visible and cannot shoot or open doors.
 
 The server is the private repo `kalkune-16-server` (Rust, WebSocket), at `wss://k16.70-34-221-126.sslip.io/ws`.
 `bunx vite` connects to `ws://127.0.0.1:8787/ws`; `?server=<ws url>` selects another server.
 `web/src/net.js` is the link, `web/src/game.js` holds the players, weapons, items and the combat HUD.
+
+## Destruction and collapse
+
+A rocket blast makes a hole of 1.5 m radius in the walls, a C4 blast one of 4.5 m (`web/src/destruction.js`). The holes
+cut walls, sills, windows and doors, not the floors, the ceilings and the stair halls. The player, bullets, rockets and
+debris pass through them. A ring of broken brick or concrete shows the wall thickness at the edge; soot darkens the
+surfaces near the hole. The HUD shows the destroyed part of the wall area. At 60 % the house collapses: in each section the
+storey with the most holes fails first, the storeys above it fall on the storeys below (progressive "pancake" collapse),
+the sections follow one another, and a cloud of dust spreads. All players in the house die. The ruins are a heap of
+rubble for 60 s; then the house stands again with new items.
+
+C4 (slot 5): the left mouse button plants a charge on the wall, floor or ceiling in front of the player (up to 2 m).
+T selects the fuse for the next charges: radio or a timer of 5, 10, 20 or 30 s. The timer charge shows the countdown on its
+display. F fires all own radio charges. A blast sets off other charges within 3 m. E on a charge defuses it.
+The charge is the CC0 model "C4 Explosive" (3dmodelscc0, "Free CC0 Guns & Explosives Pack", `data/c4/`);
+`tools/make_c4.py` (Python of Blender) models the radio detonator and writes `web/public/c4.glb`.
 
 ## Rebuild the model
 
@@ -32,14 +51,18 @@ The server is the private repo `kalkune-16-server` (Rust, WebSocket), at `wss://
 3. In Blender 5.3 with the Blender MCP add-on, run `blender/build_k16.py`
    (`exec(open(p).read(), {'__file__': p, '__name__': '__main__'})`), or headless: `blender -b -P blender/build_k16.py`.
    It writes `web/public/k16.glb` and `web/public/k16_meta.json`. `blender/Kalkuni16.blend` is the saved scene.
+4. `/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup --python tools/make_c4.py` — writes
+   `web/public/c4.glb` (the C4 charge and the radio detonator).
 
 ## Sounds
 
-`web/src/audio.js` plays the sound effects of `web/public/sfx/` (107 files, mono Ogg Vorbis, 1.6 MB, all CC0).
+`web/src/audio.js` plays the sound effects of `web/public/sfx/` (115 files, mono Ogg Vorbis, 1.7 MB, all CC0).
 A sound of another player comes from its place. The page loads the sounds together with the model.
 
 - Weapons: the shot of each weapon (pistol: Walther PPQ, assault rifle: AK-47, rifle: Mosin Nagant), the falling case, the
   click of an empty weapon, the launch, the flight and the blast of a rocket, a new weapon in the hand, a taken item.
+- C4: the charge on the wall, the beep of its timer, the button of the detonator, a defused charge, the blast, the
+  storeys of the house that fall on each other.
 - Bullets: the hit on a body, on a vest, on a wall, on wood, on glass and on metal (from the material of the model),
   falling plaster, a ricochet, the whiz of a bullet that passes near.
 - Players: steps on concrete, wood, grass, wet ground and the ladder (from the floor finish; faster and louder in a run,
@@ -47,8 +70,8 @@ A sound of another player comes from its place. The page loads the sounds togeth
 - House: doors, and the rain (quiet and dull in the house; R stops it).
 
 `python3 tools/fetch_sounds.py` makes the files again from Kenney, OpenGameArt and Freesound. Needs `ffmpeg`.
-`web/public/sfx/LICENSE.txt` gives the source of each file. The files `glass_break`, `glass_shards`, `glass_crunch`,
-`punch` and `ui_click` have no use yet: the game has no glass that breaks and no blow.
+`web/public/sfx/LICENSE.txt` gives the source of each file. The files `glass_break`, `glass_shards`, `glass_crunch`
+and `punch` have no use yet: the game has no glass that breaks and no blow.
 
 Weather and light (`web/src/autumn.js`): late October in Latgale, about 14:30. Overcast sky shader with the sun 15° above the horizon
 in the south-west, sky reflections (IBL), haze, drizzle (R toggles it), wet facades with streaks and rising damp, puddles with rain rings,

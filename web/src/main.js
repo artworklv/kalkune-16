@@ -4,6 +4,7 @@ import { Octree } from 'three/addons/math/Octree.js';
 import { Capsule } from 'three/addons/math/Capsule.js';
 import { setupAutumn } from './autumn.js';
 import { setupGame } from './game.js';
+import { setupDestruction } from './destruction.js';
 import { setupAudio, surfaceOf } from './audio.js';
 
 // World: three x = along the building (0..64 m, sections A..D), y = up, z = plan depth
@@ -68,8 +69,14 @@ addEventListener('keydown', (e) => {
   // a name is being typed: its letters must not move the player, open the plan or toggle the rain
   if (e.target === nameInput) { if (e.code === 'Enter') startPlay(); return; }
   keys[e.code] = true;
-  if (e.code === 'KeyE' && canAct()) interact();
-  if (e.code.startsWith('Digit')) game?.selectWeapon(+e.code[5] - 1);
+  if (e.code === 'KeyG' && e.shiftKey) game?.toggleCheat();
+  if (e.code === 'KeyE' && canAct() && !game?.defuse()) interact();
+  if (e.code === 'KeyF') game?.detonate();
+  if (e.code === 'KeyT') game?.cycleFuse();
+  if (e.code.startsWith('Digit')) {
+    if (game?.cheatOpen) game.cheat(+e.code[5]);
+    else game?.selectWeapon(+e.code[5] - 1);
+  }
   if (e.code === 'KeyM') { mapOpen = !mapOpen; bigCanvas.style.display = mapOpen ? 'block' : 'none'; }
   if (e.code === 'KeyR') toggleRain();
   if (e.code === 'Space') e.preventDefault();
@@ -149,7 +156,10 @@ const doors = [];
 const doorMeshes = [];
 let meta = null;
 let ladders = [];
-const audio = setupAudio({ camera, octree, doors });
+let destruction = null;     // holes, collapse, effects (destruction.js)
+let world = null;           // collision with holes and ruins: capsuleIntersect, sphereIntersect, rayDistance
+let c4Models = null;        // charge and detonator (c4.glb)
+const audio = setupAudio({ camera, doors });
 const walk = audio.walker(true);
 const toggleRain = () => audio.rain(autumn.toggleRain());
 
@@ -162,9 +172,13 @@ async function load() {
   audio.load();           // the game does not wait for the sounds
   meta = await (await fetch('k16_meta.json')).json();
   ladders = meta.ladders;
-  const gltf = await new GLTFLoader().loadAsync('k16.glb', (e) => {
+  const loader = new GLTFLoader();
+  const c4 = loader.loadAsync('c4.glb');
+  const gltf = await loader.loadAsync('k16.glb', (e) => {
     if (e.total) progress(0.9 * e.loaded / e.total, `Загрузка модели… ${(e.loaded / 1048576).toFixed(1)} МБ`);
   });
+  const c4Scene = (await c4).scene;
+  c4Models = { charge: c4Scene.getObjectByName('c4'), detonator: c4Scene.getObjectByName('detonator') };
   progress(0.92, 'Сборка коллизий…');
   await new Promise((r) => setTimeout(r, 30));
   const maxAniso = renderer.capabilities.getMaxAnisotropy();
@@ -187,8 +201,20 @@ async function load() {
   autumn.patch(gltf.scene);
   scene.add(gltf.scene);
   buildOctree(gltf.scene);
-  audio.scan(gltf.scene);
+  destruction = setupDestruction({ renderer, scene, camera, root: gltf.scene, octree, meta, doors, audio });
+  world = destruction.world;
+  audio.scan(gltf.scene, destruction);
   batchCells(gltf.scene);
+  // door leaves: cut by holes like decoration (every face), moved by their node at a collapse
+  for (const door of doors) {
+    const code = 1000 + destruction.cellAt(door.node.position.x, door.node.position.y);
+    door.node.traverse((o) => {
+      if (!o.isMesh) return;
+      o.geometry.setAttribute('k16cell', new THREE.BufferAttribute(new Float32Array(o.geometry.attributes.position.count).fill(code), 1));
+      destruction.patch(o.material);
+      o.customDepthMaterial = destruction.depthMaterial;
+    });
+  }
   renderer.shadowMap.needsUpdate = true;
   progress(1, 'Готово.');
 }
@@ -224,8 +250,11 @@ function batchCells(root) {
   const groups = new Map();
   for (const node of [...root.children]) {
     if (!/^(solid|deco|glass)__/.test(node.name)) continue;
+    const code = destruction.cellCode(node.name);
     node.traverse((o) => {
       if (!o.isMesh) return;
+      // the cell of each vertex: its collapse transform and whether holes cut it (destruction.js)
+      o.geometry.setAttribute('k16cell', new THREE.BufferAttribute(new Float32Array(o.geometry.attributes.position.count).fill(code), 1));
       if (!groups.has(o.material)) groups.set(o.material, []);
       groups.get(o.material).push(o);
     });
@@ -242,7 +271,18 @@ function batchCells(root) {
     batch.castShadow = meshes[0].castShadow;
     batch.receiveShadow = meshes[0].receiveShadow;
     batch.renderOrder = meshes[0].renderOrder;
+    destruction.patch(material);
+    batch.customDepthMaterial = destruction.depthMaterial;
+    batches.push(batch);
     root.add(batch);
+  }
+}
+// During a collapse the cells leave their rest bounds: the renderer must not cull them by those bounds.
+const batches = [];
+function setCulling(on) {
+  for (const b of batches) {
+    b.perObjectFrustumCulled = on;
+    b.frustumCulled = on;
   }
 }
 
@@ -265,12 +305,42 @@ function addDoor(node) {
 const player = new Capsule(new THREE.Vector3(), new THREE.Vector3(), RADIUS);
 const velocity = new THREE.Vector3();
 let onFloor = false, onLadder = false, crouched = false, height = STAND_H;
+// A player inside the house at the start of a collapse falls with the floor under them: { cell, feet }.
+let ride = null;
 
 function placePlayer(x, feetY, z, yawRad) {
   player.start.set(x, feetY + RADIUS + 0.02, z);
   player.end.set(x, feetY + height - RADIUS + 0.02, z);
   velocity.set(0, 0, 0);
   yaw = yawRad;
+  ride = null;
+}
+
+function onCollapse(age) {
+  setCulling(false);
+  const x = player.start.x, z = player.start.z, feet = player.start.y - RADIUS;
+  if (game.mode === 'play' && age === 0 && x > -0.3 && x < 64.3 && z > -1.4 && z < 11.2 && feet > -2.6) {
+    ride = { cell: destruction.cellAt(x, feet), feet: new THREE.Vector3(x, feet, z) };
+  }
+}
+
+function onRebuild() {
+  setCulling(true);
+  ride = null;
+  for (const d of doors) d.target = d.angle = d.node.rotation.y = 0;
+  // a player on the heap over the footprint would stand inside the walls of the new house: to the street
+  const x = player.start.x, z = player.start.z, feet = player.start.y - RADIUS;
+  if (game.mode === 'play' && game.alive && x > -0.3 && x < 64.3 && z > -1.4 && z < 11.2 && feet > -0.9) {
+    placePlayer(8 + 16 * Math.min(3, Math.max(0, Math.floor(x / 16))), -0.96, -9, Math.PI);
+  }
+}
+
+const _ride = new THREE.Vector3();
+function rideCollapse() {
+  _ride.copy(ride.feet).applyMatrix4(destruction.cellMatrix(ride.cell));
+  player.start.set(_ride.x, _ride.y + RADIUS + 0.02, _ride.z);
+  player.end.copy(player.start).y += height - 2 * RADIUS;
+  velocity.set(0, 0, 0);
 }
 
 function setHeight(h) {
@@ -283,11 +353,11 @@ function standFree() {
   const test = new Capsule(player.start.clone(), player.start.clone(), RADIUS);
   test.start.y += 0.05;
   test.end.y += STAND_H - 2 * RADIUS + 0.08;
-  return !octree.capsuleIntersect(test);
+  return !world.capsuleIntersect(test);
 }
 
 function collide() {
-  const r = octree.capsuleIntersect(player);
+  const r = world.capsuleIntersect(player);
   onFloor = false;
   if (r) {
     onFloor = r.normal.y > 0.35;
@@ -303,6 +373,7 @@ const _p = new THREE.Vector3(), _q = new THREE.Vector3(), _d = new THREE.Vector3
 function collideDoors() {
   for (const door of doors) {
     const n = door.node;
+    if (!n.visible) continue;
     if (Math.abs(n.position.x - player.start.x) > 3 || Math.abs(n.position.z - player.start.z) > 3 || Math.abs(n.position.y - player.start.y) > 3) continue;
     for (const t of [0, 0.5, 1]) {
       _p.lerpVectors(player.start, player.end, t);
@@ -312,6 +383,8 @@ function collideDoors() {
       if (Math.abs(_d.y) > 0.01) continue;
       const dist = _d.length();
       if (dist >= RADIUS || dist === 0) continue;
+      n.localToWorld(_q);
+      if (world.sdf(_q.x, _q.y, _q.z) < -0.1) continue;     // this part of the leaf is blown away
       _d.multiplyScalar((RADIUS - dist) / dist).applyQuaternion(n.getWorldQuaternion(_quat));
       _d.y = 0;
       player.translate(_d);
@@ -377,7 +450,7 @@ function step(dt) {
   if (wasOnFloor && !onFloor && !onLadder && velocity.y <= 0) {
     const save = player.start.y;
     player.translate(_p.set(0, -0.32, 0));
-    const r = octree.capsuleIntersect(player);
+    const r = world.capsuleIntersect(player);
     if (r && r.normal.y > 0.35) {
       // straight up only: a sideways push here would drag the player back at step edges
       player.translate(_p.set(0, Math.min(0.32, r.depth / r.normal.y), 0));
@@ -409,8 +482,11 @@ ray.far = 2.4;
 let aimed = null;
 function updateAim() {
   ray.setFromCamera({ x: 0, y: 0 }, camera);
-  const hit = ray.intersectObjects(doorMeshes, false)[0];
-  aimed = hit ? hit.object.userData.door : null;
+  // a door in a hole or in the ruins is gone; one behind a wall is out of reach
+  const hit = ray.intersectObjects(doorMeshes, false)
+    .find((h) => h.object.userData.door.node.visible && world.sdf(h.point.x, h.point.y, h.point.z) > 0.05);
+  _ray.set(ray.ray.origin, ray.ray.direction);
+  aimed = hit && hit.distance <= world.rayDistance(_ray, ray.far) + 0.05 ? hit.object.userData.door : null;
   if (aimed) {
     const what = { entrance: 'дверь в подъезд', basement: 'дверь в подвал', apt_door: 'дверь квартиры', balcony: 'балконную дверь', door: 'дверь' }[aimed.kind] || 'дверь';
     hintEl.textContent = `E — ${aimed.target ? 'закрыть' : 'открыть'} ${what}`;
@@ -558,9 +634,11 @@ function updateMaps() {
 // ---------------------------------------------------------------- loop
 let last = performance.now();
 let hudTimer = 0, cullTimer = 0;
+const _ray = new THREE.Ray(), _shake = new THREE.Vector3();
 function syncCamera() {
   camera.position.copy(player.end);
   camera.position.y += RADIUS - EYE_DROP;
+  camera.position.add(destruction.shake(_shake));
   camera.rotation.set(pitch, yaw, 0);
 }
 function frame(now = performance.now()) {
@@ -568,7 +646,9 @@ function frame(now = performance.now()) {
   last = now;
   if (meta && game) {
     const active = document.pointerLockElement === document.body || DEBUG;
-    if (active) {
+    destruction.update(dt);
+    if (ride) rideCollapse();
+    else if (active) {
       const sub = 5;
       if (game.mode === 'spec') fly(dt);
       else if (game.mode !== 'play' || game.alive) {
@@ -584,18 +664,23 @@ function frame(now = performance.now()) {
     syncCamera();
     audio.update();
     autumn.update(dt);
-    if (active && canAct()) updateAim();
+    if (active && canAct() && !destruction.ruined) updateAim();
     else {
       aimed = null;
       hintEl.style.display = 'none';
     }
     game.update(dt, now / 1000, active);
+    const chargeHint = active ? game.chargeHint() : null;
+    if (chargeHint) {
+      hintEl.textContent = chargeHint;
+      hintEl.style.display = 'block';
+    }
     hudTimer -= dt;
     if (hudTimer <= 0) { updateHud(); updateMaps(); hudTimer = 0.1; }
     cullTimer -= dt;
     if (cullTimer <= 0) {
       // facade doors stay visible: hiding them would open holes in the facade seen from the yard
-      for (const d of doors) d.node.visible = d.kind === 'entrance' || d.kind === 'basement' || d.kind === 'balcony' || d.node.position.distanceToSquared(camera.position) < 45 * 45;
+      for (const d of doors) d.node.visible = !destruction.ruined && (d.kind === 'entrance' || d.kind === 'basement' || d.kind === 'balcony' || d.node.position.distanceToSquared(camera.position) < 45 * 45);
       cullTimer = 0.5;
     }
   }
@@ -608,7 +693,7 @@ let loading = null;
 const loadWorld = () => loading ??= load().then(() => {
   placePlayer(meta.spawn.x, meta.spawn.y, meta.spawn.z, Math.PI);
   game = setupGame({
-    scene, camera, octree, doors, doorMeshes, audio, place: placePlayer, onMode,
+    scene, camera, world, destruction, c4Models, doors, doorMeshes, audio, place: placePlayer, onMode, onCollapse, onRebuild,
     feet: () => _feet.set(player.start.x, player.start.y - RADIUS, player.start.z),
     view: () => {
       _view.yaw = yaw;
@@ -621,7 +706,7 @@ const loadWorld = () => loading ??= load().then(() => {
     overlay.classList.add('hidden');
     // scripted play for automated checks: k16.place(x, feetY, z, yaw), k16.keys.KeyW = true, k16.state()
     window.k16 = {
-      keys, doors, octree, player, THREE, velocity, collide, collideDoors, step, controls, renderer, scene, camera,
+      keys, doors, octree, world, destruction, player, THREE, velocity, collide, collideDoors, step, controls, renderer, scene, camera,
       place: placePlayer,
       look: (y, p = 0) => { yaw = y; pitch = p; },
       interact: () => { updateAim(); interact(); },
@@ -632,7 +717,8 @@ const loadWorld = () => loading ??= load().then(() => {
       game,
       join: (name) => game.join(name),
       spectate: () => game.spectate(),
-      tick: (dt = 0.066) => { syncCamera(); game.update(dt, performance.now() / 1000, true); },
+      // the camera matrix is otherwise updated only when a frame is drawn: aim (interact, fire) uses it at once
+      tick: (dt = 0.066) => { syncCamera(); camera.updateMatrixWorld(); game.update(dt, performance.now() / 1000, true); },
       state: () => ({ x: player.start.x, feet: player.start.y - RADIUS, z: player.start.z, v: velocity.toArray().map((v) => +v.toFixed(2)), onFloor, onLadder, crouched, loc: locEl.textContent, aimed: aimed?.kind ?? null }),
     };
   }

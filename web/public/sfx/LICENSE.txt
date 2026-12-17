@@ -16,6 +16,14 @@ rocket_fly_loop.ogg     Kenney, https://kenney.nl/assets/sci-fi-sounds (thruster
 explosion_1.ogg         Joth, https://opengameart.org/content/chunky-explosion
 explosion_2.ogg         tommccann, "Explosion_01.wav", https://freesound.org/s/235968/
 explosion_3.ogg         rubberduck, https://opengameart.org/content/25-cc0-bang-firework-sfx (cannon_02.ogg)
+c4_blast_1.ogg          Kenney, https://kenney.nl/assets/sci-fi-sounds (lowFrequency_explosion_000.ogg)
+c4_blast_2.ogg          Kenney, https://kenney.nl/assets/sci-fi-sounds (lowFrequency_explosion_001.ogg)
+c4_beep.ogg             Kenney, https://kenney.nl/assets/interface-sounds (select_001.ogg)
+collapse_1.ogg          Kenney, https://kenney.nl/assets/sci-fi-sounds (explosionCrunch_000.ogg)
+collapse_2.ogg          Kenney, https://kenney.nl/assets/sci-fi-sounds (explosionCrunch_001.ogg)
+collapse_3.ogg          Kenney, https://kenney.nl/assets/sci-fi-sounds (explosionCrunch_002.ogg)
+collapse_4.ogg          Kenney, https://kenney.nl/assets/sci-fi-sounds (explosionCrunch_003.ogg)
+collapse_5.ogg          Kenney, https://kenney.nl/assets/sci-fi-sounds (explosionCrunch_004.ogg)
 dry_fire_1.ogg          serøutōnin--deprivəd, "9mm Handgun Being Dry Fired", https://freesound.org/s/674568/
 dry_fire_2.ogg          serøutōnin--deprivəd, "A rifle being dry fired once", https://freesound.org/s/725402/
 shell.ogg               NicJonesAudio, "Shell Casing 7.wav", https://freesound.org/s/347603/
