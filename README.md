@@ -12,6 +12,18 @@ bunx vite            # http://localhost:5173
 
 WASD move, mouse look, Shift run, Space jump, C/Ctrl crouch, E door, M floor plan, W/S on the ladder at the 5th floor hatch.
 
+## Multiplayer
+
+On entry the page asks for a name (`Играть`) or starts the spectator mode (`Только наблюдать`). Up to 100 players share
+the house. A player starts on a stair landing with 100 HP and no weapon. Weapons (pistol, assault rifle, rifle, bazooka)
+and armor vests lie in random flats; walk over one to take it. Left mouse button fires, 1–4 or the wheel select a weapon.
+A dead player loses weapons and armor and returns after 5 s. The plan (M) and the minimap show the items of the floor.
+A spectator flies through the walls (WASD, Space up, C down, Shift fast), is not visible and cannot shoot or open doors.
+
+The server is the private repo `kalkune-16-server` (Rust, WebSocket), at `wss://k16.70-34-221-126.sslip.io/ws`.
+`bunx vite` connects to `ws://127.0.0.1:8787/ws`; `?server=<ws url>` selects another server.
+`web/src/net.js` is the link, `web/src/game.js` holds the players, weapons, items and the combat HUD.
+
 ## Rebuild the model
 
 1. `python3 tools/extract_plan.py` — reads the vector plans (sheets 02–08), the entrance facade (sheet 10) and the 6 texture pairs (sheet 12) from the PDF into `data/plan.json` and `data/tex/`. Needs poppler (`pdftocairo`, `pdftotext`, `pdfimages`).

@@ -20,18 +20,34 @@
         <tr><td>Space</td><td>прыжок</td></tr>
         <tr><td>C / Ctrl</td><td>присесть (на чердаке — автоматически)</td></tr>
         <tr><td>E</td><td>открыть / закрыть дверь</td></tr>
+        <tr><td>ЛКМ</td><td>огонь</td></tr>
+        <tr><td>1–4 / колесо</td><td>выбор оружия</td></tr>
         <tr><td>W / S у лестницы</td><td>подъём на чердак через люк (5-й этаж)</td></tr>
         <tr><td>M</td><td>план всего этажа</td></tr>
         <tr><td>R</td><td>морось вкл. / выкл.</td></tr>
         <tr><td>Esc</td><td>пауза</td></tr>
       </table>
-      <button id="play" disabled>Начать</button>
+      <div id="join">
+        <input id="name" type="text" maxlength="16" placeholder="Ваше имя" autocomplete="off" />
+        <div class="row">
+          <button id="play" disabled>Играть</button>
+          <button id="spectate" disabled>Только наблюдать</button>
+        </div>
+        <p id="netstatus"></p>
+      </div>
+      <button id="resume" hidden>Продолжить</button>
     </div>
   </div>
   <div id="hud">
     <div id="loc"></div>
     <div id="cross"></div>
     <div id="hint"></div>
+    <div id="stats"></div>
+    <div id="feed"></div>
+    <div id="toast"></div>
+    <div id="dead"></div>
+    <div id="online"></div>
+    <div id="hurt"></div>
     <canvas id="minimap" width="240" height="240"></canvas>
     <canvas id="bigmap" width="1200" height="260"></canvas>
   </div>

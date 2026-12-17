@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { Octree } from 'three/addons/math/Octree.js';
 import { Capsule } from 'three/addons/math/Capsule.js';
 import { setupAutumn } from './autumn.js';
+import { setupGame } from './game.js';
 
 // World: three x = along the building (0..64 m, sections A..D), y = up, z = plan depth
 // (0 = entrance facade axis, 9.8 = rear facade axis), as exported by blender/build_k16.py.
@@ -19,6 +20,11 @@ const DEBUG = new URLSearchParams(location.search).has('debug');
 const $ = (id) => document.getElementById(id);
 const overlay = $('overlay');
 const playBtn = $('play');
+const specBtn = $('spectate');
+const resumeBtn = $('resume');
+const nameInput = $('name');
+const joinBox = $('join');
+const netStatus = $('netstatus');
 const status = $('status');
 const bar = $('bar');
 const locEl = $('loc');
@@ -39,6 +45,7 @@ document.body.prepend(renderer.domElement);
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.05, 600);
 camera.rotation.order = 'YXZ';
+scene.add(camera);      // the first-person weapon is a child of the camera
 
 // sky, light, weather and colour grading: late October in Latgale
 const autumn = setupAutumn(renderer, scene, camera);
@@ -53,25 +60,63 @@ addEventListener('resize', () => {
 // ---------------------------------------------------------------- input
 const keys = {};
 let mapOpen = false;
+let game = null;        // multiplayer layer, set after the model is loaded
 addEventListener('keydown', (e) => {
+  // a name is being typed: its letters must not move the player, open the plan or toggle the rain
+  if (e.target === nameInput) { if (e.code === 'Enter') startPlay(); return; }
   keys[e.code] = true;
-  if (e.code === 'KeyE') interact();
+  if (e.code === 'KeyE' && canAct()) interact();
+  if (e.code.startsWith('Digit')) game?.selectWeapon(+e.code[5] - 1);
   if (e.code === 'KeyM') { mapOpen = !mapOpen; bigCanvas.style.display = mapOpen ? 'block' : 'none'; }
   if (e.code === 'KeyR') autumn.toggleRain();
   if (e.code === 'Space') e.preventDefault();
 });
-addEventListener('keyup', (e) => { keys[e.code] = false; });
+addEventListener('keyup', (e) => { if (e.target !== nameInput) keys[e.code] = false; });
 let yaw = 0, pitch = 0;
 document.addEventListener('mousemove', (e) => {
   if (document.pointerLockElement !== document.body) return;
   yaw -= e.movementX * 0.0022;
   pitch = THREE.MathUtils.clamp(pitch - e.movementY * 0.0022, -1.5, 1.5);
 });
-playBtn.addEventListener('click', () => document.body.requestPointerLock());
+document.addEventListener('mousedown', (e) => { if (e.button === 0 && document.pointerLockElement === document.body) game?.fire(true); });
+document.addEventListener('mouseup', (e) => { if (e.button === 0) game?.fire(false); });
+document.addEventListener('wheel', (e) => { if (document.pointerLockElement === document.body) game?.cycleWeapon(Math.sign(e.deltaY)); });
+
+// A spectator and a dead player cannot open doors.
+const canAct = () => !game || game.mode === 'menu' || game.alive;
+
+function startPlay() {
+  if (!game) return;
+  const name = nameInput.value.trim();
+  if (!name) {
+    netStatus.textContent = 'Введите имя';
+    nameInput.focus();
+    return;
+  }
+  localStorage.setItem('k16.name', name);
+  nameInput.blur();     // else the name field takes the game keys
+  document.body.requestPointerLock();
+  game.join(name);
+}
+function onMode(mode, text = '') {
+  const menu = mode === 'menu';
+  joinBox.hidden = !menu;
+  resumeBtn.hidden = menu;
+  netStatus.textContent = text;
+  if (menu) document.exitPointerLock();
+}
+nameInput.value = localStorage.getItem('k16.name') ?? '';
+playBtn.addEventListener('click', startPlay);
+specBtn.addEventListener('click', () => {
+  nameInput.blur();
+  document.body.requestPointerLock();
+  game.spectate();
+  placePlayer(meta.spawn.x, 6, meta.spawn.z - 6, Math.PI);
+});
+resumeBtn.addEventListener('click', () => document.body.requestPointerLock());
 document.addEventListener('pointerlockchange', () => {
   const locked = document.pointerLockElement === document.body;
   overlay.classList.toggle('hidden', locked);
-  playBtn.textContent = 'Продолжить';
 });
 
 // ---------------------------------------------------------------- world
@@ -114,8 +159,9 @@ async function load() {
   autumn.patch(gltf.scene);
   scene.add(gltf.scene);
   octree.fromGraphNode(gltf.scene);
-  progress(1, 'Готово. Вы стоите у подъезда B.');
+  progress(1, 'Готово. Введите имя или выберите режим наблюдателя.');
   playBtn.disabled = false;
+  specBtn.disabled = false;
 }
 
 function addDoor(node) {
@@ -260,6 +306,21 @@ function step(dt) {
   if (player.start.y < -30) placePlayer(meta.spawn.x, meta.spawn.y, meta.spawn.z, Math.PI);
 }
 
+// Spectator: free flight through the walls.
+const FLY_MIN = new THREE.Vector3(-60, -3, -60), FLY_MAX = new THREE.Vector3(124, 60, 70);
+function fly(dt) {
+  const cp = Math.cos(pitch);
+  fwd.set(-Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp);
+  side.set(Math.cos(yaw), 0, -Math.sin(yaw));
+  _d.set(0, (keys.Space ? 1 : 0) - (keys.KeyC || keys.ControlLeft || keys.ControlRight ? 1 : 0), 0);
+  _d.addScaledVector(fwd, (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0));
+  _d.addScaledVector(side, (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0));
+  _d.multiplyScalar((keys.ShiftLeft || keys.ShiftRight ? 20 : 8) * dt);
+  _p.copy(player.start).add(_d).clamp(FLY_MIN, FLY_MAX).sub(player.start);
+  player.translate(_p);
+  velocity.set(0, 0, 0);
+}
+
 // ---------------------------------------------------------------- doors
 const ray = new THREE.Raycaster();
 ray.far = 2.4;
@@ -278,7 +339,11 @@ function updateAim() {
 // opens into its room, as built, unless the player stands inside its sweep there (e.g. in a small toilet).
 function interact() {
   if (!aimed) return;
-  if (aimed.target) { aimed.target = 0; return; }
+  if (aimed.target) {
+    aimed.target = 0;
+    game?.onDoor(doors.indexOf(aimed), 0);
+    return;
+  }
   const p = aimed.node.worldToLocal(camera.position.clone());
   // leaf direction from the hinge (local x/z); a turn by +90° about y sends it to (dz, -dx)
   const dx = (aimed.box.min.x + aimed.box.max.x) / 2;
@@ -287,6 +352,7 @@ function interact() {
   const away = Math.abs(aimed.openAngle) * (toward > 0 ? -1 : 1);
   const inSweep = Math.hypot(p.x, p.z) < 2 * Math.hypot(dx, dz) + RADIUS + 0.1;
   aimed.target = aimed.fixed && (Math.sign(aimed.openAngle) === Math.sign(away) || !inSweep) ? aimed.openAngle : away;
+  game?.onDoor(doors.indexOf(aimed), aimed.target);
 }
 function animateDoors(dt) {
   for (const d of doors) {
@@ -377,6 +443,7 @@ function drawPlan(ctx, level, cx, cz, scale, w, h, light) {
       }
     }
   }
+  game?.drawOnPlan(ctx, lv.z, scale);
   // player
   const px = player.start.x * scale, pz = player.start.z * scale;
   ctx.translate(px, pz);
@@ -411,18 +478,30 @@ let hudTimer = 0, cullTimer = 0;
 function frame(now = performance.now()) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
-  if (meta && (document.pointerLockElement === document.body || DEBUG)) {
-    const sub = 5;
-    for (let i = 0; i < sub; i++) {
-      controls(dt / sub);
-      step(dt / sub);
+  if (meta && game) {
+    const active = document.pointerLockElement === document.body || DEBUG;
+    if (active) {
+      const sub = 5;
+      if (game.mode === 'spec') fly(dt);
+      else if (game.mode !== 'play' || game.alive) {
+        for (let i = 0; i < sub; i++) {
+          controls(dt / sub);
+          step(dt / sub);
+        }
+      }
     }
+    // the steps below run also in the pause: doors, players and shots come from the network
     animateDoors(dt);
     camera.position.copy(player.end);
     camera.position.y += RADIUS - EYE_DROP;
     camera.rotation.set(pitch, yaw, 0);
     autumn.update(dt);
-    updateAim();
+    if (active && canAct()) updateAim();
+    else {
+      aimed = null;
+      hintEl.style.display = 'none';
+    }
+    game.update(dt, now / 1000, active);
     hudTimer -= dt;
     if (hudTimer <= 0) { updateHud(); updateMaps(); hudTimer = 0.1; }
     cullTimer -= dt;
@@ -436,8 +515,19 @@ function frame(now = performance.now()) {
   requestAnimationFrame(frame);
 }
 
+const _feet = new THREE.Vector3(), _view = { yaw: 0, pitch: 0, crouched: false };
 load().then(() => {
   placePlayer(meta.spawn.x, meta.spawn.y, meta.spawn.z, Math.PI);
+  game = setupGame({
+    scene, camera, octree, doors, doorMeshes, place: placePlayer, onMode,
+    feet: () => _feet.set(player.start.x, player.start.y - RADIUS, player.start.z),
+    view: () => {
+      _view.yaw = yaw;
+      _view.pitch = pitch;
+      _view.crouched = crouched;
+      return _view;
+    },
+  });
   if (DEBUG) {
     overlay.classList.add('hidden');
     // scripted play for automated checks: k16.place(x, feetY, z, yaw), k16.keys.KeyW = true, k16.state()
@@ -448,6 +538,11 @@ load().then(() => {
       interact: () => { updateAim(); interact(); },
       map: (on) => { mapOpen = on; bigCanvas.style.display = on ? 'block' : 'none'; },
       rain: () => autumn.toggleRain(),
+      // multiplayer: nothing connects before join() or spectate(); tick() runs the game layer in a hidden tab
+      game,
+      join: (name) => game.join(name),
+      spectate: () => game.spectate(),
+      tick: (dt = 0.066) => game.update(dt, performance.now() / 1000, true),
       state: () => ({ x: player.start.x, feet: player.start.y - RADIUS, z: player.start.z, v: velocity.toArray().map((v) => +v.toFixed(2)), onFloor, onLadder, crouched, loc: locEl.textContent, aimed: aimed?.kind ?? null }),
     };
   }
