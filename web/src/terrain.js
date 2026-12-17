@@ -166,9 +166,11 @@ export function createTerrain({ scene, light, blocked = [] }) {
         const a = k * NX + i;
         const n = valueNoise(px * 1.4, 5, pz * 1.4), n2 = valueNoise(px * 3.3, 9, pz * 3.3);
         let h = dh[a];
+        const hd = houseDist(px, pz);
         if (u < 1) h -= D * (1 - u * u) * (0.82 + 0.36 * n);
-        if (u > 0.6 && u < 1.6) h += Math.min(0.22, 0.12 * D) * Math.exp(-(((u - 1.02) / 0.2) ** 2)) * (0.6 + 0.8 * n2);
-        const floor = houseDist(px, pz) < 1.2 ? FOOTING - GROUND : DEEPEST - GROUND;
+        // no rim at the house: a raised ground at a street door would keep the player in
+        if (u > 0.6 && u < 1.6 && hd > 1) h += Math.min(0.22, 0.12 * D) * Math.exp(-(((u - 1.02) / 0.2) ** 2)) * (0.6 + 0.8 * n2);
+        const floor = hd < 1.2 ? FOOTING - GROUND : DEEPEST - GROUND;
         dh[a] = Math.max(floor, h);
         // thrown soil: all over the rim (the edge of the changed ground is covered), patchy further out
         dirt[a] = Math.max(dirt[a], smooth(1.6 * A + Math.min(1.1 * A, 2.2), 1.6 * A, dist) * (u < 1.7 ? 1 : 0.55 + 0.45 * n2));
