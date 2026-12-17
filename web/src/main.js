@@ -329,6 +329,7 @@ function standFree() {
 }
 
 function collide() {
+  const r = world.capsuleIntersect(player);
   onFloor = false;
   if (r) {
     onFloor = r.normal.y > 0.35;

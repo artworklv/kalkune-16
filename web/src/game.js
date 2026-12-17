@@ -2,12 +2,16 @@ import * as THREE from 'three';
 import { createNet } from './net.js';
 
 // Multiplayer layer: the other players, weapons, armor, items, rockets, C4 charges and the combat HUD.
+// The server (repo kalkune-16-server) owns HP, armor, ammo, items, deaths, respawns, charges, wall holes and the
+// collapse of the house. This client owns its movement and reports its hits. The weapon numbers come from the
+// server (`welcome`); names and looks are here. Holes, effects and the collapse are drawn by destruction.js.
 
 const WEAPONS = [
   { name: 'Пистолет', color: 0x2b2b2b, size: [0.05, 0.10, 0.20], spread: 0.006 },
   { name: 'Автомат', color: 0x4a3b2a, size: [0.06, 0.12, 0.60], spread: 0.012 },
   { name: 'Винтовка', color: 0x3b4a2a, size: [0.05, 0.10, 0.95], spread: 0 },
   { name: 'Базука', color: 0x56603a, size: [0.14, 0.14, 1.00], spread: 0 },
+  { name: 'C4', color: 0x8a7a55, size: [0.12, 0.08, 0.25], spread: 0 },
 ];
 const ARMOR = { name: 'Бронежилет', color: 0x3d6fb3, size: [0.45, 0.5, 0.2] };
 const KINDS = [...WEAPONS, ARMOR];     // item kind k: 0..4 = weapon index, 5 = armor
@@ -29,8 +33,9 @@ const unit = (v) => [Math.round(v.x * 1e4) / 1e4, Math.round(v.y * 1e4) / 1e4, M
 const clock = () => performance.now() / 1000;
 
 export function setupGame(ctx) {
+  const { scene, camera, world, destruction, c4Models } = ctx;
   const $ = (id) => document.getElementById(id);
-  const ui = { stats: $('stats'), feed: $('feed'), toast: $('toast'), dead: $('dead'), online: $('online'), hurt: $('hurt'), cross: $('cross'), ruin: $('ruin'), blood: $('blood'), cheat: $('cheat') };
+  const ui = { stats: $('stats'), feed: $('feed'), toast: $('toast'), dead: $('dead'), online: $('online'), hurt: $('hurt'), cross: $('cross'), ruin: $('ruin'), cheat: $('cheat') };
 
   let mode = 'menu', alive = false, welcomed = false, myId = 0, myName = '';
   let hp = 0, armor = 0, cur = -1;
@@ -76,11 +81,41 @@ export function setupGame(ctx) {
   const screenGeo = new THREE.PlaneGeometry(0.056, 0.028).rotateX(-Math.PI / 2);
   const chargeTop = c4Models ? new THREE.Box3().setFromObject(c4Models.charge).max.y : 0.08;
 
+  // First-person models: drawn with depth squeezed toward the near plane, so they keep their own depth order
+  // (a detailed model is not convex) but never cut into a wall in front of the player.
+  function handMaterial(src) {
+    const m = src.clone();
+    m.onBeforeCompile = (s) => {
+      s.vertexShader = s.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\ngl_Position.z = mix(-gl_Position.w, gl_Position.z, 0.02);');
+    };
+    m.customProgramCacheKey = () => 'k16-hand';
+    return m;
+  }
+  function handModel(src) {
+    const g = src.clone();
+    g.traverse((o) => {
+      if (!o.isMesh) return;
+      o.material = handMaterial(o.material);
+      o.castShadow = false;
+      o.renderOrder = 999;
+    });
+    return g;
+  }
+
   // ---------------------------------------------------------------- first-person weapon
   // Drawn over the world, so the barrel does not cut into a near wall.
   const hand = new THREE.Group();
   hand.position.set(0.22, -0.2, -0.45);
   const handMeshes = WEAPONS.map((w, i) => {
+    if (i === C4 && c4Models) {
+      // the charge in the right hand, lying in the palm
+      const m = handModel(c4Models.charge);
+      m.position.set(-0.02, -0.03, 0.05);
+      m.rotation.set(0.5, 0.25, 0);
+      m.visible = false;
+      hand.add(m);
+      return m;
+    }
     const mat = kindMat[i].clone();
     mat.depthTest = false;
     mat.transparent = true;
@@ -90,11 +125,13 @@ export function setupGame(ctx) {
     m.visible = false;
     hand.add(m);
     return m;
+  });
+  // the radio detonator in the left hand
+  const detonator = c4Models ? handModel(c4Models.detonator) : new THREE.Group();
   detonator.position.set(-0.4, -0.08, 0.06);
   detonator.rotation.set(0.25, 0.35, 0.1);
   detonator.visible = false;
   hand.add(detonator);
-  });
   camera.add(hand);
 
   // ---------------------------------------------------------------- HUD (textContent only: the names come from other users)
@@ -287,7 +324,11 @@ export function setupGame(ctx) {
 
   // ---------------------------------------------------------------- items
   function addItem(it) {
+    let mesh;
     if (it.k === C4 && c4Models) {
+      mesh = new THREE.Group().add(c4Models.charge.clone());
+      mesh.children[0].position.y = -chargeTop / 2;
+    } else mesh = new THREE.Mesh(kindGeo[it.k], kindMat[it.k]);
     mesh.position.set(it.p[0], it.p[1] + 0.9, it.p[2]);
     if (it.k !== ARMOR_KIND) mesh.scale.setScalar(2);      // a weapon of real size is hard to find in a room
     scene.add(mesh);
@@ -318,10 +359,13 @@ export function setupGame(ctx) {
   // A door leaf that stands: not hidden (ruins, distance) and not inside a wall hole.
   const doorStands = (h) => h.object.userData.door.node.visible && world.sdf(h.point.x, h.point.y, h.point.z) > 0;
 
+  // Distance to the first wall, window glass or door leaf on the ray, not more than `range`. Holes let it pass.
   function reach(o, d, range) {
     _ray.origin.copy(o);
     _ray.direction.copy(d);
     rc.set(o, d);
+    rc.far = world.rayDistance(_ray, range);
+    const door = rc.intersectObjects(ctx.doorMeshes, false).find(doorStands);
     return door ? door.distance : rc.far;
   }
 
@@ -690,6 +734,7 @@ export function setupGame(ctx) {
         addCharge(ev, clock());
         showStats();
         break;
+      case 'blast':
         removeCharge(ev.id);
         destruction.blast(ev.p, 3, ev.hole);
         ruin = ev.ruin;
