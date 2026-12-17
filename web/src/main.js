@@ -316,8 +316,9 @@ async function load() {
   scene.add(gltf.scene);
   buildOctree(gltf.scene);
   physics = await createPhysics(octree);
-  destruction = setupDestruction({ renderer, scene, camera, root: gltf.scene, octree, meta, doors, audio, light: lights, ambient: autumn.light });
+  destruction = setupDestruction({ renderer, scene, camera, root: gltf.scene, octree, meta, doors, audio, physics, light: lights, ambient: autumn.light });
   world = destruction.world;
+  physics.setFilter(world.staticParts);
   lights.addFixtures((await fixtures).scene);
   audio.scan(gltf.scene, destruction);
   batchCells(gltf.scene);

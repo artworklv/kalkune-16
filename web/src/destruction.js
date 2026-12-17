@@ -6,7 +6,13 @@ import { Octree } from 'three/addons/math/Octree.js';
 // Holes: a blast removes the wall material inside a sphere (server event `boom`/`blast` with `hole` > 0). All clients
 // keep the same list of spheres. A 3D texture holds their union as a signed distance field (metres). The building
 // shaders discard the wall faces inside it (with a jagged edge), darken the surfaces near it (soot), and the
-// collision code ignores the wall triangles there. Liner meshes show the broken wall thickness at the edge of a hole.
+// collision code ignores the wall triangles there. Floor slabs, ceilings, balcony slabs and the roof are harder: a
+// hole cuts them only where it is `SLAB_CUT` deep. Liner meshes show the broken wall and slab thickness at the edge
+// of a hole, rebar rods stick out of it.
+//
+// Balconies: when the holes take a large part of a balcony slab or its support at the wall, the balcony breaks off.
+// The green channel of the field removes it from the building (no noise: the facade behind it stays), and a separate
+// mesh of the balcony tips over and falls. Everything follows from the hole list, so all clients agree.
 //
 // Collapse: the building cells (one section x one level, see `split_cells` in blender/build_k16.py) get a transform
 // each, applied in the vertex shader. A 1D model per section crushes the storeys one after another (crush-down, then
@@ -15,10 +21,12 @@ import { Octree } from 'three/addons/math/Octree.js';
 const LEVELS = ['B1', 'F1', 'F2', 'F3', 'F4', 'F5', 'AT'];
 const CELLS = 4 * LEVELS.length;
 const DECO = 1000;                        // cell code offset: cut every face of the cell (deco, glass), not only walls
+const NOCUT = 2000;                       // cell code offset: follow the cell at a collapse, never cut (rebar)
+const SLAB_CUT = -0.35;                   // a hole cuts slabs only this deep inside its sphere (metres)
 
 const FH_GLSL = '2.8', SLAB_GLSL = '0.22';     // floor to floor, slab thickness (build_k16.py FH, SLAB)
 
-// JS twin of k16dKeep (GLSL below).
+// JS twin of k16dKeep (GLSL below): horizontal faces that are cut like slabs (SLAB_CUT), not like walls.
 function keepHorizontal(x, y, z) {
   if (x < -0.16 || x > 64.16 || z < -0.16 || z > 9.96 || y < -2.35) return true;
   const m = (((y + 0.5) % 2.8) + 2.8) % 2.8 - 0.5;
@@ -30,6 +38,12 @@ function keepHorizontal(x, y, z) {
 function inStair(x, z) {
   const xw = ((x % 16) + 16) % 16;
   return x > 0 && x < 64 && xw > 6.5 && xw < 9.5 && z > 0.16 && z < 4.82;
+}
+// JS twin of k16dSlab: the horizontal faces that a deep hole cuts. Not the basement floor on the ground, not the
+// porches and pads outside the walls.
+function slabCuttable(x, y, z) {
+  const outside = x < -0.16 || x > 64.16 || z < -0.16 || z > 9.96;
+  return outside ? y > -0.5 : y > -2.35;
 }
 
 // ---------------------------------------------------------------- hole field
@@ -92,47 +106,66 @@ function rng(seed) {
   };
 }
 
+// Two channels: red = distance to the union of the hole spheres, green = distance to the broken-off balconies.
 class HoleField {
   constructor() {
-    this.data = new Uint8Array(NX * NY * NZ).fill(255);
+    this.data = new Uint8Array(NX * NY * NZ * 2).fill(255);
     this.texture = new THREE.Data3DTexture(this.data, NX, NY, NZ);
-    this.texture.format = THREE.RedFormat;
+    this.texture.format = THREE.RGFormat;
     this.texture.type = THREE.UnsignedByteType;
     this.texture.minFilter = this.texture.magFilter = THREE.LinearFilter;
     this.texture.unpackAlignment = 1;
     this.texture.needsUpdate = true;
     this.count = 0;
+    this.boxes = 0;
+    this.gen = 0;          // changes with every write: caches of cut tests compare it
   }
 
-  add(cx, cy, cz, r) {
-    const pad = r + 1;
-    const lo = (c, m) => Math.max(0, Math.floor((c - pad - m) / F_CELL));
-    const hi = (c, m, n) => Math.min(n - 1, Math.ceil((c + pad - m) / F_CELL));
-    for (let k = lo(cz, F_MIN.z), k1 = hi(cz, F_MIN.z, NZ); k <= k1; k++) {
-      const z = F_MIN.z + (k + 0.5) * F_CELL - cz;
-      for (let j = lo(cy, F_MIN.y), j1 = hi(cy, F_MIN.y, NY); j <= j1; j++) {
-        const y = F_MIN.y + (j + 0.5) * F_CELL - cy;
-        let at = NX * (j + NY * k);
-        for (let i = lo(cx, F_MIN.x), i1 = hi(cx, F_MIN.x, NX); i <= i1; i++) {
-          const x = F_MIN.x + (i + 0.5) * F_CELL - cx;
-          const d = Math.sqrt(x * x + y * y + z * z) - r;
-          const v = Math.round((Math.min(1, Math.max(-1, d)) + 1) * 127.5);
-          if (v < this.data[at + i]) this.data[at + i] = v;
+  // writes min(old, distance) into channel `ch` for the voxels within `pad` of the box lo..hi
+  write(ch, lo, hi, pad, dist) {
+    const i0 = (c, m) => Math.max(0, Math.floor((c - pad - m) / F_CELL));
+    const i1 = (c, m, n) => Math.min(n - 1, Math.ceil((c + pad - m) / F_CELL));
+    for (let k = i0(lo[2], F_MIN.z), k1 = i1(hi[2], F_MIN.z, NZ); k <= k1; k++) {
+      const z = F_MIN.z + (k + 0.5) * F_CELL;
+      for (let j = i0(lo[1], F_MIN.y), j1 = i1(hi[1], F_MIN.y, NY); j <= j1; j++) {
+        const y = F_MIN.y + (j + 0.5) * F_CELL;
+        const at = NX * (j + NY * k);
+        for (let i = i0(lo[0], F_MIN.x), ie = i1(hi[0], F_MIN.x, NX); i <= ie; i++) {
+          const x = F_MIN.x + (i + 0.5) * F_CELL;
+          const v = Math.round((Math.min(1, Math.max(-1, dist(x, y, z))) + 1) * 127.5);
+          const a = (at + i) * 2 + ch;
+          if (v < this.data[a]) this.data[a] = v;
         }
       }
     }
-    this.count++;
+    this.gen++;
     this.texture.needsUpdate = true;
+  }
+
+  add(cx, cy, cz, r) {
+    this.write(0, [cx - r, cy - r, cz - r], [cx + r, cy + r, cz + r], 1, (x, y, z) => Math.hypot(x - cx, y - cy, z - cz) - r);
+    this.count++;
+  }
+
+  /** Box lo..hi (exact signed distance: flat faces stay flat after the trilinear filter). */
+  addBox(lo, hi) {
+    this.write(1, lo, hi, 1, (x, y, z) => {
+      const dx = Math.max(lo[0] - x, x - hi[0]), dy = Math.max(lo[1] - y, y - hi[1]), dz = Math.max(lo[2] - z, z - hi[2]);
+      return Math.hypot(Math.max(dx, 0), Math.max(dy, 0), Math.max(dz, 0)) + Math.min(Math.max(dx, dy, dz), 0);
+    });
+    this.boxes++;
   }
 
   clear() {
     this.data.fill(255);
     this.count = 0;
+    this.boxes = 0;
+    this.gen++;
     this.texture.needsUpdate = true;
   }
 
-  /** Signed distance to the hole union in metres (+1 = far, and outside the box of the field), trilinear like the GPU. */
-  sdf(x, y, z) {
+  // channel `ch` in metres (+1 = far, and outside the box of the field: house 18), trilinear like the GPU
+  read(ch, x, y, z) {
     const gx = (x - F_MIN.x) / F_CELL, gy = (y - F_MIN.y) / F_CELL, gz = (z - F_MIN.z) / F_CELL;
     if (gx < 0 || gx > NX || gy < 0 || gy > NY || gz < 0 || gz > NZ) return 1;
     const fx = Math.min(NX - 1.001, Math.max(0, gx - 0.5));
@@ -140,12 +173,18 @@ class HoleField {
     const fz = Math.min(NZ - 1.001, Math.max(0, gz - 0.5));
     const i = Math.floor(fx), j = Math.floor(fy), k = Math.floor(fz);
     const tx = fx - i, ty = fy - j, tz = fz - k;
-    const d = this.data, a = i + NX * (j + NY * k), sy = NX, sz = NX * NY;
+    const d = this.data, a = (i + NX * (j + NY * k)) * 2 + ch, sx = 2, sy = NX * 2, sz = NX * NY * 2;
     const l = (p, q, t) => p + (q - p) * t;
-    const v = l(l(l(d[a], d[a + 1], tx), l(d[a + sy], d[a + sy + 1], tx), ty),
-      l(l(d[a + sz], d[a + sz + 1], tx), l(d[a + sz + sy], d[a + sz + sy + 1], tx), ty), tz);
+    const v = l(l(l(d[a], d[a + sx], tx), l(d[a + sy], d[a + sy + sx], tx), ty),
+      l(l(d[a + sz], d[a + sz + sx], tx), l(d[a + sz + sy], d[a + sz + sy + sx], tx), ty), tz);
     return v / 127.5 - 1;
   }
+
+  /** Signed distance to the hole union in metres (+1 = far). */
+  sdf(x, y, z) { return this.read(0, x, y, z); }
+
+  /** Signed distance to the broken-off balconies (< 0 = the balcony is gone there). */
+  box(x, y, z) { return this.boxes ? this.read(1, x, y, z) : 1; }
 }
 
 // ---------------------------------------------------------------- shaders
@@ -157,14 +196,15 @@ varying vec3 vK16dRest;
 varying float vK16dNy;
 varying float vK16dCut;
 ${NOISE_GLSL}
-// Outside the box of the field there are no holes (house 18): without this test the edge texels reach to infinity.
-float k16dSdf(vec3 p) {
+// red: holes, green: broken-off balconies (metres). Outside the box of the field there are none (house 18):
+// without this test the edge texels reach to infinity.
+vec2 k16dField2(vec3 p) {
   vec3 q = (p - k16dMin) * k16dInv;
-  float s = texture(k16dField, q).r * 2.0 - 1.0;
-  return any(lessThan(q, vec3(0.0))) || any(greaterThan(q, vec3(1.0))) ? 1.0 : s;
+  vec2 s = texture(k16dField, q).rg * 2.0 - 1.0;
+  return any(lessThan(q, vec3(0.0))) || any(greaterThan(q, vec3(1.0))) ? vec2(1.0) : s;
 }
-// Horizontal surfaces that a hole does not cut: floors and ceilings (slab planes), the stair halls, everything
-// outside the walls of the house. Sills, wall tops and lintels inside the house are cut.
+// Horizontal surfaces cut like slabs (only deep in a hole): floors and ceilings (slab planes), the stair halls,
+// everything outside the walls of the house. Sills, wall tops and lintels inside the house are cut like walls.
 bool k16dKeep(vec3 p) {
   if (p.x < -0.16 || p.x > 64.16 || p.z < -0.16 || p.z > 9.96 || p.y < -2.35) return true;
   float m = mod(p.y + 0.5, ${FH_GLSL}) - 0.5;
@@ -176,6 +216,11 @@ bool k16dKeep(vec3 p) {
 bool k16dStair(vec3 p) {
   float xw = mod(p.x, 16.0);
   return p.x > 0.0 && p.x < 64.0 && xw > 6.5 && xw < 9.5 && p.z > 0.16 && p.z < 4.82;
+}
+// Slab-like faces that a deep hole cuts: not the basement floor on the ground, not the porches and pads outside.
+bool k16dSlab(vec3 p) {
+  bool outside = p.x < -0.16 || p.x > 64.16 || p.z < -0.16 || p.z > 9.96;
+  return outside ? p.y > -0.5 : p.y > -2.35;
 }
 `;
 
@@ -195,8 +240,9 @@ mat4 k16dCellMat(float c) {
 // After <batching_vertex>: rest position (holes stay on the walls while a cell falls) and the cell transform.
 const VERTEX_CELL = /* glsl */ `
 float k16dC = k16cell;
-vK16dCut = k16dC < -0.5 ? 0.0 : (k16dC > ${(DECO - 0.5).toFixed(1)} ? 2.0 : 1.0);
-if (k16dC > ${(DECO - 0.5).toFixed(1)}) k16dC -= ${DECO.toFixed(1)};
+vK16dCut = k16dC < -0.5 || k16dC > ${(NOCUT - 0.5).toFixed(1)} ? 0.0 : (k16dC > ${(DECO - 0.5).toFixed(1)} ? 2.0 : 1.0);
+if (k16dC > ${(NOCUT - 0.5).toFixed(1)}) k16dC -= ${NOCUT.toFixed(1)};
+else if (k16dC > ${(DECO - 0.5).toFixed(1)}) k16dC -= ${DECO.toFixed(1)};
 #ifdef USE_BATCHING
   mat4 k16dM = modelMatrix * batchingMatrix;
 #else
@@ -213,11 +259,16 @@ mat4 k16dAnim = k16dC > -0.5 ? k16dCellMat(k16dC) : mat4(1.0);
 const FRAGMENT_CUT = /* glsl */ `
 float k16dBurn = 1.0;
 {
-  float s = k16dSdf(vK16dRest);
+  vec2 k16dF = k16dField2(vK16dRest);
+  // a broken-off balcony goes up to the facade (4 cm of margin for the filtered box edges); the facade stays
+  if (vK16dCut > 0.5 && k16dF.y < 0.04 && (vK16dRest.z < -0.162 || vK16dRest.z > 9.962)) discard;
+  float s = k16dF.x;
   if (s < 0.45) {
     s += k16dJag(vK16dRest);
-    bool cut = !k16dStair(vK16dRest) && (vK16dCut > 1.5 || (vK16dCut > 0.5 && (abs(vK16dNy) < 0.5 || !k16dKeep(vK16dRest))));
-    if (cut && s < K16D_BIAS) discard;
+    if (vK16dCut > 0.5 && !k16dStair(vK16dRest)) {
+      bool wall = vK16dCut > 1.5 || abs(vK16dNy) < 0.5 || !k16dKeep(vK16dRest);
+      if (wall ? s < K16D_BIAS : (s < K16D_SLAB && k16dSlab(vK16dRest))) discard;
+    }
     k16dBurn = mix(K16D_SOOT, 1.0, smoothstep(0.0, 0.45, s));
   }
 }
@@ -232,10 +283,11 @@ float k16dBurn = 1.0;
  * @param {Octree} o.octree            collision of the standing building
  * @param {object} o.meta              k16_meta.json
  * @param {object[]} o.doors           door records of main.js
+ * @param {object} [o.physics]         physics.js: its static world gets the cut (setFilter, refresh)
  * @param {object} o.light             lights.js: `patch(material)` adds the light of the lamps
  * @param {{ value: THREE.Color }} o.ambient   light on smoke and dust (autumn.js `light`)
  */
-export function setupDestruction({ renderer, scene, camera, root, octree, meta, doors, audio, light, ambient }) {
+export function setupDestruction({ renderer, scene, camera, root, octree, meta, doors, audio, physics = null, light, ambient }) {
   const field = new HoleField();
   const holes = [];                  // [x, y, z, r] in the order of the server
 
@@ -258,12 +310,20 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
   };
 
   /** Adds the hole cut, the soot and the cell transform to a building material (keeps earlier patches). */
-  function patch(material, { liner = false } = {}) {
+  // `liner`: a mesh on the edge of a hole (moved by its own cell attribute, cut only when a later hole takes its
+  // edge); `slab`: a liner on a slab edge, at SLAB_CUT
+  function patch(material, { liner = false, slab = false } = {}) {
     if (material.userData.k16d) return;
     material.userData.k16d = true;
     const prev = material.onBeforeCompile;
     const prevKey = material.customProgramCacheKey;
-    material.defines = { ...material.defines, K16D_BIAS: liner ? '-0.06' : '0.0', K16D_SOOT: liner ? '0.7' : '0.36' };
+    const lb = (SLAB_CUT - 0.06).toFixed(2);
+    material.defines = {
+      ...material.defines,
+      K16D_BIAS: slab ? lb : liner ? '-0.06' : '0.0',
+      K16D_SLAB: liner ? lb : SLAB_CUT.toFixed(2),
+      K16D_SOOT: liner ? '0.7' : '0.36',
+    };
     if (liner) material.defines.K16D_ATTR_ANIM = '';
     material.onBeforeCompile = (shader, r) => {
       prev.call(material, shader, r);
@@ -276,7 +336,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
         .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n' + FRAGMENT_CUT)
         .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= k16dBurn;');
     };
-    material.customProgramCacheKey = () => `${prevKey.call(material)}|k16d${liner ? 'L' : ''}`;
+    material.customProgramCacheKey = () => `${prevKey.call(material)}|k16d${liner ? 'L' : ''}${slab ? 'S' : ''}`;
     material.needsUpdate = true;
   }
 
@@ -298,35 +358,47 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     if (!t.k16n) t.k16n = t.getNormal(new THREE.Vector3());
     return t.k16n;
   }
-  // A triangle that holes cut, as the shaders do: walls, and the sills and wall tops inside the house.
-  // The site (ground, curbs, porch) and the floors stay.
-  function cuttable(t) {
+  // How deep in a hole the shaders cut a triangle: 0 for walls (and the sills and wall tops inside the house),
+  // SLAB_CUT for floors, ceilings, balcony slabs and the roof, NaN for never (stair halls, the ground, curbs, porches).
+  function cutDepth(t) {
     if (t.k16c === undefined) {
       const n = triNormal(t);
       const x = (t.a.x + t.b.x + t.c.x) / 3, y = (t.a.y + t.b.y + t.c.y) / 3, z = (t.a.z + t.b.z + t.c.z) / 3;
-      if (inStair(x, z)) t.k16c = false;
-      else if (Math.abs(n.y) < 0.5) t.k16c = (x > -0.2 && x < 64.2 && z > -0.2 && z < 10) || Math.max(t.a.y, t.b.y, t.c.y) > -0.85;
-      else t.k16c = !keepHorizontal(x, y, z);
+      if (inStair(x, z)) t.k16c = NaN;
+      else if (Math.abs(n.y) < 0.5) t.k16c = (x > -0.2 && x < 64.2 && z > -0.2 && z < 10) || Math.max(t.a.y, t.b.y, t.c.y) > -0.85 ? 0 : NaN;
+      else if (!keepHorizontal(x, y, z)) t.k16c = 0;
+      else t.k16c = slabCuttable(x, y, z) ? SLAB_CUT : NaN;
+      t.k16m = [x, y, z];
     }
     return t.k16c;
   }
+  // a triangle of a broken-off balcony (not the facade it hung on)
+  function brokenOff(t) {
+    if (!field.boxes) return false;
+    cutDepth(t);
+    const m = t.k16m;
+    return (m[2] < -0.18 || m[2] > 9.98) && field.box(m[0], m[1], m[2]) < 0.04;
+  }
   // a cuttable triangle; the points `a` (and `b`), projected on its plane, lie inside a hole by `margin`
   function holed(t, margin, a, b) {
-    if (!cuttable(t)) return false;
+    const depth = cutDepth(t);
+    if (Number.isNaN(depth)) return false;
+    if (brokenOff(t)) return true;
     const n = t.k16n;
     for (const p of b ? [a, b] : [a]) {
       const d = n.dot(_q.subVectors(p, t.a));
       _q.copy(p).addScaledVector(n, -d);
-      if (field.sdf(_q.x, _q.y, _q.z) > -margin) return false;
+      if (field.sdf(_q.x, _q.y, _q.z) > depth - margin) return false;
     }
     return true;
   }
+  const cutting = () => (field.count || field.boxes) && !ruined;
 
   const world = {
     /** Same result as Octree.capsuleIntersect, without the wall triangles inside holes. */
     capsuleIntersect(capsule) {
       const oct = active();
-      if (!field.count || ruined) return oct.capsuleIntersect(capsule);
+      if (!cutting()) return oct.capsuleIntersect(capsule);
       const cap = capsule.clone();
       _tris.length = 0;
       oct.getCapsuleTriangles(cap, _tris);
@@ -347,7 +419,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     /** Same result as Octree.sphereIntersect, without the wall triangles inside holes. */
     sphereIntersect(sphere) {
       const oct = active();
-      if (!field.count || ruined) return oct.sphereIntersect(sphere);
+      if (!cutting()) return oct.sphereIntersect(sphere);
       _sphere.copy(sphere);
       _tris.length = 0;
       oct.getSphereTriangles(sphere, _tris);
@@ -374,12 +446,12 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
       _tris.length = 0;
       active().getRayTriangles(ray, _tris);
       let best = max * max, bestTri = null;
-      const cut = field.count && !ruined;
+      const cut = cutting();
       for (const t of _tris) {
         if (!ray.intersectTriangle(t.a, t.b, t.c, false, _hit)) continue;
         const d = _hit.distanceToSquared(ray.origin);
         if (d >= best) continue;
-        if (cut && cuttable(t) && field.sdf(_hit.x, _hit.y, _hit.z) < 0) continue;
+        if (cut && (brokenOff(t) || field.sdf(_hit.x, _hit.y, _hit.z) < cutDepth(t))) continue;
         best = d;
         bestTri = t;
       }
@@ -391,7 +463,58 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
       return Math.sqrt(best);
     },
     sdf: (x, y, z) => field.sdf(x, y, z),
+    /**
+     * Rigid-body physics (physics.js): the solid parts of triangle `t` inside the cell `box` as [a, b, c] triples.
+     * A big triangle is split to pieces near the cell (so that a new hole rebuilds only the cells near it); near a
+     * hole the pieces go down to 0.2 m, and the pieces in the cut go away.
+     */
+    staticParts(t, box, out) {
+      const depth = cutDepth(t);
+      const cut = cutting() && !Number.isNaN(depth) && nearCut(t);
+      if (cut && brokenOff(t)) return;
+      splitSolid(t.a, t.b, t.c, cut ? depth : NaN, box, out, 0, cut ? t.k16holes : NO_HOLES);
+    },
   };
+  const NO_HOLES = [];
+  const _sb = new THREE.Box3(), _sc = new THREE.Box3();
+
+  // a triangle that a hole may cut (a big slab triangle reaches far out of a physics cell): `t.k16holes` = those holes
+  const _tb = new THREE.Box3();
+  function nearCut(t) {
+    const key = field.gen;
+    if (t.k16nearKey !== key) {
+      _tb.setFromPoints([t.a, t.b, t.c]);
+      t.k16nearKey = key;
+      t.k16holes = holes.filter(([x, y, z, r]) => _tb.distanceToPoint(_q.set(x, y, z)) < r);
+    }
+    return t.k16holes.length > 0 || field.boxes > 0;
+  }
+  // distance to the union of `list` holes (exact spheres, as the field before its clamp to 1 m)
+  function holeDist(list, x, y, z) {
+    let d = Infinity;
+    for (const [hx, hy, hz, r] of list) d = Math.min(d, Math.hypot(x - hx, y - hy, z - hz) - r);
+    return d;
+  }
+  const _st = new THREE.Triangle();
+  function splitSolid(a, b, c, depth, box, out, level, list) {
+    if (!box.intersectsTriangle(_st.set(a, b, c))) return;
+    const mx = (a.x + b.x + c.x) / 3, my = (a.y + b.y + c.y) / 3, mz = (a.z + b.z + c.z) / 3;
+    // the farthest corner from the centroid bounds the change of the distance over the piece
+    const reach = Math.sqrt(Math.max(_q.set(mx, my, mz).distanceToSquared(a), _q.distanceToSquared(b), _q.distanceToSquared(c)));
+    const s = holeDist(list, mx, my, mz);
+    const local = _sc.copy(box).expandByScalar(1).containsBox(_sb.setFromPoints([a, b, c]));
+    if (local && !(s - reach <= depth)) { out.push([a, b, c]); return; }   // near the cell and outside the cut
+    if (s + reach < depth) return;                                         // all of it in the cut
+    if (reach < 0.2 || level > 14) {
+      if (s >= depth) out.push([a, b, c]);
+      return;
+    }
+    const ab = a.clone().lerp(b, 0.5), bc = b.clone().lerp(c, 0.5), ca = c.clone().lerp(a, 0.5);
+    splitSolid(a, ab, ca, depth, box, out, level + 1, list);
+    splitSolid(ab, b, bc, depth, box, out, level + 1, list);
+    splitSolid(ca, bc, c, depth, box, out, level + 1, list);
+    splitSolid(ab, bc, ca, depth, box, out, level + 1, list);
+  }
 
   // ---------------------------------------------------------------- materials found in the building
   const mats = {};
@@ -466,18 +589,23 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
       this.commit();
     }
   }
-  const linerMat = (src, shade) => {
+  const linerMat = (src, shade, slab = false) => {
     const m = src.clone();
-    m.name = `${src.name}_liner`;
+    m.name = `${src.name}_${slab ? 'slab_' : ''}liner`;
     m.color = m.color.clone().multiplyScalar(shade);
     m.side = THREE.DoubleSide;
     m.onBeforeCompile = () => {};
     m.customProgramCacheKey = () => m.name;
-    patch(m, { liner: true });
+    m.userData = {};
+    patch(m, { liner: true, slab });
     light.patch(m);
     return m;
   };
-  const liners = { brick: new Growable(linerMat(brickMat, 0.8), 20000), concrete: new Growable(linerMat(concreteMat, 0.55), 20000) };
+  const liners = {
+    brick: new Growable(linerMat(brickMat, 0.8), 20000),
+    concrete: new Growable(linerMat(concreteMat, 0.55), 20000),
+    slab: new Growable(linerMat(concreteMat, 0.55, true), 20000),
+  };
   for (const l of Object.values(liners)) scene.add(l.mesh);
 
   const RING = 24;
@@ -552,10 +680,456 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     }
   }
 
-  function addLiners(cx, cy, cz, R) {
+  // ---------------------------------------------------------------- slabs: floors, the attic floor, balconies
+  const DEPTH = 9.8;
+  const balconies = (meta.balconies ?? []).map((b, i) => {
+    const front = b.wall < 5;
+    return {
+      i, ...b, front,
+      // what breaks off: slab, lip, parapet, rails (build_balcony), up to the facade
+      lo: [b.X0 - 0.03, b.Y - 0.32, front ? b.Z0 - 0.08 : b.wall + 0.004],
+      hi: [b.X1 + 0.03, b.Y + 1.3, front ? b.wall - 0.004 : b.Z1 + 0.08],
+      broken: false,
+    };
+  });
+  const slabs = [];
+  for (const lvl of LEVELS.slice(1)) {
+    const y = meta.levels[lvl]?.z;
+    if (y === undefined) continue;
+    slabs.push({ x0: 0, x1: 64, z0: 0, z1: DEPTH, yt: y, yb: y - 0.22, stair: true });
+  }
+  for (const b of balconies) slabs.push({ x0: b.X0, x1: b.X1, z0: b.Z0, z1: b.Z1, yt: b.Y - 0.04, yb: b.Y - 0.14, stair: false, balcony: b });
+  const cellAtXY = (x, y) => {
+    const sec = Math.min(3, Math.max(0, Math.floor(x / 16)));
+    const lvl = y < -0.3 ? 0 : Math.min(6, Math.floor((y + 0.3) / FH) + 1);
+    return sec * LEVELS.length + lvl;
+  };
+
+  // one slab x one hole: rings through the thickness (tube) or a crater from the face near the centre
+  function slabLinerFor(sl, cx, cy, cz, R) {
+    const Re = R + SLAB_CUT;
+    if (Re <= 0.1 || cx < sl.x0 - Re || cx > sl.x1 + Re || cz < sl.z0 - Re || cz > sl.z1 + Re) return;
+    const dNear = cy > sl.yt ? cy - sl.yt : cy < sl.yb ? sl.yb - cy : 0;
+    if (dNear >= Re - 0.05) return;
+    const side = cy >= (sl.yt + sl.yb) / 2 ? 1 : -1;
+    const near = side > 0 ? sl.yt : sl.yb, far = side > 0 ? sl.yb : sl.yt;
+    const through = Math.abs(far - cy) < Re - 0.08;
+    const depths = [];
+    if (through) for (let s = 0; s <= 2; s++) depths.push(near + (far - near) * s / 2);
+    else {
+      const end = cy - side * (Re - 0.02);
+      for (let s = 0; s <= 3; s++) depths.push(near + (end - near) * Math.sin((s / 3) * Math.PI / 2));
+    }
+    const rings = depths.map((y, s) => {
+      const out = [];
+      const last = !through && s === depths.length - 1;
+      for (let k = 0; k < RING; k++) {
+        const a = (k / RING) * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
+        const dy = y - cy;
+        let r = 0;
+        if (!last) {
+          r = Math.sqrt(Math.max(0, Re * Re - dy * dy));
+          for (let it = 0; it < 3; it++) {
+            const re = Re - jag(cx + r * ca, y, cz + r * sa);
+            r = Math.sqrt(Math.max(0, re * re - dy * dy));
+          }
+        }
+        const x = Math.min(sl.x1 - 0.005, Math.max(sl.x0 + 0.005, cx + r * ca));
+        const z = Math.min(sl.z1 - 0.005, Math.max(sl.z0 + 0.005, cz + r * sa));
+        out.push([x, y, z, a * Re, y, sl.stair && inStair(x, z)]);
+      }
+      return out;
+    });
+    const cell = cellAtXY(cx, (sl.yt + sl.yb) / 2);
+    const tri = (A, B, C) => {
+      if (A[5] || B[5] || C[5]) return;
+      const e1x = B[0] - A[0], e1y = B[1] - A[1], e1z = B[2] - A[2];
+      const e2x = C[0] - A[0], e2y = C[1] - A[1], e2z = C[2] - A[2];
+      let nx = e1y * e2z - e1z * e2y, ny = e1z * e2x - e1x * e2z, nz = e1x * e2y - e1y * e2x;
+      const len = Math.hypot(nx, ny, nz);
+      if (len < 1e-7) return;
+      nx /= len; ny /= len; nz /= len;
+      if (nx * (cx - A[0]) + ny * (cy - A[1]) + nz * (cz - A[2]) < 0) {
+        [B, C] = [C, B];
+        nx = -nx; ny = -ny; nz = -nz;
+      }
+      _n[0] = nx; _n[1] = ny; _n[2] = nz;
+      for (const P of [A, B, C]) {
+        _pa[0] = P[0]; _pa[1] = P[1]; _pa[2] = P[2];
+        liners.slab.push(_pa, _n, [P[3] * 0.5, P[4] * 0.5], cell);
+      }
+    };
+    for (let s = 0; s + 1 < rings.length; s++) {
+      const r0 = rings[s], r1 = rings[s + 1];
+      for (let k = 0; k < RING; k++) {
+        const k1 = (k + 1) % RING;
+        tri(r0[k], r0[k1], r1[k1]);
+        tri(r0[k], r1[k1], r1[k]);
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- rebar: rods out of the broken edges
+  // A rod starts in the material at the jagged edge of a hole and sticks into the hole, bent by the blast and by
+  // its own weight. It goes away when a later hole takes its base, or with its balcony.
+  // A new rod is appended to the mesh; a rod that goes away becomes degenerate triangles until the mesh is compacted.
+  const REBAR_R = 0.0065, REBAR_SIDES = 4;
+  const rebarStep = (R) => (R > 2 ? 0.4 : 0.25);     // a C4 hole shows a coarser mesh: fewer rods, same look
+  const rebarMat = new THREE.MeshStandardMaterial({ color: 0x4b3326, roughness: 0.62, metalness: 0.55 });
+  rebarMat.name = 'k16_rebar';
+  patch(rebarMat, { liner: true });
+  light.patch(rebarMat);
+  const rebar = new Growable(rebarMat, 30000);
+  rebar.mesh.castShadow = false;
+  scene.add(rebar.mesh);
+  const rods = [];         // { pts: [[x, y, z], ...], base: [x, y, z], depth, cell, anchor, start, n }
+  let rebarDirty = false;
+  let rebarDead = 0;       // vertices of removed rods still in the mesh
+  const _rd = new THREE.Vector3(), _rb = new THREE.Vector3(), _ra = new THREE.Vector3(), _rc = new THREE.Vector3();
+
+  // `B` base on the edge, `d` direction into the hole, `bend` the push of the blast, `maxLen` the free room
+  function addRod(r, B, d, bend, maxLen, depth, anchor = false) {
+    const L = Math.min(maxLen, 0.1 + r() ** 1.4 * 0.55);
+    if (L < 0.06) return;
+    // from 5 cm inside the material: three segments, each bent more
+    const n = 3, seg = (L + 0.05) / n;
+    _rd.copy(d);
+    _rb.copy(B).addScaledVector(d, -0.05);
+    const pts = [_rb.toArray()];
+    const k = 0.25 + r() * 0.6;
+    for (let s = 0; s < n; s++) {
+      if (s) _rd.addScaledVector(bend, k * (0.5 + s * 0.5)).add(_ra.set(r() - 0.5, r() - 0.5, r() - 0.5).multiplyScalar(0.3)).normalize();
+      _rb.addScaledVector(_rd, seg);
+      pts.push(_rb.toArray());
+    }
+    const rod = { pts, base: [B.x, B.y, B.z], depth, cell: NOCUT + cellAtXY(B.x, B.y), anchor, start: 0, n: 0 };
+    rods.push(rod);
+    emitRod(rod);
+    rebarDirty = true;
+  }
+
+  // a rod whose base a later hole or a broken-off balcony took (the anchors of a balcony stay in the facade)
+  function rodGone(rod) {
+    const [x, y, z] = rod.base;
+    return field.sdf(x, y, z) + jag(x, y, z) < rod.depth - 0.1 || (!rod.anchor && field.box(x, y, z) < 0.02);
+  }
+
+  // the free length along the rod line: the chord of the hole (the rod reaches at most 45% across it)
+  const chord = (h) => Math.max(0, h) * 0.9;
+
+  // walls of 14 cm and more: one mesh of bars in the middle plane, horizontal and vertical
+  function wallRods(w, cx, cy, cz, R, r) {
+    if (w.t < 0.14) return;
+    const dx = cx - w.x0, dz = cz - w.z0;
+    const cu = dx * w.ux + dz * w.uz, cw = dx * w.nx + dz * w.nz;
+    if (Math.abs(cw) >= R - 0.1 || cu < -R || cu > w.len + R || cy < w.yb - R || cy > w.yt + R) return;
+    const rc = Math.sqrt(R * R - cw * cw);
+    const away = Math.abs(cw) < 0.02 ? (r() < 0.5 ? 1 : -1) : -Math.sign(cw);
+    _rc.set(w.nx * away, -0.7, w.nz * away);
+    const at = (u, y) => _ra.set(w.x0 + w.ux * u, y, w.z0 + w.uz * u);
+    // edge distance from the centre along a line, with the jagged edge of the shaders
+    const edge = (u0, y0, du, dy, h) => {
+      let t = h;
+      for (let it = 0; it < 3; it++) {
+        const p = at(u0 + du * t, y0 + dy * t);
+        const re = R - jag(p.x, p.y, p.z);
+        const h2 = re * re - cw * cw - (du ? (y0 - cy) ** 2 : (u0 - cu) ** 2);
+        t = Math.sqrt(Math.max(0, h2));
+      }
+      return t;
+    };
+    const st = rebarStep(R);
+    const y0 = Math.ceil((Math.max(w.yb + 0.08, cy - rc)) / st) * st;
+    for (let y = y0; y < Math.min(w.yt - 0.08, cy + rc); y += st) {
+      for (const sg of [-1, 1]) {
+        const h = edge(cu, y, sg, 0, Math.sqrt(Math.max(0, rc * rc - (y - cy) ** 2)));
+        const u = cu + sg * h;
+        if (u < 0.05 || u > w.len - 0.05 || h < 0.05) continue;
+        addRod(r, at(u, y).clone(), _rd.set(-sg * w.ux, 0, -sg * w.uz).clone(), _rc, chord(h), 0);
+      }
+    }
+    const u0 = Math.ceil(Math.max(0.05, cu - rc) / st) * st;
+    for (let u = u0; u < Math.min(w.len - 0.05, cu + rc); u += st) {
+      for (const sg of [-1, 1]) {
+        const h = edge(u, cy, 0, sg, Math.sqrt(Math.max(0, rc * rc - (u - cu) ** 2)));
+        const y = cy + sg * h;
+        if (y < w.yb + 0.03 || y > w.yt - 0.03 || h < 0.05) continue;
+        addRod(r, at(u, y).clone(), _rd.set(0, -sg, 0).clone(), _rc, chord(h), 0);
+      }
+    }
+  }
+
+  // slabs: one mesh of bars in the middle plane, along x and along z
+  function slabRods(sl, cx, cy, cz, R, r) {
+    const Re = R + SLAB_CUT;
+    const ym = (sl.yt + sl.yb) / 2, dy = ym - cy;
+    if (Re <= 0.1 || Math.abs(dy) >= Re - 0.05 || cx < sl.x0 - Re || cx > sl.x1 + Re || cz < sl.z0 - Re || cz > sl.z1 + Re) return;
+    const rc = Math.sqrt(Re * Re - dy * dy);
+    _rc.set(0, cy > ym ? -1.1 : 0.2, 0);
+    const edge = (x0, z0, dx, dz, h) => {
+      let t = h;
+      for (let it = 0; it < 3; it++) {
+        const re = Re - jag(x0 + dx * t, ym, z0 + dz * t);
+        t = Math.sqrt(Math.max(0, re * re - dy * dy - (dx ? (z0 - cz) ** 2 : (x0 - cx) ** 2)));
+      }
+      return t;
+    };
+    const ok = (x, z) => x > sl.x0 + 0.04 && x < sl.x1 - 0.04 && z > sl.z0 + 0.04 && z < sl.z1 - 0.04 && !(sl.stair && inStair(x, z));
+    const st = rebarStep(R);
+    for (let z = Math.ceil(Math.max(sl.z0, cz - rc) / st) * st; z < Math.min(sl.z1, cz + rc); z += st) {
+      for (const sg of [-1, 1]) {
+        const h = edge(cx, z, sg, 0, Math.sqrt(Math.max(0, rc * rc - (z - cz) ** 2)));
+        const x = cx + sg * h;
+        if (h < 0.05 || !ok(x, z)) continue;
+        addRod(r, new THREE.Vector3(x, ym, z), new THREE.Vector3(-sg, 0, 0), _rc, chord(h), SLAB_CUT);
+      }
+    }
+    for (let x = Math.ceil(Math.max(sl.x0, cx - rc) / st) * st; x < Math.min(sl.x1, cx + rc); x += st) {
+      for (const sg of [-1, 1]) {
+        const h = edge(x, cz, 0, sg, Math.sqrt(Math.max(0, rc * rc - (x - cx) ** 2)));
+        const z = cz + sg * h;
+        if (h < 0.05 || !ok(x, z)) continue;
+        addRod(r, new THREE.Vector3(x, ym, z), new THREE.Vector3(0, 0, -sg), _rc, chord(h), SLAB_CUT);
+      }
+    }
+  }
+
+  // one rod as a thin tube at the end of the rebar mesh
+  const _rp = [0, 0, 0], _rn = [0, 0, 0], _ruv = [0, 0];
+  const _rt = new THREE.Vector3(), _rx = new THREE.Vector3(), _ry = new THREE.Vector3(), _rup = new THREE.Vector3();
+  const QUAD = [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]];
+  function emitRod(rod) {
+    rod.start = rebar.count;
+    const P = rod.pts;
+    for (let i = 0; i + 1 < P.length; i++) {
+      _rt.fromArray(P[i + 1]).sub(_ra.fromArray(P[i])).normalize();
+      _rup.set(0, 1, 0);
+      if (Math.abs(_rt.y) > 0.9) _rup.set(1, 0, 0);
+      _rx.crossVectors(_rt, _rup).normalize();
+      _ry.crossVectors(_rt, _rx);
+      for (let k = 0; k < REBAR_SIDES; k++) {
+        for (const [dj, dk] of QUAD) {
+          const Q = P[i + dj], ang = ((k + dk) / REBAR_SIDES) * Math.PI * 2, c = Math.cos(ang), s = Math.sin(ang);
+          _rn[0] = _rx.x * c + _ry.x * s; _rn[1] = _rx.y * c + _ry.y * s; _rn[2] = _rx.z * c + _ry.z * s;
+          _rp[0] = Q[0] + _rn[0] * REBAR_R; _rp[1] = Q[1] + _rn[1] * REBAR_R; _rp[2] = Q[2] + _rn[2] * REBAR_R;
+          _ruv[0] = (k + dk) / REBAR_SIDES; _ruv[1] = (i + dj) * 0.1;
+          rebar.push(_rp, _rn, _ruv, rod.cell);
+        }
+      }
+    }
+    rod.n = rebar.count - rod.start;
+  }
+
+  // the whole mesh again, without the rods that holes and balconies took
+  function buildRebar() {
+    let keep = 0;
+    for (const rod of rods) if (!rodGone(rod)) rods[keep++] = rod;
+    rods.length = keep;
+    rebar.count = 0;
+    rebarDead = 0;
+    for (const rod of rods) emitRod(rod);
+    rebar.commit();
+    rebarDirty = false;
+  }
+
+  // removes the rods that holes and balconies took (their triangles collapse to a point); compacts when half is dead
+  function pruneRods() {
+    const pos = rebar.geo.attributes.position.array;
+    let keep = 0;
+    for (const rod of rods) {
+      if (!rodGone(rod)) {
+        rods[keep++] = rod;
+        continue;
+      }
+      const a = rod.start * 3;
+      for (let i = a + 3; i < a + rod.n * 3; i += 3) {
+        pos[i] = pos[a]; pos[i + 1] = pos[a + 1]; pos[i + 2] = pos[a + 2];
+      }
+      rebarDead += rod.n;
+    }
+    rods.length = keep;
+    if (rebarDead > rebar.count / 2) buildRebar();
+    else {
+      rebar.commit();
+      rebarDirty = false;
+    }
+  }
+
+  // ---------------------------------------------------------------- balconies that break off
+  const partMats = (() => {
+    const own = (src, fallbackColor) => {
+      const m = (src ?? new THREE.MeshStandardMaterial({ color: fallbackColor, roughness: 0.8 })).clone();
+      m.onBeforeCompile = () => {};
+      m.customProgramCacheKey = () => `${m.name}_falling`;
+      light.patch(m);
+      return m;
+    };
+    return { concrete: own(concreteMat), screen: own(mats.k16_screen, 0x9a9a92), metal: own(mats.k16_metal_dark, 0x2c2c2c) };
+  })();
+  const falling = [];      // { b, group, phase, t, hinge, axis, w, v, angle, landY, done }
+
+  // a balcony as build_balcony makes it, in a group with its origin at the hinge (slab bottom at the wall)
+  function balconyMesh(b) {
+    const g = new THREE.Group();
+    const out = b.front ? -1 : 1;
+    const yw = b.wall, yo = b.front ? b.Z0 : b.Z1, xm = (b.X0 + b.X1) / 2, Y = b.Y;
+    const hinge = new THREE.Vector3(xm, Y - 0.3, yw);
+    const add = (x0, x1, y0, y1, z0, z1, mat) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(Math.abs(x1 - x0), Math.abs(y1 - y0), Math.abs(z1 - z0)), mat);
+      m.position.set((x0 + x1) / 2 - hinge.x, (y0 + y1) / 2 - hinge.y, (z0 + z1) / 2 - hinge.z);
+      m.castShadow = m.receiveShadow = true;
+      g.add(m);
+    };
+    const M = partMats;
+    add(b.X0, b.X1, Y - 0.14, Y - 0.04, yw, yo, M.concrete);
+    add(b.X0, b.X1, Y - 0.3, Y - 0.14, yw, yw + (yo - yw) * 0.2, M.concrete);
+    for (const [a, c] of [[b.X0 + 0.03, xm - 0.025], [xm + 0.025, b.X1 - 0.03]]) add(a, c, Y + 0.04, Y + 0.9, yo, yo + out * 0.02, M.screen);
+    for (const xs of [b.X0, b.X1]) add(xs - 0.015, xs + 0.015, Y + 0.04, Y + 0.9, yw, yo, M.metal);
+    for (const xp of [b.X0, xm, b.X1]) add(xp - 0.025, xp + 0.025, Y - 0.04, Y + 0.99, yo - 0.025, yo + 0.025, M.metal);
+    add(b.X0, b.X1, Y + 0.965, Y + 1.015, yo - 0.025, yo + 0.025, M.metal);
+    for (const xs of [b.X0, b.X1]) add(xs - 0.025, xs + 0.025, Y + 0.965, Y + 1.015, yw, yo, M.metal);
+    g.position.copy(hinge);
+    scene.add(g);
+    return { g, hinge, out };
+  }
+
+  // the share of the slab and of its support row at the wall that the holes took
+  function balconyDamage(b) {
+    let cut = 0, all = 0, sup = 0, supAll = 0;
+    const y = b.Y - 0.09;
+    for (let i = 0; i < 9; i++) {
+      const x = b.X0 + 0.1 + (b.X1 - b.X0 - 0.2) * i / 8;
+      for (let j = 0; j < 4; j++) {
+        const z = b.Z0 + 0.08 + (b.Z1 - b.Z0 - 0.16) * j / 3;
+        const gone = field.sdf(x, y, z) + jag(x, y, z) < SLAB_CUT;
+        all++;
+        if (gone) cut++;
+        if ((b.front && j === 3) || (!b.front && j === 0)) {
+          supAll++;
+          if (gone) sup++;
+        }
+      }
+    }
+    return { slab: cut / all, support: sup / supAll };
+  }
+
+  // Breaks a balcony off: the house loses it, its mesh falls. `instant`: a player who joins later sees it lying.
+  function breakBalcony(b, instant, delay = 0) {
+    if (b.broken) return;
+    b.broken = true;
+    field.addBox(b.lo, b.hi);
+    physics?.refresh(new THREE.Vector3((b.lo[0] + b.hi[0]) / 2, (b.lo[1] + b.hi[1]) / 2, (b.lo[2] + b.hi[2]) / 2), 3);
+    const { g, hinge, out } = balconyMesh(b);
+    const r = rng(1000 + b.i);
+    // the slab bars stay in the facade, bent down
+    const bend = new THREE.Vector3(0, -1.4, 0), d = new THREE.Vector3(0, 0, out);
+    for (let x = b.X0 + 0.12; x < b.X1 - 0.08; x += 0.2) {
+      addRod(r, new THREE.Vector3(x, b.Y - 0.09, b.wall), d, bend, 0.75, 0, true);
+    }
+    rebarDirty = true;
+    const f = {
+      b, g, hinge, phase: delay > 0 ? 'wait' : 'tip', t: -delay, angle: 0, w: 0, v: new THREE.Vector3(), spin: new THREE.Vector3(),
+      // the free edge drops: about the hinge line along x, outward and down
+      axis: new THREE.Vector3(out > 0 ? 1 : -1, 0, 0), tipTo: 0.35 + r() * 0.5,
+      landTilt: new THREE.Euler((r() - 0.5) * 0.5, (r() - 0.5) * 0.6, (r() - 0.5) * 0.35), r,
+    };
+    falling.push(f);
+    if (instant) while (f.phase !== 'rest') stepFall(f, 1 / 30, false);
+  }
+
+  const _fq = new THREE.Quaternion(), _fc = new THREE.Vector3(), _fray = new THREE.Ray();
+  // the ground under a falling balcony; a balcony below it breaks off too (it falls a little later)
+  function landingY(f, x, y, z, effects) {
+    for (let guard = 0; guard < 8; guard++) {
+      _fray.origin.set(x, y, z);
+      _fray.direction.set(0, -1, 0);
+      const d = world.rayDistance(_fray, 40);
+      const py = y - d;
+      const below = balconies.find((o) => !o.broken && x > o.lo[0] && x < o.hi[0] && z > o.lo[2] - 0.3 && z < o.hi[2] + 0.3 && py > o.lo[1] - 0.05 && py < o.hi[1]);
+      if (!below) return d >= 40 ? -0.96 : py;
+      breakBalcony(below, !effects, Math.sqrt(Math.max(0, 2 * (y - py) / 9.81)));
+    }
+    return -0.96;
+  }
+
+  function stepFall(f, dt, effects) {
+    f.t += dt;
+    if (f.phase === 'wait') {
+      if (f.t >= 0) f.phase = 'tip';
+      return;
+    }
+    if (f.phase === 'tip') {
+      // the broken support turns about the hinge first
+      f.w += 7 * dt;
+      f.angle += f.w * dt;
+      f.g.quaternion.setFromAxisAngle(f.axis, f.angle);
+      if (f.angle >= f.tipTo) {
+        f.phase = 'fall';
+        // velocity of the centre at the release, the spin goes on
+        _fc.set(0, 0.1, (f.b.front ? -1 : 1) * (Math.abs(f.b.Z1 - f.b.Z0) / 2)).applyQuaternion(f.g.quaternion);
+        f.v.copy(f.axis).multiplyScalar(f.w).cross(_fc);
+        f.spin.copy(f.axis).multiplyScalar(f.w * 0.6).add(_fc.set(f.r() - 0.5, f.r() - 0.5, f.r() - 0.5).multiplyScalar(0.8));
+        const p = f.g.position;
+        f.landY = landingY(f, p.x, p.y - 0.05, p.z + (f.b.front ? -0.4 : 0.4), effects);
+      }
+      return;
+    }
+    if (f.phase === 'fall') {
+      f.v.y -= 9.81 * dt;
+      f.g.position.addScaledVector(f.v, dt);
+      _fq.setFromAxisAngle(_fc.copy(f.spin).normalize(), f.spin.length() * dt);
+      f.g.quaternion.premultiply(_fq);
+      if (f.g.position.y <= f.landY + 0.25) {
+        f.phase = 'rest';
+        f.g.position.y = f.landY + 0.02;
+        f.g.quaternion.setFromEuler(f.landTilt);
+        // the hinge was at the wall: the slab lies on the ground half a metre further out
+        f.g.position.z += (f.b.front ? -1 : 1) * 0.5;
+        if (effects) {
+          const p = f.g.position;
+          for (let i = 0; i < 40; i++) {
+            randDir(_w);
+            _w.y = Math.abs(_w.y) * 0.5;
+            smoke.add(_v.set(p.x + (Math.random() - 0.5) * 3, p.y + 0.2, p.z + (Math.random() - 0.5)), _w.multiplyScalar(1 + Math.random() * 2.5),
+              3 + Math.random() * 4, 0.6, 2.4 + Math.random() * 1.5, DUST0, DUST1, 0.5, 1.2, 0.1);
+            if (i % 2 === 0) spawnChunk(debrisSets[1], _v.set(p.x + (Math.random() - 0.5) * 3, p.y + 0.3, p.z), _w.set((Math.random() - 0.5) * 4, 2 + Math.random() * 3, (Math.random() - 0.5) * 4), 0.04 + Math.random() ** 2 * 0.16);
+          }
+          addShake(p, 1.2);
+          audio.play('collapse', p, 0.45);
+        }
+        renderer.shadowMap.needsUpdate = true;
+      }
+    }
+  }
+
+  function checkBalconies(instant) {
+    for (const b of balconies) {
+      if (b.broken) continue;
+      const dmg = balconyDamage(b);
+      if (dmg.slab >= 0.35 || dmg.support >= 0.5) breakBalcony(b, instant);
+    }
+  }
+
+  function clearBalconies() {
+    for (const f of falling) {
+      scene.remove(f.g);
+      f.g.traverse((o) => o.geometry?.dispose());
+    }
+    falling.length = 0;
+    for (const b of balconies) b.broken = false;
+  }
+
+  // wall and slab liners, rods and balconies of one hole (`commit`: upload; `instant`: a past hole, no effects)
+  function addLiners(cx, cy, cz, R, commit = true, instant = false) {
     for (const w of walls) linerFor(w, cx, cy, cz, R);
-    liners.brick.commit();
-    liners.concrete.commit();
+    for (const sl of slabs) if (!sl.balcony?.broken) slabLinerFor(sl, cx, cy, cz, R);
+    const r = rng(Math.round(cx * 131 + cy * 17 + cz * 7 + R * 1000));
+    for (const w of walls) wallRods(w, cx, cy, cz, R, r);
+    for (const sl of slabs) if (!sl.balcony?.broken) slabRods(sl, cx, cy, cz, R, r);
+    if (!commit) return;
+    checkBalconies(instant);
+    for (const l of Object.values(liners)) l.commit();
+    pruneRods();
   }
 
   // ---------------------------------------------------------------- debris: rigid chunks with simple physics
@@ -796,6 +1370,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     holes.push([x, y, z, r]);
     field.add(x, y, z, r);
     addLiners(x, y, z, r);
+    physics?.refresh(new THREE.Vector3(x, y, z), r);
     renderer.shadowMap.needsUpdate = true;
   }
 
@@ -1038,6 +1613,9 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     holes,
     get ruined() { return ruined; },
     get collapsing() { return !!sim; },
+    /** Balconies of the meta with their `broken` flag; the number of rebar rods now shown. */
+    balconies,
+    get rods() { return rods.length; },
     /** Cell code of a static node: section x level, with `DECO` added for decoration and glass, -1 for the site. */
     cellCode(name) {
       const m = /^(solid|deco|glass)__([A-D])_(\w+)$/.exec(name);
@@ -1060,15 +1638,19 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     setHoles(list) {
       holes.length = 0;
       field.clear();
-      liners.brick.clear();
-      liners.concrete.clear();
+      for (const l of Object.values(liners)) l.clear();
+      rods.length = 0;
+      rebar.count = 0;
+      clearBalconies();
       for (const [x, y, z, r] of list) {
         holes.push([x, y, z, r]);
         field.add(x, y, z, r);
-        for (const w of walls) linerFor(w, x, y, z, r);
       }
-      liners.brick.commit();
-      liners.concrete.commit();
+      for (const [x, y, z, r] of list) addLiners(x, y, z, r, false);
+      checkBalconies(true);
+      for (const l of Object.values(liners)) l.commit();
+      buildRebar();
+      physics?.refresh();
       renderer.shadowMap.needsUpdate = true;
     },
     /** Starts the collapse; `age` > 0 for a player who joins during it (no effects for the past part). */
@@ -1098,9 +1680,12 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
       }
       holes.length = 0;
       field.clear();
-      liners.brick.clear();
-      liners.concrete.clear();
+      for (const l of Object.values(liners)) l.clear();
+      rods.length = 0;
+      buildRebar();
+      clearBalconies();
       clearDebris();
+      physics?.refresh();
       renderer.shadowMap.needsUpdate = true;
     },
     /** Camera shake offset for this frame (metres). */
@@ -1112,6 +1697,12 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
         advanceSim(dt, true);
         moveDoors();
       }
+      for (const f of falling) {
+        if (f.phase === 'rest') continue;
+        stepFall(f, dt, true);
+        renderer.shadowMap.needsUpdate = true;
+      }
+      if (rebarDirty) pruneRods();
       moveDebris(dt);
       fire.update(dt);
       smoke.update(dt);
