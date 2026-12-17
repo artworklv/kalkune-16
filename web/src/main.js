@@ -474,6 +474,9 @@ function onRebuild() {
   const x = player.start.x, z = player.start.z, feet = player.start.y - RADIUS;
   if (game.mode === 'play' && game.alive && x > -0.3 && x < 64.3 && z > -1.4 && z < 11.2 && feet > -0.9) {
     placePlayer(8 + 16 * Math.min(3, Math.max(0, Math.floor(x / 16))), -0.96, -9, Math.PI);
+  } else if (game.mode === 'play' && game.alive && !(x > -0.3 && x < 64.3 && z > -0.3 && z < 10.1) && feet < -1.0) {
+    // in a crater: the yard is level again, the player stands on it
+    placePlayer(x, -0.96, z, yaw);
   }
 }
 

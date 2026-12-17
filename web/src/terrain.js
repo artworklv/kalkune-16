@@ -84,6 +84,8 @@ export function createTerrain({ scene, light, blocked = [] }) {
   // a crater stops 0.5 m before another building (its low faces are not cut, it has no soil plates)
   const keep = blocked.map(([x0, z0, x1, z1]) => [x0 - 0.5, z0 - 0.5, x1 + 0.5, z1 + 0.5]);
   const fixed = (x, z) => inCore(x, z) || keep.some(([x0, z0, x1, z1]) => x > x0 && x < x1 && z > z0 && z < z1);
+  // inside another building (its basement is no soil)
+  const inBlocked = (x, z) => blocked.some(([x0, z0, x1, z1]) => x > x0 && x < x1 && z > z0 && z < z1);
   const dh = new Float32Array(NX * NZ);        // surface height minus GROUND
   const dirt = new Float32Array(NX * NZ);      // thrown soil
   const dug = new Uint8Array(NX * NZ);         // changed, or next to a changed texel
@@ -424,7 +426,7 @@ vec3 k16sTriNrm(int l, vec3 p, vec3 n, vec3 w) {
    * `normal` to the direction out of it. Air is above the surface and inside the house above the footing.
    */
   function soilDepth(c, r, normal) {
-    if (c.y - r > GROUND + RIM_MAX) return 0;
+    if (c.y - r > GROUND + RIM_MAX || inBlocked(c.x, c.z)) return 0;
     const hd = houseDist(c.x, c.z);
     const nearHouse = hd < r + 0.05 && c.y - r < GROUND;
     if (!nearHouse && !near(c.x - r, c.z - r, c.x + r, c.z + r)) return 0;
@@ -454,7 +456,7 @@ vec3 k16sTriNrm(int l, vec3 p, vec3 n, vec3 w) {
   }
 
   const _p = new THREE.Vector3();
-  const soilAt = (p) => !inCore(p.x, p.z) && p.y < surfaceY(...outside(p.x, p.z, _o));
+  const soilAt = (p) => !inCore(p.x, p.z) && !inBlocked(p.x, p.z) && p.y < surfaceY(...outside(p.x, p.z, _o));
   /** Distance along the ray to the soil (the changed ground or the soil behind a basement wall), not over `max`. */
   function raycast(ray, max, normal) {
     const o = ray.origin, d = ray.direction;
