@@ -704,33 +704,39 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
   // ---------------------------------------------------------------- rebar: rods out of the broken edges
   // A rod starts in the material at the jagged edge of a hole and sticks into the hole, bent by the blast and by
   // its own weight. It goes away when a later hole takes its base, or with its balcony.
-  const REBAR_STEP = 0.25, REBAR_R = 0.0065, REBAR_SIDES = 5;
+  // A new rod is appended to the mesh; a rod that goes away becomes degenerate triangles until the mesh is compacted.
+  const REBAR_R = 0.0065, REBAR_SIDES = 4;
+  const rebarStep = (R) => (R > 2 ? 0.4 : 0.25);     // a C4 hole shows a coarser mesh: fewer rods, same look
   const rebarMat = new THREE.MeshStandardMaterial({ color: 0x4b3326, roughness: 0.62, metalness: 0.55 });
   rebarMat.name = 'k16_rebar';
   patch(rebarMat, { liner: true });
   const rebar = new Growable(rebarMat, 30000);
   rebar.mesh.castShadow = false;
   scene.add(rebar.mesh);
-  const rods = [];         // { pts: [[x, y, z], ...], base: [x, y, z], depth, cell, anchor }
+  const rods = [];         // { pts: [[x, y, z], ...], base: [x, y, z], depth, cell, anchor, start, n }
   let rebarDirty = false;
+  let rebarDead = 0;       // vertices of removed rods still in the mesh
   const _rd = new THREE.Vector3(), _rb = new THREE.Vector3(), _ra = new THREE.Vector3(), _rc = new THREE.Vector3();
 
   // `B` base on the edge, `d` direction into the hole, `bend` the push of the blast, `maxLen` the free room
   function addRod(r, B, d, bend, maxLen, depth, anchor = false) {
     const L = Math.min(maxLen, 0.1 + r() ** 1.4 * 0.55);
     if (L < 0.06) return;
-    const n = 3;
+    // from 5 cm inside the material: three segments, each bent more
+    const n = 3, seg = (L + 0.05) / n;
     _rd.copy(d);
-    const pts = [[B.x - d.x * 0.04, B.y - d.y * 0.04, B.z - d.z * 0.04]];
-    _rb.copy(B);
-    pts.push(_rb.toArray());
+    _rb.copy(B).addScaledVector(d, -0.05);
+    const pts = [_rb.toArray()];
     const k = 0.25 + r() * 0.6;
     for (let s = 0; s < n; s++) {
-      _rd.addScaledVector(bend, k * (0.5 + s * 0.4)).add(_ra.set(r() - 0.5, r() - 0.5, r() - 0.5).multiplyScalar(0.25)).normalize();
-      _rb.addScaledVector(_rd, L / n);
+      if (s) _rd.addScaledVector(bend, k * (0.5 + s * 0.5)).add(_ra.set(r() - 0.5, r() - 0.5, r() - 0.5).multiplyScalar(0.3)).normalize();
+      _rb.addScaledVector(_rd, seg);
       pts.push(_rb.toArray());
     }
-    rods.push({ pts, base: [B.x, B.y, B.z], depth, cell: NOCUT + cellAtXY(B.x, B.y), anchor });
+    const rod = { pts, base: [B.x, B.y, B.z], depth, cell: NOCUT + cellAtXY(B.x, B.y), anchor, start: 0, n: 0 };
+    rods.push(rod);
+    emitRod(rod);
+    rebarDirty = true;
   }
 
   // a rod whose base a later hole or a broken-off balcony took (the anchors of a balcony stay in the facade)
@@ -763,8 +769,9 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
       }
       return t;
     };
-    const y0 = Math.ceil((Math.max(w.yb + 0.08, cy - rc)) / REBAR_STEP) * REBAR_STEP;
-    for (let y = y0; y < Math.min(w.yt - 0.08, cy + rc); y += REBAR_STEP) {
+    const st = rebarStep(R);
+    const y0 = Math.ceil((Math.max(w.yb + 0.08, cy - rc)) / st) * st;
+    for (let y = y0; y < Math.min(w.yt - 0.08, cy + rc); y += st) {
       for (const sg of [-1, 1]) {
         const h = edge(cu, y, sg, 0, Math.sqrt(Math.max(0, rc * rc - (y - cy) ** 2)));
         const u = cu + sg * h;
@@ -772,8 +779,8 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
         addRod(r, at(u, y).clone(), _rd.set(-sg * w.ux, 0, -sg * w.uz).clone(), _rc, chord(h), 0);
       }
     }
-    const u0 = Math.ceil(Math.max(0.05, cu - rc) / REBAR_STEP) * REBAR_STEP;
-    for (let u = u0; u < Math.min(w.len - 0.05, cu + rc); u += REBAR_STEP) {
+    const u0 = Math.ceil(Math.max(0.05, cu - rc) / st) * st;
+    for (let u = u0; u < Math.min(w.len - 0.05, cu + rc); u += st) {
       for (const sg of [-1, 1]) {
         const h = edge(u, cy, 0, sg, Math.sqrt(Math.max(0, rc * rc - (u - cu) ** 2)));
         const y = cy + sg * h;
@@ -799,7 +806,8 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
       return t;
     };
     const ok = (x, z) => x > sl.x0 + 0.04 && x < sl.x1 - 0.04 && z > sl.z0 + 0.04 && z < sl.z1 - 0.04 && !(sl.stair && inStair(x, z));
-    for (let z = Math.ceil(Math.max(sl.z0, cz - rc) / REBAR_STEP) * REBAR_STEP; z < Math.min(sl.z1, cz + rc); z += REBAR_STEP) {
+    const st = rebarStep(R);
+    for (let z = Math.ceil(Math.max(sl.z0, cz - rc) / st) * st; z < Math.min(sl.z1, cz + rc); z += st) {
       for (const sg of [-1, 1]) {
         const h = edge(cx, z, sg, 0, Math.sqrt(Math.max(0, rc * rc - (z - cz) ** 2)));
         const x = cx + sg * h;
@@ -807,7 +815,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
         addRod(r, new THREE.Vector3(x, ym, z), new THREE.Vector3(-sg, 0, 0), _rc, chord(h), SLAB_CUT);
       }
     }
-    for (let x = Math.ceil(Math.max(sl.x0, cx - rc) / REBAR_STEP) * REBAR_STEP; x < Math.min(sl.x1, cx + rc); x += REBAR_STEP) {
+    for (let x = Math.ceil(Math.max(sl.x0, cx - rc) / st) * st; x < Math.min(sl.x1, cx + rc); x += st) {
       for (const sg of [-1, 1]) {
         const h = edge(x, cz, 0, sg, Math.sqrt(Math.max(0, rc * rc - (x - cx) ** 2)));
         const z = cz + sg * h;
@@ -817,39 +825,65 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     }
   }
 
-  // the rods as thin tubes, without the rods that later holes took
+  // one rod as a thin tube at the end of the rebar mesh
+  const _rp = [0, 0, 0], _rn = [0, 0, 0], _ruv = [0, 0];
+  const _rt = new THREE.Vector3(), _rx = new THREE.Vector3(), _ry = new THREE.Vector3(), _rup = new THREE.Vector3();
+  const QUAD = [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]];
+  function emitRod(rod) {
+    rod.start = rebar.count;
+    const P = rod.pts;
+    for (let i = 0; i + 1 < P.length; i++) {
+      _rt.fromArray(P[i + 1]).sub(_ra.fromArray(P[i])).normalize();
+      _rup.set(0, 1, 0);
+      if (Math.abs(_rt.y) > 0.9) _rup.set(1, 0, 0);
+      _rx.crossVectors(_rt, _rup).normalize();
+      _ry.crossVectors(_rt, _rx);
+      for (let k = 0; k < REBAR_SIDES; k++) {
+        for (const [dj, dk] of QUAD) {
+          const Q = P[i + dj], ang = ((k + dk) / REBAR_SIDES) * Math.PI * 2, c = Math.cos(ang), s = Math.sin(ang);
+          _rn[0] = _rx.x * c + _ry.x * s; _rn[1] = _rx.y * c + _ry.y * s; _rn[2] = _rx.z * c + _ry.z * s;
+          _rp[0] = Q[0] + _rn[0] * REBAR_R; _rp[1] = Q[1] + _rn[1] * REBAR_R; _rp[2] = Q[2] + _rn[2] * REBAR_R;
+          _ruv[0] = (k + dk) / REBAR_SIDES; _ruv[1] = (i + dj) * 0.1;
+          rebar.push(_rp, _rn, _ruv, rod.cell);
+        }
+      }
+    }
+    rod.n = rebar.count - rod.start;
+  }
+
+  // the whole mesh again, without the rods that holes and balconies took
   function buildRebar() {
     let keep = 0;
     for (const rod of rods) if (!rodGone(rod)) rods[keep++] = rod;
     rods.length = keep;
     rebar.count = 0;
-    const p = [0, 0, 0], n = [0, 0, 0], uv = [0, 0];
-    const t = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3(), up = new THREE.Vector3();
-    const ring = (P, i, k) => {
-      const ang = (k / REBAR_SIDES) * Math.PI * 2;
-      n[0] = a.x * Math.cos(ang) + b.x * Math.sin(ang);
-      n[1] = a.y * Math.cos(ang) + b.y * Math.sin(ang);
-      n[2] = a.z * Math.cos(ang) + b.z * Math.sin(ang);
-      p[0] = P[0] + n[0] * REBAR_R; p[1] = P[1] + n[1] * REBAR_R; p[2] = P[2] + n[2] * REBAR_R;
-      uv[0] = k / REBAR_SIDES; uv[1] = i * 0.1;
-    };
-    for (const rod of rods) {
-      const P = rod.pts;
-      for (let i = 0; i + 1 < P.length; i++) {
-        t.fromArray(P[i + 1]).sub(_ra.fromArray(P[i])).normalize();
-        up.set(0, 1, 0);
-        if (Math.abs(t.y) > 0.9) up.set(1, 0, 0);
-        a.crossVectors(t, up).normalize();
-        b.crossVectors(t, a);
-        for (let k = 0; k < REBAR_SIDES; k++) {
-          for (const [j, kk] of [[i, k], [i + 1, k], [i + 1, k + 1], [i, k], [i + 1, k + 1], [i, k + 1]]) {
-            ring(P[j], j, kk);
-            rebar.push(p, n, uv, rod.cell);
-          }
-        }
-      }
-    }
+    rebarDead = 0;
+    for (const rod of rods) emitRod(rod);
     rebar.commit();
+    rebarDirty = false;
+  }
+
+  // removes the rods that holes and balconies took (their triangles collapse to a point); compacts when half is dead
+  function pruneRods() {
+    const pos = rebar.geo.attributes.position.array;
+    let keep = 0;
+    for (const rod of rods) {
+      if (!rodGone(rod)) {
+        rods[keep++] = rod;
+        continue;
+      }
+      const a = rod.start * 3;
+      for (let i = a + 3; i < a + rod.n * 3; i += 3) {
+        pos[i] = pos[a]; pos[i + 1] = pos[a + 1]; pos[i + 2] = pos[a + 2];
+      }
+      rebarDead += rod.n;
+    }
+    rods.length = keep;
+    if (rebarDead > rebar.count / 2) buildRebar();
+    else {
+      rebar.commit();
+      rebarDirty = false;
+    }
   }
 
   // ---------------------------------------------------------------- balconies that break off
@@ -1024,7 +1058,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     if (!commit) return;
     checkBalconies(instant);
     for (const l of Object.values(liners)) l.commit();
-    buildRebar();
+    pruneRods();
   }
 
   // ---------------------------------------------------------------- debris: rigid chunks with simple physics
@@ -1529,6 +1563,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
       field.clear();
       for (const l of Object.values(liners)) l.clear();
       rods.length = 0;
+      rebar.count = 0;
       clearBalconies();
       for (const [x, y, z, r] of list) {
         holes.push([x, y, z, r]);
@@ -1588,10 +1623,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
         stepFall(f, dt, true);
         renderer.shadowMap.needsUpdate = true;
       }
-      if (rebarDirty) {
-        rebarDirty = false;
-        buildRebar();
-      }
+      if (rebarDirty) pruneRods();
       moveDebris(dt);
       fire.update(dt);
       smoke.update(dt);
