@@ -27,7 +27,8 @@ The server is the private repo `kalkune-16-server` (Rust, WebSocket), at `wss://
 ## Rebuild the model
 
 1. `python3 tools/extract_plan.py` — reads the vector plans (sheets 02–08), the entrance facade (sheet 10) and the 6 texture pairs (sheet 12) from the PDF into `data/plan.json` and `data/tex/`. Needs poppler (`pdftocairo`, `pdftotext`, `pdfimages`).
-2. In Blender 5.3 with the Blender MCP add-on, run `blender/build_k16.py`
+2. `python3 tools/fetch_assets.py` — downloads the photo textures and the models of the entrance and the site from Poly Haven (CC0) into `data/polyhaven/`.
+3. In Blender 5.3 with the Blender MCP add-on, run `blender/build_k16.py`
    (`exec(open(p).read(), {'__file__': p, '__name__': '__main__'})`), or headless: `blender -b -P blender/build_k16.py`.
    It writes `web/public/k16.glb` and `web/public/k16_meta.json`. `blender/Kalkuni16.blend` is the saved scene.
 
@@ -50,5 +51,13 @@ room 3 is on the entrance side next to the kitchen; at the far end of the corrid
 at the rear, and room 2 is entered through room 1. Each entrance has two street doors under the canopy, the same way
 round in all four entrances: seen from the street, the right door opens on the flight up to the 1st floor, the left door on
 the flight down to the basement; a partition separates them.
-Facade, plinth, inter-window inserts, balcony screens, entrance doors, stair windows and canopy use the PDF textures
+Facade, plinth, inter-window inserts, balcony screens and stair windows use the PDF textures
 (colour map as is, height map converted to a normal map). Interior finishes are procedural.
+
+The entrances follow the owner's photo of an entrance: the two street doors are beige board doors in a panel of
+orange brick, the stair door with a wide casing, a house-number plate and a mat; the thin canopy has moss on top and a
+galvanized edge on two galvanized pipe posts. In front of the porch a pad runs to the curb of the drive, with a manhole
+on the right and a bench of three red-brown boards on concrete blocks on the left; on the right a light well with a
+grating lies at the basement window, with weeds along the facade, and a bush stands on the left. The 1st-floor windows
+next to the canopy have no inserts; the lowest stair window has one on each side. These parts and the lawn and drive use
+Poly Haven photo textures and models (`PHOTO_TEX`, `entrance_yard` in `blender/build_k16.py`).

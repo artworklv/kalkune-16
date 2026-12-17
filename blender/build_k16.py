@@ -13,11 +13,13 @@ Y = -plan_y (the entrance facade is at Y = 0, the rear facade at Y = -9.8), Z up
 """
 import bpy, json, math, os, re
 from collections import defaultdict
+from mathutils import Matrix
 import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLAN = json.load(open(os.path.join(ROOT, 'data', 'plan.json'), encoding='utf-8'))
 SRC_TEX = os.path.join(ROOT, 'data', 'tex')
+PH = os.path.join(ROOT, 'data', 'polyhaven')     # Poly Haven assets (CC0), from tools/fetch_assets.py
 TEX_OUT = os.path.join(ROOT, 'blender', 'tex')
 PUB = os.path.join(ROOT, 'web', 'public')
 os.makedirs(TEX_OUT, exist_ok=True)
@@ -82,18 +84,26 @@ def load_pixels(path):
     return img, a.reshape(h, w, 4)
 
 
-def save_image(name, arr, noncolor=False):
+def save_image(name, arr, noncolor=False, jpeg=None):
+    """Write a texture to blender/tex and load it. jpeg: a photo texture, saved as JPEG of jpeg x jpeg pixels."""
     h, w = arr.shape[:2]
     if arr.shape[2] == 3:
         arr = np.concatenate([arr, np.ones((h, w, 1))], 2)
-    path = os.path.join(TEX_OUT, name + '.png')
+    ext = '.jpg' if jpeg else '.png'
+    path = os.path.join(TEX_OUT, name + ext)
     tmp = bpy.data.images.new('_tmp_' + name, w, h, alpha=False)
     tmp.pixels.foreach_set(np.clip(arr, 0, 1).astype(np.float32).ravel())
     tmp.filepath_raw = path
-    tmp.file_format = 'PNG'
-    tmp.save()
+    if jpeg:
+        if jpeg != w:
+            tmp.scale(jpeg, jpeg)
+        tmp.file_format = 'JPEG'
+        tmp.save(quality=86)
+    else:
+        tmp.file_format = 'PNG'
+        tmp.save()
     bpy.data.images.remove(tmp)
-    old = bpy.data.images.get(name + '.png')
+    old = bpy.data.images.get(name + ext)
     if old:
         bpy.data.images.remove(old)
     img = bpy.data.images.load(path)
@@ -119,9 +129,10 @@ def grid_lines(h, w, nx, ny, width):
 
 def make_textures():
     T = {}
-    # --- the six pairs from sheet 12, used as they are (colour sRGB, height -> normal map)
-    strength = {'stone': 6.0, 'insert': 10.0, 'screen': 3.0, 'entrance_door': 4.0, 'canopy': 4.0}
-    for name in ['stone', 'insert', 'screen', 'entrance_door', 'stair_window', 'canopy']:
+    # --- the pairs of sheet 12, used as they are (colour sRGB, height -> normal map). The street doors of sheet 12
+    # are replaced by the owner's photo (PHOTO_TEX).
+    strength = {'stone': 6.0, 'insert': 10.0, 'screen': 3.0, 'canopy': 4.0}
+    for name in ['stone', 'insert', 'screen', 'stair_window', 'canopy']:
         cimg = bpy.data.images.load(os.path.join(SRC_TEX, f'{name}_color.png'), check_existing=True)
         T[name] = cimg
         if name in strength:
@@ -131,6 +142,12 @@ def make_textures():
     _, cp = load_pixels(os.path.join(SRC_TEX, 'canopy_color.png'))
     tint = rgb('#aaa291') / cp[..., :3].reshape(-1, 3).mean(0)
     T['plinth'] = save_image('plinth', cp[..., :3] * tint[None, None, :])
+    # --- photo textures for the entrance and the site, chosen and tinted after the owner's photo of an entrance
+    for key, pid, tint, size in PHOTO_TEX:
+        _, px = load_pixels(os.path.join(PH, 'textures', f'{pid}_diff_1k.jpg'))
+        T[key] = save_image(key, px[..., :3] * np.array(tint)[None, None, :], jpeg=size)
+        _, pn = load_pixels(os.path.join(PH, 'textures', f'{pid}_nor_gl_1k.jpg'))
+        T[key + '_n'] = save_image(key + '_normal', pn[..., :3], True, jpeg=size // 2)
     S = 512
     # --- interior and site materials, procedural
     f = fbm(S, S, 2, 6)
@@ -186,11 +203,21 @@ def make_textures():
     terr[(RNG.random((S, S)) > 0.99)] = rgb('#d8d2c4')
     T['terrazzo'] = save_image('terrazzo', terr)
     T['roof'] = save_image('roof', colorize(fbm(S, S, 8, 5), rgb('#3b3d40'), rgb('#5a5c5f')))
-    T['grass'] = save_image('grass', colorize(0.6 * fbm(S, S, 8, 6) + 0.4 * RNG.random((S, S)), rgb('#3f5a2a'), rgb('#7a9447')))
-    T['asphalt'] = save_image('asphalt', colorize(0.5 * fbm(S, S, 8, 4) + 0.5 * RNG.random((S, S)), rgb('#3d3e40'), rgb('#6d6e70')))
     T['insulation'] = save_image('insulation', colorize(fbm(S, S, 6, 6, aniso=(1, 6)), rgb('#b7a46a'), rgb('#e0cf95')))
     return T
 
+
+# key, Poly Haven texture (tools/fetch_assets.py), colour factor (sRGB), JPEG size of the colour map
+PHOTO_TEX = [
+    ('brick', 'brick_wall_09', (1.10, 0.90, 0.76), 1024),          # orange brick round the street doors
+    ('door_planks', 'white_planks_clean', (0.86, 0.76, 0.58), 1024),  # beige paint of the board doors
+    ('porch', 'concrete_floor_worn_001', (1.0, 1.0, 1.0), 1024),
+    ('moss', 'concrete_moss', (0.95, 0.97, 0.92), 1024),
+    ('asphalt', 'asphalt_01', (0.90, 0.93, 1.0), 1024),
+    ('curb', 'brushed_concrete', (1.0, 1.0, 1.0), 512),
+    ('bench_wood', 'rough_pine_door', (0.95, 0.52, 0.45), 512),     # red-brown paint of the bench boards
+    ('grass', 'leafy_grass', (0.9, 1.06, 0.82), 1024),            # greener, as the lawn in the photo
+]
 
 # ----------------------------------------------------------------------------- materials
 
@@ -201,7 +228,16 @@ MATDEF = {
     'concrete': ('canopy', (2.5, 2.5), 0.9, 0, 'canopy_n', None),
     'insert': ('insert', 'fit', 0.85, 0, 'insert_n', None),
     'screen': ('screen', 'fit', 0.8, 0, 'screen_n', None),
-    'entrance_door': ('entrance_door', 'fit', 0.6, 0, 'entrance_door_n', None),
+    'brick': ('brick', (2.0, 2.0), 0.85, 0, 'brick_n', None),
+    'door_planks': ('door_planks', (2.6, 2.6), 0.6, 0, 'door_planks_n', None),
+    'porch': ('porch', (3.0, 3.0), 0.85, 0, 'porch_n', None),
+    'moss': ('moss', (2.0, 2.0), 0.95, 0, 'moss_n', None),
+    'curb': ('curb', (2.5, 2.5), 0.9, 0, 'curb_n', None),
+    'bench_wood': ('bench_wood', (1.2, 1.2), 0.7, 0, 'bench_wood_n', None),
+    'galvanized': ('#a4a9ab', None, 0.45, 0.65, None, None),
+    'grate': ('#25282a', None, 0.55, 0.7, None, None),
+    'mat': ('#3a332c', None, 0.95, 0, None, None),
+    'sign': ('#20262b', None, 0.4, 0.3, None, None),
     'stair_glass': ('stair_window', 'fit', 0.1, 0, None, 0.55),
     'glass': ('#7c95a0', None, 0.05, 0, None, 0.32),
     'seam': ('#e3ded2', None, 0.8, 0, None, None),
@@ -230,8 +266,8 @@ MATDEF = {
     'boards': ('boards', (1.2, 1.2), 0.85, 0, None, None),
     'terrazzo': ('terrazzo', (1.0, 1.0), 0.5, 0, None, None),
     'roof': ('roof', (2.0, 2.0), 0.9, 0, None, None),
-    'grass': ('grass', (4.0, 4.0), 1.0, 0, None, None),
-    'asphalt': ('asphalt', (3.0, 3.0), 0.95, 0, None, None),
+    'grass': ('grass', (2.5, 2.5), 1.0, 0, 'grass_n', None),
+    'asphalt': ('asphalt', (2.1, 2.1), 0.95, 0, 'asphalt_n', None),
     'insulation': ('insulation', (1.0, 1.0), 1.0, 0, None, None),
 }
 
@@ -420,6 +456,7 @@ class Tr:
 
 GEO = defaultdict(Geo)
 DOORS = []          # (name, Geo, hinge world, open angle, kind, fixed swing)
+PROPS = []          # (Poly Haven model id, X, Y, Z, rotation about Z, scale) for place_props
 FACADE_OPEN = defaultdict(list)   # 'front' | 'rear' -> [(X0, X1, Z0, Z1)]
 LADDERS = []
 WALL_KEYS = set()
@@ -483,7 +520,7 @@ FLAT_COLOR = {1: '#f9e5ad', 2: '#cfe6f3', 3: '#cae7dd'}   # sheet 03 colours: 1 
 # room 1 / room 2 stays at x 13.15. The vent shaft of the sheets (x_w 9.7..10.06, y 2.25..2.6) is in the toilet.
 EAST_BAY = 9.6
 THREE_ROOM = dict(
-    walls=[(9.6, 0, 9.6, 4.02, 0.14), (9.6, 4.86, 9.6, 9.8, 0.14),
+    walls=[(9.6, 0, 9.6, 4.02, 0.14), (9.6, 4.83, 9.6, 9.8, 0.14),
            (9.6, 4.9, 12.1, 4.9, 0.14), (12.9, 4.9, 16, 4.9, 0.14),
            (12.95, 0, 12.95, 3.7, 0.08), (12.95, 4.55, 12.95, 4.9, 0.08),
            (13.15, 4.9, 13.15, 5.1, 0.08), (13.15, 5.95, 13.15, 9.8, 0.08),
@@ -493,7 +530,9 @@ THREE_ROOM = dict(
     # (kind, box, hinge end 'lo'/'hi' along the door line, swing). An interior door opens into its room, like a real
     # one: an open leaf never lies across the corridor, the kitchen leg or the door to room 2. The landing door has
     # no fixed swing (it opens away from the player); its hinge is on the bearing-wall side, clear of the toilet door.
-    doors=[('apt_door', (9.6, 4.02, 9.6, 4.86), 'hi', None),
+    # the landing door ends at the face of the landing wall (y 4.83): its frame then neither overlaps that face nor
+    # leaves a sliver of the bearing wall in between
+    doors=[('apt_door', (9.6, 4.02, 9.6, 4.83), 'hi', None),
            ('door', (10.0, 3.56, 10.75, 3.56), 'hi', (0, -1)),     # toilet (leaf parks by the shower partition)
            ('door', (11.2, 3.56, 11.95, 3.56), 'hi', (0, -1)),     # shower
            ('door', (12.1, 1.9, 12.88, 1.9), 'hi', (0, -1)),       # kitchen
@@ -810,7 +849,8 @@ def window_unit(t, along_x, line, sgn, u0, u1, zs, zh, glass='glass'):
     pts = [lpt(along_x, u0 + fw, dc, zs + fw), lpt(along_x, u1 - fw, dc, zs + fw), lpt(along_x, u1 - fw, dc, zh - fw), lpt(along_x, u0 + fw, dc, zh - fw)]
     t.poly(GEO['glass'], pts, glass, None, [(0, 0), (1, 0), (1, 1), (0, 1)])
     d_in = line + sgn * 0.15
-    lbox(t, g, along_x, u0 - 0.05, u1 + 0.05, min(line + sgn * 0.08, d_in + sgn * 0.06), max(line + sgn * 0.08, d_in + sgn * 0.06), zs - 0.035, zs, 'frame')
+    # the inner sill board stands 8 mm proud of the wall top in the opening, so that the two faces are not coplanar
+    lbox(t, g, along_x, u0 - 0.05, u1 + 0.05, min(line + sgn * 0.08, d_in + sgn * 0.06), max(line + sgn * 0.08, d_in + sgn * 0.06), zs - 0.035, zs + 0.008, 'frame')
     d_out = line - sgn * 0.15
     lbox(t, g, along_x, u0 - 0.02, u1 + 0.02, min(d_out - sgn * 0.06, line - sgn * 0.08), max(d_out - sgn * 0.06, line - sgn * 0.08), zs - 0.035, zs - 0.01, 'drip')
 
@@ -881,6 +921,38 @@ def register_open(t, along_x, line, u0, u1, z0, z1):
 
 # ----------------------------------------------------------------------------- level builder
 
+def wall_end(d, along_x, line, u, side, th):
+    """How far a wall runs past its end point u (negative: stops short of it), so that walls that meet never overlap
+    with coplanar faces. Two coplanar faces with different materials flicker (z-fighting).
+    side: +1 at the u1 end, -1 at the u0 end. At a perpendicular wall that runs on through the point, the wall stops at
+    its face. At a collinear wall that continues, it stops at the point. At an L corner the wall along x runs to the
+    outer face of the other wall and the wall along y stops at the face of the wall along x. A free end runs on by th/2.
+    The section edges (party walls) and the facades count as walls through the point where the sheet has none."""
+    tol = 0.03
+    through, corner, collinear = [], [], False
+    for w in d['walls']:
+        x0, y0, x1, y1 = w['box']
+        q_along_x = abs(y0 - y1) < 0.02
+        q_line, q0, q1 = (y0, x0, x1) if q_along_x else (x0, y0, y1)
+        if q_along_x == along_x:
+            if abs(q_line - line) < tol and ((side > 0 and abs(q0 - u) < tol) or (side < 0 and abs(q1 - u) < tol) or q0 + tol < u < q1 - tol):
+                collinear = True
+        elif abs(q_line - u) < tol and q0 - tol <= line <= q1 + tol:
+            (through if q0 + tol < line < q1 - tol else corner).append(w['t'])
+    if not through and not corner:
+        if along_x and (abs(u) < tol or abs(u - 16) < tol):
+            through.append(0.14)
+        if not along_x and (abs(u) < tol or abs(u - DEPTH) < tol):
+            through.append(0.3)
+    if through:
+        return -max(through) / 2
+    if collinear:
+        return 0.0
+    if corner:
+        return max(corner) / 2 if along_x else -max(corner) / 2
+    return th / 2
+
+
 def build_level(lvl):
     z0 = EL[lvl]
     gs = GEO['solid']
@@ -888,11 +960,11 @@ def build_level(lvl):
         t = Tr(off, sign)
         d = level_data(lvl, sec)
         segs = plan_segments(d)
-        ends = set()
+        ends = []
         for o in d['openings']:
             x0, y0, x1, y1 = o['box']
-            ends.add((round(x0, 1), round(y0, 1)))
-            ends.add((round(x1, 1), round(y1, 1)))
+            ends += [(x0, y0), (x1, y1)]
+        at_opening = lambda x, y: any(abs(x - a) < 0.03 and abs(y - b) < 0.03 for a, b in ends)
         # walls
         for w in d['walls']:
             x0, y0, x1, y1 = w['box']
@@ -901,8 +973,8 @@ def build_level(lvl):
             u0, u1, line = (x0, x1, y0) if along_x else (y0, y1, x0)
             if u1 - u0 < 0.02 or is_stair_front(lvl, along_x, line, u0, u1):
                 continue
-            e0 = 0 if (round(x0, 1), round(y0, 1)) in ends else th / 2
-            e1 = 0 if (round(x1, 1), round(y1, 1)) in ends else th / 2
+            e0 = 0 if at_opening(x0, y0) else wall_end(d, along_x, line, u0, -1, th)
+            e1 = 0 if at_opening(x1, y1) else wall_end(d, along_x, line, u1, 1, th)
             for za, zb in wall_z(lvl, th):
                 add_wall(gs, lvl, t, along_x, u0 - e0, u1 + e1, line, th, za, zb)
         # openings
@@ -1153,17 +1225,37 @@ def build_stairs(sec):
     for wx0, wx1, wz0, wz1 in stair_windows:
         window_unit(ts, True, 0.0, 1, wx0, wx1, wz0, wz1, 'stair_glass')
         register_open(ts, True, 0.0, wx0, wx1, wz0, wz1)
+    # The street doors as in the owner's photo: painted board doors in beige frames, in a panel of orange brick from
+    # the porch to just above the doors. The stair door has a wide casing and a dark house-number plate; a mat lies
+    # in front of it. Above the brick a band of the facade stays bare up to the canopy.
+    face, bt, fw = -0.15, 0.018, 0.045
+    bx0, bx1, btop = cellar_door[0] - 0.15, stair_door[1] + 0.14, door_top + 0.12
+    for xa, xb, za in ((bx0, cellar_door[0], -0.90), (cellar_door[1], stair_door[0], -0.90), (stair_door[1], bx1, -0.90),
+                       (*cellar_door, door_top), (*stair_door, door_top)):
+        ts.box(gd, xa, xb, face - bt, face, za, btop, 'brick')
+    register_open(ts, True, 0.0, bx0, bx1, -0.90, btop)      # the facade seams stop at the brick
     for (dx0, dx1), name, kind in ((stair_door, f'door_entrance_{sec}', 'entrance'), (cellar_door, f'door_cellar_{sec}', 'basement')):
-        lining(ts, True, dx0, dx1, 0.0, 0.3, -0.90, door_top)
-        door_leaf(name, ts, True, 0.0, dx0 + 0.03, dx1 - 0.03, -0.90, door_top - 0.03, -0.07, 0.06, 'entrance_door', (0, -1), kind)
+        ts.box(gs, dx0, dx0 + fw, face - bt, -0.02, -0.90, door_top, 'door_planks')
+        ts.box(gs, dx1 - fw, dx1, face - bt, -0.02, -0.90, door_top, 'door_planks')
+        ts.box(gs, dx0, dx1, face - bt, -0.02, door_top - fw, door_top, 'door_planks')
+        door_leaf(name, ts, True, 0.0, dx0 + fw, dx1 - fw, -0.90, door_top - fw, -0.07, 0.05, 'door_planks', (0, -1), kind)
         register_open(ts, True, 0.0, dx0, dx1, -0.90, door_top)
-    # canopy, porch, round posts
+    ax0, ax1, aw, ay = *stair_door, 0.07, face - bt
+    for xa, xb in ((ax0 - aw, ax0), (ax1, ax1 + aw)):
+        ts.box(gd, xa, xb, ay - 0.022, ay, -0.90, door_top + aw, 'door_planks')
+    ts.box(gd, ax0, ax1, ay - 0.022, ay, door_top, door_top + aw, 'door_planks')
+    am = (ax0 + ax1) / 2
+    ts.box(gd, am - 0.13, am + 0.13, ay - 0.03, ay - 0.022, door_top + 0.012, door_top + 0.058, 'sign')
+    ts.box(gd, ax0 + 0.2, ax1 - 0.2, -0.75, -0.25, -0.90, -0.888, 'mat')
+    # canopy: thin slab with moss on top and a galvanized flashing on the free edges; porch; galvanized pipe posts
     cx0, cz0, cx1, cz1 = fac['canopy']
-    t.box(gs, cx0, cx1, -2.65, -0.15, cz0, cz1, 'concrete')
-    t.box(gs, cx0, cx1, -2.65, -0.15, EL['ground'], EL['entry'], 'concrete')
+    t.box(gs, cx0, cx1, -2.65, -0.15, cz0, cz1, lambda k, c, n: 'moss' if k == '+z' else ('porch' if k == '-z' else 'galvanized'))
+    for a, b, ya, yb in ((cx0 - 0.012, cx1 + 0.012, -2.662, -2.64), (cx0 - 0.012, cx0 + 0.01, -2.65, -0.15), (cx1 - 0.01, cx1 + 0.012, -2.65, -0.15)):
+        t.box(gd, a, b, ya, yb, cz0 - 0.03, cz1 + 0.025, 'galvanized')
+    t.box(gs, cx0, cx1, -2.65, -0.15, EL['ground'], EL['entry'], 'porch')
     for p in fac['posts']:
         X, Y, _ = t.P((p[0] + p[2]) / 2, -2.45, 0)
-        cylinder(gs, X, Y, EL['entry'], cz0, 0.08, 'concrete')
+        cylinder(gs, X, Y, EL['entry'], cz0, 0.06, 'galvanized', 16)
     # ladder to the attic hatch (sheet 09): at the far edge of the hatch
     hx0, hy0, hx1, hy1 = hatch_local(sec)
     ly = hy1 - 0.06
@@ -1185,6 +1277,19 @@ def build_envelope():
         c = [(x0, -ya, za), (x1, -ya, za), (x1, -yb, zb), (x0, -yb, zb),
              (x0, -ya, za + ROOF_T), (x1, -ya, za + ROOF_T), (x1, -yb, zb + ROOF_T), (x0, -yb, zb + ROOF_T)]
         hexa(gs, c, lambda k, cc, n: 'roof' if k == '+z' else 'concrete')
+    # inter-window inserts on the entrance facade. The owner's photo of an entrance shows no inserts next to the
+    # 1st-floor windows on either side of the canopy; it shows an insert on each side of the lowest stair window.
+    # The seams stop at the inserts like at the openings.
+    for sec, (off, sign, src) in SECTIONS.items():
+        t = Tr(off, sign)
+        fac = PLAN['facade'][src]
+        cx0, _, cx1, _ = fac['canopy']
+        sw = fac['stair_windows'][0]
+        inserts = [i for i in fac['inserts'] if not (i[3] < EL['F1'] + 2.5 and i[2] > cx0 - 0.9 and i[0] < cx1 + 0.9)]
+        inserts += [(sw[0] - 0.86, sw[1], sw[0] - 0.06, sw[3]), (sw[2] + 0.06, sw[1], sw[2] + 0.86, sw[3])]
+        for ix0, iz0, ix1, iz1 in inserts:
+            t.box(gd, ix0, ix1, -0.165, -0.15, iz0, iz1, 'insert')
+            register_open(t, True, 0.0, ix0, ix1, iz0, iz1)
     # facade seams at sill and head level (sheet 10), cut at openings
     for side, Y, out in (('front', 0.15, 1), ('rear', -9.95, -1)):
         for lvl in FLOORS:
@@ -1196,22 +1301,79 @@ def build_envelope():
                     if a > x:
                         box(gd, x, a, *sorted((Y, Y + out * 0.012)), zc - 0.0125, zc + 0.0125, 'seam')
                     x = max(x, b)
-    # inter-window inserts on the entrance facade
-    for sec, (off, sign, src) in SECTIONS.items():
-        t = Tr(off, sign)
-        for ix0, iz0, ix1, iz1 in PLAN['facade'][src]['inserts']:
-            t.box(gd, ix0, ix1, -0.165, -0.15, iz0, iz1, 'insert')
-    # site: grass with a hole for the footprint, asphalt drive and a concrete apron
+    # site: grass with a hole for the footprint, a concrete apron round the house, the drive behind a curb
     G = EL['ground']
     for r in ((-240, -0.3, -240, 240), (64.3, 304, -240, 240), (-0.3, 64.3, 0.3, 240), (-0.3, 64.3, -240, -10.1)):
         box(gs, r[0], r[1], r[2], r[3], G - 0.4, G, lambda k, c, n: 'grass' if k == '+z' else None)
-    box(gd, -12, 76, 3.4, 9.4, G, G + 0.01, lambda k, c, n: 'asphalt' if k == '+z' else None)
+    box(gd, -12, 76, DRIVE[0], DRIVE[1], G, G + 0.01, lambda k, c, n: 'asphalt' if k == '+z' else None)
+    box(gs, -12, 76, DRIVE[0] - 0.15, DRIVE[0], G, G + 0.05, 'curb')
     for r in ((-0.15, 64.15, 0.15, 1.0), (-0.15, 64.15, -10.8, -9.95), (-1.0, -0.15, -10.8, 1.0), (64.15, 65.0, -10.8, 1.0)):
         box(gd, r[0], r[1], r[2], r[3], G, G + 0.02, 'concrete')
-    for sec, (off, sign, src) in SECTIONS.items():
-        t = Tr(off, sign)
-        cx0, _, cx1, _ = PLAN['facade'][src]['canopy']
-        t.box(gd, cx0 + 0.6, cx1 - 0.6, -3.6, -2.65, G, G + 0.012, 'asphalt')
+    for sec in SECTIONS:
+        entrance_yard(sec)
+
+
+DRIVE = (5.75, 11.75)   # Blender Y of the drive in front of the house (plan y -5.75 .. -11.75)
+
+
+def entrance_yard(sec):
+    """In front of one entrance, as in the owner's photo: a pad from the porch to the curb, a bench of three red-brown
+    boards on concrete blocks on the left, a manhole on the right of the pad, a light well with a grating at the
+    nearest basement window on the right, a bush and nettles. Left and right as seen from the street."""
+    off, sign, src = SECTIONS[sec]
+    t = Tr(off, sign)
+    gs, gd = GEO['solid'], GEO['deco']
+    G = EL['ground']
+    cX0, cX1 = sorted((t.X(PLAN['facade'][src]['canopy'][0]), t.X(PLAN['facade'][src]['canopy'][2])))
+    box(gd, cX0 - 0.35, cX1 + 0.35, 2.65, DRIVE[0] - 0.15, G, G + 0.012, 'asphalt')
+    # bench (east, on the left from the street), along the pad
+    bx = cX1 + 0.95
+    for y0, y1 in ((2.95, 3.3), (4.25, 4.6)):
+        box(gs, bx - 0.2, bx + 0.2, y0, y1, G, G + 0.4, 'curb')
+    for dx in (-0.15, 0.0, 0.15):
+        box(gs, bx + dx - 0.065, bx + dx + 0.065, 2.85, 4.7, G + 0.4, G + 0.44, 'bench_wood')
+    # light well with a bar grating in front of the nearest basement window west of the canopy
+    vents = []
+    for o in level_data('B1', sec)['openings']:
+        x0, y0, x1, y1 = o['box']
+        if o['kind'] == 'ext_door' and abs(y0) < 0.02 and abs(y1) < 0.02:
+            vents.append(sorted((t.X(x0), t.X(x1))))
+    vX0, vX1 = min((v for v in vents if v[1] < cX0), key=lambda v: abs((v[0] + v[1]) / 2 - (cX0 - 1.6)))
+    rx0, rx1, ry0, ry1, rw, rz = vX0 - 0.12, vX1 + 0.12, 0.15, 0.72, 0.08, G + 0.08
+    box(gs, rx0, rx1, ry1 - rw, ry1, G, rz, 'curb')
+    box(gs, rx0, rx0 + rw, ry0, ry1 - rw, G, rz, 'curb')
+    box(gs, rx1 - rw, rx1, ry0, ry1 - rw, G, rz, 'curb')
+    box(gd, rx0 + rw, rx1 - rw, ry0, ry1 - rw, G + 0.004, G + 0.006, 'grate')
+    for X in np.arange(rx0 + rw + 0.03, rx1 - rw - 0.01, 0.045):
+        box(gd, X - 0.006, X + 0.006, ry0, ry1 - rw, rz - 0.03, rz - 0.004, 'grate')
+    for Y in (ry0 + 0.12, ry1 - rw - 0.12):
+        box(gd, rx0 + rw, rx1 - rw, Y - 0.008, Y + 0.008, rz - 0.03, rz - 0.006, 'grate')
+    # models. The photo has tall weeds with big leaves: the Poly Haven plants are small, so they are scaled up.
+    # nettle_plant is a row of 6 plants along its x; it stands along the facade, from the porch to past the light well.
+    rot = RNG.random(2) * 2 * math.pi
+    PROPS.append(('water_manhole_cover', cX0 + 0.45, 3.3, G + 0.012, rot[0], 1.0))
+    PROPS.append(('shrub_04', cX1 + 2.3, 1.6, G, rot[1], 3.0))
+    PROPS.append(('nettle_plant', cX0 - 2.0, 1.25, G, 0.0, 3.0))
+
+
+def place_props(coll):
+    """Poly Haven models (tools/fetch_assets.py) at the places in PROPS: one import per model, linked copies of its
+    meshes. They do not collide in the game (only 'solid', 'glass' and 'col' do)."""
+    by_model = defaultdict(list)
+    for mid, *place in PROPS:
+        by_model[mid].append(place)
+    for mid, places in by_model.items():
+        before = set(bpy.data.objects)
+        bpy.ops.import_scene.gltf(filepath=os.path.join(PH, 'models', mid, f'{mid}_1k.gltf'))
+        new = [o for o in bpy.data.objects if o not in before]
+        for i, (X, Y, Z, rot, scale) in enumerate(places):
+            M = Matrix.Translation((X, Y, Z)) @ Matrix.Rotation(rot, 4, 'Z') @ Matrix.Scale(scale, 4)
+            for j, src in enumerate(o for o in new if o.type == 'MESH'):
+                ob = bpy.data.objects.new(f'prop_{mid}_{i}_{j}', src.data)
+                ob.matrix_world = M @ src.matrix_world
+                coll.objects.link(ob)
+        for o in new:
+            bpy.data.objects.remove(o, do_unlink=True)
 
 
 # ----------------------------------------------------------------------------- objects and export
@@ -1223,6 +1385,31 @@ def clear_scene():
         for b in list(coll):
             if b.users == 0 or (coll is bpy.data.collections and b.name == 'K16'):
                 coll.remove(b)
+
+
+CELL_Z = [0.0, FH, 2 * FH, 3 * FH, 4 * FH, 5 * FH]   # level boundaries B1 | F1 | ... | F5 | AT and roof
+
+
+def split_cells(g):
+    """Faces of one static object, grouped into cells of one section and one level (or the site in front of or behind
+    a section), so that the game can skip the cells outside the view (frustum culling)."""
+    out = defaultdict(Geo)
+    G = EL['ground']
+    for i, f in enumerate(g.F):
+        pts = [g.V[k] for k in f]
+        X, Y, Z = (sum(p[a] for p in pts) / len(pts) for a in range(3))
+        sec = 'ABCD'[min(3, max(0, int(X // 16)))]
+        if Z < G + 0.1 and not (-0.3 < X < 64.3 and -10.1 < Y < 0.3):
+            key = f'{sec}_site'
+        else:
+            key = f'{sec}_{LEVELS[sum(Z >= z for z in CELL_Z)]}'
+        o = out[key]
+        b = len(o.V)
+        o.V.extend(pts)
+        o.UV.extend(g.UV[k] for k in f)
+        o.F.append(tuple(range(b, b + len(f))))
+        o.M.append(g.M[i])
+    return out
 
 
 def make_object(name, g, coll, mats, loc=(0, 0, 0), props=None):
@@ -1281,13 +1468,14 @@ def main():
     for sec in SECTIONS:
         build_stairs(sec)
     build_envelope()
-    make_object('solid', GEO['solid'], coll, mats)
-    make_object('deco', GEO['deco'], coll, mats)
-    make_object('glass', GEO['glass'], coll, mats)
+    for name in ('solid', 'deco', 'glass'):
+        for key, g in split_cells(GEO[name]).items():
+            make_object(f'{name}__{key}', g, coll, mats)
     col = make_object('col', GEO['col'], coll, mats)
     col.hide_render = True
     for name, g, hinge, angle, kind, fixed in DOORS:
         make_object(name, g, coll, mats, hinge, {'open': angle, 'kind': kind, **({'fixed': 1} if fixed else {})})
+    place_props(coll)
     apts = write_meta()
     out = os.path.join(PUB, 'k16.glb')
     bpy.ops.export_scene.gltf(filepath=out, export_format='GLB', use_selection=False, export_extras=True,

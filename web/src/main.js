@@ -39,6 +39,8 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
+// The sun and the building do not move: the shadow map is drawn after loading and again only while a door moves.
+renderer.shadowMap.autoUpdate = false;
 renderer.domElement.className = 'gl';
 document.body.prepend(renderer.domElement);
 
@@ -143,15 +145,16 @@ async function load() {
   const maxAniso = renderer.capabilities.getMaxAnisotropy();
   for (const node of [...gltf.scene.children]) {
     const name = node.name;
-    const collide = name === 'solid' || name === 'glass' || name === 'col';
+    const base = name.split('__')[0];      // static cells are exported as solid__B_F2, deco__A_site, ...
+    const collide = base === 'solid' || base === 'glass' || name === 'col';
     node.traverse((o) => {
       if (!o.isMesh) return;
       if (collide) o.layers.enable(COLLIDE_LAYER);
       const mat = o.material;
       if (mat.map) mat.map.anisotropy = maxAniso;
       if (mat.transparent) { mat.depthWrite = false; o.renderOrder = 2; }
-      o.castShadow = name !== 'glass' && name !== 'col';
-      o.receiveShadow = name !== 'glass';
+      o.castShadow = base !== 'glass' && name !== 'col';
+      o.receiveShadow = base !== 'glass';
     });
     if (name === 'col') node.visible = false;
     if (name.startsWith('door_')) addDoor(node);
@@ -159,9 +162,42 @@ async function load() {
   autumn.patch(gltf.scene);
   scene.add(gltf.scene);
   octree.fromGraphNode(gltf.scene);
+  batchCells(gltf.scene);
+  renderer.shadowMap.needsUpdate = true;
   progress(1, 'Готово. Введите имя или выберите режим наблюдателя.');
   playBtn.disabled = false;
   specBtn.disabled = false;
+}
+
+// Frustum culling of the static building. The build exports it in cells of one section and one level
+// (blender/build_k16.py, split_cells). Here all cells with one material become one BatchedMesh: each cell keeps its
+// own bounds in the batch, the renderer skips the cells outside the view of each camera (also the shadow camera),
+// and the visible cells of one material are drawn in one call. Collision uses the octree built before this step.
+function batchCells(root) {
+  root.updateMatrixWorld(true);
+  const groups = new Map();
+  for (const node of [...root.children]) {
+    if (!/^(solid|deco|glass)__/.test(node.name)) continue;
+    node.traverse((o) => {
+      if (!o.isMesh) return;
+      if (!groups.has(o.material)) groups.set(o.material, []);
+      groups.get(o.material).push(o);
+    });
+    node.removeFromParent();
+  }
+  for (const [material, meshes] of groups) {
+    let vertices = 0, indices = 0;
+    for (const m of meshes) {
+      vertices += m.geometry.attributes.position.count;
+      indices += m.geometry.index.count;
+    }
+    const batch = new THREE.BatchedMesh(meshes.length, vertices, indices, material);
+    for (const m of meshes) batch.setMatrixAt(batch.addInstance(batch.addGeometry(m.geometry)), m.matrixWorld);
+    batch.castShadow = meshes[0].castShadow;
+    batch.receiveShadow = meshes[0].receiveShadow;
+    batch.renderOrder = meshes[0].renderOrder;
+    root.add(batch);
+  }
 }
 
 function addDoor(node) {
@@ -360,6 +396,7 @@ function animateDoors(dt) {
     const s = Math.sign(d.target - d.angle) * dt * 2.6;
     d.angle = Math.abs(d.target - d.angle) <= Math.abs(s) ? d.target : d.angle + s;
     d.node.rotation.y = d.angle;
+    renderer.shadowMap.needsUpdate = true;
   }
 }
 
@@ -535,7 +572,7 @@ load().then(() => {
     overlay.classList.add('hidden');
     // scripted play for automated checks: k16.place(x, feetY, z, yaw), k16.keys.KeyW = true, k16.state()
     window.k16 = {
-      keys, doors, octree, player, THREE, velocity, collide, collideDoors, step, controls,
+      keys, doors, octree, player, THREE, velocity, collide, collideDoors, step, controls, renderer, scene, camera,
       place: placePlayer,
       look: (y, p = 0) => { yaw = y; pitch = p; },
       interact: () => { updateAim(); interact(); },
