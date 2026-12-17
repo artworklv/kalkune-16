@@ -23,12 +23,16 @@ canvas.gl { display: block; }
 #hint { position: absolute; left: 50%; top: calc(50% + 28px); transform: translateX(-50%); font-size: 14px; padding: 4px 10px; border-radius: 4px; background: rgba(15, 22, 24, .7); display: none; }
 #minimap { position: absolute; right: 14px; top: 12px; border-radius: 8px; background: rgba(15, 22, 24, .72); }
 #bigmap { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); width: min(1200px, 96vw); border-radius: 8px; background: rgba(240, 244, 243, .95); display: none; }
-#stats, #feed, #toast, #dead, #online { position: absolute; padding: 8px 12px; background: rgba(15, 22, 24, .72); border-radius: 6px; font-size: 15px; line-height: 1.4; }
-#stats:empty, #feed:empty, #toast:empty, #dead:empty, #online:empty { display: none; }
+#stats, #feed, #toast, #dead, #online, #ruin { position: absolute; padding: 8px 12px; background: rgba(15, 22, 24, .72); border-radius: 6px; font-size: 15px; line-height: 1.4; }
+#stats:empty, #feed:empty, #toast:empty, #dead:empty, #online:empty, #ruin:empty { display: none; }
 #stats { left: 14px; bottom: 14px; font-weight: 600; }
 #feed { left: 14px; top: 60px; max-width: 40vw; }
 #online { right: 14px; top: 262px; }
 #toast { left: 50%; top: 68%; transform: translateX(-50%); }
+#ruin { left: 50%; top: 12px; transform: translateX(-50%); color: #f0c48a; }
+#cheat { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 12px 18px; background: rgba(15, 22, 24, .86); border: 1px solid #7fd0c0; border-radius: 8px; font-size: 16px; line-height: 1.6; }
+#cheat:empty { display: none; }
+#cheat b { display: block; margin-bottom: 6px; color: #7fd0c0; }
 #dead { left: 50%; top: 38%; transform: translateX(-50%); font-size: 18px; }
 #hurt { position: absolute; inset: 0; background: #b00; opacity: 0; }
 #hurt.on { opacity: .35; }

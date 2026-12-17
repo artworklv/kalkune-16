@@ -1,9 +1,7 @@
 import * as THREE from 'three';
 import { createNet } from './net.js';
 
-// Multiplayer layer: the other players, weapons, armor, items, rockets and the combat HUD.
-// The server (repo kalkune-16-server) owns HP, armor, ammo, items, deaths and respawns. This client owns its
-// movement and reports its hits. The weapon numbers come from the server (`welcome`); names and looks are here.
+// Multiplayer layer: the other players, weapons, armor, items, rockets, C4 charges and the combat HUD.
 
 const WEAPONS = [
   { name: 'Пистолет', color: 0x2b2b2b, size: [0.05, 0.10, 0.20], spread: 0.006 },
@@ -12,10 +10,14 @@ const WEAPONS = [
   { name: 'Базука', color: 0x56603a, size: [0.14, 0.14, 1.00], spread: 0 },
 ];
 const ARMOR = { name: 'Бронежилет', color: 0x3d6fb3, size: [0.45, 0.5, 0.2] };
-const KINDS = [...WEAPONS, ARMOR];     // item kind k: 0..3 = weapon index, 4 = armor
+const KINDS = [...WEAPONS, ARMOR];     // item kind k: 0..4 = weapon index, 5 = armor
 const BAZOOKA = 3;
-const ARMOR_KIND = 4;
+const C4 = 4;
+const ARMOR_KIND = 5;
+const COLLAPSE_W = 5;                  // kill cause "under the ruins"
 const NO_WEAPON = 255;
+const FUSES = [0, 5, 10, 20, 30];      // C4 fuse choices in seconds; 0 = radio
+const DEFUSE_REACH = 2.2;
 const SEND_DT = 0.066;                 // state rate = server tick
 const SNAP_DT = 0.0667;
 const RESPAWN = 5;                     // seconds, as on the server
@@ -27,23 +29,26 @@ const unit = (v) => [Math.round(v.x * 1e4) / 1e4, Math.round(v.y * 1e4) / 1e4, M
 const clock = () => performance.now() / 1000;
 
 export function setupGame(ctx) {
-  const { scene, camera, octree } = ctx;
   const $ = (id) => document.getElementById(id);
-  const ui = { stats: $('stats'), feed: $('feed'), toast: $('toast'), dead: $('dead'), online: $('online'), hurt: $('hurt'), cross: $('cross') };
+  const ui = { stats: $('stats'), feed: $('feed'), toast: $('toast'), dead: $('dead'), online: $('online'), hurt: $('hurt'), cross: $('cross'), ruin: $('ruin'), blood: $('blood'), cheat: $('cheat') };
 
   let mode = 'menu', alive = false, welcomed = false, myId = 0, myName = '';
   let hp = 0, armor = 0, cur = -1;
-  const ammo = [-1, -1, -1, -1];
-  let rules = null, rocketRule = null;          // from `welcome`
+  const ammo = [-1, -1, -1, -1, -1];
+  let rules = null, rocketRule = null, c4Rule = null, collapseRule = null;   // from `welcome`
   let firing = false, active = false, lastFire = 0, lastSend = 0, lastWheel = 0, kick = 0, spin = 0;
-  let killer = 0, deadUntil = 0, deadText = '', retryTimer = 0, toastTimer = 0;
+  let killer = 0, killedBy = 0, deadUntil = 0, deadText = '', ruinText = '', retryTimer = 0, toastTimer = 0;
+  let fuse = 0;                  // index in FUSES
+  let ruin = 0;                  // destroyed part of the wall area
+  let collapseAt = 0;            // clock time of the collapse start, 0 = the house stands
+  let detonatorShow = 0;         // seconds the detonator stays in the hand after a press
 
   const players = new Map();     // id -> remote player
   const items = new Map();       // id -> { id, k, p, mesh, asked }
   const rockets = new Map();     // rid -> { owner, o, d, t0, s, reach, mesh }
+  const charges = new Map();     // id -> { id, by, p, n, end (clock time, 0 = radio), group, led, screen }
   const hitMeshes = [];          // bodies of the remote players
   const tracers = [];            // pooled lines
-  const blasts = [];             // { mesh, p, t0 }
 
   // ---------------------------------------------------------------- shared looks
   const kindGeo = KINDS.map((k) => new THREE.BoxGeometry(...k.size));
@@ -53,14 +58,23 @@ export function setupGame(ctx) {
   const visorMat = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.3 });
   const rocketGeo = new THREE.CylinderGeometry(0.05, 0.05, 0.5);
   const rocketMat = new THREE.MeshStandardMaterial({ color: 0x332b22, emissive: 0xff7a1a, emissiveIntensity: 2 });
-  const blastGeo = new THREE.SphereGeometry(1, 16, 10);
   const tracerMat = new THREE.LineBasicMaterial({ color: 0xffe9a8, transparent: true, opacity: 0.85 });
   const UP = new THREE.Vector3(0, 1, 0);
 
   const rc = new THREE.Raycaster();
   const _ray = new THREE.Ray();
   const _o = new THREE.Vector3(), _d = new THREE.Vector3(), _p = new THREE.Vector3(), _a = new THREE.Vector3(), _c = new THREE.Vector3();
-  const _hit = new THREE.Vector3(), _tris = [];
+  const _n = new THREE.Vector3(), _q = new THREE.Quaternion();
+
+  // ---------------------------------------------------------------- C4 looks
+  // The charge is a CC0 model (data/c4, tools/make_c4.py). The timer module and the radio receiver on top of it
+  // are built here: the timer display shows the real countdown.
+  const moduleMat = new THREE.MeshStandardMaterial({ color: 0x1b1d1e, roughness: 0.55, metalness: 0.2 });
+  const moduleGeo = new THREE.BoxGeometry(0.075, 0.026, 0.05);
+  const antennaGeo = new THREE.CylinderGeometry(0.0025, 0.0018, 0.16, 6).translate(0, 0.08, 0);
+  const ledGeo = new THREE.SphereGeometry(0.005, 8, 6);
+  const screenGeo = new THREE.PlaneGeometry(0.056, 0.028).rotateX(-Math.PI / 2);
+  const chargeTop = c4Models ? new THREE.Box3().setFromObject(c4Models.charge).max.y : 0.08;
 
   // ---------------------------------------------------------------- first-person weapon
   // Drawn over the world, so the barrel does not cut into a near wall.
@@ -76,6 +90,10 @@ export function setupGame(ctx) {
     m.visible = false;
     hand.add(m);
     return m;
+  detonator.position.set(-0.4, -0.08, 0.06);
+  detonator.rotation.set(0.25, 0.35, 0.1);
+  detonator.visible = false;
+  hand.add(detonator);
   });
   camera.add(hand);
 
@@ -105,10 +123,44 @@ export function setupGame(ctx) {
     setTimeout(() => row.remove(), 6000);
   }
 
+  // ---------------------------------------------------------------- cheat menu (Shift+G): the server gives the item
+  const CHEATS = [...KINDS.map((k) => k.name), 'Всё сразу'];     // number key n gives kind n - 1; the last one = all
+  let cheatOpen = false;
+  function setCheat(open) {
+    cheatOpen = open;
+    ui.cheat.replaceChildren();
+    if (!open) return;
+    const title = document.createElement('b');
+    title.textContent = 'Чит-меню · цифра — взять · Shift+G — закрыть';
+    ui.cheat.append(title);
+    CHEATS.forEach((name, i) => {
+      const row = document.createElement('div');
+      row.textContent = `${i + 1} — ${name}`;
+      ui.cheat.append(row);
+    });
+  }
+
+  const myRadio = () => [...charges.values()].filter((c) => c.by === myId && !c.end).length;
+  const fuseName = (s) => (s ? `таймер ${s} с` : 'радио');
+
   function showStats() {
-    ui.stats.textContent = mode === 'play' && welcomed
-      ? `HP ${hp} · Броня ${armor} · ${cur < 0 ? 'без оружия' : `${WEAPONS[cur].name}: ${ammo[cur]}`}`
-      : '';
+    let text = '';
+    if (mode === 'play' && welcomed) {
+      text = `HP ${hp} · Броня ${armor} · ${cur < 0 ? 'без оружия' : `${WEAPONS[cur].name}: ${ammo[cur]}`}`;
+      if (cur === C4) text += ` · взрыватель: ${fuseName(FUSES[fuse])} (T)`;
+      const radio = myRadio();
+      if (radio) text += ` · радиозарядов: ${radio} (F — взорвать)`;
+    }
+    ui.stats.textContent = text;
+  }
+
+  function showRuin(now) {
+    let text = '';
+    if (welcomed && collapseRule) {
+      if (collapseAt) text = `Дом обрушен · восстановление через ${Math.max(1, Math.ceil(collapseRule.rebuild - (now - collapseAt)))} с`;
+      else if (ruin > 0) text = `Разрушено стен: ${Math.floor(ruin * 100)}% · обрушение при ${Math.round(collapseRule.goal * 100)}%`;
+    }
+    if (text !== ruinText) ui.ruin.textContent = ruinText = text;
   }
 
   function showOnline() {
@@ -117,6 +169,7 @@ export function setupGame(ctx) {
 
   function showWeapon() {
     for (let i = 0; i < handMeshes.length; i++) handMeshes[i].visible = alive && i === cur;
+    detonator.visible = alive && (cur === C4 || detonatorShow > 0);
   }
 
   const nameOf = (id) => (id === myId ? myName : players.get(id)?.name) ?? `Игрок ${id}`;
@@ -234,7 +287,7 @@ export function setupGame(ctx) {
 
   // ---------------------------------------------------------------- items
   function addItem(it) {
-    const mesh = new THREE.Mesh(kindGeo[it.k], kindMat[it.k]);
+    if (it.k === C4 && c4Models) {
     mesh.position.set(it.p[0], it.p[1] + 0.9, it.p[2]);
     if (it.k !== ARMOR_KIND) mesh.scale.setScalar(2);      // a weapon of real size is hard to find in a room
     scene.add(mesh);
@@ -262,25 +315,13 @@ export function setupGame(ctx) {
   }
 
   // ---------------------------------------------------------------- shots
-  // Distance to the first triangle of the collision model on `_ray`, not more than `max`. Both sides of a triangle
-  // count: the window glass has one side only, and Octree.rayIntersect() ignores the back side.
-  function wallDistance(max) {
-    _tris.length = 0;
-    octree.getRayTriangles(_ray, _tris);
-    let best = max * max;
-    for (const t of _tris) {
-      if (_ray.intersectTriangle(t.a, t.b, t.c, false, _hit)) best = Math.min(best, _hit.distanceToSquared(_ray.origin));
-    }
-    return Math.sqrt(best);
-  }
+  // A door leaf that stands: not hidden (ruins, distance) and not inside a wall hole.
+  const doorStands = (h) => h.object.userData.door.node.visible && world.sdf(h.point.x, h.point.y, h.point.z) > 0;
 
-  // Distance to the first wall, window glass or door leaf on the ray, not more than `range`.
   function reach(o, d, range) {
     _ray.origin.copy(o);
     _ray.direction.copy(d);
     rc.set(o, d);
-    rc.far = wallDistance(range);
-    const door = rc.intersectObjects(ctx.doorMeshes, false)[0];
     return door ? door.distance : rc.far;
   }
 
@@ -311,6 +352,10 @@ export function setupGame(ctx) {
     if (mode !== 'play' || !alive || !active || cur < 0 || ammo[cur] <= 0) return;
     const rule = rules[cur];
     if (now - lastFire < rule.cd) return;
+    if (cur === C4) {
+      plant(now);
+      return;
+    }
     lastFire = now;
     ammo[cur]--;
     kick = 0.05;
@@ -363,7 +408,7 @@ export function setupGame(ctx) {
     if (dist < 0.3) return true;
     _ray.origin.copy(from);
     _ray.direction.subVectors(_c, from).divideScalar(dist);
-    return wallDistance(dist) >= dist - 0.3;
+    return world.rayDistance(_ray, dist) >= dist - 0.3;
   }
 
   // Only the owner of a rocket decides where it explodes and who is in sight of the blast.
@@ -397,28 +442,124 @@ export function setupGame(ctx) {
     }
   }
 
-  function addBlast(p, now) {
-    const mesh = new THREE.Mesh(blastGeo, new THREE.MeshBasicMaterial({ color: 0xff8a2a, transparent: true, opacity: 0.7, depthWrite: false }));
-    mesh.position.fromArray(p);
-    mesh.scale.setScalar(0.2);
-    scene.add(mesh);
-    blasts.push({ mesh, t0: now });
-  }
-
   function moveEffects(now) {
     for (const line of tracers) if (line.visible && now > line.userData.until) line.visible = false;
-    for (let i = blasts.length - 1; i >= 0; i--) {
-      const b = blasts[i];
-      const k = (now - b.t0) / 0.35;
-      if (k >= 1) {
-        scene.remove(b.mesh);
-        b.mesh.material.dispose();
-        blasts.splice(i, 1);
-      } else {
-        b.mesh.scale.setScalar(Math.max(0.2, k * rocketRule.radius));
-        b.mesh.material.opacity = 0.7 * (1 - k);
+  }
+
+  // ---------------------------------------------------------------- C4
+  // Plant the charge in the hand on the wall, floor or ceiling in front of the player.
+  function plant(now) {
+    _o.copy(camera.position);
+    camera.getWorldDirection(_d);
+    _ray.set(_o, _d);
+    const max = c4Rule.reach - 0.5;          // the server measures from the chest, this from the eye
+    const dist = world.rayDistance(_ray, max + 0.01, _n);
+    rc.set(_o, _d);
+    rc.far = dist;
+    if (dist > max || rc.intersectObjects(ctx.doorMeshes, false).some(doorStands)) {
+      toast('Поднесите заряд к стене, полу или потолку');
+      return;
+    }
+    lastFire = now;
+    kick = 0.08;
+    _p.copy(_o).addScaledVector(_d, dist);
+    net.send({ t: 'plant', p: point(_p), n: unit(_n), fuse: FUSES[fuse] });
+  }
+
+  function screenTexture() {
+    const canvas = document.createElement('canvas');
+    canvas.width = 128;
+    canvas.height = 64;
+    const map = new THREE.CanvasTexture(canvas);
+    map.colorSpace = THREE.SRGBColorSpace;
+    return map;
+  }
+
+  function drawScreen(c, text) {
+    const map = c.screen.material.map;
+    const g = map.image.getContext('2d');
+    g.fillStyle = '#120403';
+    g.fillRect(0, 0, 128, 64);
+    g.font = 'bold 46px ui-monospace, Menlo, Consolas, monospace';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillStyle = '#ff2a12';
+    g.fillText(text, 64, 34);
+    map.needsUpdate = true;
+  }
+
+  function addCharge(ev, now) {
+    const group = new THREE.Group();
+    if (c4Models) group.add(c4Models.charge.clone());
+    // the module on top: a timer with a display, or a radio receiver with an antenna
+    const module = new THREE.Mesh(moduleGeo, moduleMat);
+    module.position.set(0, chargeTop + 0.013, 0.02);
+    group.add(module);
+    const led = new THREE.Mesh(ledGeo, new THREE.MeshBasicMaterial({ color: 0x220000 }));
+    led.position.set(0.027, chargeTop + 0.027, 0.036);
+    group.add(led);
+    const c = { id: ev.id, by: ev.by, p: ev.p, n: ev.n, end: ev.fuse > 0 ? now + ev.fuse : 0, group, led, screen: null, shown: '' };
+    if (c.end) {
+      c.screen = new THREE.Mesh(screenGeo, new THREE.MeshBasicMaterial({ map: screenTexture(), toneMapped: false }));
+      c.screen.position.set(-0.006, chargeTop + 0.0265, 0.018);
+      group.add(c.screen);
+    } else {
+      const antenna = new THREE.Mesh(antennaGeo, moduleMat);
+      antenna.position.set(-0.028, chargeTop + 0.026, 0.035);
+      antenna.rotation.z = 0.25;
+      group.add(antenna);
+    }
+    group.traverse((o) => { if (o.isMesh) o.castShadow = false; });
+    group.position.fromArray(ev.p).addScaledVector(_n.fromArray(ev.n), 0.004);
+    group.quaternion.setFromUnitVectors(UP, _n.normalize()).multiply(_q.setFromAxisAngle(UP, ev.id * 2.39));
+    scene.add(group);
+    charges.set(ev.id, c);
+  }
+
+  function removeCharge(id) {
+    const c = charges.get(id);
+    if (!c) return;
+    scene.remove(c.group);
+    c.led.material.dispose();
+    if (c.screen) {
+      c.screen.material.map.dispose();
+      c.screen.material.dispose();
+    }
+    charges.delete(id);
+  }
+
+  function moveCharges(now) {
+    for (const c of charges.values()) {
+      let on;
+      if (c.end) {
+        const left = Math.max(0, c.end - now);
+        const text = `0:${String(Math.ceil(left)).padStart(2, '0')}`;
+        if (text !== c.shown) drawScreen(c, c.shown = text);
+        const period = left < 3 ? 0.15 : left < 10 ? 0.5 : 1;
+        on = (now % period) < period * 0.35;
+      } else on = (now % 1.2) < 0.12;
+      c.led.material.color.setHex(on ? (c.end ? 0xff2010 : 0x20ff40) : 0x1a0a08);
+    }
+  }
+
+  // The charge under the crosshair, in reach and not behind a wall.
+  function aimedCharge() {
+    if (!charges.size || mode !== 'play' || !alive) return null;
+    _o.copy(camera.position);
+    camera.getWorldDirection(_d);
+    _ray.set(_o, _d);
+    const wall = world.rayDistance(_ray, DEFUSE_REACH);
+    let best = null, bestT = Infinity;
+    for (const c of charges.values()) {
+      _c.fromArray(c.p);
+      const t = _c.sub(_o).dot(_d);
+      if (t < 0 || t > DEFUSE_REACH || t > wall + 0.25 || t >= bestT) continue;
+      if (_ray.distanceSqToPoint(_a.fromArray(c.p)) < 0.2 * 0.2) {
+        best = c;
+        bestT = t;
       }
     }
+    return best;
   }
 
   // ---------------------------------------------------------------- session
@@ -426,6 +567,8 @@ export function setupGame(ctx) {
     for (const pl of [...players.values()]) removePlayer(pl);
     for (const id of [...items.keys()]) removeItem(id);
     for (const rid of [...rockets.keys()]) removeRocket(rid);
+    for (const id of [...charges.keys()]) removeCharge(id);
+    setCheat(false);
     welcomed = false;
     alive = false;
     firing = false;
@@ -449,11 +592,13 @@ export function setupGame(ctx) {
 
   function onEvent(ev) {
     switch (ev.t) {
-      case 'welcome':
+      case 'welcome': {
         clearWorld();
         myId = ev.id;
         rules = ev.weapons;
         rocketRule = ev.rocket;
+        c4Rule = ev.c4;
+        collapseRule = ev.collapse_rule;
         welcomed = true;
         for (const p of ev.players) {
           if (p.id === myId) myName = p.name;
@@ -462,9 +607,25 @@ export function setupGame(ctx) {
         for (const it of ev.items) addItem(it);
         for (const d of ctx.doors) d.target = 0;
         for (const [i, a] of ev.doors) if (ctx.doors[i]) ctx.doors[i].target = a;
+        // the house as the server has it: holes, charges, maybe a collapse in progress
+        if (destruction.collapsing) {
+          destruction.rebuild();
+          ctx.onRebuild();
+        }
+        destruction.setHoles(ev.holes);
+        ruin = ev.ruin;
+        const now = clock();
+        for (const c of ev.charges) addCharge(c, now);
+        collapseAt = 0;
+        if (ev.collapse) {
+          collapseAt = now - ev.collapse.age;
+          destruction.collapse(ev.collapse.seed, ev.collapse.age);
+          ctx.onCollapse(ev.collapse.age);
+        }
         showStats();
         showOnline();
         break;
+      }
       case 'full': {
         const text = mode === 'spec' ? 'Сервер заполнен: мест для наблюдателей нет.' : 'Сервер заполнен: 100 игроков. Доступен режим наблюдателя.';
         net.close();
@@ -503,6 +664,7 @@ export function setupGame(ctx) {
         break;
       }
       case 'inv':
+        if (ev.ammo[C4] < ammo[C4] && cur === C4) toast('Заряд установлен');
         hp = ev.hp;
         armor = ev.armor;
         for (let i = 0; i < ammo.length; i++) {
@@ -521,7 +683,45 @@ export function setupGame(ctx) {
         break;
       case 'boom':
         removeRocket(ev.rid);
-        addBlast(ev.p, clock());
+        destruction.blast(ev.p, 1, ev.hole);
+        ruin = ev.ruin;
+        break;
+      case 'charge':
+        addCharge(ev, clock());
+        showStats();
+        break;
+        removeCharge(ev.id);
+        destruction.blast(ev.p, 3, ev.hole);
+        ruin = ev.ruin;
+        showStats();
+        break;
+      case 'defused': {
+        const c = charges.get(ev.id);
+        if (c && ev.by === myId) toast('Заряд обезврежен');
+        else if (c && c.by === myId && ev.by) toast(`${nameOf(ev.by)} обезвредил ваш заряд`);
+        removeCharge(ev.id);
+        showStats();
+        break;
+      }
+      case 'collapse': {
+        for (const id of [...items.keys()]) removeItem(id);
+        for (const id of [...charges.keys()]) removeCharge(id);
+        collapseAt = clock();
+        destruction.collapse(ev.seed, 0);
+        ctx.onCollapse(0);
+        feed(`${nameOf(ev.by)} обрушил дом`);
+        toast('Дом обрушился!');
+        showStats();
+        break;
+      }
+      case 'rebuild':
+        destruction.rebuild();
+        ctx.onRebuild();
+        collapseAt = 0;
+        ruin = 0;
+        for (const id of [...items.keys()]) removeItem(id);
+        for (const it of ev.items) addItem(it);
+        toast('Дом отстроен заново');
         break;
       case 'hurt':
         flashHurt();
@@ -529,10 +729,19 @@ export function setupGame(ctx) {
       case 'hitok':
         flashHit();
         break;
+      case 'cheat': {
+        const what = CHEATS[ev.k] ?? '?';
+        feed(`${nameOf(ev.id)} взял из чит-меню: ${what}`);
+        if (ev.id === myId) toast(`Чит-меню: ${what}`);
+        break;
+      }
       case 'kill': {
         const victim = nameOf(ev.id);
-        feed(ev.by === ev.id ? `${victim} подорвался` : `${nameOf(ev.by)} → ${victim} (${WEAPONS[ev.w].name})`);
+        if (ev.w === COLLAPSE_W) feed(`${victim} погиб под обломками`);
+        else feed(ev.by === ev.id ? `${victim} подорвался` : `${nameOf(ev.by)} → ${victim} (${WEAPONS[ev.w].name})`);
         if (ev.id === myId) {
+          setCheat(false);
+          killedBy = ev.w;
           alive = false;
           firing = false;
           hp = 0;
@@ -596,6 +805,47 @@ export function setupGame(ctx) {
       firing = down;
       if (down) tryFire(clock());
     },
+    get cheatOpen() { return cheatOpen; },
+    /** Shift+G: opens or closes the cheat menu (living players only). */
+    toggleCheat() {
+      setCheat(!cheatOpen && mode === 'play' && alive && welcomed);
+    },
+    /** Number key `n` in the open cheat menu. */
+    cheat(n) {
+      setCheat(false);
+      if (n >= 1 && n <= CHEATS.length) net.send({ t: 'give', k: n - 1 });
+    },
+    /** Radio detonator: all own radio charges explode. */
+    detonate() {
+      if (mode !== 'play' || !alive) return;
+      if (!myRadio()) {
+        toast('Нет зарядов с радиовзрывателем');
+        return;
+      }
+      detonatorShow = 0.8;
+      showWeapon();
+      net.send({ t: 'det' });
+    },
+    /** Next fuse for the charges planted from now on. */
+    cycleFuse() {
+      if (mode !== 'play' || !alive) return;
+      fuse = (fuse + 1) % FUSES.length;
+      toast(`C4: ${fuseName(FUSES[fuse])}`);
+      showStats();
+    },
+    /** E on a charge: defuse it. `true` = the key was used. */
+    defuse() {
+      const c = aimedCharge();
+      if (!c) return false;
+      net.send({ t: 'defuse', id: c.id });
+      return true;
+    },
+    chargeHint() {
+      const c = aimedCharge();
+      if (!c) return null;
+      const what = c.end ? `таймер ${Math.max(0, Math.ceil(c.end - clock()))} с` : 'радио';
+      return `E — обезвредить заряд C4 (${what}${c.by === myId ? ', ваш' : ''})`;
+    },
     selectWeapon,
     cycleWeapon(dir) {
       const now = clock();
@@ -617,8 +867,16 @@ export function setupGame(ctx) {
       for (const it of items.values()) it.mesh.rotation.y = spin;
       moveRockets(now);
       moveEffects(now);
+      moveCharges(now);
+      showRuin(now);
+      if (detonatorShow > 0) {
+        detonatorShow -= dt;
+        if (detonatorShow <= 0) showWeapon();
+      }
       kick = Math.max(0, kick - 0.4 * dt);
       hand.position.z = -0.45 + kick;
+      // the thumb on the firing button
+      detonator.position.z = 0.06 + (detonatorShow > 0.5 ? 0.04 : 0);
       if (mode === 'play' && alive) {
         pickNear(now);
         if (firing && cur >= 0 && rules[cur].auto) tryFire(now);
@@ -631,12 +889,29 @@ export function setupGame(ctx) {
       let text = '';
       if (mode === 'play' && !alive) {
         if (!welcomed) text = 'Подключение…';
-        else if (deadUntil) text = `${killer === myId ? 'Вы подорвались.' : `Вас убил ${nameOf(killer)}.`} Возрождение через ${Math.max(1, Math.ceil(deadUntil - now))} с`;
+        else if (deadUntil) {
+          const why = killedBy === COLLAPSE_W ? 'Вы погибли под обломками.' : killer === myId ? 'Вы подорвались.' : `Вас убил ${nameOf(killer)}.`;
+          text = `${why} Возрождение через ${Math.max(1, Math.ceil(deadUntil - now))} с`;
+        }
       }
       if (text !== deadText) ui.dead.textContent = deadText = text;
     },
     /** Dots on a floor plan; the 2D context is already in plan metres times `scale`. */
     drawOnPlan(g, levelZ, scale) {
+      // wall holes: the cut of each sphere at the middle of the storey
+      g.fillStyle = 'rgba(60, 20, 10, 0.45)';
+      for (const [x, y, z, r] of destruction.holes) {
+        const dy = y - (levelZ + 1.3);
+        if (Math.abs(dy) >= r) continue;
+        g.beginPath();
+        g.arc(x * scale, z * scale, Math.sqrt(r * r - dy * dy) * scale, 0, TWO_PI);
+        g.fill();
+      }
+      for (const c of charges.values()) {
+        if (c.p[1] < levelZ - 0.2 || c.p[1] >= levelZ + 2.6) continue;
+        g.fillStyle = c.by === myId ? '#ff8a00' : '#7a4a00';
+        g.fillRect(c.p[0] * scale - 3, c.p[2] * scale - 3, 6, 6);
+      }
       for (const it of items.values()) {
         if (Math.abs(it.p[1] - levelZ) >= 0.1) continue;
         g.fillStyle = it.k === ARMOR_KIND ? '#2c6fbb' : '#c0392b';
@@ -655,7 +930,9 @@ export function setupGame(ctx) {
       }
     },
     state: () => ({
-      mode, alive, connected: net.connected, id: myId, hp, armor, ammo: [...ammo], cur,
+      mode, alive, connected: net.connected, id: myId, hp, armor, ammo: [...ammo], cur, fuse: FUSES[fuse], ruin,
+      holes: destruction.holes.length, ruined: destruction.ruined, collapsing: destruction.collapsing,
+      charges: [...charges.values()].map((c) => ({ id: c.id, by: c.by, p: c.p, fuse: c.end ? Math.max(0, c.end - clock()) : 0 })),
       players: [...players.values()].map((pl) => ({ id: pl.id, name: pl.name, alive: pl.alive, x: pl.group.position.x, y: pl.group.position.y, z: pl.group.position.z })),
       items: [...items.values()].map((it) => ({ id: it.id, k: it.k, p: it.p })),
     }),
