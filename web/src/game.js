@@ -1160,6 +1160,8 @@ export function setupGame(ctx) {
   return {
     get mode() { return mode; },
     get alive() { return alive; },
+    /** Round trip to the server in ms, or null. */
+    get ping() { return net.ping; },
     join: (name, look = 0) => start('play', name, look),
     spectate: () => start('spec', ''),
     test,

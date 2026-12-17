@@ -10,10 +10,12 @@ export function createNet({ onOpen, onClose, onEvent, onSnapshot }) {
   const state = new DataView(new ArrayBuffer(12));
   state.setUint8(0, 1);
   let ws = null;
+  let ping = null;        // round trip of the link in ms (smoothed), null = no answer yet
   const isOpen = () => ws !== null && ws.readyState === WebSocket.OPEN;
 
-  // A hidden tab stops requestAnimationFrame, and the server closes a link that is silent for 30 s.
-  setInterval(() => { if (isOpen()) ws.send('{"t":"ping"}'); }, 5000);
+  // Keep-alive and round trip: the server answers `pong` with the same clock value at once. A hidden tab stops
+  // requestAnimationFrame, and the server closes a link that is silent for 30 s.
+  setInterval(() => { if (isOpen()) ws.send(`{"t":"ping","c":${performance.now()}}`); }, 2000);
 
   function close() {
     if (!ws) return;
@@ -27,12 +29,22 @@ export function createNet({ onOpen, onClose, onEvent, onSnapshot }) {
       close();
       const s = new WebSocket(url);
       s.binaryType = 'arraybuffer';
-      s.onopen = () => { if (ws === s) onOpen(); };
+      ping = null;
+      s.onopen = () => {
+        if (ws !== s) return;
+        onOpen();
+        s.send(`{"t":"ping","c":${performance.now()}}`);
+      };
       s.onclose = () => { if (ws === s) { ws = null; onClose(); } };
       s.onmessage = (e) => {
         if (ws !== s) return;
-        if (typeof e.data === 'string') onEvent(JSON.parse(e.data));
-        else if (e.data.byteLength >= 2) {
+        if (typeof e.data === 'string') {
+          const ev = JSON.parse(e.data);
+          if (ev.t === 'pong') {
+            const rtt = performance.now() - ev.c;
+            ping = ping === null ? rtt : ping + (rtt - ping) * 0.3;
+          } else onEvent(ev);
+        } else if (e.data.byteLength >= 2) {
           const view = new DataView(e.data);
           if (view.getUint8(0) === 2) onSnapshot(view);
         }
@@ -54,5 +66,7 @@ export function createNet({ onOpen, onClose, onEvent, onSnapshot }) {
       ws.send(state.buffer);
     },
     get connected() { return isOpen(); },
+    /** Round trip of the link in ms, or null (not connected, or no answer yet). */
+    get ping() { return isOpen() ? ping : null; },
   };
 }

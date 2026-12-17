@@ -685,6 +685,18 @@ function updateMaps() {
 // ---------------------------------------------------------------- loop
 let last = performance.now();
 let hudTimer = 0, cullTimer = 0;
+// FPS (frames counted over 0.5 s of real time) and the round trip to the server, bottom right
+const perfEl = $('perf');
+let perfFrames = 0, perfStart = performance.now();
+function updatePerf(now) {
+  perfFrames++;
+  if (now - perfStart < 500) return;
+  const fps = Math.round(perfFrames * 1000 / (now - perfStart));
+  perfFrames = 0;
+  perfStart = now;
+  const ping = game?.ping;
+  perfEl.textContent = `FPS ${fps} · PING ${ping == null ? '—' : `${Math.round(ping)} мс`}`;
+}
 const _ray = new THREE.Ray(), _shake = new THREE.Vector3();
 function syncCamera() {
   camera.position.copy(player.end);
@@ -700,6 +712,7 @@ function syncCamera() {
 function frame(now = performance.now()) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
+  updatePerf(now);
   if (meta && game) {
     const active = document.pointerLockElement === document.body || DEBUG;
     destruction.update(dt);

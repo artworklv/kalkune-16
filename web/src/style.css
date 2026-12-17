@@ -28,6 +28,8 @@ canvas.gl { display: block; }
 #stats { left: 14px; bottom: 14px; font-weight: 600; }
 #feed { left: 14px; top: 60px; max-width: 40vw; }
 #online { right: 14px; top: 262px; }
+#perf { position: absolute; right: 14px; bottom: 14px; padding: 4px 9px; background: rgba(15, 22, 24, .6); border-radius: 5px; font: 13px/1.4 ui-monospace, Menlo, Consolas, monospace; color: #cfd8d6; }
+#perf:empty { display: none; }
 #toast { left: 50%; top: 68%; transform: translateX(-50%); }
 #ruin { left: 50%; top: 12px; transform: translateX(-50%); color: #f0c48a; }
 #cheat { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 12px 18px; background: rgba(15, 22, 24, .86); border: 1px solid #7fd0c0; border-radius: 8px; font-size: 16px; line-height: 1.6; }
