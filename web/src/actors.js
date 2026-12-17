@@ -268,6 +268,7 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, onProgre
       this.armored = false;
       this.alive = true;
       this.springs = new Map();       // bone -> { ax, w }
+      this.posed = new Map();         // bone -> its animated rotation before postPose
       this.wounds = new Map();        // mesh -> canvas record
       this.ragdoll = null;
       this.dropped = null;
@@ -303,6 +304,7 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, onProgre
     setWeapon(w) {
       const id = WEAPON_IDS[w] ?? null;
       if (id === this.weapon) return;
+      this.unpose();
       if (this.weaponObj) this.weaponObj.removeFromParent();
       this.weaponObj = null;
       if (this.aim) this.aim.fadeOut(0.15);
@@ -372,9 +374,24 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, onProgre
       this.animClock += dt;
       if (dist > NEAR_ANIM && this.animClock < 1 / 15) return;
       const step = this.animClock;
+      // undo the last post-pose turns: the mixer writes a bone only when its animated value changes (a still aim
+      // pose never does), so without this the turns would add up every frame
+      this.unpose();
       this.mixer.update(step);
       this.animClock = 0;
       this.postPose(step);
+    }
+
+    /** Puts back the animated rotations of the bones that postPose turned. */
+    unpose() {
+      for (const [bone, q] of this.posed) bone.quaternion.copy(q);
+      this.posed.clear();
+    }
+
+    /** Turns a bone by a world rotation after the mixer; keeps its animated rotation for the next update. */
+    turn(bone, q) {
+      if (!this.posed.has(bone)) this.posed.set(bone, bone.quaternion.clone());
+      rotateBoneWorld(bone, q);
     }
 
     /** After the mixer: hip/spine turn, look pitch and the hit springs. */
@@ -385,10 +402,10 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, onProgre
       const right = _w.set(-1, 0, 0).applyQuaternion(this.root.getWorldQuaternion(_q2));
       for (const name of SPINE) {
         const b = bones[name];
-        rotateBoneWorld(b, _q.setFromAxisAngle(UP, this.offset / 3));
-        rotateBoneWorld(b, _q.setFromAxisAngle(right, this.pitch / 3));
+        this.turn(b, _q.setFromAxisAngle(UP, this.offset / 3));
+        this.turn(b, _q.setFromAxisAngle(right, this.pitch / 3));
       }
-      rotateBoneWorld(bones.head, _q.setFromAxisAngle(right, this.pitch * 0.3));
+      this.turn(bones.head, _q.setFromAxisAngle(right, this.pitch * 0.3));
       const n = Math.ceil(dt * 120), h = dt / n;
       for (const [bone, sp] of this.springs) {
         for (let i = 0; i < n; i++) {
@@ -397,7 +414,7 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, onProgre
         }
         if (sp.ax.lengthSq() < 1e-7 && sp.w.lengthSq() < 1e-5) { this.springs.delete(bone); continue; }
         const ang = sp.ax.length();
-        rotateBoneWorld(bone, _q.setFromAxisAngle(_v.copy(sp.ax).divideScalar(ang), ang));
+        this.turn(bone, _q.setFromAxisAngle(_v.copy(sp.ax).divideScalar(ang), ang));
       }
     }
 
@@ -647,6 +664,7 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, onProgre
       this.clearWounds();
       this.alive = true;
       this.springs.clear();
+      this.unpose();
       this.weapon = null;
       if (this.weaponObj) this.weaponObj.removeFromParent();
       this.weaponObj = null;
