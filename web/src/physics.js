@@ -4,7 +4,9 @@ import * as THREE from 'three';
 // Rigid-body physics (Rapier) for glass shards, ragdolls and dropped weapons.
 // The static world comes from the collision octree, in 4 m cubic cells that are built on demand around a new body
 // (ensureStatic) and dropped 30 s after their last use. Collision groups: 0x0001 static world, 0x0002 ragdoll parts,
-// 0x0004 glass shards; each dynamic group collides with the static world only.
+// 0x0004 glass shards; each dynamic group collides with the static world only. A filter (destruction.js) leaves out
+// the parts of the triangles that blast holes and broken-off balconies took; `refresh` rebuilds the cells a new hole
+// touches, so that the bodies lying there fall.
 
 const CELL = 4;
 const STEP = 1 / 60;
@@ -17,8 +19,9 @@ export async function createPhysics(octree) {
   await RAPIER.init();
   const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
   world.timestep = STEP;
-  const cells = new Map();      // "ix,iy,iz" -> { collider, used }
+  const cells = new Map();      // "ix,iy,iz" -> { collider, used, bounds (of its triangles, which reach out of the cell) }
   const box = new THREE.Box3();
+  let filter = null;            // (triangle, cell box, out) -> pushes the solid parts as [a, b, c] Vector3 triples
   let acc = 0, clock = 0, sweep = 0;
 
   // triangles of the octree leaves that touch `b`, each once
@@ -30,19 +33,26 @@ export async function createPhysics(octree) {
     }
   }
 
-  function buildCell(ix, iy, iz) {
+  function buildCell(ix, iy, iz, bounds) {
+    bounds.makeEmpty();
     box.min.set(ix * CELL, iy * CELL, iz * CELL);
     box.max.set(box.min.x + CELL, box.min.y + CELL, box.min.z + CELL);
     const tris = new Set();
     boxTriangles(octree, box, tris);
-    const keep = [...tris].filter((t) => box.intersectsTriangle(t));
+    let keep = [...tris].filter((t) => box.intersectsTriangle(t));
+    if (filter) {
+      const parts = [];
+      for (const t of keep) filter(t, box, parts);
+      keep = parts;
+    }
     if (!keep.length) return null;
     const v = new Float32Array(keep.length * 9);
     const idx = new Uint32Array(keep.length * 3);
     keep.forEach((t, i) => {
-      t.a.toArray(v, i * 9);
-      t.b.toArray(v, i * 9 + 3);
-      t.c.toArray(v, i * 9 + 6);
+      for (const [k, p] of [t.a ?? t[0], t.b ?? t[1], t.c ?? t[2]].entries()) {
+        p.toArray(v, i * 9 + k * 3);
+        bounds.expandByPoint(p);
+      }
       idx[i * 3] = i * 3;
       idx[i * 3 + 1] = i * 3 + 1;
       idx[i * 3 + 2] = i * 3 + 2;
@@ -54,9 +64,32 @@ export async function createPhysics(octree) {
     return world.createCollider(desc);
   }
 
+  const _p = new THREE.Vector3();
+  function rebuild(key, c) {
+    if (c.collider) world.removeCollider(c.collider, true);
+    const [ix, iy, iz] = key.split(',').map(Number);
+    c.collider = buildCell(ix, iy, iz, c.bounds);
+    // bodies at rest on the old triangles sleep: wake them, the floor under them may be gone
+    world.bodies.forEach((b) => {
+      if (b.isDynamic() && b.isSleeping() && c.bounds.distanceToPoint(_p.copy(b.translation())) < 1) b.wakeUp();
+    });
+  }
+
   return {
     RAPIER,
     world,
+    /** Sets the triangle filter of the static world (see the file comment). */
+    setFilter(fn) { filter = fn; },
+    /**
+     * Marks the cells whose triangles reach within `radius` of `center` (all cells without arguments) for a rebuild;
+     * `step` rebuilds two of them per frame, so that a blast near many bodies does not stall one frame.
+     */
+    refresh(center, radius) {
+      for (const c of cells.values()) {
+        if (center && !(c.bounds.distanceToPoint(center) <= radius)) continue;
+        c.dirty = true;
+      }
+    },
     /** Makes sure the static world exists in every cell that the sphere (center, radius) touches. */
     ensureStatic(center, radius) {
       const x0 = Math.floor((center.x - radius) / CELL), x1 = Math.floor((center.x + radius) / CELL);
@@ -67,7 +100,11 @@ export async function createPhysics(octree) {
           for (let iz = z0; iz <= z1; iz++) {
             const key = `${ix},${iy},${iz}`;
             let c = cells.get(key);
-            if (!c) cells.set(key, c = { collider: buildCell(ix, iy, iz), used: clock });
+            if (!c) {
+              c = { collider: null, used: clock, bounds: new THREE.Box3() };
+              c.collider = buildCell(ix, iy, iz, c.bounds);
+              cells.set(key, c);
+            }
             c.used = clock;
           }
         }
@@ -76,6 +113,13 @@ export async function createPhysics(octree) {
     /** Fixed 1/60 s steps; no step while no dynamic body exists. */
     step(dt) {
       clock += dt;
+      let budget = 2;
+      for (const [key, c] of cells) {
+        if (!c.dirty) continue;
+        c.dirty = false;
+        rebuild(key, c);
+        if (--budget === 0) break;
+      }
       sweep -= dt;
       if (sweep <= 0) {
         sweep = 1;

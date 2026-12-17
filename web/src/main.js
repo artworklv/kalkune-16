@@ -231,8 +231,9 @@ async function load() {
   scene.add(gltf.scene);
   buildOctree(gltf.scene);
   physics = await createPhysics(octree);
-  destruction = setupDestruction({ renderer, scene, camera, root: gltf.scene, octree, meta, doors, audio });
+  destruction = setupDestruction({ renderer, scene, camera, root: gltf.scene, octree, meta, doors, audio, physics });
   world = destruction.world;
+  physics.setFilter(world.staticParts);
   audio.scan(gltf.scene, destruction);
   batchCells(gltf.scene);
   // door leaves: cut by holes like decoration (every face), moved by their node at a collapse

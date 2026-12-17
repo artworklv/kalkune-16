@@ -118,6 +118,7 @@ class HoleField {
     this.texture.needsUpdate = true;
     this.count = 0;
     this.boxes = 0;
+    this.gen = 0;          // changes with every write: caches of cut tests compare it
   }
 
   // writes min(old, distance) into channel `ch` for the voxels within `pad` of the box lo..hi
@@ -137,6 +138,7 @@ class HoleField {
         }
       }
     }
+    this.gen++;
     this.texture.needsUpdate = true;
   }
 
@@ -158,6 +160,7 @@ class HoleField {
     this.data.fill(255);
     this.count = 0;
     this.boxes = 0;
+    this.gen++;
     this.texture.needsUpdate = true;
   }
 
@@ -273,8 +276,9 @@ float k16dBurn = 1.0;
  * @param {Octree} o.octree            collision of the standing building
  * @param {object} o.meta              k16_meta.json
  * @param {object[]} o.doors           door records of main.js
+ * @param {object} [o.physics]         physics.js: its static world gets the cut (setFilter, refresh)
  */
-export function setupDestruction({ renderer, scene, camera, root, octree, meta, doors, audio }) {
+export function setupDestruction({ renderer, scene, camera, root, octree, meta, doors, audio, physics = null }) {
   const field = new HoleField();
   const holes = [];                  // [x, y, z, r] in the order of the server
 
@@ -448,7 +452,58 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
       return Math.sqrt(best);
     },
     sdf: (x, y, z) => field.sdf(x, y, z),
+    /**
+     * Rigid-body physics (physics.js): the solid parts of triangle `t` inside the cell `box` as [a, b, c] triples.
+     * A big triangle is split to pieces near the cell (so that a new hole rebuilds only the cells near it); near a
+     * hole the pieces go down to 0.2 m, and the pieces in the cut go away.
+     */
+    staticParts(t, box, out) {
+      const depth = cutDepth(t);
+      const cut = cutting() && !Number.isNaN(depth) && nearCut(t);
+      if (cut && brokenOff(t)) return;
+      splitSolid(t.a, t.b, t.c, cut ? depth : NaN, box, out, 0, cut ? t.k16holes : NO_HOLES);
+    },
   };
+  const NO_HOLES = [];
+  const _sb = new THREE.Box3(), _sc = new THREE.Box3();
+
+  // a triangle that a hole may cut (a big slab triangle reaches far out of a physics cell): `t.k16holes` = those holes
+  const _tb = new THREE.Box3();
+  function nearCut(t) {
+    const key = field.gen;
+    if (t.k16nearKey !== key) {
+      _tb.setFromPoints([t.a, t.b, t.c]);
+      t.k16nearKey = key;
+      t.k16holes = holes.filter(([x, y, z, r]) => _tb.distanceToPoint(_q.set(x, y, z)) < r);
+    }
+    return t.k16holes.length > 0 || field.boxes > 0;
+  }
+  // distance to the union of `list` holes (exact spheres, as the field before its clamp to 1 m)
+  function holeDist(list, x, y, z) {
+    let d = Infinity;
+    for (const [hx, hy, hz, r] of list) d = Math.min(d, Math.hypot(x - hx, y - hy, z - hz) - r);
+    return d;
+  }
+  const _st = new THREE.Triangle();
+  function splitSolid(a, b, c, depth, box, out, level, list) {
+    if (!box.intersectsTriangle(_st.set(a, b, c))) return;
+    const mx = (a.x + b.x + c.x) / 3, my = (a.y + b.y + c.y) / 3, mz = (a.z + b.z + c.z) / 3;
+    // the farthest corner from the centroid bounds the change of the distance over the piece
+    const reach = Math.sqrt(Math.max(_q.set(mx, my, mz).distanceToSquared(a), _q.distanceToSquared(b), _q.distanceToSquared(c)));
+    const s = holeDist(list, mx, my, mz);
+    const local = _sc.copy(box).expandByScalar(1).containsBox(_sb.setFromPoints([a, b, c]));
+    if (local && !(s - reach <= depth)) { out.push([a, b, c]); return; }   // near the cell and outside the cut
+    if (s + reach < depth) return;                                         // all of it in the cut
+    if (reach < 0.2 || level > 14) {
+      if (s >= depth) out.push([a, b, c]);
+      return;
+    }
+    const ab = a.clone().lerp(b, 0.5), bc = b.clone().lerp(c, 0.5), ca = c.clone().lerp(a, 0.5);
+    splitSolid(a, ab, ca, depth, box, out, level + 1, list);
+    splitSolid(ab, b, bc, depth, box, out, level + 1, list);
+    splitSolid(ca, bc, c, depth, box, out, level + 1, list);
+    splitSolid(ab, bc, ca, depth, box, out, level + 1, list);
+  }
 
   // ---------------------------------------------------------------- materials found in the building
   const mats = {};
@@ -948,6 +1003,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     if (b.broken) return;
     b.broken = true;
     field.addBox(b.lo, b.hi);
+    physics?.refresh(new THREE.Vector3((b.lo[0] + b.hi[0]) / 2, (b.lo[1] + b.hi[1]) / 2, (b.lo[2] + b.hi[2]) / 2), 3);
     const { g, hinge, out } = balconyMesh(b);
     const r = rng(1000 + b.i);
     // the slab bars stay in the facade, bent down
@@ -1296,6 +1352,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     holes.push([x, y, z, r]);
     field.add(x, y, z, r);
     addLiners(x, y, z, r);
+    physics?.refresh(new THREE.Vector3(x, y, z), r);
     renderer.shadowMap.needsUpdate = true;
   }
 
@@ -1573,6 +1630,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
       checkBalconies(true);
       for (const l of Object.values(liners)) l.commit();
       buildRebar();
+      physics?.refresh();
       renderer.shadowMap.needsUpdate = true;
     },
     /** Starts the collapse; `age` > 0 for a player who joins during it (no effects for the past part). */
@@ -1607,6 +1665,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
       buildRebar();
       clearBalconies();
       clearDebris();
+      physics?.refresh();
       renderer.shadowMap.needsUpdate = true;
     },
     /** Camera shake offset for this frame (metres). */
