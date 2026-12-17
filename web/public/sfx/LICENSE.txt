@@ -1,0 +1,110 @@
+All files in this folder are CC0 (public domain): https://creativecommons.org/publicdomain/zero/1.0/
+tools/fetch_sounds.py made them from these sources (cut, mono, level).
+
+pistol_1.ogg            Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (X_39P.wav)
+pistol_2.ogg            Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (X_39P.wav)
+pistol_3.ogg            Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (X_39P.wav)
+ak_1.ogg                Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (C_28P.wav)
+ak_2.ogg                Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (C_28P.wav)
+ak_3.ogg                Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (C_28P.wav)
+ak_4.ogg                Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (C_28P.wav)
+rifle_1.ogg             Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (M_21P.wav)
+rifle_2.ogg             Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (M_21P.wav)
+rifle_3.ogg             Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (M_21P.wav)
+rocket_launch.ogg       Jarusca, "Rocket Launch", https://freesound.org/s/521377/
+rocket_fly_loop.ogg     Kenney, https://kenney.nl/assets/sci-fi-sounds (thrusterFire_000.ogg)
+explosion_1.ogg         Joth, https://opengameart.org/content/chunky-explosion
+explosion_2.ogg         tommccann, "Explosion_01.wav", https://freesound.org/s/235968/
+explosion_3.ogg         rubberduck, https://opengameart.org/content/25-cc0-bang-firework-sfx (cannon_02.ogg)
+dry_fire_1.ogg          serøutōnin--deprivəd, "9mm Handgun Being Dry Fired", https://freesound.org/s/674568/
+dry_fire_2.ogg          serøutōnin--deprivəd, "A rifle being dry fired once", https://freesound.org/s/725402/
+shell.ogg               NicJonesAudio, "Shell Casing 7.wav", https://freesound.org/s/347603/
+weapon_pickup.ogg       pcmac, "Gun_Pickup.wav", https://freesound.org/s/464529/
+weapon_switch.ogg       nebulasnails, "Pistol Cock.wav", https://freesound.org/s/405538/
+armor_pickup.ogg        Kenney, https://kenney.nl/assets/rpg-audio (clothBelt.ogg)
+hit_flesh_1.ogg         qubodup, https://opengameart.org/content/impact (qubodupImpactMeat01.flac)
+hit_flesh_2.ogg         qubodup, https://opengameart.org/content/impact (qubodupImpactMeat02.flac)
+hit_flesh_3.ogg         JustInvoke, "Bullet Blood 3", https://freesound.org/s/138480/
+hit_flesh_4.ogg         MadPanCake, "Headshot sound", https://freesound.org/s/660769/
+hit_armor_1.ogg         Kenney, https://kenney.nl/assets/impact-sounds (impactSoft_medium_000.ogg)
+hit_armor_2.ogg         Kenney, https://kenney.nl/assets/impact-sounds (impactSoft_medium_001.ogg)
+hit_wall_1.ogg          qubodup, https://opengameart.org/content/impact (qubodupImpactStone.flac)
+hit_wall_2.ogg          dslrguide, "Concrete Hit 2", https://freesound.org/s/321478/
+hit_wall_3.ogg          Kenney, https://kenney.nl/assets/impact-sounds (impactMining_000.ogg)
+hit_wall_4.ogg          Kenney, https://kenney.nl/assets/impact-sounds (impactMining_001.ogg)
+wall_debris_1.ogg       rubberduck, https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx (bfh1_rock_falling_01.ogg)
+wall_debris_2.ogg       rubberduck, https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx (bfh1_rock_falling_03.ogg)
+hit_wood_1.ogg          worthahep88, "Single rock hitting wood.wav", https://freesound.org/s/319226/
+hit_wood_2.ogg          worthahep88, "Single Rock hitting wood 2.wav", https://freesound.org/s/319228/
+hit_wood_3.ogg          qubodup, https://opengameart.org/content/impact (qubodupImpactWood.flac)
+hit_wood_4.ogg          Kenney, https://kenney.nl/assets/impact-sounds (impactWood_medium_000.ogg)
+hit_wood_5.ogg          Kenney, https://kenney.nl/assets/impact-sounds (impactPlank_medium_000.ogg)
+hit_glass_1.ogg         Kenney, https://kenney.nl/assets/impact-sounds (impactGlass_medium_000.ogg)
+hit_glass_2.ogg         Kenney, https://kenney.nl/assets/impact-sounds (impactGlass_medium_001.ogg)
+hit_glass_3.ogg         Kenney, https://kenney.nl/assets/impact-sounds (impactGlass_medium_002.ogg)
+hit_glass_4.ogg         rubberduck, https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx (bfh1_glass_hit_01.ogg)
+glass_break_1.ogg       unfa, "Glass Break", https://freesound.org/s/221528/
+glass_break_2.ogg       Till Behrend, https://opengameart.org/content/glass-break
+glass_break_3.ogg       krnash, "Shattering Glass.wav", https://freesound.org/s/389804/
+glass_shards_1.ogg      BlondPanda, "Glass_Shards_Impact_05", https://freesound.org/s/778608/
+glass_shards_2.ogg      rubberduck, https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx (bfh1_glass_falling_02.ogg)
+glass_shards_3.ogg      rubberduck, https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx (bfh1_glass_falling_04.ogg)
+glass_crunch.ogg        BlondPanda, "Glass_Shards_Crunching_10", https://freesound.org/s/778603/
+hit_metal_1.ogg         wilhellboy, "HeavyBulletPing.mp3", https://freesound.org/s/351371/
+hit_metal_2.ogg         coolguy244e, "Bullet Hit Metal", https://freesound.org/s/267893/
+hit_metal_3.ogg         Kenney, https://kenney.nl/assets/impact-sounds (impactMetal_medium_000.ogg)
+ricochet_1.ogg          morganpurkis, "Ricochet 2.wav", https://freesound.org/s/392975/
+ricochet_2.ogg          Artmasterrich, "Bullet_Ricochet_01", https://freesound.org/s/345413/
+ricochet_3.ogg          saturdaysoundguy, "Ricochet 4.wav", https://freesound.org/s/394187/
+bullet_whiz.ogg         modusmogulus, "Fly-by whiz SFX (subsonic)", https://freesound.org/s/789222/
+step_concrete_1.ogg     Kenney, https://kenney.nl/assets/impact-sounds (footstep_concrete_000.ogg)
+step_concrete_2.ogg     Kenney, https://kenney.nl/assets/impact-sounds (footstep_concrete_001.ogg)
+step_concrete_3.ogg     Kenney, https://kenney.nl/assets/impact-sounds (footstep_concrete_002.ogg)
+step_concrete_4.ogg     Kenney, https://kenney.nl/assets/impact-sounds (footstep_concrete_003.ogg)
+step_concrete_5.ogg     Kenney, https://kenney.nl/assets/impact-sounds (footstep_concrete_004.ogg)
+step_wood_1.ogg         Kenney, https://kenney.nl/assets/impact-sounds (footstep_wood_000.ogg)
+step_wood_2.ogg         Kenney, https://kenney.nl/assets/impact-sounds (footstep_wood_001.ogg)
+step_wood_3.ogg         Kenney, https://kenney.nl/assets/impact-sounds (footstep_wood_002.ogg)
+step_wood_4.ogg         Kenney, https://kenney.nl/assets/impact-sounds (footstep_wood_003.ogg)
+step_wood_5.ogg         Kenney, https://kenney.nl/assets/impact-sounds (footstep_wood_004.ogg)
+step_grass_1.ogg        Kenney, https://kenney.nl/assets/impact-sounds (footstep_grass_000.ogg)
+step_grass_2.ogg        Kenney, https://kenney.nl/assets/impact-sounds (footstep_grass_001.ogg)
+step_grass_3.ogg        Kenney, https://kenney.nl/assets/impact-sounds (footstep_grass_002.ogg)
+step_grass_4.ogg        Kenney, https://kenney.nl/assets/impact-sounds (footstep_grass_003.ogg)
+step_grass_5.ogg        Kenney, https://kenney.nl/assets/impact-sounds (footstep_grass_004.ogg)
+step_wet_1.ogg          rubberduck, https://opengameart.org/content/100-cc0-sfx-2 (sfx100v2_footstep_wet_01.ogg)
+step_wet_2.ogg          rubberduck, https://opengameart.org/content/100-cc0-sfx-2 (sfx100v2_footstep_wet_02.ogg)
+step_wet_3.ogg          rubberduck, https://opengameart.org/content/100-cc0-sfx-2 (sfx100v2_footstep_wet_03.ogg)
+step_ladder_1.ogg       Kenney, https://kenney.nl/assets/impact-sounds (impactMetal_light_000.ogg)
+step_ladder_2.ogg       Kenney, https://kenney.nl/assets/impact-sounds (impactMetal_light_001.ogg)
+step_ladder_3.ogg       Kenney, https://kenney.nl/assets/impact-sounds (impactMetal_light_002.ogg)
+step_ladder_4.ogg       Kenney, https://kenney.nl/assets/impact-sounds (impactMetal_light_003.ogg)
+jump_1.ogg              arther1974, "jump_grunt_01", https://freesound.org/s/808213/
+jump_2.ogg              arther1974, "jump_grunt_02", https://freesound.org/s/808215/
+jump_3.ogg              arther1974, "jump_grunt_03", https://freesound.org/s/808216/
+land_1.ogg              alegemaate, "Human Impact on Ground", https://freesound.org/s/364690/
+land_2.ogg              Kenney, https://kenney.nl/assets/impact-sounds (impactSoft_heavy_000.ogg)
+cloth_1.ogg             Kenney, https://kenney.nl/assets/rpg-audio (cloth1.ogg)
+cloth_2.ogg             Kenney, https://kenney.nl/assets/rpg-audio (cloth2.ogg)
+punch_1.ogg             Kenney, https://kenney.nl/assets/impact-sounds (impactPunch_heavy_000.ogg)
+punch_2.ogg             Kenney, https://kenney.nl/assets/impact-sounds (impactPunch_heavy_001.ogg)
+punch_3.ogg             Kenney, https://kenney.nl/assets/impact-sounds (impactPunch_heavy_002.ogg)
+punch_4.ogg             janbezouska, "Major punch", https://freesound.org/s/399183/
+hurt_1.ogg              Christopherderp, "Hurt 1 - (Male)", https://freesound.org/s/342229/
+hurt_2.ogg              Christopherderp, "Hurt 2 - (Male)", https://freesound.org/s/342230/
+hurt_3.ogg              Christopherderp, "Hurt 3 - (Male)", https://freesound.org/s/342231/
+hurt_4.ogg              unfa, "Oof (original)", https://freesound.org/s/719053/
+death_1.ogg             Replix, "Death sound (male)", https://freesound.org/s/173126/
+death_2.ogg             Blankened, "Male Death Sound", https://freesound.org/s/554443/
+body_fall.ogg           000600, "BodyFall.wav", https://freesound.org/s/187136/
+door_open_1.ogg         Kenney, https://kenney.nl/assets/rpg-audio (doorOpen_1.ogg)
+door_open_2.ogg         Kenney, https://kenney.nl/assets/rpg-audio (doorOpen_2.ogg)
+door_close_1.ogg        Kenney, https://kenney.nl/assets/rpg-audio (doorClose_1.ogg)
+door_close_2.ogg        Kenney, https://kenney.nl/assets/rpg-audio (doorClose_2.ogg)
+door_close_3.ogg        Kenney, https://kenney.nl/assets/rpg-audio (doorClose_4.ogg)
+door_creak_1.ogg        Kenney, https://kenney.nl/assets/rpg-audio (creak1.ogg)
+door_creak_2.ogg        Kenney, https://kenney.nl/assets/rpg-audio (creak2.ogg)
+rain_loop.ogg           Ylmir, https://opengameart.org/content/rain-loopable (3.ogg)
+ui_hit.ogg              Kenney, https://kenney.nl/assets/interface-sounds (tick_001.ogg)
+ui_kill.ogg             Kenney, https://kenney.nl/assets/interface-sounds (confirmation_001.ogg)
+ui_click.ogg            Kenney, https://kenney.nl/assets/interface-sounds (click_001.ogg)

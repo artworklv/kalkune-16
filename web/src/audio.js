@@ -1,0 +1,318 @@
+import * as THREE from 'three';
+
+// Sound effects. tools/fetch_sounds.py makes the files in public/sfx/ and the list of them (index.json).
+// A sound with a position is heard from that place (PannerNode). A sound without a position is a sound of the
+// own player: it has no direction.
+
+// Surface class of each building material that does not sound like a wall.
+const SURFACES = {
+  wood: ['door_planks', 'bench_wood', 'parquet', 'boards', 'door_white', 'door_apartment', 'handrail', 'frame', 'frame_door'],
+  metal: ['galvanized', 'grate', 'drip', 'metal_dark', 'flashing', 'vent', 'sign'],
+  soft: ['linoleum', 'mat'],
+  glass: ['glass', 'stair_glass', 'basement_glass'],
+  grass: ['grass'],
+};
+const SURFACE_OF = new Map();
+for (const [s, names] of Object.entries(SURFACES)) for (const n of names) SURFACE_OF.set(n, s);
+
+/** Surface class of a building material: wood, metal, soft, glass, grass or plaster (each hard wall and floor). */
+export function surfaceOf(materialName = '') {
+  return SURFACE_OF.get(materialName.replace(/^k16_/, '')) ?? 'plaster';
+}
+
+// Sound of a bullet on a surface, and of a foot on a floor. A surface that is not here is a wall or concrete.
+const IMPACT = { flesh: 'hit_flesh', armor: 'hit_armor', wood: 'hit_wood', glass: 'hit_glass', metal: 'hit_metal' };
+const STEP = { wood: 'step_wood', soft: 'step_wood', grass: 'step_grass', metal: 'step_ladder' };
+const SHOT = ['pistol', 'ak', 'rifle', 'rocket_launch'];     // weapon index of game.js
+
+// name: [volume, distance with the full volume (m), distance where the sound is not played (m)]
+const MIX = {
+  pistol: [0.9, 12, 160], ak: [0.9, 14, 180], rifle: [1, 16, 220],
+  rocket_launch: [0.9, 10, 120], rocket_fly_loop: [0.5, 4, 60], explosion: [1, 25, 300],
+  dry_fire: [0.5, 1, 10], shell: [0.2, 1, 8], weapon_pickup: [0.6, 2, 15], weapon_switch: [0.45, 1.5, 12], armor_pickup: [0.6, 2, 15],
+  hit_flesh: [0.8, 3, 40], hit_armor: [0.8, 3, 40], hit_wall: [0.7, 3, 50], wall_debris: [0.4, 2, 25], hit_wood: [0.7, 3, 50],
+  hit_glass: [0.7, 3, 50], glass_break: [0.9, 5, 70], glass_shards: [0.6, 3, 40], glass_crunch: [0.4, 1.5, 12],
+  hit_metal: [0.7, 4, 60], ricochet: [0.45, 4, 60], bullet_whiz: [0.7, 1, 10],
+  step_concrete: [0.35, 1.5, 22], step_wood: [0.35, 1.5, 22], step_grass: [0.35, 1.5, 22], step_wet: [0.35, 1.5, 22], step_ladder: [0.4, 1.5, 22],
+  jump: [0.3, 1.5, 15], land: [0.6, 2, 25], cloth: [0.3, 1, 8], punch: [0.8, 2, 25],
+  hurt: [0.7, 2.5, 30], death: [0.8, 3, 40], body_fall: [0.6, 2, 25],
+  door_open: [0.5, 2, 30], door_close: [0.6, 2.5, 35], door_creak: [0.3, 2, 25],
+  rain_loop: [0.25, 0, 0], ui_hit: [0.5, 0, 0], ui_kill: [0.5, 0, 0], ui_click: [0.4, 0, 0],
+};
+const HRTF_RANGE = 40;      // m; a sound farther than this uses the cheap panner
+const RAIN_INDOORS = 0.3;   // part of the rain volume that comes through the walls
+
+/**
+ * @param {object} o
+ * @param {THREE.Camera} o.camera   the ears
+ * @param {import('three/addons/math/Octree.js').Octree} o.octree   collision of the building (triangles carry `surface`)
+ * @param {Array} o.doors           doors of main.js (`node`, `angle`, `kind`)
+ */
+export function setupAudio({ camera, octree, doors }) {
+  let ctx = null, master = null, rainGain = null, rainFilter = null;
+  let raining = true, rainMix = -1;
+  const buffers = new Map();     // name -> AudioBuffer of each take
+  const lastTake = new Map();
+  const played = {};             // name -> number of sounds started
+  const floors = [];             // floor finishes: { tri, y, x0, x1, z0, z1, surface }
+  let doorAngles = new Float32Array(0);
+
+  const _ray = new THREE.Ray(), _tris = [], _hit = new THREE.Vector3();
+  const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _tri = new THREE.Triangle();
+
+  // A browser starts the sound only after an action of the user.
+  const wake = () => { if (ctx?.state === 'suspended') ctx.resume(); };
+  addEventListener('pointerdown', wake);
+  addEventListener('keydown', wake);
+
+  async function load() {
+    ctx = new AudioContext({ latencyHint: 'interactive' });
+    // many shots at one time must not clip
+    const limiter = new DynamicsCompressorNode(ctx, { threshold: -10, knee: 6, ratio: 8, attack: 0.002, release: 0.15 });
+    master = new GainNode(ctx, { gain: 0.8 });
+    master.connect(limiter).connect(ctx.destination);
+    const index = await (await fetch('sfx/index.json')).json();      // name -> number of takes
+    await Promise.all(Object.entries(index).map(async ([name, count]) => {
+      buffers.set(name, await Promise.all(Array.from({ length: count }, async (_, i) => {
+        const file = await fetch(`sfx/${name}${count > 1 ? `_${i + 1}` : ''}.ogg`);
+        return ctx.decodeAudioData(await file.arrayBuffer());
+      })));
+    }));
+    rainFilter = new BiquadFilterNode(ctx, { type: 'lowpass' });
+    rainGain = new GainNode(ctx, { gain: 0 });
+    const rain = new AudioBufferSourceNode(ctx, { buffer: buffers.get('rain_loop')[0], loop: true });
+    rain.connect(rainFilter).connect(rainGain).connect(master);
+    rain.start();
+  }
+
+  function panner(at, ref, far) {
+    const near = at.distanceToSquared(camera.position) < HRTF_RANGE * HRTF_RANGE;
+    return new PannerNode(ctx, {
+      panningModel: near ? 'HRTF' : 'equalpower', distanceModel: 'inverse', refDistance: ref, maxDistance: far,
+      positionX: at.x, positionY: at.y, positionZ: at.z,
+    });
+  }
+
+  /**
+   * Plays one take of the sound `name`. `at` (Vector3) = the place; null = a sound of the own player.
+   * `delay` in seconds. Does nothing before the sounds are loaded, and for a place that is too far.
+   */
+  function play(name, at = null, volume = 1, delay = 0) {
+    const takes = buffers.get(name);
+    if (!takes || ctx.state !== 'running') return;
+    const [gain, ref, far] = MIX[name];
+    if (at && at.distanceToSquared(camera.position) > far * far) return;
+    let i = Math.floor(Math.random() * takes.length);
+    if (i === lastTake.get(name)) i = (i + 1) % takes.length;      // not the same take two times in sequence
+    lastTake.set(name, i);
+    const source = new AudioBufferSourceNode(ctx, { buffer: takes[i], playbackRate: 0.95 + Math.random() * 0.1 });
+    const out = source.connect(new GainNode(ctx, { gain: gain * volume }));
+    (at ? out.connect(panner(at, ref, far)) : out).connect(master);
+    source.start(ctx.currentTime + delay);
+    played[name] = (played[name] ?? 0) + 1;
+  }
+
+  /** Starts a loop at `at`. Returns { move(at), stop() }, or null before the sounds are loaded. */
+  function loop(name, at) {
+    const takes = buffers.get(name);
+    if (!takes) return null;
+    const [gain, ref, far] = MIX[name];
+    const source = new AudioBufferSourceNode(ctx, { buffer: takes[0], loop: true });
+    const pan = panner(at, ref, far);
+    source.connect(new GainNode(ctx, { gain })).connect(pan).connect(master);
+    source.start();
+    return {
+      move(p) {
+        pan.positionX.value = p.x;
+        pan.positionY.value = p.y;
+        pan.positionZ.value = p.z;
+      },
+      stop() { source.stop(); },
+    };
+  }
+
+  /** A shot of weapon `w` (0..3). `at` = the muzzle of another player; null = the own shot. */
+  function shot(w, at = null) {
+    play(SHOT[w], at);
+    if (!at && w < 3) play('shell', null, 1, 0.35 + Math.random() * 0.2);      // the case falls on the floor
+  }
+
+  /** A bullet hits `surface` (a class of surfaceOf, 'flesh' or 'armor') at `at`; null = the own body. */
+  function impact(surface, at) {
+    play(IMPACT[surface] ?? 'hit_wall', at, surface === 'soft' || surface === 'grass' ? 0.5 : 1);
+    if (!at || surface === 'soft' || surface === 'grass') return;
+    if (surface === 'metal') {
+      if (Math.random() < 0.5) play('ricochet', at);
+    } else if (!(surface in IMPACT)) {
+      if (Math.random() < 0.15) play('ricochet', at);
+      if (Math.random() < 0.3) play('wall_debris', at, 1, 0.1);
+    }
+  }
+
+  /** The bullet of another player flies from `o` to `p`: the whiz, if it passes near the ears. */
+  function whiz(o, p) {
+    _v.subVectors(p, o);
+    const t = _w.subVectors(camera.position, o).dot(_v) / _v.lengthSq();
+    if (!(t > 0 && t < 0.98) || _w.lengthSq() < 64) return;       // the shot ends before the ears, or the shooter is near
+    _v.multiplyScalar(t).add(o);
+    if (_v.distanceToSquared(camera.position) < 6.25) play('bullet_whiz', _v);
+  }
+
+  // ---------------------------------------------------------------- floors
+  /**
+   * Reads the floor finishes (parquet, linoleum, tile, asphalt, grating) from the `deco__` cells of the loaded model.
+   * They are not in the collision model. Call it before the cells go into the batches.
+   */
+  function scan(root) {
+    root.updateWorldMatrix(true, true);
+    for (const node of root.children) {
+      if (!node.name.startsWith('deco__')) continue;
+      node.traverse((o) => {
+        if (!o.isMesh) return;
+        const pos = o.geometry.attributes.position, index = o.geometry.index;
+        const surface = surfaceOf(o.material.name);
+        for (let i = 0, n = index ? index.count : pos.count; i < n; i += 3) {
+          _tri.a.fromBufferAttribute(pos, index ? index.getX(i) : i).applyMatrix4(o.matrixWorld);
+          _tri.b.fromBufferAttribute(pos, index ? index.getX(i + 1) : i + 1).applyMatrix4(o.matrixWorld);
+          _tri.c.fromBufferAttribute(pos, index ? index.getX(i + 2) : i + 2).applyMatrix4(o.matrixWorld);
+          if (_tri.getNormal(_v).y < 0.9) continue;
+          const { a, b, c } = _tri;
+          floors.push({
+            tri: _tri.clone(), y: (a.y + b.y + c.y) / 3, surface,
+            x0: Math.min(a.x, b.x, c.x), x1: Math.max(a.x, b.x, c.x), z0: Math.min(a.z, b.z, c.z), z1: Math.max(a.z, b.z, c.z),
+          });
+        }
+      });
+    }
+  }
+
+  // Surface class of the floor below the feet: the floor finish, else the collision model.
+  function floorAt(feet) {
+    for (const f of floors) {
+      if (feet.x < f.x0 || feet.x > f.x1 || feet.z < f.z0 || feet.z > f.z1 || Math.abs(feet.y - f.y) > 0.25) continue;
+      if (f.tri.containsPoint(_v.set(feet.x, f.y, feet.z))) return f.surface;
+    }
+    _ray.origin.set(feet.x, feet.y + 0.3, feet.z);
+    _ray.direction.set(0, -1, 0);
+    _tris.length = 0;
+    octree.getRayTriangles(_ray, _tris);
+    let best = 0.8, surface = 'plaster';
+    for (const t of _tris) {
+      if (!_ray.intersectTriangle(t.a, t.b, t.c, false, _hit) || _ray.origin.y - _hit.y >= best) continue;
+      best = _ray.origin.y - _hit.y;
+      surface = t.surface;
+    }
+    return surface;
+  }
+
+  const indoors = (p) => p.x > 0 && p.x < 64 && p.z > 0 && p.z < 9.8;
+
+  /**
+   * Steps of one player. Returns the function to call in each frame with the feet position:
+   * move(feet, dt, crouched, onFloor, onLadder). `own` = the own player: the sounds have no direction, and a jump
+   * and a landing have a sound. For another player `onFloor` is not known: omit it.
+   */
+  function walker(own) {
+    const prev = new THREE.Vector3(Infinity, 0, 0);
+    let walked = 0, climbed = 0, air = false, fall = 0, low = false;
+    return (feet, dt, crouched, onFloor = null, onLadder = false) => {
+      if (dt <= 0) return;
+      const run = Math.hypot(feet.x - prev.x, feet.z - prev.z), vy = (feet.y - prev.y) / dt;
+      prev.copy(feet);
+      if (!(run < 1)) {          // the first frame, a new place after a death
+        walked = 0;
+        air = false;
+        low = crouched;
+        return;
+      }
+      const at = own ? null : feet;
+      if (low !== crouched) {
+        low = crouched;
+        play('cloth', at);
+      }
+      if (onLadder) {
+        air = false;
+        climbed += Math.abs(vy) * dt;
+        if (climbed > 0.3) {     // one rung
+          climbed = 0;
+          play('step_ladder', at);
+        }
+        return;
+      }
+      const floor = onFloor ?? Math.abs(vy) < 3.5;
+      if (own && !air && !floor && vy > 2) play('jump');
+      if (own && air && floor && fall < -3) play('land', null, Math.min(1, -fall / 8));
+      air = !floor;
+      if (!floor) {
+        fall = vy;
+        return;
+      }
+      walked += run;
+      const speed = run / dt;
+      if (walked < 0.7 + 0.16 * speed) return;      // the stride becomes longer with the speed
+      walked = 0;
+      const surface = floorAt(feet);
+      const wet = raining && !indoors(feet) && surface !== 'wood' && surface !== 'grass';
+      play(wet ? 'step_wet' : STEP[surface] ?? 'step_concrete', at, THREE.MathUtils.clamp(speed / 5, 0.3, 1) * (crouched ? 0.5 : 1));
+    };
+  }
+
+  // ---------------------------------------------------------------- each frame
+  function doorSounds() {
+    if (doorAngles.length !== doors.length) {
+      doorAngles = Float32Array.from(doors, (d) => d.angle);
+      return;
+    }
+    for (let i = 0; i < doors.length; i++) {
+      const d = doors[i];
+      if (d.angle === doorAngles[i]) continue;
+      // the latch at the start of the opening and at the end of the closing
+      if (doorAngles[i] === 0 || d.angle === 0) {
+        const heavy = d.kind === 'entrance' || d.kind === 'basement' ? 1 : 0.7;
+        _w.copy(d.node.position).y += 1;
+        if (d.angle === 0) play('door_close', _w, heavy);
+        else {
+          play('door_open', _w, heavy);
+          if (Math.random() < 0.4) play('door_creak', _w, heavy, 0.1);
+        }
+      }
+      doorAngles[i] = d.angle;
+    }
+  }
+
+  /** Moves the ears to the camera, and plays the doors and the rain. Call it in each frame. */
+  function update() {
+    if (!rainGain) return;
+    const now = ctx.currentTime, l = ctx.listener, p = camera.position;
+    _v.set(0, 0, -1).applyQuaternion(camera.quaternion);
+    _w.set(0, 1, 0).applyQuaternion(camera.quaternion);
+    if (l.positionX) {
+      l.positionX.value = p.x;
+      l.positionY.value = p.y;
+      l.positionZ.value = p.z;
+      l.forwardX.value = _v.x;
+      l.forwardY.value = _v.y;
+      l.forwardZ.value = _v.z;
+      l.upX.value = _w.x;
+      l.upY.value = _w.y;
+      l.upZ.value = _w.z;
+    } else {                     // Firefox
+      l.setPosition(p.x, p.y, p.z);
+      l.setOrientation(_v.x, _v.y, _v.z, _w.x, _w.y, _w.z);
+    }
+    const mix = raining ? (indoors(p) ? RAIN_INDOORS : 1) : 0;
+    if (mix !== rainMix) {
+      rainMix = mix;
+      rainGain.gain.setTargetAtTime(mix * MIX.rain_loop[0], now, 0.4);
+      rainFilter.frequency.setTargetAtTime(mix === RAIN_INDOORS ? 700 : 20000, now, 0.4);
+    }
+    doorSounds();
+  }
+
+  return {
+    load, scan, update, play, loop, shot, impact, whiz, walker,
+    /** The rain is on or off. Returns `on`. */
+    rain(on) { return raining = on; },
+    state: () => ({ context: ctx?.state ?? 'none', sounds: buffers.size, floors: floors.length, raining, played: { ...played } }),
+  };
+}

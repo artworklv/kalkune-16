@@ -33,6 +33,23 @@ The server is the private repo `kalkune-16-server` (Rust, WebSocket), at `wss://
    (`exec(open(p).read(), {'__file__': p, '__name__': '__main__'})`), or headless: `blender -b -P blender/build_k16.py`.
    It writes `web/public/k16.glb` and `web/public/k16_meta.json`. `blender/Kalkuni16.blend` is the saved scene.
 
+## Sounds
+
+`web/src/audio.js` plays the sound effects of `web/public/sfx/` (107 files, mono Ogg Vorbis, 1.6 MB, all CC0).
+A sound of another player comes from its place. The page loads the sounds together with the model.
+
+- Weapons: the shot of each weapon (pistol: Walther PPQ, assault rifle: AK-47, rifle: Mosin Nagant), the falling case, the
+  click of an empty weapon, the launch, the flight and the blast of a rocket, a new weapon in the hand, a taken item.
+- Bullets: the hit on a body, on a vest, on a wall, on wood, on glass and on metal (from the material of the model),
+  falling plaster, a ricochet, the whiz of a bullet that passes near.
+- Players: steps on concrete, wood, grass, wet ground and the ladder (from the floor finish; faster and louder in a run,
+  quiet in a crouch), a jump, a landing, a crouch, pain, death.
+- House: doors, and the rain (quiet and dull in the house; R stops it).
+
+`python3 tools/fetch_sounds.py` makes the files again from Kenney, OpenGameArt and Freesound. Needs `ffmpeg`.
+`web/public/sfx/LICENSE.txt` gives the source of each file. The files `glass_break`, `glass_shards`, `glass_crunch`,
+`punch` and `ui_click` have no use yet: the game has no glass that breaks and no blow.
+
 Weather and light (`web/src/autumn.js`): late October in Latgale, about 14:30. Overcast sky shader with the sun 15° above the horizon
 in the south-west, sky reflections (IBL), haze, drizzle (R toggles it), wet facades with streaks and rising damp, puddles with rain rings,
 yellowed lawn with fallen leaves, AgX tone mapping and a muted colour grade.

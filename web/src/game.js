@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createNet } from './net.js';
+import { surfaceOf } from './audio.js';
 
 // Multiplayer layer: the other players, weapons, armor, items, rockets and the combat HUD.
 // The server (repo kalkune-16-server) owns HP, armor, ammo, items, deaths and respawns. This client owns its
@@ -27,7 +28,7 @@ const unit = (v) => [Math.round(v.x * 1e4) / 1e4, Math.round(v.y * 1e4) / 1e4, M
 const clock = () => performance.now() / 1000;
 
 export function setupGame(ctx) {
-  const { scene, camera, octree } = ctx;
+  const { scene, camera, octree, audio } = ctx;
   const $ = (id) => document.getElementById(id);
   const ui = { stats: $('stats'), feed: $('feed'), toast: $('toast'), dead: $('dead'), online: $('online'), hurt: $('hurt'), cross: $('cross') };
 
@@ -165,7 +166,7 @@ export function setupGame(ctx) {
     hitMeshes.push(body);
     players.set(id, {
       id, name, group, body, upper, gun, tag, alive: false, crouched: false, weapon: NO_WEAPON, fresh: true,
-      from: new THREE.Vector3(), to: new THREE.Vector3(), yawFrom: 0, yawTo: 0, pitch: 0, t0: 0,
+      from: new THREE.Vector3(), to: new THREE.Vector3(), yawFrom: 0, yawTo: 0, pitch: 0, t0: 0, walk: audio.walker(false),
     });
   }
 
@@ -220,7 +221,7 @@ export function setupGame(ctx) {
     }
   }
 
-  function movePlayers(now) {
+  function movePlayers(now, dt) {
     for (const pl of players.values()) {
       if (!pl.alive) continue;
       // `now` is the frame time: it can be a little before the time of a snapshot that came in this frame
@@ -229,6 +230,7 @@ export function setupGame(ctx) {
       pl.group.position.lerpVectors(pl.from, pl.to, a);
       pl.group.rotation.y = pl.yawFrom + (turn - TWO_PI * Math.round(turn / TWO_PI)) * a;
       pl.gun.rotation.x = pl.pitch;
+      pl.walk(pl.group.position, dt, pl.crouched);
     }
   }
 
@@ -264,24 +266,56 @@ export function setupGame(ctx) {
   // ---------------------------------------------------------------- shots
   // Distance to the first triangle of the collision model on `_ray`, not more than `max`. Both sides of a triangle
   // count: the window glass has one side only, and Octree.rayIntersect() ignores the back side.
+  // `surface` gets the surface class of that triangle (audio.js), or null if nothing is in reach.
+  let surface = null;
   function wallDistance(max) {
     _tris.length = 0;
     octree.getRayTriangles(_ray, _tris);
     let best = max * max;
+    surface = null;
     for (const t of _tris) {
-      if (_ray.intersectTriangle(t.a, t.b, t.c, false, _hit)) best = Math.min(best, _hit.distanceToSquared(_ray.origin));
+      if (!_ray.intersectTriangle(t.a, t.b, t.c, false, _hit)) continue;
+      const d = _hit.distanceToSquared(_ray.origin);
+      if (d < best) {
+        best = d;
+        surface = t.surface;
+      }
     }
     return Math.sqrt(best);
   }
 
-  // Distance to the first wall, window glass or door leaf on the ray, not more than `range`.
+  // Distance to the first wall, window glass or door leaf on the ray, not more than `range`. Sets `surface`.
   function reach(o, d, range) {
     _ray.origin.copy(o);
     _ray.direction.copy(d);
     rc.set(o, d);
     rc.far = wallDistance(range);
     const door = rc.intersectObjects(ctx.doorMeshes, false)[0];
-    return door ? door.distance : rc.far;
+    if (!door) return rc.far;
+    surface = surfaceOf(door.object.material.name);
+    return door.distance;
+  }
+
+  // The sounds of a shot of another player from `o` to `p`. The server does not tell what the bullet hit: the model
+  // of the house and the places of the players do.
+  function hearShot(w, o, p) {
+    audio.shot(w, o);
+    audio.whiz(o, p);
+    if (p.distanceToSquared(camera.position) > 3600) return;
+    const len = _d.subVectors(p, o).length();
+    if (len < 0.01) return;
+    const back = Math.min(len, 0.5);
+    reach(_o.copy(p).addScaledVector(_d.divideScalar(len), -back), _d, back + 0.2);
+    if (surface) audio.impact(surface, p);
+    else {
+      for (const pl of players.values()) {
+        const f = pl.group.position;
+        if (pl.alive && Math.hypot(p.x - f.x, p.z - f.z) < 0.5 && p.y > f.y - 0.1 && p.y < f.y + 1.9) {
+          audio.impact('flesh', p);
+          break;
+        }
+      }
+    }
   }
 
   // First living remote player on the ray of `rc`.
@@ -323,6 +357,7 @@ export function setupGame(ctx) {
       _d.z += (Math.random() * 2 - 1) * spread;
       _d.normalize();
     }
+    audio.shot(cur);
     if (cur === BAZOOKA) net.send({ t: 'fire', w: cur, o: point(_o), d: unit(_d) });
     else {
       let dist = reach(_o, _d, rule.range);
@@ -332,6 +367,8 @@ export function setupGame(ctx) {
       _p.copy(_o).addScaledVector(_d, dist);
       net.send({ t: 'fire', w: cur, o: point(_o), d: unit(_d), hit: h ? h.object.userData.pid : null, p: point(_p) });
       tracer(camera.localToWorld(_a.set(0.22, -0.18, -0.8)), _p, now);
+      if (h) audio.impact('flesh', _p);
+      else if (surface) audio.impact(surface, _p);
     }
     showStats();
   }
@@ -344,13 +381,15 @@ export function setupGame(ctx) {
     mesh.quaternion.setFromUnitVectors(UP, d);
     mesh.position.copy(o);
     scene.add(mesh);
-    rockets.set(ev.rid, { owner: ev.id, o, d, t0: now, s: 0, reach: reach(o, d, rocketRule.speed * rocketRule.life), mesh });
+    if (ev.id !== myId) audio.shot(BAZOOKA, o);      // the own launch sounded in tryFire()
+    rockets.set(ev.rid, { owner: ev.id, o, d, t0: now, s: 0, reach: reach(o, d, rocketRule.speed * rocketRule.life), mesh, sound: audio.loop('rocket_fly_loop', o) });
   }
 
   function removeRocket(rid) {
     const r = rockets.get(rid);
     if (!r) return;
     scene.remove(r.mesh);
+    r.sound?.stop();
     rockets.delete(rid);
   }
 
@@ -394,6 +433,7 @@ export function setupGame(ctx) {
       } else if (s > r.reach + 2 || now - r.t0 > rocketRule.life) { removeRocket(rid); continue; }
       r.s = s;
       r.mesh.position.copy(r.o).addScaledVector(r.d, s);
+      r.sound?.move(r.mesh.position);
     }
   }
 
@@ -515,6 +555,7 @@ export function setupGame(ctx) {
         break;
       case 'shot':
         tracer(_a.fromArray(ev.o), _p.fromArray(ev.p), clock());
+        hearShot(ev.w, _a, _p);
         break;
       case 'rocket':
         addRocket(ev, clock());
@@ -522,17 +563,24 @@ export function setupGame(ctx) {
       case 'boom':
         removeRocket(ev.rid);
         addBlast(ev.p, clock());
+        audio.play('explosion', _p.fromArray(ev.p));
         break;
       case 'hurt':
         flashHurt();
+        audio.impact(armor > 0 ? 'armor' : 'flesh', null);     // `armor` is the value before this hit
+        audio.play('hurt');
         break;
       case 'hitok':
         flashHit();
+        audio.play('ui_hit');
         break;
       case 'kill': {
         const victim = nameOf(ev.id);
         feed(ev.by === ev.id ? `${victim} подорвался` : `${nameOf(ev.by)} → ${victim} (${WEAPONS[ev.w].name})`);
+        if (ev.by === myId && ev.id !== myId) audio.play('ui_kill');
         if (ev.id === myId) {
+          audio.play('death');
+          audio.play('body_fall', null, 1, 0.5);
           alive = false;
           firing = false;
           hp = 0;
@@ -545,7 +593,12 @@ export function setupGame(ctx) {
           showStats();
         } else {
           const pl = players.get(ev.id);
-          if (pl) setPose(pl, pl.crouched, false, NO_WEAPON);
+          if (pl) {
+            setPose(pl, pl.crouched, false, NO_WEAPON);
+            _p.copy(pl.group.position).y += 1;
+            audio.play('death', _p);
+            audio.play('body_fall', pl.group.position, 1, 0.5);
+          }
         }
         break;
       }
@@ -555,6 +608,7 @@ export function setupGame(ctx) {
       case 'gone': {
         const it = items.get(ev.id);
         if (it && ev.by === myId) toast(`Подобрано: ${KINDS[it.k].name}`);
+        if (it) audio.play(it.k < WEAPONS.length ? 'weapon_pickup' : 'armor_pickup', ev.by === myId ? null : _p.fromArray(it.p));
         removeItem(ev.id);
         break;
       }
@@ -582,6 +636,7 @@ export function setupGame(ctx) {
 
   function selectWeapon(i) {
     if (!alive || !(ammo[i] >= 0)) return;      // also an index that is not a weapon
+    if (cur !== i) audio.play('weapon_switch');
     cur = i;
     showWeapon();
     showStats();
@@ -594,7 +649,9 @@ export function setupGame(ctx) {
     spectate: () => start('spec', ''),
     fire(down) {
       firing = down;
-      if (down) tryFire(clock());
+      if (!down) return;
+      if (mode === 'play' && alive && active && cur >= 0 && ammo[cur] === 0) audio.play('dry_fire');
+      tryFire(clock());
     },
     selectWeapon,
     cycleWeapon(dir) {
@@ -612,7 +669,7 @@ export function setupGame(ctx) {
     update(dt, now, isActive) {
       active = isActive;
       if (!active) firing = false;
-      movePlayers(now);
+      movePlayers(now, dt);
       spin += 1.5 * dt;
       for (const it of items.values()) it.mesh.rotation.y = spin;
       moveRockets(now);

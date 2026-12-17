@@ -4,6 +4,7 @@ import { Octree } from 'three/addons/math/Octree.js';
 import { Capsule } from 'three/addons/math/Capsule.js';
 import { setupAutumn } from './autumn.js';
 import { setupGame } from './game.js';
+import { setupAudio, surfaceOf } from './audio.js';
 
 // World: three x = along the building (0..64 m, sections A..D), y = up, z = plan depth
 // (0 = entrance facade axis, 9.8 = rear facade axis), as exported by blender/build_k16.py.
@@ -70,7 +71,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyE' && canAct()) interact();
   if (e.code.startsWith('Digit')) game?.selectWeapon(+e.code[5] - 1);
   if (e.code === 'KeyM') { mapOpen = !mapOpen; bigCanvas.style.display = mapOpen ? 'block' : 'none'; }
-  if (e.code === 'KeyR') autumn.toggleRain();
+  if (e.code === 'KeyR') toggleRain();
   if (e.code === 'Space') e.preventDefault();
 });
 addEventListener('keyup', (e) => { if (e.target !== nameInput) keys[e.code] = false; });
@@ -148,6 +149,9 @@ const doors = [];
 const doorMeshes = [];
 let meta = null;
 let ladders = [];
+const audio = setupAudio({ camera, octree, doors });
+const walk = audio.walker(true);
+const toggleRain = () => audio.rain(autumn.toggleRain());
 
 function progress(p, text) {
   bar.style.width = `${Math.round(p * 100)}%`;
@@ -155,6 +159,7 @@ function progress(p, text) {
 }
 
 async function load() {
+  audio.load();           // the game does not wait for the sounds
   meta = await (await fetch('k16_meta.json')).json();
   ladders = meta.ladders;
   const gltf = await new GLTFLoader().loadAsync('k16.glb', (e) => {
@@ -181,10 +186,33 @@ async function load() {
   }
   autumn.patch(gltf.scene);
   scene.add(gltf.scene);
-  octree.fromGraphNode(gltf.scene);
+  buildOctree(gltf.scene);
+  audio.scan(gltf.scene);
   batchCells(gltf.scene);
   renderer.shadowMap.needsUpdate = true;
   progress(1, 'Готово.');
+}
+
+// The collision octree, as Octree.fromGraphNode, with the surface class of each triangle (sounds of bullets and steps).
+function buildOctree(root) {
+  root.updateWorldMatrix(true, true);
+  root.traverse((obj) => {
+    if (!obj.isMesh || !octree.layers.test(obj.layers)) return;
+    const geometry = obj.geometry.index !== null ? obj.geometry.toNonIndexed() : obj.geometry;
+    const pos = geometry.getAttribute('position');
+    const surface = surfaceOf(obj.material.name);
+    for (let i = 0; i < pos.count; i += 3) {
+      const tri = new THREE.Triangle(
+        new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(obj.matrixWorld),
+        new THREE.Vector3().fromBufferAttribute(pos, i + 1).applyMatrix4(obj.matrixWorld),
+        new THREE.Vector3().fromBufferAttribute(pos, i + 2).applyMatrix4(obj.matrixWorld),
+      );
+      tri.surface = surface;
+      octree.addTriangle(tri);
+    }
+    if (geometry !== obj.geometry) geometry.dispose();
+  });
+  octree.build();
 }
 
 // Frustum culling of the static building. The build exports it in cells of one section and one level
@@ -548,11 +576,13 @@ function frame(now = performance.now()) {
           controls(dt / sub);
           step(dt / sub);
         }
+        walk(_feet.set(player.start.x, player.start.y - RADIUS, player.start.z), dt, crouched, onFloor, onLadder);
       }
     }
     // the steps below run also in the pause: doors, players and shots come from the network
     animateDoors(dt);
     syncCamera();
+    audio.update();
     autumn.update(dt);
     if (active && canAct()) updateAim();
     else {
@@ -578,7 +608,7 @@ let loading = null;
 const loadWorld = () => loading ??= load().then(() => {
   placePlayer(meta.spawn.x, meta.spawn.y, meta.spawn.z, Math.PI);
   game = setupGame({
-    scene, camera, octree, doors, doorMeshes, place: placePlayer, onMode,
+    scene, camera, octree, doors, doorMeshes, audio, place: placePlayer, onMode,
     feet: () => _feet.set(player.start.x, player.start.y - RADIUS, player.start.z),
     view: () => {
       _view.yaw = yaw;
@@ -596,7 +626,8 @@ const loadWorld = () => loading ??= load().then(() => {
       look: (y, p = 0) => { yaw = y; pitch = p; },
       interact: () => { updateAim(); interact(); },
       map: (on) => { mapOpen = on; bigCanvas.style.display = on ? 'block' : 'none'; },
-      rain: () => autumn.toggleRain(),
+      rain: toggleRain,
+      audio,
       // multiplayer: nothing connects before join() or spectate(); tick() runs the game layer in a hidden tab
       game,
       join: (name) => game.join(name),
