@@ -475,6 +475,11 @@ function updateMaps() {
 // ---------------------------------------------------------------- loop
 let last = performance.now();
 let hudTimer = 0, cullTimer = 0;
+function syncCamera() {
+  camera.position.copy(player.end);
+  camera.position.y += RADIUS - EYE_DROP;
+  camera.rotation.set(pitch, yaw, 0);
+}
 function frame(now = performance.now()) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
@@ -492,9 +497,7 @@ function frame(now = performance.now()) {
     }
     // the steps below run also in the pause: doors, players and shots come from the network
     animateDoors(dt);
-    camera.position.copy(player.end);
-    camera.position.y += RADIUS - EYE_DROP;
-    camera.rotation.set(pitch, yaw, 0);
+    syncCamera();
     autumn.update(dt);
     if (active && canAct()) updateAim();
     else {
@@ -542,7 +545,7 @@ load().then(() => {
       game,
       join: (name) => game.join(name),
       spectate: () => game.spectate(),
-      tick: (dt = 0.066) => game.update(dt, performance.now() / 1000, true),
+      tick: (dt = 0.066) => { syncCamera(); game.update(dt, performance.now() / 1000, true); },
       state: () => ({ x: player.start.x, feet: player.start.y - RADIUS, z: player.start.z, v: velocity.toArray().map((v) => +v.toFixed(2)), onFloor, onLadder, crouched, loc: locEl.textContent, aimed: aimed?.kind ?? null }),
     };
   }

@@ -223,7 +223,8 @@ export function setupGame(ctx) {
   function movePlayers(now) {
     for (const pl of players.values()) {
       if (!pl.alive) continue;
-      const a = Math.min(1, (now - pl.t0) / SNAP_DT);
+      // `now` is the frame time: it can be a little before the time of a snapshot that came in this frame
+      const a = THREE.MathUtils.clamp((now - pl.t0) / SNAP_DT, 0, 1);
       const turn = pl.yawTo - pl.yawFrom;
       pl.group.position.lerpVectors(pl.from, pl.to, a);
       pl.group.rotation.y = pl.yawFrom + (turn - TWO_PI * Math.round(turn / TWO_PI)) * a;
