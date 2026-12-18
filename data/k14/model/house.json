@@ -1,0 +1,1266 @@
+{
+  "address": "Kalkūnes iela 14, Kalkūni, Augšdaugavas novads, LV-5449",
+  "cad": "44600040321001",
+  "unit": "m",
+  "crs": "LKS-2020 TM",
+  "origin_EN": [
+    655638.849,
+    191810.20999999996
+  ],
+  "x_EN": [
+    -0.9568849423514137,
+    -0.2904672220770041
+  ],
+  "y_EN": [
+    0.2904672220770041,
+    -0.9568849423514137
+  ],
+  "ring_local_m": [
+    [
+      48.886755,
+      -0.0
+    ],
+    [
+      42.166993,
+      -0.000135
+    ],
+    [
+      42.167419,
+      -2.191751
+    ],
+    [
+      38.637229,
+      -2.105633
+    ],
+    [
+      38.636907,
+      0.000256
+    ],
+    [
+      26.233086,
+      0.000155
+    ],
+    [
+      26.232573,
+      -2.215211
+    ],
+    [
+      22.583729,
+      -2.093076
+    ],
+    [
+      22.583749,
+      0.000169
+    ],
+    [
+      10.269772,
+      -3.4e-05
+    ],
+    [
+      10.269463,
+      -2.152759
+    ],
+    [
+      6.603738,
+      -2.096563
+    ],
+    [
+      6.603672,
+      -0.000157
+    ],
+    [
+      0.0,
+      0.0
+    ],
+    [
+      0.000342,
+      12.481021
+    ],
+    [
+      48.923784,
+      12.48138
+    ],
+    [
+      48.886755,
+      0.0
+    ]
+  ],
+  "registry": {
+    "total_m2": 2674,
+    "building_volume_m3": 10240,
+    "construction_m2": 622.6,
+    "outer_m2": 67.2,
+    "year": 1986
+  },
+  "groups": [
+    {
+      "group": "44600040321001001",
+      "flat": 1,
+      "storey": 1,
+      "area_m2": 63.3,
+      "stored_spaces": 8,
+      "vzd": "dzīvoklis",
+      "section_hyp": "S1",
+      "side_hyp": "L"
+    },
+    {
+      "group": "44600040321001002",
+      "flat": 2,
+      "storey": 1,
+      "area_m2": 63.8,
+      "stored_spaces": 8,
+      "vzd": "dzīvoklis",
+      "section_hyp": "S1",
+      "side_hyp": "R"
+    },
+    {
+      "group": "44600040321001003",
+      "flat": 3,
+      "storey": 2,
+      "area_m2": 51.3,
+      "stored_spaces": 7,
+      "vzd": "dzīvoklis",
+      "section_hyp": "S1",
+      "side_hyp": "L"
+    },
+    {
+      "group": "44600040321001004",
+      "flat": 4,
+      "storey": 2,
+      "area_m2": 44.6,
+      "stored_spaces": 6,
+      "vzd": "Dzīvoklis",
+      "section_hyp": "S1",
+      "side_hyp": "C"
+    },
+    {
+      "group": "44600040321001005",
+      "flat": 5,
+      "storey": 2,
+      "area_m2": 53.2,
+      "stored_spaces": 7,
+      "vzd": "Dzīvoklis",
+      "section_hyp": "S1",
+      "side_hyp": "R"
+    },
+    {
+      "group": "44600040321001006",
+      "flat": 6,
+      "storey": 3,
+      "area_m2": 54.4,
+      "stored_spaces": 7,
+      "vzd": "Dzīvoklis",
+      "section_hyp": "S1",
+      "side_hyp": "L"
+    },
+    {
+      "group": "44600040321001007",
+      "flat": 7,
+      "storey": 3,
+      "area_m2": 44.5,
+      "stored_spaces": 6,
+      "vzd": "Dzīvoklis",
+      "section_hyp": "S1",
+      "side_hyp": "C"
+    },
+    {
+      "group": "44600040321001008",
+      "flat": 8,
+      "storey": 3,
+      "area_m2": 51.8,
+      "stored_spaces": 7,
+      "vzd": "dzīvoklis",
+      "section_hyp": "S1",
+      "side_hyp": "R"
+    },
+    {
+      "group": "44600040321001009",
+      "flat": 9,
+      "storey": 4,
+      "area_m2": 53.4,
+      "stored_spaces": 6,
+      "vzd": "Dzīvoklis",
+      "section_hyp": "S1",
+      "side_hyp": "L"
+    },
+    {
+      "group": "44600040321001010",
+      "flat": 10,
+      "storey": 4,
+      "area_m2": 44.9,
+      "stored_spaces": 6,
+      "vzd": "dzīvoklis",
+      "section_hyp": "S1",
+      "side_hyp": "C"
+    },
+    {
+      "group": "44600040321001011",
+      "flat": 11,
+      "storey": 4,
+      "area_m2": 52.2,
+      "stored_spaces": 7,
+      "vzd": "dzīvoklis",
+      "section_hyp": "S1",
+      "side_hyp": "R"
+    },
+    {
+      "group": "44600040321001012",
+      "flat": 12,
+      "storey": 5,
+      "area_m2": 51.3,
+      "stored_spaces": 7,
+      "vzd": "dzīvoklis",
+      "section_hyp": "S1",
+      "side_hyp": "L"
+    },
+    {
+      "group": "44600040321001013",
+      "flat": 13,
+      "storey": 5,
+      "area_m2": 44.9,
+      "stored_spaces": 6,
+      "vzd": "dzīvoklis",
+      "section_hyp": "S1",
+      "side_hyp": "C"
+    },
+    {
+      "group": "44600040321001014",
+      "flat": 14,
+      "storey": 5,
+      "area_m2": 52.5,
+      "stored_spaces": 7,
+      "vzd": "dzīvoklis",
+      "section_hyp": "S1",
+      "side_hyp": "R"
+    },
+    {
+      "group": "44600040321001015",
+      "flat": 15,
+      "storey": 1,
+      "area_m2": 63.9,
+      "stored_spaces": 8,
+      "vzd": "dzīvoklis",
+      "section_hyp": "S2",
+      "side_hyp": "L"
+    },
+    {
+      "group": "44600040321001016",
+      "flat": 16,
+      "storey": 1,
+      "area_m2": 65.5,
+      "stored_spaces": 8,
+      "vzd": "dzīvoklis",
+      "section_hyp": "S2",
+      "side_hyp": "R"
+    },
+    {
+      "group": "44600040321001017",
+      "flat": 17,
+      "storey": 2,
+      "area_m2": 51.8,
+      "stored_spaces": 7,
+      "vzd": "dzīvoklis",
+      "section_hyp": "S2",
+      "side_hyp": "L"
+    },
+    {
+      "group": "44600040321001018",
+      "flat": 18,
+      "storey": 2,
+      "area_m2": 45.2,
+      "stored_spaces": 6,
+      "vzd": "Dzīvoklis",
+      "section_hyp": "S2",
+      "side_hyp": "C"
+    },
+    {
+      "group": "44600040321001019",
+      "flat": 19,
+      "storey": 2,
+      "area_m2": 52.2,
+      "stored_spaces": 7,
+      "vzd": "dzīvoklis",
+      "section_hyp": "S2",
+      "side_hyp": "R"
+    },
+    {
+      "group": "44600040321001020",
+      "flat": 20,
+      "storey": 3,
+      "area_m2": 51.4,
+      "stored_spaces": 7,
+      "vzd": "dzīvoklis",
+      "section_hyp": "S2",
+      "side_hyp": "L"
+    },
+    {
+      "group": "44600040321001021",
+      "flat": 21,
+      "storey": 3,
+      "area_m2": 45.3,
+      "stored_spaces": 6,
+      "vzd": "Dzīvoklis",
+      "section_hyp": "S2",
+      "side_hyp": "C"
+    },
+    {
+      "group": "44600040321001022",
+      "flat": 22,
+      "storey": 3,
+      "area_m2": 53.5,
+      "stored_spaces": 7,
+      "vzd": "Dzīvoklis",
+      "section_hyp": "S2",
+      "side_hyp": "R"
+    },
+    {
+      "group": "44600040321001023",
+      "flat": 23,
+      "storey": 4,
+      "area_m2": 54.6,
+      "stored_spaces": 7,
+      "vzd": "Dzīvoklis",
+      "section_hyp": "S2",
+      "side_hyp": "L"
+    },
+    {
+      "group": "44600040321001024",
+      "flat": 24,
+      "storey": 4,
+      "area_m2": 45.1,
+      "stored_spaces": 6,
+      "vzd": "dzīvoklis",
+      "section_hyp": "S2",
+      "side_hyp": "C"
+    },
+    {
+      "group": "44600040321001025",
+      "flat": 25,
+      "storey": 4,
+      "area_m2": 53.8,
+      "stored_spaces": 7,
+      "vzd": "Dzīvoklis",
+      "section_hyp": "S2",
+      "side_hyp": "R"
+    },
+    {
+      "group": "44600040321001026",
+      "flat": 26,
+      "storey": 5,
+      "area_m2": 51.2,
+      "stored_spaces": 7,
+      "vzd": "dzīvoklis",
+      "section_hyp": "S2",
+      "side_hyp": "L"
+    },
+    {
+      "group": "44600040321001027",
+      "flat": 27,
+      "storey": 5,
+      "area_m2": 45.1,
+      "stored_spaces": 6,
+      "vzd": "dzīvoklis",
+      "section_hyp": "S2",
+      "side_hyp": "C"
+    },
+    {
+      "group": "44600040321001028",
+      "flat": 28,
+      "storey": 5,
+      "area_m2": 51.5,
+      "stored_spaces": 7,
+      "vzd": "dzīvoklis",
+      "section_hyp": "S2",
+      "side_hyp": "R"
+    },
+    {
+      "group": "44600040321001029",
+      "flat": 29,
+      "storey": 1,
+      "area_m2": 64.4,
+      "stored_spaces": 8,
+      "vzd": "dzīvoklis",
+      "section_hyp": "S3",
+      "side_hyp": "L"
+    },
+    {
+      "group": "44600040321001030",
+      "flat": 30,
+      "storey": 1,
+      "area_m2": 65.1,
+      "stored_spaces": 8,
+      "vzd": "Dzīvoklis",
+      "section_hyp": "S3",
+      "side_hyp": "R"
+    },
+    {
+      "group": "44600040321001031",
+      "flat": 31,
+      "storey": 2,
+      "area_m2": 51.7,
+      "stored_spaces": 7,
+      "vzd": "dzīvoklis",
+      "section_hyp": "S3",
+      "side_hyp": "L"
+    },
+    {
+      "group": "44600040321001032",
+      "flat": 32,
+      "storey": 2,
+      "area_m2": 45.3,
+      "stored_spaces": 6,
+      "vzd": "Dzīvoklis",
+      "section_hyp": "S3",
+      "side_hyp": "C"
+    },
+    {
+      "group": "44600040321001033",
+      "flat": 33,
+      "storey": 2,
+      "area_m2": 51.7,
+      "stored_spaces": 7,
+      "vzd": "dzīvoklis",
+      "section_hyp": "S3",
+      "side_hyp": "R"
+    },
+    {
+      "group": "44600040321001034",
+      "flat": 34,
+      "storey": 3,
+      "area_m2": 51.9,
+      "stored_spaces": 7,
+      "vzd": "dzīvoklis",
+      "section_hyp": "S3",
+      "side_hyp": "L"
+    },
+    {
+      "group": "44600040321001035",
+      "flat": 35,
+      "storey": 3,
+      "area_m2": 45.0,
+      "stored_spaces": 6,
+      "vzd": "Dzīvoklis",
+      "section_hyp": "S3",
+      "side_hyp": "C"
+    },
+    {
+      "group": "44600040321001036",
+      "flat": 36,
+      "storey": 3,
+      "area_m2": 50.9,
+      "stored_spaces": 7,
+      "vzd": "dzīvoklis",
+      "section_hyp": "S3",
+      "side_hyp": "R"
+    },
+    {
+      "group": "44600040321001037",
+      "flat": 37,
+      "storey": 4,
+      "area_m2": 51.6,
+      "stored_spaces": 7,
+      "vzd": "dzīvoklis",
+      "section_hyp": "S3",
+      "side_hyp": "L"
+    },
+    {
+      "group": "44600040321001038",
+      "flat": 38,
+      "storey": 4,
+      "area_m2": 45.4,
+      "stored_spaces": 6,
+      "vzd": "Dzīvoklis",
+      "section_hyp": "S3",
+      "side_hyp": "C"
+    },
+    {
+      "group": "44600040321001039",
+      "flat": 39,
+      "storey": 4,
+      "area_m2": 51.6,
+      "stored_spaces": 7,
+      "vzd": "dzīvoklis",
+      "section_hyp": "S3",
+      "side_hyp": "R"
+    },
+    {
+      "group": "44600040321001040",
+      "flat": 40,
+      "storey": 5,
+      "area_m2": 53.4,
+      "stored_spaces": 7,
+      "vzd": "Dzīvoklis",
+      "section_hyp": "S3",
+      "side_hyp": "L"
+    },
+    {
+      "group": "44600040321001041",
+      "flat": 41,
+      "storey": 5,
+      "area_m2": 45.3,
+      "stored_spaces": 6,
+      "vzd": "Dzīvoklis",
+      "section_hyp": "S3",
+      "side_hyp": "C"
+    },
+    {
+      "group": "44600040321001042",
+      "flat": 42,
+      "storey": 5,
+      "area_m2": 53.6,
+      "stored_spaces": 7,
+      "vzd": "Dzīvoklis",
+      "section_hyp": "S3",
+      "side_hyp": "R"
+    },
+    {
+      "group": "44600040321001901",
+      "flat": null,
+      "storey": 1,
+      "area_m2": 27.0,
+      "stored_spaces": 4,
+      "vzd": "koplietošanas telpa",
+      "section_hyp": "S1",
+      "side_hyp": "shared"
+    },
+    {
+      "group": "44600040321001902",
+      "flat": null,
+      "storey": 1,
+      "area_m2": 1.2,
+      "stored_spaces": 1,
+      "vzd": "pieliekamais",
+      "section_hyp": "S1",
+      "side_hyp": "shared"
+    },
+    {
+      "group": "44600040321001903",
+      "flat": null,
+      "storey": 1,
+      "area_m2": 2.1,
+      "stored_spaces": 1,
+      "vzd": "atkrītumu telpa",
+      "section_hyp": "S1",
+      "side_hyp": "shared"
+    },
+    {
+      "group": "44600040321001904",
+      "flat": null,
+      "storey": 1,
+      "area_m2": 27.0,
+      "stored_spaces": 4,
+      "vzd": "koplietošanas telpa",
+      "section_hyp": "S2",
+      "side_hyp": "shared"
+    },
+    {
+      "group": "44600040321001905",
+      "flat": null,
+      "storey": 1,
+      "area_m2": 1.2,
+      "stored_spaces": 1,
+      "vzd": "pieliekamais",
+      "section_hyp": "S2",
+      "side_hyp": "shared"
+    },
+    {
+      "group": "44600040321001906",
+      "flat": null,
+      "storey": 1,
+      "area_m2": 2.1,
+      "stored_spaces": 1,
+      "vzd": "atkrītumu telpa",
+      "section_hyp": "S2",
+      "side_hyp": "shared"
+    },
+    {
+      "group": "44600040321001907",
+      "flat": null,
+      "storey": 1,
+      "area_m2": 27.0,
+      "stored_spaces": 4,
+      "vzd": "koplietošanas telpa",
+      "section_hyp": "S3",
+      "side_hyp": "shared"
+    },
+    {
+      "group": "44600040321001908",
+      "flat": null,
+      "storey": 1,
+      "area_m2": 1.2,
+      "stored_spaces": 1,
+      "vzd": "pieliekamais",
+      "section_hyp": "S3",
+      "side_hyp": "shared"
+    },
+    {
+      "group": "44600040321001909",
+      "flat": null,
+      "storey": 1,
+      "area_m2": 2.1,
+      "stored_spaces": 1,
+      "vzd": "atkrītumu telpa",
+      "section_hyp": "S3",
+      "side_hyp": "shared"
+    },
+    {
+      "group": "44600040321001910",
+      "flat": null,
+      "storey": -1,
+      "area_m2": 139.4,
+      "stored_spaces": 6,
+      "vzd": "pagrabs",
+      "section_hyp": "S1",
+      "side_hyp": "basement"
+    },
+    {
+      "group": "44600040321001911",
+      "flat": null,
+      "storey": -1,
+      "area_m2": 123.1,
+      "stored_spaces": 27,
+      "vzd": "pagrabs",
+      "section_hyp": "S2",
+      "side_hyp": "basement"
+    },
+    {
+      "group": "44600040321001912",
+      "flat": null,
+      "storey": -1,
+      "area_m2": 137.5,
+      "stored_spaces": 28,
+      "vzd": "pagrabs",
+      "section_hyp": "S3",
+      "side_hyp": "basement"
+    }
+  ],
+  "hypothesis": {
+    "candidate": "103-037/1",
+    "section_x": [
+      0,
+      16.423,
+      32.4055,
+      48.9
+    ],
+    "center_x": [
+      8.437,
+      24.409,
+      40.402
+    ],
+    "stair_box": [
+      [
+        6.604,
+        10.27,
+        2.125
+      ],
+      [
+        22.584,
+        26.233,
+        2.154
+      ],
+      [
+        38.637,
+        42.167,
+        2.149
+      ]
+    ],
+    "depth": 12.481,
+    "ground_z": -1.225,
+    "basement_z": -2.65,
+    "floor_pitch": 2.8,
+    "slab": 0.22,
+    "roof_z": 14.85,
+    "front_bays": [
+      [
+        [
+          2.417,
+          2.25
+        ],
+        [
+          5.206999999999999,
+          1.2
+        ],
+        [
+          11.667,
+          1.2
+        ],
+        [
+          14.456999999999999,
+          2.25
+        ]
+      ],
+      [
+        [
+          18.389,
+          2.25
+        ],
+        [
+          21.179,
+          1.2
+        ],
+        [
+          27.639,
+          1.2
+        ],
+        [
+          30.429,
+          2.25
+        ]
+      ],
+      [
+        [
+          34.382000000000005,
+          2.25
+        ],
+        [
+          37.172000000000004,
+          1.2
+        ],
+        [
+          43.632,
+          1.2
+        ],
+        [
+          46.422,
+          2.25
+        ]
+      ]
+    ],
+    "rear_bays": [
+      [
+        [
+          2.076999999999999,
+          1.7
+        ],
+        [
+          5.186999999999999,
+          1.56
+        ],
+        [
+          8.437,
+          1.16
+        ],
+        [
+          11.687,
+          1.56
+        ],
+        [
+          14.797,
+          1.7
+        ]
+      ],
+      [
+        [
+          18.049,
+          1.7
+        ],
+        [
+          21.159,
+          1.56
+        ],
+        [
+          24.409,
+          1.16
+        ],
+        [
+          27.659,
+          1.56
+        ],
+        [
+          30.769,
+          1.7
+        ]
+      ],
+      [
+        [
+          34.042,
+          1.7
+        ],
+        [
+          37.152,
+          1.56
+        ],
+        [
+          40.402,
+          1.16
+        ],
+        [
+          43.652,
+          1.56
+        ],
+        [
+          46.762,
+          1.7
+        ]
+      ]
+    ],
+    "loggias_F1": [
+      [
+        [
+          0.6869999999999994,
+          3.8869999999999996
+        ],
+        [
+          12.986999999999998,
+          16.186999999999998
+        ]
+      ],
+      [
+        [
+          16.659,
+          19.858999999999998
+        ],
+        [
+          28.959,
+          32.159
+        ]
+      ],
+      [
+        [
+          32.652,
+          35.852000000000004
+        ],
+        [
+          44.952,
+          48.152
+        ]
+      ]
+    ],
+    "loggias_upper": [
+      [
+        [
+          0.6869999999999994,
+          2.6869999999999994
+        ],
+        [
+          14.186999999999998,
+          16.186999999999998
+        ]
+      ],
+      [
+        [
+          16.659,
+          18.659
+        ],
+        [
+          30.159,
+          32.159
+        ]
+      ],
+      [
+        [
+          32.652,
+          34.652
+        ],
+        [
+          46.152,
+          48.152
+        ]
+      ]
+    ],
+    "flat_polys": [
+      {
+        "section": 1,
+        "floor": 1,
+        "units": {
+          "L": [
+            [
+              0,
+              0
+            ],
+            [
+              6.757,
+              0
+            ],
+            [
+              6.757,
+              12.481
+            ],
+            [
+              0,
+              12.481
+            ]
+          ],
+          "R": [
+            [
+              10.116999999999999,
+              0
+            ],
+            [
+              16.423,
+              0
+            ],
+            [
+              16.423,
+              12.481
+            ],
+            [
+              10.116999999999999,
+              12.481
+            ]
+          ]
+        }
+      },
+      {
+        "section": 1,
+        "floor": 2,
+        "units": {
+          "L": [
+            [
+              0,
+              0
+            ],
+            [
+              6.757,
+              0
+            ],
+            [
+              6.757,
+              6.45
+            ],
+            [
+              3.906999999999999,
+              6.45
+            ],
+            [
+              3.906999999999999,
+              12.481
+            ],
+            [
+              0,
+              12.481
+            ]
+          ],
+          "C": [
+            [
+              6.757,
+              3.98
+            ],
+            [
+              10.116999999999999,
+              3.98
+            ],
+            [
+              10.116999999999999,
+              6.45
+            ],
+            [
+              12.966999999999999,
+              6.45
+            ],
+            [
+              12.966999999999999,
+              12.481
+            ],
+            [
+              3.906999999999999,
+              12.481
+            ],
+            [
+              3.906999999999999,
+              6.45
+            ],
+            [
+              6.757,
+              6.45
+            ]
+          ],
+          "R": [
+            [
+              10.116999999999999,
+              0
+            ],
+            [
+              16.423,
+              0
+            ],
+            [
+              16.423,
+              12.481
+            ],
+            [
+              12.966999999999999,
+              12.481
+            ],
+            [
+              12.966999999999999,
+              6.45
+            ],
+            [
+              10.116999999999999,
+              6.45
+            ]
+          ]
+        }
+      },
+      {
+        "section": 2,
+        "floor": 1,
+        "units": {
+          "L": [
+            [
+              16.423,
+              0
+            ],
+            [
+              22.729,
+              0
+            ],
+            [
+              22.729,
+              12.481
+            ],
+            [
+              16.423,
+              12.481
+            ]
+          ],
+          "R": [
+            [
+              26.089,
+              0
+            ],
+            [
+              32.4055,
+              0
+            ],
+            [
+              32.4055,
+              12.481
+            ],
+            [
+              26.089,
+              12.481
+            ]
+          ]
+        }
+      },
+      {
+        "section": 2,
+        "floor": 2,
+        "units": {
+          "L": [
+            [
+              16.423,
+              0
+            ],
+            [
+              22.729,
+              0
+            ],
+            [
+              22.729,
+              6.45
+            ],
+            [
+              19.878999999999998,
+              6.45
+            ],
+            [
+              19.878999999999998,
+              12.481
+            ],
+            [
+              16.423,
+              12.481
+            ]
+          ],
+          "C": [
+            [
+              22.729,
+              3.98
+            ],
+            [
+              26.089,
+              3.98
+            ],
+            [
+              26.089,
+              6.45
+            ],
+            [
+              28.939,
+              6.45
+            ],
+            [
+              28.939,
+              12.481
+            ],
+            [
+              19.878999999999998,
+              12.481
+            ],
+            [
+              19.878999999999998,
+              6.45
+            ],
+            [
+              22.729,
+              6.45
+            ]
+          ],
+          "R": [
+            [
+              26.089,
+              0
+            ],
+            [
+              32.4055,
+              0
+            ],
+            [
+              32.4055,
+              12.481
+            ],
+            [
+              28.939,
+              12.481
+            ],
+            [
+              28.939,
+              6.45
+            ],
+            [
+              26.089,
+              6.45
+            ]
+          ]
+        }
+      },
+      {
+        "section": 3,
+        "floor": 1,
+        "units": {
+          "L": [
+            [
+              32.4055,
+              0
+            ],
+            [
+              38.722,
+              0
+            ],
+            [
+              38.722,
+              12.481
+            ],
+            [
+              32.4055,
+              12.481
+            ]
+          ],
+          "R": [
+            [
+              42.082,
+              0
+            ],
+            [
+              48.9,
+              0
+            ],
+            [
+              48.9,
+              12.481
+            ],
+            [
+              42.082,
+              12.481
+            ]
+          ]
+        }
+      },
+      {
+        "section": 3,
+        "floor": 2,
+        "units": {
+          "L": [
+            [
+              32.4055,
+              0
+            ],
+            [
+              38.722,
+              0
+            ],
+            [
+              38.722,
+              6.45
+            ],
+            [
+              35.872,
+              6.45
+            ],
+            [
+              35.872,
+              12.481
+            ],
+            [
+              32.4055,
+              12.481
+            ]
+          ],
+          "C": [
+            [
+              38.722,
+              3.98
+            ],
+            [
+              42.082,
+              3.98
+            ],
+            [
+              42.082,
+              6.45
+            ],
+            [
+              44.932,
+              6.45
+            ],
+            [
+              44.932,
+              12.481
+            ],
+            [
+              35.872,
+              12.481
+            ],
+            [
+              35.872,
+              6.45
+            ],
+            [
+              38.722,
+              6.45
+            ]
+          ],
+          "R": [
+            [
+              42.082,
+              0
+            ],
+            [
+              48.9,
+              0
+            ],
+            [
+              48.9,
+              12.481
+            ],
+            [
+              44.932,
+              12.481
+            ],
+            [
+              44.932,
+              6.45
+            ],
+            [
+              42.082,
+              6.45
+            ]
+          ]
+        }
+      }
+    ]
+  }
+}

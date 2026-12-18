@@ -291,7 +291,9 @@ def load_part(name):
 
 K18 = load_part('build_k18')        # Kalkūnes iela 18, the second house on the site
 SITE = load_part('build_site')      # the ground, the roads and house 20 (a copy of house 16)
+K14 = load_part('build_k14')        # Kalkūnes iela 14, the fourth house
 MATDEF.update(K18.MATDEF)
+MATDEF.update(K14.MATDEF)
 
 
 def srgb_to_linear(c):
@@ -484,10 +486,10 @@ DOOR_HINGE = {}     # door name -> hinge (Blender world), filled in main()
 PROPS = []          # (Poly Haven model id, X, Y, Z, rotation about Z, scale) for place_props
 FACADE_OPEN = defaultdict(list)   # 'front' | 'rear' -> [(X0, X1, Z0, Z1)]
 LADDERS = []
-# Houses 16, 18 and 20 (the index of a house in the game and in the server): the number of doors, panes and other
+# Houses 16, 18, 20 and 14 (the index of a house in the game and in the server): the number of doors, panes and other
 # numbered parts of each house, for k16_meta.json (`houses`). The numbers of a kind go on from house to house in this
-# order: house 16 has the first numbers, then house 18, then house 20.
-HOUSES = [dict(key='16'), dict(key='18'), dict(key='20')]
+# order: house 16 has the first numbers, then house 18, then house 20, then house 14.
+HOUSES = [dict(key='16'), dict(key='18'), dict(key='20'), dict(key='14')]
 # Balconies (game world: x, height y, z = plan y): the client breaks a balcony off when blasts destroy its slab
 BALCONIES = []
 WALL_KEYS = set()
@@ -1850,6 +1852,7 @@ def write_meta():
         panes=[pane_meta(p) for p in PANES],
         k18=K18.meta(),
         k20=SITE.meta(),
+        k14=K14.meta(),
         houses=HOUSES,
         curtains=CURTAINS,
         ground=SITE.ground_meta(),
@@ -1868,6 +1871,7 @@ def main():
     bpy.context.scene.collection.children.link(coll)
     T = make_textures()
     K18.textures(types.SimpleNamespace(**globals()), T)
+    K14.textures(types.SimpleNamespace(**globals()), T)
     mats = make_materials(T)
     collect_rooms()
     for lvl in LEVELS:
@@ -1887,29 +1891,35 @@ def main():
     col.hide_render = True
     # house 20 is a copy of house 16: the doors and the panes that are in the lists now
     own_doors, own_panes = [d[0] for d in DOORS], len(PANES)
-    # the ground of the laser scan: the heights of houses 18 and 20 (K18.DZ, SITE.K20_Y) before they are built
-    SITE.levels(k, K18)
-    for name, g in SITE.ground(k, K18):
+    # the ground of the laser scan: the heights of houses 18, 20 and 14 (K18.DZ, SITE.K20_Y, K14.DZ) before they are
+    # built
+    SITE.levels(k, K18, K14)
+    for name, g in SITE.ground(k, K18, K14):
         make_object(name, g, coll, mats)
     # house 18: its own cells (solid__K1_F2, ...) and collision helper; its doors and panes are in DOORS and PANES
     K18.build(k)
     for name, g in K18.objects(k):
         make_object(name, g, coll, mats).hide_render = name.startswith('col')
     door_obs = {}
-    for name, g, hinge, angle, kind, fixed in DOORS:
-        door_obs[name] = make_object(name, g, coll, mats, hinge, {'open': angle, 'kind': kind, **({'fixed': 1} if fixed else {})})
-        DOOR_HINGE[name] = hinge
-    # breakable panes: one object each; a door pane is a child of its leaf (the door object sits at the hinge,
-    # unrotated, so the pane keeps its world position)
-    for i, pane in enumerate(PANES):
-        gp = Geo()
-        gp.poly(pane['pts'], pane['mat'], None, pane['uv'])
-        if pane['door']:
-            ob = make_object(f'pane__{i}', gp, coll, mats, DOOR_HINGE[pane['door']])
-            ob.parent = door_obs[pane['door']]
-            ob.location = (0, 0, 0)
-        else:
-            make_object(f'pane__{i}', gp, coll, mats)
+
+    def door_objects(first_door, first_pane):
+        """The objects of the doors and of the panes from these numbers of DOORS and PANES on."""
+        for name, g, hinge, angle, kind, fixed in DOORS[first_door:]:
+            door_obs[name] = make_object(name, g, coll, mats, hinge, {'open': angle, 'kind': kind, **({'fixed': 1} if fixed else {})})
+            DOOR_HINGE[name] = hinge
+        # breakable panes: one object each; a door pane is a child of its leaf (the door object sits at the hinge,
+        # unrotated, so the pane keeps its world position)
+        for i, pane in enumerate(PANES[first_pane:], first_pane):
+            gp = Geo()
+            gp.poly(pane['pts'], pane['mat'], None, pane['uv'])
+            if pane['door']:
+                ob = make_object(f'pane__{i}', gp, coll, mats, DOOR_HINGE[pane['door']])
+                ob.parent = door_obs[pane['door']]
+                ob.location = (0, 0, 0)
+            else:
+                make_object(f'pane__{i}', gp, coll, mats)
+
+    door_objects(0, 0)
     props = place_props(coll)
     HOUSES[0].update(doors=len(own_doors), panes=own_panes, **own_lights)
     HOUSES[1].update(doors=len(DOORS) - len(own_doors), panes=len(PANES) - own_panes, lamps=len(LAMPS) - own_lights['lamps'],
@@ -1917,6 +1927,16 @@ def main():
                      meters=4 * (len(PANELS) - own_lights['panels']))
     HOUSES[2].update(doors=len(own_doors), panes=own_panes, curtains=HOUSES[0]['curtains'], **own_lights)
     SITE.copy_house(k, coll, [c for c in cells if c] + [col], [door_obs[n] for n in own_doors], own_panes, props)
+    # house 14 after the copy: the panes of a house have the numbers after those of the house before it. Its own
+    # cells (solid__J1_F2, ...) and collision helper; its lamps are in the lists after those of house 18.
+    first = dict(doors=len(DOORS), panes=len(PANES), lamps=len(LAMPS), switches=len(SWITCHES), panels=len(PANELS))
+    K14.build(k)
+    for name, g in K14.objects(k):
+        make_object(name, g, coll, mats).hide_render = name.startswith('col')
+    door_objects(first['doors'], first['panes'])
+    HOUSES[3].update(doors=len(DOORS) - first['doors'], panes=len(PANES) - first['panes'], lamps=len(LAMPS) - first['lamps'],
+                     switches=len(SWITCHES) - first['switches'], panels=len(PANELS) - first['panels'],
+                     meters=4 * (len(PANELS) - first['panels']))
     apts = write_meta()
     out = os.path.join(PUB, 'k16.glb')
     bpy.ops.export_scene.gltf(filepath=out, export_format='GLB', use_selection=False, export_extras=True,
@@ -1929,7 +1949,7 @@ def main():
     print('panes', len(PANES), 'door panes', sum(1 for p in PANES if p['door']))
     print('lamps', len(LAMPS), 'switches', len(SWITCHES), 'panels', len(PANELS))
     print('curtains', {h['key']: h['curtains'] for h in HOUSES}, 'windows',
-          {f'{HOUSES[h]["key"]} {k}': sum(1 for c in CURTAINS if c['h'] == h and c['k'] == k) for h in (0, 1) for k in ('room', 'kitchen')})
+          {f'{HOUSES[h]["key"]} {k}': sum(1 for c in CURTAINS if c['h'] == h and c['k'] == k) for h in (0, 1, 3) for k in ('room', 'kitchen')})
     for n in ('solid', 'deco', 'glass', 'col'):
         print(n, len(GEO[n].F), 'faces')
     print('glb', out, os.path.getsize(out) // 1024, 'KiB')

@@ -78,6 +78,10 @@ The server is the private repo `kalkune-16-server` (Rust, WebSocket), at `wss://
 The server holds HP, armor, ammo, items, doors, the clock and the weather, the wall holes and craters, the broken glass,
 lamps and meters, the switches, the panels and the curtains. A client finds the hits of its own bullets in its model.
 `web/src/net.js` is the link, `web/src/game.js` holds the players, weapons, items and the combat HUD.
+The page and the server have a protocol number (`PROTO` in `net.js`): a page that is older than the server gets the
+message to load it again. The server sends the players that moved 30 times in a second; the page shows the other
+players 100 ms behind the newest data, between two poses of the server (`web/src/remote.js`), so that they move
+smoothly also on a link with jitter.
 
 ## Weapons, characters, hits and glass
 
@@ -107,8 +111,9 @@ ball of fire.
 
 ## Destruction and collapse
 
-The three houses (16, 18 and 20) break in the same way: each house has its own holes, its own count of destroyed walls
-and its own collapse. House 18 has no balconies that break off: the slabs of its loggias break as floors.
+The four houses (16, 18, 20 and 14) break in the same way: each house has its own holes, its own count of destroyed
+walls and its own collapse. House 18 has no balconies that break off: the slabs of its loggias break as floors. House 14
+has no balconies.
 
 A rocket blast makes a hole of 1.5 m radius in the walls, a C4 blast one of 4.5 m (`web/src/destruction.js`). The holes
 cut walls, sills, windows and doors. Floor slabs, ceilings, balcony slabs and the roof are harder: a hole cuts them
@@ -166,9 +171,29 @@ Kalkūnes iela, the road between houses 16 and 18, the path past the end of hous
 front of house 20, the track from its north-west end, and the road from the parking place to the junction.
 `AGENTS.md`, section 2c, has the decisions.
 
+## The fourth house: Kalkūnes iela 14
+
+House 14 stands in front of the west end of house 16, at a right angle to it, at the place that the laser scan gives
+for the house with this address. It has 5 floors, a basement, a cold attic and 3 sections (S1–S3). Each section has a
+brick stair tower in front of the entrance facade, with one street door at the level of the ground. The entrance
+facade looks to the road in front of the house. From the street, flat `L` of a landing is on the left hand and flat `R`
+on the right hand. The 1st floor has 2 flats of 3 rooms in each section; the floors 2–5 have 3 flats of 2 rooms (the
+middle flat looks to the rear side): 42 flats, with the flat numbers of the register in the HUD. Behind the landing of
+the 1st floor a passage leads to the flight down to the basement with its stores.
+The walls, doors and windows are those of the plans of the owner's package (`data/k14/`: `model/linework_m.json`,
+`K14_Guide.pdf`): `blender/build_k14.py` reads the lines of each level and builds the house inside `build_k16.py`,
+with the tools of `build_k18.py`. One door of each side flat is 0.29 m from its place on the plan, where the plan puts
+it across the end of a wall. House 14 has lamps, curtains, wall holes, a collapse and craters as the other houses; it
+has no items.
+
+The road in front of house 14 is the drive of house 16, which goes on to the west and turns north along the entrances
+(OpenStreetMap), with an asphalt pad from each street door to the road, without a step. At the north end of the house
+it meets the road to Kalkūnes iela, the road to the garages, the road to the west and the drive to house 12; a path
+goes behind the house. `AGENTS.md`, section 2f, has the decisions.
+
 ## Curtains
 
-Each window of a room and of a kitchen in the three houses has curtains, as in Soviet flats of the 1970s and 1980s
+Each window of a room and of a kitchen in the four houses has curtains, as in Soviet flats of the 1970s and 1980s
 (`web/src/curtains.js`; the places come from `curtains` of `k16_meta.json`, the fabrics from
 `blender/build_curtains.py`). A room has a cornice above the window, a white or cream tulle (cotton lace with flowers,
 leaves or an ornament) next to the glass and 2 heavy drapes on the room side: mustard, gold jacquard, olive with small
@@ -210,6 +235,7 @@ ground of the scan. The yard falls about 1.5 m from house 16 to the east and ris
    lamps, switches, panels or curtains, write the server data again, in the server repository:
    `python3 tools/points.py ../kalkune-16/web/public/k16_meta.json` (it writes `data/points.json` and
    `data/ground.json`). Then run the server tests and deploy the server and the client at the same time.
+   For a fast check of house 14 alone (15 s): `blender -b -P blender/build_k14.py -- /tmp/k14_check`.
 4. `/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup --python tools/make_c4.py` — writes
    `web/public/c4.glb` (the C4 charge and the radio detonator).
 5. `/Applications/Blender.app/Contents/MacOS/Blender -b -P blender/build_props.py` — writes `web/public/weapons.glb` and
@@ -283,6 +309,9 @@ with 2 rooms, the lower left the middle flat, the lower right the landing bulb);
 stairs and in the store rooms that lead to other store rooms, all on one switch at the foot of the stairs; a lamp under
 each of its 5 canopies. `blender/build_k18.py` (`place_lights`) finds these places from the walls and doors of the
 sheets. The grid of house 18 has cells of 10 cm.
+House 14 has lamps by the same rules (`blender/build_k14.py`, `place_lights`): a lamp and a switch in each room of each
+flat, a bulb and a panel on each landing, a bulb in the passage to the basement, bulbs in the basement on one switch at
+the foot of the stairs, a lamp under each of its 3 canopies.
 
 ## House 16: flats and entrances
 

@@ -3,7 +3,7 @@ import { Octree } from 'three/addons/math/Octree.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { NOISE_GLSL, valueNoise, jag, rng } from './noise.js';
 import { createTerrain, TERRAIN_GLSL, LOW_UP } from './terrain.js';
-import { plan16, plan18, planGlsl } from './plans.js';
+import { plan14, plan16, plan18, planGlsl } from './plans.js';
 
 // Destructible walls and the collapse of the houses.
 //
@@ -348,7 +348,7 @@ class Growable {
  * @param {{ value: THREE.Color }} o.ambient   light on smoke and dust (autumn.js `light`)
  */
 export function setupDestruction({ renderer, scene, camera, root, octree, meta, houses, doors, audio, physics = null, light, ambient }) {
-  const plans = { 16: plan16(meta), 18: plan18(meta.k18) };
+  const plans = { 14: plan14(meta.k14), 16: plan16(meta), 18: plan18(meta.k18) };
 
   // ---------------------------------------------------------------- materials found in the building
   const mats = {};
@@ -1289,7 +1289,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     // the roof, NaN for never (the stair halls, the basement floor, the porches). The twin of the rule in
     // FRAGMENT_CUT.
     function depthAt(ny, x, y, z) {
-      if (plan.inStair(x, z)) return NaN;
+      if (plan.inStair(x, y, z)) return NaN;
       if (Math.abs(ny) < 0.5) return 0;
       if (!plan.keepHorizontal(x, y, z)) return 0;
       return plan.slabCuttable(x, y, z) ? SLAB_CUT : NaN;
@@ -1486,7 +1486,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     const slabs = [...plan.slabs];
     for (const b of balconies) slabs.push({ x0: b.X0, x1: b.X1, z0: b.Z0, z1: b.Z1, yt: b.Y - 0.04, yb: b.Y - 0.14, stair: false, balcony: b });
     // a point of a slab that has no liner and no rod: in a stair hall, or in a rectangle that has its slab already
-    const slabOff = (sl, x, z) => (sl.stair && plan.inStair(x, z)) || (sl.skip !== undefined && sl.skip.some((r) => x > r[0] && x < r[2] && z > r[1] && z < r[3]));
+    const slabOff = (sl, x, z) => (sl.stair && plan.inStair(x, (sl.yt + sl.yb) / 2, z)) || (sl.skip !== undefined && sl.skip.some((r) => x > r[0] && x < r[2] && z > r[1] && z < r[3]));
 
     // one slab x one hole: rings through the thickness (tube) or a crater from the face near the centre
     function slabLinerFor(sl, cx, cy, cz, R, sink = liners.slab) {
@@ -2490,9 +2490,10 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
        * its yard (nothing cuts or moves these vertices).
        */
       cellCode(name) {
-        const m = /^(solid|deco|glass)__(K\d|[A-D])_(\w+)$/.exec(name);
+        const m = /^(solid|deco|glass)__([KJ]\d|[A-D])_(\w+)$/.exec(name);
         if (!m) return -1;
-        const block = m[2].length === 1 ? 'ABCD'.indexOf(m[2]) : plan.key === '18' ? +m[2][1] - 1 : +m[2][1] - 6;
+        // houses 18 and 14: blocks K1.. and J1..; house 20: K6..K9
+        const block = m[2].length === 1 ? 'ABCD'.indexOf(m[2]) : plan.key === '16' ? +m[2][1] - 6 : +m[2][1] - 1;
         const level = plan.levels.indexOf(m[3]);
         if (level < 0 || block < 0 || block >= BLOCKS.length) return -1;
         return block * NL + level + (m[1] === 'solid' ? 0 : DECO);
@@ -2589,7 +2590,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     world,
     /** Patches a material for the house `material.userData.house` (house 16 without it). */
     patch: (material, options) => insts[material.userData.house ?? 0].patch(material, options),
-    /** The instance of house `h` (0 = house 16, 1 = house 18, 2 = house 20). */
+    /** The instance of house `h` (0 = house 16, 1 = house 18, 2 = house 20, 3 = house 14). */
     house: (h) => insts[h],
     houses: insts,
     /** The house (instance) at a game point, inside its outer walls or `pad` m outside them; else null. */

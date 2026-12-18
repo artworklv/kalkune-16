@@ -250,7 +250,7 @@ const doors = [];
 const doorMeshes = [];
 let meta = null;
 let k20 = null;             // the frame of house 20 (house20.js)
-let houses = [];            // houses 16, 18 and 20 with their nodes and materials (houses.js)
+let houses = [];            // houses 16, 18, 20 and 14 with their nodes and materials (houses.js)
 let ladders = [];
 let destruction = null;     // holes, collapse, effects (destruction.js)
 let world = null;           // collision with holes and ruins: capsuleIntersect, sphereIntersect, rayDistance
@@ -304,11 +304,15 @@ async function load() {
     const dy = house ? house.y : 0;
     return { ...l, Z0: l.Z0 + dy, Z1: l.Z1 + dy, house, cx, cz, yaw: house ? house.yaw : 0 };
   }));
-  // houses 18 and 20: no rain and no wet surfaces under their roofs, the sound of a room inside their walls
+  // houses 18, 20 and 14: no rain and no wet surfaces under their roofs, the sound of a room inside their walls
+  const boundsOf = (rects) => [Math.min(...rects.map((b) => b[0])), Math.min(...rects.map((b) => b[1])), Math.max(...rects.map((b) => b[2])), Math.max(...rects.map((b) => b[3]))];
   rects18 = [...meta.k18.boxes, ...meta.k18.loggias];
-  bounds18 = [Math.min(...rects18.map((b) => b[0])), Math.min(...rects18.map((b) => b[1])), Math.max(...rects18.map((b) => b[2])), Math.max(...rects18.map((b) => b[3]))];
-  autumn.setDry(rects18, meta.k18.roof, k20);
-  audio.shelter(meta.k18, k20);
+  bounds18 = boundsOf(rects18);
+  bounds14 = boundsOf(meta.k14.boxes);
+  // house 14: the roof of the body, the higher roofs of its 3 stair towers
+  const [body14, ...towers14] = meta.k14.boxes;
+  autumn.setDry([{ rects: rects18, roof: meta.k18.roof }, { rects: [body14], roof: meta.k14.roof }, { rects: towers14, roof: meta.k14.top }], k20);
+  audio.shelter(meta.k18, k20, meta.k14);
   lights ??= setupLights({ renderer, scene, camera, meta, fpLayer: FP_LAYER, autumn, shadows });
   const loader = new GLTFLoader();
   const c4 = loader.loadAsync(asset('c4.glb'));
@@ -329,7 +333,7 @@ async function load() {
     const house = houses.find((h) => h.owns(name));
     node.userData.k16static = true;        // shadows.js: a part of the building; `shadowMap.needsUpdate` when it moves
     const base = name.split('__')[0];      // static cells are exported as solid__B_F2, deco__A_site, ...
-    const helper = base === 'col';         // invisible collision helpers: col (house 16), col__K18, col__K20
+    const helper = base === 'col';         // invisible collision helpers: col (house 16), col__K18, col__K20, col__K14
     const collide = base === 'solid' || helper;
     // the tag of the collision triangles (destruction.js): the index of the house, + 4 for the yard (the ground of the
     // site and the `_site` cells of each house: never cut, they stay when the house is a ruin)
@@ -549,13 +553,12 @@ function addDoor(node) {
     const b = o.geometry.boundingBox.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld));
     box.union(b);
   });
-  // `k18` = a door of house 18 or 20 (door_K1_entrance, door_K20_F1_A_9, ...): it stays when house 16 falls.
   // `yaw` = the turn of the closed leaf about the vertical axis in its group (0, if the build did not turn the leaf).
-  // `at` = the game point of the hinge: `node.position` is this point only in houses 16 and 18.
+  // `at` = the game point of the hinge: `node.position` is this point only in houses 16, 18 and 14.
   node.rotation.reorder('YXZ');
   // `house` = the index of the house (houses.js). The doors are in the order of the houses (`load`): the index of a
   // door in `doors` is its number for the server.
-  const door = { node, box, house: houses.findIndex((h) => h.owns(node.name)), target: 0, angle: 0, yaw: node.rotation.y, at: node.getWorldPosition(new THREE.Vector3()), openAngle: node.userData.open ?? Math.PI / 2, kind: node.userData.kind ?? 'door', fixed: !!node.userData.fixed, k18: node.name.startsWith('door_K') };
+  const door = { node, box, house: houses.findIndex((h) => h.owns(node.name)), target: 0, angle: 0, yaw: node.rotation.y, at: node.getWorldPosition(new THREE.Vector3()), openAngle: node.userData.open ?? Math.PI / 2, kind: node.userData.kind ?? 'door', fixed: !!node.userData.fixed };
   node.traverse((o) => {
     if (!o.isMesh) return;
     o.userData.door = door;
@@ -932,6 +935,43 @@ function locK18(x, z, feet) {
   return html;
 }
 
+// House 14 (`k14` of k16_meta.json). Its frame is the game frame, as that of house 18.
+let bounds14 = null;                     // the bounds of its outer walls
+// The stair halls have a floor at the street door, 7 risers below the 1st floor. Each other place below the 1st floor
+// is the basement, also the flight that goes down to it.
+function levelAt14(x, z, feet) {
+  const k = meta.k14, f = k.floors;
+  if (feet > k.roof - 0.3) return 'RF';
+  if (feet > f.AT - 0.6) return 'AT';
+  if (feet < f.F1 - 0.4) return feet > k.ground - 0.4 && k.stairs.some((b) => inRect(b, x, z, 0.3)) ? 'entry' : 'B1';
+  return ['F5', 'F4', 'F3', 'F2'].find((l) => feet >= f[l] - 0.6) ?? 'F1';
+}
+const PLAN14 = { B1: 'B1', entry: 'F1', F1: 'F1', F2: 'F2', F3: 'F3', F4: 'F4', F5: 'F5', AT: 'F5', RF: 'F5' };     // the plan drawn for each level
+// The yard of house 14: from the west and south edges of the site to 12 m behind the house and to the drive of
+// house 16.
+const YARD14 = [-48, -92, 12, -12];
+
+// The location text in house 14, on its roof and in its yard; null at each other place. A flat has its ID, the flat
+// number of the register and its number of rooms.
+function locK14(x, z, feet) {
+  const k = meta.k14;
+  const [z12, z23] = k.cells.rows;
+  const sec = Object.keys(k.blocks)[(z >= z12) + (z >= z23)];
+  if (feet > k.top + 0.3 || !k.boxes.some((b) => inRect(b, x, z))) {
+    if (!inRect(YARD14, x, z)) return null;
+    let html = `<b>Двор</b> · ${k.name}, Kalkūni`;
+    if (x < k.boxes[0][0] && inRect(bounds14, 0, z)) html += ` · у подъезда ${sec}`;
+    return html;
+  }
+  const level = levelAt14(x, z, feet);
+  let html = `<b>${k.name} · Подъезд ${sec}</b> · ${LEVEL_NAMES[level]}`;
+  const r = level === 'RF' || level === 'AT' ? null : roomAt(PLAN14[level], x, z, k.levels);
+  // the part of a stair hall in its tower is not a room of the plan
+  if (!r) return level !== 'RF' && level !== 'AT' && k.stairs.some((b) => inRect(b, x, z, 0.3)) ? `${html} · лестничная клетка` : html;
+  if (r.apt) html += ` · кв. <b>${r.apt}</b> № ${k.apartments[r.apt].no} (${k.apartments[r.apt].rooms}-комн.)`;
+  return `${html} · ${r.name === 'Площадка' ? 'лестничная клетка' : r.name}`;
+}
+
 // The location text in a house of the project of house 16 and in its yard. (x, z) = the point in the frame of this
 // house; `house` = the name of the house before the entrance ('' for house 16); `street` = its address.
 function locK16(x, z, feet, house, street) {
@@ -966,9 +1006,9 @@ function updateHud() {
     clockEl.textContent = `${env.clock} · ${env.ru}`;
   }
   const x = player.start.x, z = player.start.z, feet = player.start.y - RADIUS;
-  // house 18, house 20 and the yards near them have their own text
+  // house 18, house 14, house 20 and the yards near them have their own text
   const [x20, z20] = k20.local(x, z);
-  let html = locK18(x, z, feet);
+  let html = locK18(x, z, feet) ?? locK14(x, z, feet);
   if (html === null && inRect(YARD20, x20, z20)) html = locK16(x20, z20, feet - k20.y, 'Дом 20', k20.name);
   html ??= x > 70 ? `<b>Двор</b> · ${meta.k18.name}, Kalkūni` : locK16(x, z, feet, '', 'Kalkūnes iela 16');
   if (onLadder) html += ' · лестница к люку';
@@ -1057,29 +1097,37 @@ function drawPlan(ctx, plans, z, cx, cz, scale, w, h, light, turn = 0) {
 
 function updateMaps() {
   const x = player.start.x, z = player.start.z, feet = player.start.y - RADIUS;
-  // in house 18 or 20 or within 3 m of it: its level for the players and the items, and its plan under key M
+  // in house 18, 14 or 20 or within 3 m of it: its level for the players and the items, and its plan under key M
   const at18 = rects18.some((b) => inRect(b, x, z, 3));
+  const at14 = inRect(bounds14, x, z, 3);
   const [x20, z20] = k20.local(x, z);
   const at20 = inRect(BOX16, x20, z20, 3);
-  const level = levelAt(at20 ? feet - k20.y : feet), level18 = levelAt18(feet);
-  const lv = meta.levels[level === 'entry' ? 'F1' : level], lv18 = meta.k18.levels[PLAN18[level18]];
+  const level = levelAt(at20 ? feet - k20.y : feet), level18 = levelAt18(feet), level14 = levelAt14(x, z, feet);
+  const lv = meta.levels[level === 'entry' ? 'F1' : level], lv18 = meta.k18.levels[PLAN18[level18]], lv14 = meta.k14.levels[PLAN14[level14]];
   // the minimap shows 11 m to each side: a house only when it is in reach
   const plans = [];
   if (inRect(BOX16, x, z, 12)) plans.push([lv, null]);
   if (inRect(bounds18, x, z, 12)) plans.push([lv18, null]);
+  if (inRect(bounds14, x, z, 12)) plans.push([lv14, null]);
   if (inRect(BOX16, x20, z20, 12)) plans.push([lv, k20]);
-  drawPlan(mini, plans, at18 ? lv18.z : at20 ? lv.z + k20.y : lv.z, x, z, 11, 240, 240, false);
+  drawPlan(mini, plans, at18 ? lv18.z : at14 ? lv14.z : at20 ? lv.z + k20.y : lv.z, x, z, 11, 240, 240, false);
   if (mapOpen) {
-    const h = at18 ? 520 : 260;
+    const h = at18 ? 520 : at14 ? 440 : 260;
     if (bigCanvas.height !== h) bigCanvas.height = h;
     let caption, note = '';
-    if (at18) {
-      // house 18 alone, turned as sheet АР-3: the street doors of B1..B4 at the bottom, the wing B5 top left
-      const [x0, z0, x1, z1] = bounds18;
+    if (at18 || at14) {
+      // House 18 alone, turned as sheet АР-3: the street doors of B1..B4 at the bottom, the wing B5 top left.
+      // House 14 alone, with the same turn: the street doors at the bottom, S1 on the left, as from the street.
+      const [x0, z0, x1, z1] = at18 ? bounds18 : bounds14, own = at18 ? lv18 : lv14;
       const s = Math.min((bigCanvas.width - 40) / (z1 - z0), (h - 70) / (x1 - x0));
-      drawPlan(big, [[lv18, null]], lv18.z, (x0 + x1) / 2, (z0 + z1) / 2, s, bigCanvas.width, h, true, -Math.PI / 2);
-      caption = `Дом 18 · ${LEVEL_NAMES[level18]} — план повёрнут на 90°, как лист АР-3`;
-      note = 'внизу входной фасад с подъездами B1–B4, слева вверху крыло B5; дом 16 — слева внизу, за краем плана';
+      drawPlan(big, [[own, null]], own.z, (x0 + x1) / 2, (z0 + z1) / 2, s, bigCanvas.width, h, true, -Math.PI / 2);
+      if (at18) {
+        caption = `Дом 18 · ${LEVEL_NAMES[level18]} — план повёрнут на 90°, как лист АР-3`;
+        note = 'внизу входной фасад с подъездами B1–B4, слева вверху крыло B5; дом 16 — слева внизу, за краем плана';
+      } else {
+        caption = `Дом 14 · ${LEVEL_NAMES[level14]} — план повёрнут на 90°`;
+        note = 'внизу входной фасад с подъездами S1–S3; дом 16 — справа вверху, за краем плана';
+      }
     } else {
       // house 16, or house 20 alone in its own frame: the same plan
       const s = (bigCanvas.width - 40) / 64;
@@ -1253,7 +1301,7 @@ async function warmEffects() {
 const loadWorld = () => loading ??= load().then(async () => {
   placePlayer(meta.spawn.x, meta.spawn.y, meta.spawn.z, Math.PI);
   game = setupGame({
-    scene, camera, world, destruction, c4Models, doors, doorMeshes, audio, place: placePlayer, onMode, onCollapse, onRebuild,
+    scene, camera, world, destruction, c4Models, doors, doorMeshes, audio, place: placePlayer, onMode, onCollapse, onRebuild, meta,
     actors, fx, glass, physics, fpLayer: FP_LAYER, leafLayer: LEAF_LAYER, fpCamera, autumn, lights, curtains, velocity,
     // recoil turns the view (rad)
     turn: (dYaw, dPitch) => {
