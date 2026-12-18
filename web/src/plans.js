@@ -4,6 +4,8 @@
 // - `out`: the rectangles [x0, z0, x1, z1] of the outer wall faces (the footprint is their union);
 // - `stairs`: the stair halls inside their walls (nothing is cut there), `keeps`: the same a little wider (the
 //   horizontal faces there are cut as slabs), `planes`: the heights of the slab faces (floors and ceilings);
+// - `ground`: the street level of the house (the yard round it is level there), `footing`: the lower end of its
+//   basement walls. All heights of a plan are heights in the frame of the house (game height - `houses[h].y`);
 // - `yFloor`: below it the horizontal faces in the house lie on the ground (never cut), `yOut`: the horizontal faces
 //   outside the walls are cut only above it (not the porches and pads);
 // - the cells of the static model: `levels` (names in the node names), `blockAt`, `levelAt`, `cellAt`;
@@ -95,6 +97,7 @@ export function plan16(meta) {
     slabs,
     balconies: meta.balconies ?? [],
     field: { min: [-2, -3.5, -3], n: [272, 84, 64] },      // 68 x 21 x 16 m: the house with its balconies, porches and roof
+    ground: -0.96,
     footing: -2.65,
     heap: [-6, -7, 76, 24],
     scatter: [-4, -4.5, 72, 19, 700],
@@ -130,7 +133,8 @@ export function plan18(k) {
     for (const [x0, z0, x1, z1] of k.loggias) slabs.push(lvl === 'RF' ? { x0, x1, z0, z1, yt, yb, stair: false } : { x0, x1, z0, z1, yt: yt - 0.02, yb: yt - 0.16, stair: false });
   }
   const b = boundsOf([...k.boxes, ...k.loggias]);
-  const min = [Math.floor(b[0]) - 3, -3.5, Math.floor(b[1]) - 3];
+  const ground = k.entry - 0.3;                             // the street is 0.3 m below the entrance level (sheet AR-6)
+  const min = [Math.floor(b[0]) - 3, Math.floor((k.floors.B1 - 1.1) * 4) / 4, Math.floor(b[1]) - 3];
   const stairs = k.stairs.map(([x0, z0, x1, z1]) => [x0 + 0.02, z0 + 0.02, x1 - 0.02, z1 - 0.02]);
   const y0 = [...cellY];
   const blocks = names.map((name, i) => {
@@ -145,7 +149,7 @@ export function plan18(k) {
     keeps: k.stairs.map(([x0, z0, x1, z1]) => [x0 - 0.3, z0 - 0.3, x1 + 0.3, z1 + 0.3]),
     planes: [k.floors.F1, k.floors.F2, k.floors.F3, k.roof, k.ceil.B1, k.ceil.F1, k.ceil.F2, k.ceil.F3],
     yFloor: k.floors.B1 + 0.05,
-    yOut: -0.5,
+    yOut: k.entry + 0.16,
     levels: LEVELS,
     blockAt,
     levelAt: (y) => {
@@ -159,6 +163,7 @@ export function plan18(k) {
     slabs,
     balconies: [],
     field: { min, n: [Math.ceil((b[2] + 3 - min[0]) / 0.25), 56, Math.ceil((b[3] + 3 - min[2]) / 0.25)] },
+    ground,
     footing: k.floors.B1 - 0.25,
     heap: [min[0] - 3, min[2] - 4, Math.ceil(b[2] - min[0]) + 9, Math.ceil(b[3] - min[2]) + 11],
     scatter: [b[0] - 4, b[1] - 4.5, b[2] - b[0] + 8, b[3] - b[1] + 9, 900],

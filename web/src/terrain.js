@@ -1,10 +1,13 @@
 import * as THREE from 'three';
 import { NOISE_GLSL, valueNoise } from './noise.js';
+import { asset } from './assets.js';
 
 // Craters and the soil under the yard of the 3 houses.
 //
-// The yard is flat (GROUND). A blast near the ground (server events `boom`/`blast` with `crater` > 0) lowers a height
-// map: a bowl with a raised rim and thrown soil round it. A blast under the surface (a basement wall) blows out a pit
+// The yard has the heights of the laser scan (k16_meta.json `ground`, blender/build_site.py): the base ground. Round
+// each house it is level at the street level of that house. A blast near the ground (server events `boom`/`blast` with
+// `crater` > 0) lowers a height map: a bowl with a raised rim and thrown soil round it. A blast under the surface (a
+// basement wall) blows out a pit
 // down to it. Every client applies the same list in the same order, so all clients agree; a blast at the bottom of a
 // crater makes it deeper. One mesh shows the changed tiles of the map. The building shaders (destruction.js) drop the
 // low site faces above a changed part (grass, asphalt, curbs, porches, benches) and darken the ground with the thrown
@@ -14,16 +17,17 @@ import { NOISE_GLSL, valueNoise } from './noise.js';
 // soil behind the basement walls do. Rapier (physics.js) gets the same through `staticParts`.
 //
 // The map is in game coordinates and covers the whole site. Each house has its wall rule in its own frame
-// (houses.js): the rectangles of its outer wall faces (`out`) and the footing of its basement walls. The map and its
-// texture are made at the first crater.
+// (houses.js): the rectangles of its outer wall faces (`out`), its street level and the footing of its basement walls
+// (game heights). The map and its texture are made at the first crater, or at the first hole below the ground.
 
+/** The ground round house 16 (its street level): the base ground is level here (build_site.py PLATFORM16). */
 export const GROUND = -0.96;
 const X0 = -32, Z0 = -36, CELL = 0.25, NX = 896, NZ = 800;     // game x -32..192, z -36..164: the site (server `MAP`)
 const TILE = 16;                                                 // texels per tile side: 4 m
 const TX = NX / TILE, TZ = NZ / TILE;
-const DEEPEST = GROUND - 6;
-/** The site faces below this height go where the ground changed. */
-export const LOW = GROUND + 0.45;
+const DEEPEST = 6;            // metres below the base ground
+/** The site faces lower than this above the base ground go where the ground changed. */
+export const LOW_UP = 0.45;
 const CHANGED = 0.003;        // metres
 // The map changes this far into the outer walls (hidden), so that a pit meets the wall face: all 4 texels round a
 // point at the wall face must change, also at a wall that is not parallel to the map (the diagonal of a texel).
@@ -46,7 +50,7 @@ const f = (v) => v.toFixed(6);
  * (k16dVal) before it.
  */
 export const TERRAIN_GLSL = /* glsl */ `
-uniform sampler2D k16tMap;   // r: surface - ground (m), g: changed (0/1), b: thrown soil (0..1)
+uniform sampler2D k16tMap;   // r: surface - base ground (m), g: changed (0/1), b: thrown soil (0..1), a: base ground (game y)
 // (a division by the size of the map: a rounded factor moves the map by 0.5 m at the far end of the site)
 vec4 k16tAt(vec2 xz) { return texture(k16tMap, (xz - vec2(${f(X0)}, ${f(Z0)})) / vec2(${f(NX * CELL)}, ${f(NZ * CELL)})); }
 // clods of thrown soil: coverage 0..1 for the amount 'a'
@@ -64,8 +68,9 @@ const smooth = (a, b, x) => {
 };
 
 // ---------------------------------------------------------------- the footprint of a house in its frame
-// `h` = { x, z, cos, sin, turned, group, out, footing, drive }: the frame (houses.js), the rectangles of the outer
-// wall faces, the footing of the basement walls, the drive in front of the house ([x0, z0, x1, z1] or null).
+// `h` = { x, y, z, cos, sin, turned, group, out, ground, footing, drive }: the frame (houses.js), the rectangles of the
+// outer wall faces, the street level and the footing of the basement walls (heights in the frame of the house), the
+// drive in front of the house ([x0, z0, x1, z1] or null).
 function makeSite(h) {
   const rects = h.out;
   // the outline: the parts of each rectangle edge that are not inside another rectangle. An edge goes a -> b with
@@ -89,7 +94,9 @@ function makeSite(h) {
     }
   }
   const s = {
-    x: h.x, z: h.z, cos: h.cos, sin: h.sin, turned: h.turned, group: h.group, rects, edges, footing: h.footing, drive: h.drive ?? null,
+    x: h.x, y: h.y, z: h.z, cos: h.cos, sin: h.sin, turned: h.turned, group: h.group, rects, edges, drive: h.drive ?? null,
+    // game heights
+    ground: h.ground + h.y, footing: h.footing + h.y,
     gb: null,
   };
   // bounds in game coordinates
@@ -139,11 +146,28 @@ function edgeDist(s, x, z) {
  * @param {THREE.Scene} o.scene
  * @param {object} o.light       lights.js: `patch(material)` adds the light of the lamps
  * @param {object[]} o.houses    the footprint of each house in its frame (see `makeSite`)
+ * @param {{x0: number, z0: number, cell: number, nx: number, nz: number, h: number[]}} o.ground   the base ground
+ *   (k16_meta.json `ground`): game heights in mm on a grid, one row of nx values for each z
  */
-export function createTerrain({ scene, light, houses }) {
+export function createTerrain({ scene, light, houses, ground }) {
   const sites = houses.map(makeSite);
-  // the map: made at the first crater (12 MB)
-  let dh = null;               // surface height minus GROUND
+  // the base ground: bilinear between the grid nodes, clamped at the edges (the server samples it in the same way)
+  const gh = Float64Array.from(ground.h, (v) => v / 1000);
+  let top = -Infinity, bottom = Infinity;      // the highest and the lowest base ground
+  for (const v of gh) {
+    if (v > top) top = v;
+    if (v < bottom) bottom = v;
+  }
+  /** Height of the base ground (the yard without craters) at (x, z). */
+  function baseY(x, z) {
+    const fx = Math.min(ground.nx - 1.000001, Math.max(0, (x - ground.x0) / ground.cell));
+    const fz = Math.min(ground.nz - 1.000001, Math.max(0, (z - ground.z0) / ground.cell));
+    const i = Math.floor(fx), k = Math.floor(fz), tx = fx - i, tz = fz - k, a = k * ground.nx + i;
+    return (gh[a] * (1 - tx) + gh[a + 1] * tx) * (1 - tz) + (gh[a + ground.nx] * (1 - tx) + gh[a + ground.nx + 1] * tx) * tz;
+  }
+  // the map: made at the first crater (15 MB)
+  let baseH = null;            // the base ground at the texel centres
+  let dh = null;               // surface height minus the base ground
   let dirt = null;             // thrown soil
   let dug = null;              // changed, or next to a changed texel
   let tileDug = null;
@@ -152,12 +176,17 @@ export function createTerrain({ scene, light, houses }) {
   texture.needsUpdate = true;
   /** The uniform `k16tMap` of all shaders: its value becomes the map at the first crater. */
   const uniform = { value: texture };
+  const baseData = () => { for (let a = 0; a < NX * NZ; a++) data[a * 4 + 3] = THREE.DataUtils.toHalfFloat(baseH[a]); };
   function alloc() {
+    if (dh) return;
+    baseH = new Float32Array(NX * NZ);
+    for (let k = 0; k < NZ; k++) for (let i = 0; i < NX; i++) baseH[k * NX + i] = baseY(X0 + (i + 0.5) * CELL, Z0 + (k + 0.5) * CELL);
     dh = new Float32Array(NX * NZ);
     dirt = new Float32Array(NX * NZ);
     dug = new Uint8Array(NX * NZ);
     tileDug = new Uint8Array(TX * TZ);
     data = new Uint16Array(NX * NZ * 4);
+    baseData();
     texture.dispose();
     texture = new THREE.DataTexture(data, NX, NZ, THREE.RGBAFormat, THREE.HalfFloatType);
     texture.minFilter = texture.magFilter = THREE.LinearFilter;
@@ -180,7 +209,7 @@ export function createTerrain({ scene, light, houses }) {
   }
   const inMap = (x, z) => x > X0 + CELL && x < X0 + (NX - 1) * CELL && z > Z0 + CELL && z < Z0 + (NZ - 1) * CELL;
   /** Height of the ground at (x, z). */
-  const surfaceY = (x, z) => (craters.length && inMap(x, z) ? GROUND + sample(dh, x, z) : GROUND);
+  const surfaceY = (x, z) => baseY(x, z) + (craters.length && inMap(x, z) ? sample(dh, x, z) : 0);
   /** The ground at (x, z) changed: the low site faces there are gone. */
   const dugAt = (x, z) => craters.length > 0 && inMap(x, z) && sample(dug, x, z) > 0.5;
   function tileAt(x, z) {
@@ -245,12 +274,12 @@ export function createTerrain({ scene, light, houses }) {
     // in a house: only at an outer wall below the ground (the server has the same rule, `blast_ground`)
     const at = houseAt(sites, x, z, 0);
     const inside = !!at.s && at.depth > 0;
-    if (inside && (at.depth > 0.6 || y >= GROUND)) return false;
-    const s0 = inside ? GROUND : surfaceY(x, z);
+    if (inside && (at.depth > 0.6 || y >= at.s.ground)) return false;
+    const s0 = inside ? at.s.ground : surfaceY(x, z);
     const above = y - s0;
     const A0 = 0.8 * r, B0 = 0.4 * r;
     if (above > 0.8 * B0) return false;
-    if (!dh) alloc();
+    alloc();
     let A, D;
     if (above >= 0) {
       const k = 1 - above / (0.8 * B0);
@@ -272,7 +301,7 @@ export function createTerrain({ scene, light, houses }) {
         const dist = Math.hypot(px - x, pz - z), u = dist / A;
         if (u >= 2.3) continue;
         // the house at this texel: no change inside it, behind its outer walls
-        let hd = Infinity, footing = DEEPEST;
+        let hd = Infinity, footing = 0;
         if (list.length) {
           const h = houseAt(list, px, pz, 1.5);
           if (h.s) {
@@ -288,7 +317,7 @@ export function createTerrain({ scene, light, houses }) {
         // no rim at a house: a raised ground at a street door would keep the player in
         if (u > 0.6 && u < 1.6 && hd > 1) h += Math.min(0.22, 0.12 * D) * Math.exp(-(((u - 1.02) / 0.2) ** 2)) * (0.6 + 0.8 * n2);
         // not lower than the footing of the basement walls within 1.2 m of a house
-        const floor = hd < 1.2 ? footing - GROUND : DEEPEST - GROUND;
+        const floor = hd < 1.2 ? footing - baseH[a] : -DEEPEST;
         dh[a] = Math.max(floor, h);
         // thrown soil: all over the rim (the edge of the changed ground is covered), patchy further out
         dirt[a] = Math.max(dirt[a], smooth(1.6 * A + Math.min(1.1 * A, 2.2), 1.6 * A, dist) * (u < 1.7 ? 1 : 0.55 + 0.45 * n2));
@@ -406,13 +435,13 @@ vec3 k16sTriNrm(int l, vec3 p, vec3 n, vec3 w) {
   vec4 st = k16tAt(sp.xz);
   ${plate
     // a plate stands where the soil is: under the surface just outside the wall
-    ? 'if (sp.y > ${GROUND} + k16tAt(sp.xz - sn.xz * 0.15).r) discard;'.replace('${GROUND}', f(GROUND))
+    ? '{ vec4 pt = k16tAt(sp.xz - sn.xz * 0.15); if (sp.y > pt.a + pt.r) discard; }'
     // the mesh shows only the changed ground outside the houses (it ends at the outer wall faces); the building
     // shaders draw the rest
     : 'if (st.g < 0.5 || k16sInHouse(sp.xz)) discard;'}`)
         .replace('#include <map_fragment>', /* glsl */ `#include <map_fragment>
   // depth below the old ground, with wavy layer boundaries
-  float sd = ${f(GROUND)} - sp.y + (k16dVal(sp * 1.7) - 0.5) * 0.12 + (k16dVal(vec3(sp.x * 0.33, 2.0, sp.z * 0.33)) - 0.5) * 0.3;
+  float sd = st.a - sp.y + (k16dVal(sp * 1.7) - 0.5) * 0.12 + (k16dVal(vec3(sp.x * 0.33, 2.0, sp.z * 0.33)) - 0.5) * 0.3;
   int sa = sd < K16S_BOTTOM0 ? 0 : sd < K16S_BOTTOM1 ? 1 : sd < K16S_BOTTOM2 ? 2 : 3;
   float sTop = sa == 0 ? -9.0 : sa == 1 ? K16S_BOTTOM0 : sa == 2 ? K16S_BOTTOM1 : K16S_BOTTOM2;
   float sBot = sa == 0 ? K16S_BOTTOM0 : sa == 1 ? K16S_BOTTOM1 : sa == 2 ? K16S_BOTTOM2 : 99.0;
@@ -426,7 +455,7 @@ vec3 k16sTriNrm(int l, vec3 p, vec3 n, vec3 w) {
   vec3 sCol = k16sTriCol(sa, sp, sW) * k16sTint(sa);
   if (sw > 0.0) sCol = mix(sCol, k16sTriCol(sb, sp, sW) * k16sTint(sb), sw);
   // under the drive of a house: 7 cm of asphalt on 30 cm of crushed stone (build_k16.py DRIVE)
-  float rd = ${f(GROUND)} - sp.y;
+  float rd = st.a - sp.y;
   if (rd < 0.37 && k16sOnDrive(sp.xz)) {
     float pebble = k16dVal(sp * 23.0);
     if (rd < 0.07) sCol = vec3(0.05, 0.05, 0.053) * (0.75 + 0.5 * pebble);
@@ -437,9 +466,9 @@ vec3 k16sTriNrm(int l, vec3 p, vec3 n, vec3 w) {
   ${plate ? '' : /* glsl */ `
   // the old surface round the crater: thrown soil as on the ground round it (the same colour at the edge), the rim
   // and the top of the crater wall darker humus
-  if (sp.y > ${f(GROUND - 0.08)}) {
+  if (sp.y > st.a - 0.08) {
     vec3 skin = mix(k16tDirt(sp), k16sTriCol(0, sp, sW) * 0.55, smoothstep(0.0, 0.08, abs(st.r)));
-    sCol = mix(sCol, skin, smoothstep(${f(GROUND - 0.08)}, ${f(GROUND - 0.02)}, sp.y));
+    sCol = mix(sCol, skin, smoothstep(st.a - 0.08, st.a - 0.02, sp.y));
   }`}
   diffuseColor.rgb = sCol;`)
         .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = 0.78;')
@@ -457,6 +486,7 @@ vec3 k16sTriNrm(int l, vec3 p, vec3 n, vec3 w) {
   // the layer textures load in the background; flat colours until then
   let loading = null;
   function loadTextures() {
+    alloc();      // the soil plates read the base ground from the map
     loading ??= (async () => {
       const loader = new THREE.ImageLoader();
       const canvas = document.createElement('canvas');
@@ -466,7 +496,7 @@ vec3 k16sTriNrm(int l, vec3 p, vec3 n, vec3 w) {
       for (const kind of ['diff', 'nor_gl']) {
         const buf = new Uint8Array(SIZE * SIZE * 4 * SOIL_LAYERS.length);
         for (const [i, [name]] of SOIL_LAYERS.entries()) {
-          const img = await loader.loadAsync(`soil/${name}_${kind}_1k.jpg`);
+          const img = await loader.loadAsync(asset(`soil/${name}_${kind}_1k.jpg`));
           ctx.drawImage(img, 0, 0, SIZE, SIZE);
           buf.set(ctx.getImageData(0, 0, SIZE, SIZE).data, i * SIZE * SIZE * 4);
         }
@@ -505,6 +535,7 @@ vec3 k16sTriNrm(int l, vec3 p, vec3 n, vec3 w) {
     const h = houseAt(list, X0 + (i + 1) * CELL, Z0 + (k + 1) * CELL, 0);
     return !h.s || h.depth <= band;
   }
+  const heightAt = (a) => baseH[a] + dh[a];
   function buildSurface() {
     const pos = [], nrm = [], idx = [];
     const _n = new THREE.Vector3();
@@ -519,9 +550,9 @@ vec3 k16sTriNrm(int l, vec3 p, vec3 n, vec3 w) {
         for (let k = tk * TILE; k <= kEnd; k++) {
           for (let i = ti * TILE; i <= iEnd; i++) {
             const x = X0 + (i + 0.5) * CELL, z = Z0 + (k + 0.5) * CELL;
-            pos.push(x, GROUND + dh[k * NX + i], z);
-            const l = dh[k * NX + Math.max(0, i - 1)], r = dh[k * NX + Math.min(NX - 1, i + 1)];
-            const d = dh[Math.max(0, k - 1) * NX + i], u = dh[Math.min(NZ - 1, k + 1) * NX + i];
+            pos.push(x, heightAt(k * NX + i), z);
+            const l = heightAt(k * NX + Math.max(0, i - 1)), r = heightAt(k * NX + Math.min(NX - 1, i + 1));
+            const d = heightAt(Math.max(0, k - 1) * NX + i), u = heightAt(Math.min(NZ - 1, k + 1) * NX + i);
             _n.set(l - r, 2 * CELL, d - u).normalize();
             nrm.push(_n.x, _n.y, _n.z);
           }
@@ -545,8 +576,9 @@ vec3 k16sTriNrm(int l, vec3 p, vec3 n, vec3 w) {
   }
 
   // soil plates against the outer faces of the basement walls (they face into the house), in the frame of each house
+  // (the shader cuts a plate at the ground outside the wall)
   const plates = sites.map((s) => {
-    const e = 0.01, y0 = s.footing, y1 = GROUND + RIM_MAX;
+    const e = 0.01, y0 = s.footing - s.y, y1 = s.ground - s.y + RIM_MAX;
     const pos = [], nrm = [];
     for (const { ax, az, bx, bz, nx, nz } of s.edges) {
       // the front face of a quad looks along n: a, b seen from inside the house, left to right
@@ -572,9 +604,9 @@ vec3 k16sTriNrm(int l, vec3 p, vec3 n, vec3 w) {
    * footing.
    */
   function soilDepth(c, r, normal) {
-    if (c.y - r > GROUND + RIM_MAX) return 0;
+    if (c.y - r > top + RIM_MAX) return 0;
     const at = houseAt(sites, c.x, c.z, r + 0.05);
-    const nearHouse = !!at.s && c.y - r < GROUND;
+    const nearHouse = !!at.s && c.y - r < at.s.ground;
     if (!nearHouse && !near(c.x - r, c.z - r, c.x + r, c.z + r)) return 0;
     // air above the surface (the plane through the surface point under the centre; for a point in a house, the
     // surface just outside its nearest outer wall: a hole in the wall leads there)
@@ -647,12 +679,12 @@ vec3 k16sTriNrm(int l, vec3 p, vec3 n, vec3 w) {
     if (!craters.length) return best;
     // the changed ground: march through the changed tiles, below the highest rim
     let t0 = 0, t1 = Math.min(max, best);
-    const top = GROUND + RIM_MAX;
-    if (o.y > top) {
+    const ceil = top + RIM_MAX;
+    if (o.y > ceil) {
       if (d.y >= 0) return best;
-      t0 = (top - o.y) / d.y;
+      t0 = (ceil - o.y) / d.y;
     }
-    if (d.y > 0) t1 = Math.min(t1, (top - o.y) / d.y);
+    if (d.y > 0) t1 = Math.min(t1, (ceil - o.y) / d.y);
     let prev = t0, t = t0, steps = 0;
     while (t <= t1 && steps++ < 600) {
       ray.at(t, _p);
@@ -693,7 +725,7 @@ vec3 k16sTriNrm(int l, vec3 p, vec3 n, vec3 w) {
 
   // Rapier: the changed ground and the soil plates inside the cell `box`, as [a, b, c] triples
   function staticParts(box, out) {
-    if (box.min.y > GROUND + RIM_MAX || box.max.y < DEEPEST) return;
+    if (box.min.y > top + RIM_MAX || box.max.y < bottom - DEEPEST) return;
     const V = (x, z) => new THREE.Vector3(x, surfaceY(x, z), z);
     const list = sitesNear(box.min.x - 0.5, box.min.z - 0.5, box.max.x + 0.5, box.max.z + 0.5);
     if (near(box.min.x, box.min.z, box.max.x, box.max.z)) {
@@ -739,6 +771,7 @@ vec3 k16sTriNrm(int l, vec3 p, vec3 n, vec3 w) {
     dug.fill(0);
     tileDug.fill(0);
     data.fill(0);
+    baseData();
     texture.clearUpdateRanges();
     texture.needsUpdate = true;
     buildSurface();
@@ -746,6 +779,9 @@ vec3 k16sTriNrm(int l, vec3 p, vec3 n, vec3 w) {
 
   return {
     uniform,
+    baseY,
+    /** The highest base ground of the site. */
+    top,
     surfaceY,
     dugAt,
     near,

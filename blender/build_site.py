@@ -53,7 +53,7 @@ PLATFORM16 = (-1.5, -13.3, 65.5, 11.3)
 BLEND = 8.0                 # metres from a platform to the ground of the scan
 # The grid nodes that the game gets (k16_meta.json `ground`): the crater map of terrain.js (X0, Z0, NX × CELL,
 # NZ × CELL). The server has a copy (data/ground.json of the server).
-CRATER_MAP = (-32, -36, 96, 44)
+CRATER_MAP = (-32, -36, 192, 164)       # the whole site: craters at the 3 houses
 # Distance between the vertices of the ground mesh: 1 m on the crater map (the crater mesh of the game meets the
 # ground there), 2 m in NEAR, 8 m beyond.
 NEAR = (-70.0, -70.0, 200.0, 170.0)

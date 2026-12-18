@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { Octree } from 'three/addons/math/Octree.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { NOISE_GLSL, valueNoise, jag, rng } from './noise.js';
-import { createTerrain, TERRAIN_GLSL, LOW, GROUND } from './terrain.js';
+import { createTerrain, TERRAIN_GLSL, LOW_UP } from './terrain.js';
 import { plan16, plan18, planGlsl } from './plans.js';
 
 // Destructible walls and the collapse of the houses.
@@ -132,10 +132,12 @@ NO_FIELD.unpackAlignment = 1;
 NO_FIELD.needsUpdate = true;
 
 // ---------------------------------------------------------------- shaders
-// `k16dPose` = the frame of the house: (x, z) of its origin in the game, cos and sin of its turn. vK16dRest is the
-// rest position in the frame of the house: the rules of the plan, the hole field and the noise of the edges use it.
+// `k16dPose` = the frame of the house: (x, z) of its origin in the game, cos and sin of its turn; `k16dY` = the game
+// height of its origin. vK16dRest is the rest position in the frame of the house: the rules of the plan, the hole
+// field and the noise of the edges use it.
 const POSE_GLSL = /* glsl */ `
 uniform vec4 k16dPose;
+uniform float k16dY;
 `;
 const fieldGlsl = (plan) => /* glsl */ `
 uniform highp sampler3D k16dField;
@@ -147,6 +149,7 @@ varying float vK16dNy;
 varying float vK16dCut;
 ${NOISE_GLSL}
 ${TERRAIN_GLSL}
+uniform float k16tTop;      // terrain.js: the highest base ground of the site + LOW_UP (no low site face above it)
 // red: holes, green: broken-off balconies (metres). Outside the box of the field there are none: without this test
 // the edge texels reach to infinity.
 vec2 k16dField2(vec3 p) {
@@ -156,7 +159,7 @@ vec2 k16dField2(vec3 p) {
 }
 // a point of the frame of the house in game coordinates (the crater map)
 vec3 k16dGame(vec3 p) {
-  return vec3(k16dPose.x + p.x * k16dPose.z + p.z * k16dPose.w, p.y, k16dPose.y - p.x * k16dPose.w + p.z * k16dPose.z);
+  return vec3(k16dPose.x + p.x * k16dPose.z + p.z * k16dPose.w, p.y + k16dY, k16dPose.y - p.x * k16dPose.w + p.z * k16dPose.z);
 }
 ${planGlsl(plan)}
 `;
@@ -189,7 +192,7 @@ else if (k16dC > ${(DECO - 0.5).toFixed(1)}) k16dC -= ${DECO.toFixed(1)};
 #endif
 vec4 k16dW = k16dM * vec4(position, 1.0);
 vec2 k16dD = k16dW.xz - k16dPose.xy;
-vK16dRest = vec3(k16dD.x * k16dPose.z - k16dD.y * k16dPose.w, k16dW.y, k16dD.x * k16dPose.w + k16dD.y * k16dPose.z);
+vK16dRest = vec3(k16dD.x * k16dPose.z - k16dD.y * k16dPose.w, k16dW.y - k16dY, k16dD.x * k16dPose.w + k16dD.y * k16dPose.z);
 vK16dNy = normalize(mat3(k16dM) * normal).y;
 mat4 k16dAnim = k16dC > -0.5 ? k16dCellMat(k16dC) : mat4(1.0);
 #ifdef USE_BATCHING
@@ -201,12 +204,13 @@ const FRAGMENT_CUT = /* glsl */ `
 float k16dBurn = 1.0;
 // the low site faces (grass, asphalt, curbs, porches, benches) go where the ground changed; thrown soil on the rest
 float k16tCover = 0.0;
-vec3 k16tP = vK16dRest;
-if (vK16dRest.y < ${LOW.toFixed(3)} && k16tOutside(vK16dRest)) {
-  k16tP = k16dGame(vK16dRest);
+vec3 k16tP = k16dGame(vK16dRest);
+if (k16tP.y < k16tTop && k16tOutside(vK16dRest)) {
   vec4 k16tT = k16tAt(k16tP.xz);
-  if (k16tT.g > 0.5) discard;
-  if (vK16dNy > 0.5) k16tCover = k16tClods(k16tP, k16tT.b);
+  if (k16tP.y < k16tT.a + ${LOW_UP.toFixed(3)}) {
+    if (k16tT.g > 0.5) discard;
+    if (vK16dNy > 0.5) k16tCover = k16tClods(k16tP, k16tT.b);
+  }
 }
 {
   vec2 k16dF = k16dField2(vK16dRest);
@@ -323,12 +327,13 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
 
   // ---------------------------------------------------------------- craters and soil (terrain.js)
   const terrain = createTerrain({
-    scene, light,
+    scene, light, ground: meta.ground,
     houses: houses.map((h) => {
       const plan = plans[h.plan];
-      return { x: h.x, z: h.z, cos: h.cos, sin: h.sin, turned: h.group !== root, group: h.group, out: plan.out, footing: plan.footing, drive: plan.drive };
+      return { x: h.x, y: h.y, z: h.z, cos: h.cos, sin: h.sin, turned: h.group !== root, group: h.group, out: plan.out, ground: plan.ground, footing: plan.footing, drive: plan.drive };
     }),
   });
+  const lowTop = { value: terrain.top + LOW_UP };      // uniform k16tTop
   // the Poly Haven props on the ground (manholes, plants): a crater under them blows them away
   const props = [];
   root.traverse((o) => {
@@ -1158,7 +1163,9 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
       k16dInv: { value: new THREE.Vector3(1 / (FNX * F_CELL), 1 / (FNY * F_CELL), 1 / (FNZ * F_CELL)) },
       k16dCells: { value: cellTex },
       k16dPose: { value: new THREE.Vector4(site.x, site.z, cos, sin) },
+      k16dY: { value: site.y },
       k16tMap: terrain.uniform,          // terrain.js: the changed ground
+      k16tTop: lowTop,
     };
     function needField() {
       if (!field) {
@@ -1174,7 +1181,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     /** The same as `sdf` for a game point. */
     const sdfW = turned ? (x, y, z) => {
       const dx = x - site.x, dz = z - site.z;
-      return sdf(dx * cos - dz * sin, y, dx * sin + dz * cos);
+      return sdf(dx * cos - dz * sin, y - site.y, dx * sin + dz * cos);
     } : sdf;
 
     /** Adds the hole cut, the soot and the cell transform of this house to a material (keeps earlier patches). */
@@ -1261,11 +1268,13 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
       }
       return true;
     }
-    // a low face outside the house (grass, asphalt, curb, porch, bench): it goes where the ground changed
+    // a low face outside the house (grass, asphalt, curb, porch, bench: not higher than LOW_UP above the base
+    // ground): it goes where the ground changed
     function lowSite(t) {
       if (t.k16low === undefined) {
-        const [x, y, z] = middle(t);
-        t.k16low = y < LOW && !plan.inside(x, z, 0.03);
+        const [x, , z] = middle(t);
+        const gx = (t.a.x + t.b.x + t.c.x) / 3, gy = (t.a.y + t.b.y + t.c.y) / 3, gz = (t.a.z + t.b.z + t.c.z) / 3;
+        t.k16low = !plan.inside(x, z, 0.03) && gy < terrain.baseY(gx, gz) + LOW_UP;
       }
       return t.k16low;
     }
@@ -1726,7 +1735,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
         const z = b.wall + out * (0.7 + r() * 2.2);
         obj.position.set(x, 0, z);
         obj.updateMatrixWorld();
-        const box = new THREE.Box3().setFromObject(obj, true);
+        const box = new THREE.Box3().setFromObject(obj, true).translate(_fc.set(0, -site.y, 0));      // heights of the frame
         toGame(_fray.origin.set(x, b.Y - 0.5, z));
         _fray.direction.set(0, -1, 0);
         const ground = b.Y - 0.5 - world.rayDistance(_fray, 40);
@@ -1740,6 +1749,12 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
 
     const _fq = new THREE.Quaternion(), _fc = new THREE.Vector3(), _fray = new THREE.Ray(), _fw = new THREE.Vector3();
     const _fp = new THREE.Vector3(), _fv = new THREE.Vector3(), _fwq = new THREE.Quaternion(), _fwp = new THREE.Vector3();
+    // the base ground at a point of the frame of the house, as a height in that frame
+    const _g = new THREE.Vector3();
+    function groundAt(x, z) {
+      toGame(_g.set(x, 0, z));
+      return terrain.baseY(_g.x, _g.z) - site.y;
+    }
     // the ground under a falling balcony; a balcony below it breaks off too (it falls a little later)
     function landingY(f, x, y, z, effects) {
       for (let guard = 0; guard < 8; guard++) {
@@ -1748,10 +1763,10 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
         const d = world.rayDistance(_fray, 40);
         const py = y - d;
         const below = balconies.find((o) => !o.broken && x > o.lo[0] && x < o.hi[0] && z > o.lo[2] - 0.3 && z < o.hi[2] + 0.3 && py > o.lo[1] - 0.05 && py < o.hi[1]);
-        if (!below) return d >= 40 ? -0.96 : py;
+        if (!below) return d >= 40 ? groundAt(x, z) : py;
         breakBalcony(below, !effects, Math.sqrt(Math.max(0, 2 * (y - py) / 9.81)));
       }
-      return -0.96;
+      return groundAt(x, z);
     }
 
     function removeGroup(f) {
@@ -1904,7 +1919,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     // ---------------------------------------------------------------- holes
     // one sphere into the list and the field (frame of the house)
     function pushHole(x, y, z, r) {
-      if (y - r < GROUND) terrain.loadTextures();      // the soil behind a basement wall shows
+      if (y - r < plan.ground) terrain.loadTextures();      // the soil behind a basement wall shows
       holes.push([x, y, z, r]);
       if (turned) {
         toGame(_q.set(x, y, z));
@@ -2097,7 +2112,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
       const p = geo.attributes.position;
       const uv = geo.attributes.uv;
       const col = new Float32Array(p.count * 3);
-      const ground = GROUND;
+      const ground = plan.ground;      // the street level of the house: the heap grows from here
       const grey = new THREE.Color(0xb3aea5), brick = new THREE.Color(0xa05a42), dark = new THREE.Color(0x4a4643), c = new THREE.Color();
       for (let i = 0; i < p.count; i++) {
         const x = p.getX(i), z = p.getZ(i);
@@ -2105,10 +2120,12 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
         let out = Infinity;
         for (const r of plan.out) out = Math.min(out, Math.max(r[0] - 0.15 - x, x - r[2] - 0.15, r[1] - 0.15 - z, z - r[3] - 0.15, 0));
         out -= (valueNoise(x * 0.4, 9, z * 0.4) - 0.3) * 2.2;
-        const top = RUBBLE_TOP * 0.62 + (valueNoise(x * 0.3, 0, z * 0.3) - 0.5) * 1.4;
+        const top = ST.y0[0] + RUBBLE_TOP * 0.62 + (valueNoise(x * 0.3, 0, z * 0.3) - 0.5) * 1.4;
         const k = 1 - THREE.MathUtils.smoothstep(out, 0, 4.5);
         const lumps = (valueNoise(x * 1.7, 5, z * 1.7) - 0.5) * 0.45 + (valueNoise(x * 4.1, 2, z * 4.1) - 0.5) * 0.18;
-        p.setY(i, ground + Math.max(0, (top - ground) * k + lumps * k) - (k === 0 ? 0.05 : 0));
+        // on the base ground of the yard (it is not level away from the house)
+        const g0 = groundAt(x, z);
+        p.setY(i, g0 + Math.max(0, (top - g0) * k + lumps * k) - (k === 0 ? 0.05 : 0));
         uv.setXY(i, x * 0.45, z * 0.45);
         // concrete dust, broken brick, soot
         const b = THREE.MathUtils.smoothstep(valueNoise(x * 0.9, 3, z * 0.9), 0.55, 0.75);
@@ -2139,21 +2156,31 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     function settleRubble() {
       rubble.mesh.scale.y = 1;
       const r = rng(holes.length + 11);
-      const ray = new THREE.Raycaster();
-      const surface = new THREE.Mesh(rubble.geo);
       const [sx, sz, sw, sd, count] = plan.scatter;
       for (let i = 0; i < count; i++) {
         const x = sx + r() * sw, z = sz + r() * sd;
-        ray.set(_v.set(x, 30, z), _w.set(0, -1, 0));
-        const h = ray.intersectObject(surface, false)[0];
-        if (!h || h.point.y < -0.94) continue;
+        const y = heapY(x, z);
+        if (y < groundAt(x, z) + 0.02) continue;      // no heap here
         const size = 0.08 + r() ** 2.5 * 0.9;
-        spawnChunk(debrisSets[r() < 0.45 ? 0 : 1], toGame(h.point.setY(h.point.y + size * 0.1)), _w.set(0, 0, 0), size, false, H);
+        spawnChunk(debrisSets[r() < 0.45 ? 0 : 1], toGame(_v.set(x, y + size * 0.1, z)), _w.set(0, 0, 0), size, false, H);
       }
       ruined = true;
       for (const { door } of doorRest) door.node.visible = false;
       physics?.refresh();
       renderer.shadowMap.needsUpdate = true;
+    }
+
+    // Height of the heap surface at (x, z) of the frame of the house, inside the grid: the 2 triangles of the grid
+    // cell as PlaneGeometry makes them (a = (i, j), b = (i, j + 1), c = (i + 1, j + 1), d = (i + 1, j); faces a-b-d
+    // and b-c-d).
+    function heapY(x, z) {
+      const [x0, z0, W] = plan.heap, step = 0.5;
+      const row = W / step + 1, p = rubble.geo.attributes.position;
+      const fx = (x - x0) / step, fz = (z - z0) / step;
+      const i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j;
+      const a = p.getY(i + row * j), b = p.getY(i + row * (j + 1));
+      const c = p.getY(i + 1 + row * (j + 1)), d = p.getY(i + 1 + row * j);
+      return u + v <= 1 ? a + u * (d - a) + v * (b - a) : c + (1 - u) * (b - c) + (1 - v) * (d - c);
     }
 
     /** Starts the collapse; `age` > 0 for a player who joins during it (no effects for the past part). */

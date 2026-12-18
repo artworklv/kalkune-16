@@ -506,7 +506,8 @@ function onCollapse(h, age) {
   setCulling(false, h);
   lights.collapse(h);
   const house = destruction.house(h), plan = house.plan;
-  const [x, z] = houses[h].local(player.start.x, player.start.z), feet = player.start.y - RADIUS;
+  // the feet in the frame of the house (its heights are game heights - `y` of the house)
+  const [x, z] = houses[h].local(player.start.x, player.start.z), feet = player.start.y - RADIUS - houses[h].y;
   if (game.mode === 'play' && age === 0 && plan.ride(x, z) && feet > plan.footing + 0.05) {
     ride = { house, cell: house.cellAt(x, feet, z), feet: new THREE.Vector3(x, feet, z) };
   }
@@ -528,10 +529,11 @@ function onRebuild(h) {
   const site = houses[h], plan = destruction.house(h).plan;
   const px = player.start.x, pz = player.start.z, feet = player.start.y - RADIUS;
   const [x, z] = site.local(px, pz);
-  if (plan.ride(x, z) && feet > -0.9) {
-    // a player on the heap over the footprint would stand inside the walls of the new house: to the street
+  if (plan.ride(x, z) && feet - site.y > plan.ground + 0.06) {
+    // a player on the heap over the footprint would stand inside the walls of the new house: to the street, on the
+    // ground there
     const [sx, sz, look] = plan.street(x, z), [gx, gz] = site.world(sx, sz);
-    placePlayer(gx, -0.96, gz, look + site.yaw);
+    placePlayer(gx, destruction.terrain.surfaceY(gx, gz), gz, look + site.yaw);
   } else if (feet < destruction.terrain.surfaceY(px, pz) - 0.04 && !destruction.houseAt(px, pz, 0.3)) {
     // in a crater that is gone: the yard is level again there, the player stands on it
     placePlayer(px, destruction.terrain.surfaceY(px, pz), pz, yaw);

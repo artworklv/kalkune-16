@@ -1240,7 +1240,6 @@ export function setupGame(ctx) {
           for (const it of ev.items ?? []) addItem(it);
         }
         glass.mendHouse(h);
-        ctx.curtains?.rebuild(h);
         toast(`Дом ${destruction.house(h).site.key} отстроен заново`);
         break;
       }
