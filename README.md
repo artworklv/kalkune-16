@@ -32,10 +32,11 @@ In the sights the weapon sways with the breath. The SVD scope is a picture in th
 
 ## Graphics options
 
-`Настройки графики` on the start panel (saved in `localStorage` `k16.gfx`, all on by default): ambient occlusion
-(GTAO), dynamic shadows of players, items and rockets (the sun shadow map is drawn each frame), bump mapping of the
-interior finishes from their colour maps, bloom, light shafts toward the sun, and the blur of the view edge in the
-sights.
+`Настройки графики` on the start panel (saved in `localStorage` `k16.gfx`, all on by default but the bloom): ambient
+occlusion (GTAO), dynamic shadows of players, items and rockets (the sun shadow map is drawn each frame), bump mapping
+of the interior finishes from their colour maps, bloom, light shafts toward the sun, and the blur of the view edge in
+the sights. The bloom is off by default: in Firefox on Windows it shows a black square now and then. A saved choice
+stays as it is.
 
 ## Multiplayer
 
