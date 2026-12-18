@@ -889,11 +889,13 @@ def h_block(h):
     return block_at((x0 + x1) / 2, (y0 + y1) / 2)[1]
 
 
-def curtain_places(k, L, names):
+def curtain_places(k, L, names, house=1, origin=None):
     """The curtain places of one floor (`curtain_place` in build_k16.py): each window of a room or of a kitchen.
+    `house` = the index of the house, `origin` = its (AX, BZ, DZ): build_k14.py uses this function too.
     In a room, the loggia door beside the window is a part of one wide opening: the curtains hang on the room side of
     the door, and the tulle goes to the other side when a player opens it. In a kitchen the door stays free."""
     grid = L.grid
+    AX, BZ, DZ = origin or (globals()['AX'], globals()['BZ'], globals()['DZ'])
     blocked = L.solid | ~L.inside
     for h in L.holes:
         if h['kind'] != 'window':
@@ -943,10 +945,10 @@ def curtain_places(k, L, names):
         levels = (L.zb + DZ, h['z0'] + DZ, h['z1'] + DZ, L.zt + DZ)
         # sheet -> game: x = sheet Y + AX, z = sheet X + BZ
         if along:
-            k.curtain_place(1, kind, info['apt'], info['name'], L.lvl, 1, face + AX, sgn, a + BZ, b + BZ, lo + BZ, hi + BZ, levels,
+            k.curtain_place(house, kind, info['apt'], info['name'], L.lvl, 1, face + AX, sgn, a + BZ, b + BZ, lo + BZ, hi + BZ, levels,
                             door and (door[0] + BZ, door[1] + BZ))
         else:
-            k.curtain_place(1, kind, info['apt'], info['name'], L.lvl, 0, face + BZ, sgn, a + AX, b + AX, lo + AX, hi + AX, levels,
+            k.curtain_place(house, kind, info['apt'], info['name'], L.lvl, 0, face + BZ, sgn, a + AX, b + AX, lo + AX, hi + AX, levels,
                             door and (door[0] + AX, door[1] + AX))
 
 

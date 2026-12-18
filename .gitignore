@@ -16,3 +16,13 @@ data/k18/K18_Guide.pdf
 data/k18/model/building.json
 data/k18/model/build_reference.py
 data/lidar/
+data/k14/docs/
+data/k14/drawings/
+data/k14/photos/
+data/k14/textures/
+data/k14/K14_Guide.pdf
+data/k14/K14_Basement.pdf
+data/k14/model/K14.blend
+data/k14/model/K14.glb
+data/k14/model/K14_view.png
+data/k14/model/build.py

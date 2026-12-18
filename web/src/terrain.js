@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { NOISE_GLSL, valueNoise } from './noise.js';
 import { asset } from './assets.js';
 
-// Craters and the soil under the yard of the 3 houses.
+// Craters and the soil under the yard of the 4 houses.
 //
 // The yard has the heights of the laser scan (k16_meta.json `ground`, blender/build_site.py): the base ground. Round
 // each house it is level at the street level of that house. A blast near the ground (server events `boom`/`blast` with
@@ -22,7 +22,7 @@ import { asset } from './assets.js';
 
 /** The ground round house 16 (its street level): the base ground is level here (build_site.py PLATFORM16). */
 export const GROUND = -0.96;
-const X0 = -32, Z0 = -36, CELL = 0.25, NX = 896, NZ = 800;     // game x -32..192, z -36..164: the site (server `MAP`)
+const X0 = -48, Z0 = -92, CELL = 0.25, NX = 960, NZ = 1024;    // game x -48..192, z -92..164: the site (server `MAP`)
 const TILE = 16;                                                 // texels per tile side: 4 m
 const TX = NX / TILE, TZ = NZ / TILE;
 const DEEPEST = 6;            // metres below the base ground
@@ -165,7 +165,7 @@ export function createTerrain({ scene, light, houses, ground }) {
     const i = Math.floor(fx), k = Math.floor(fz), tx = fx - i, tz = fz - k, a = k * ground.nx + i;
     return (gh[a] * (1 - tx) + gh[a + 1] * tx) * (1 - tz) + (gh[a + ground.nx] * (1 - tx) + gh[a + ground.nx + 1] * tx) * tz;
   }
-  // the map: made at the first crater (15 MB)
+  // the map: made at the first crater (21 MB)
   let baseH = null;            // the base ground at the texel centres
   let dh = null;               // surface height minus the base ground
   let dirt = null;             // thrown soil

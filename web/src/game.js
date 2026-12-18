@@ -65,10 +65,10 @@ export function setupGame(ctx) {
   let firing = false, active = false, lastFire = 0, lastSend = 0, lastWheel = 0, kick = 0;
   let killer = 0, killedBy = 0, deadUntil = 0, deadText = '', ruinText = '', retryTimer = 0, toastTimer = 0;
   let fuse = 0;                  // index in FUSES
-  // for each house (0 = house 16, 1 = house 18, 2 = house 20):
-  const ruin = [0, 0, 0];        // destroyed part of the wall area
-  const collapseAt = [0, 0, 0];  // clock time of the collapse start, 0 = the house stands
-  const setRuin = (r) => { for (let h = 0; h < 3; h++) ruin[h] = (Array.isArray(r) ? r[h] : h === 0 ? r : 0) ?? 0; };
+  // for each house (0 = house 16, 1 = house 18, 2 = house 20, 3 = house 14):
+  const ruin = destruction.houses.map(() => 0);        // destroyed part of the wall area
+  const collapseAt = destruction.houses.map(() => 0);  // clock time of the collapse start, 0 = the house stands
+  const setRuin = (r) => { for (let h = 0; h < ruin.length; h++) ruin[h] = (Array.isArray(r) ? r[h] : h === 0 ? r : 0) ?? 0; };
   let detonatorShow = 0;         // seconds the detonator stays in the hand after a press
   let deathAt = 0;               // clock time of the own death: the view falls to the floor
   const punch = { pitch: 0, yaw: 0, t: 0 };   // view punch of a hit, visual only
@@ -2008,7 +2008,7 @@ export function setupGame(ctx) {
     },
     state: () => ({
       mode, alive, connected: net.connected, id: myId, hp, armor, ammo: [...ammo], cur, fuse: FUSES[fuse], ruin: [...ruin], ads: adsE, bullets: bullets.length,
-      // of each house: [house 16, house 18, house 20]
+      // of each house: [house 16, house 18, house 20, house 14]
       holes: destruction.houses.map((house) => house.holes.length), ruined: destruction.houses.map((house) => house.ruined), collapsing: destruction.houses.map((house) => house.collapsing),
       charges: [...charges.values()].map((c) => ({ id: c.id, by: c.by, p: c.p, fuse: c.end ? Math.max(0, c.end - clock()) : 0 })),
       players: [...players.values()].map((pl) => ({ id: pl.id, name: pl.name, look: pl.look, alive: pl.alive, armored: pl.armored, x: pl.pos.x, y: pl.pos.y, z: pl.pos.z })),

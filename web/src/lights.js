@@ -1,20 +1,22 @@
 import * as THREE from 'three';
 import { house20 } from './house20.js';
 
-// Lamps, wall switches and the electrical panels of the stair halls of the 3 houses.
+// Lamps, wall switches and the electrical panels of the stair halls of the 4 houses.
 //
 // The build script puts them into k16_meta.json (`lamps`, `switches`, `panels`): house 16 first, then house 18
-// (`h: 1`). House 20 has the lamps, switches and panels of house 16 in its own frame: this file makes them from the
-// entries of house 16. The index of a lamp, a switch, a panel and a meter is the same on all clients and on the
-// server: house 16, then house 18, then house 20 (number in house 16 + count of house 16 + count of house 18).
-// The models are in lights.glb (blender/build_lights.py).
+// (`h: 1`), then house 14 (`h: 3`). House 20 has the lamps, switches and panels of house 16 in its own frame: this
+// file makes them from the entries of house 16. The index of a lamp, a switch, a panel and a meter is the same on all
+// clients and on the server: house 16, then house 18, then house 20 (number in house 16 + count of house 16 + count
+// of house 18), then house 14. The models are in lights.glb (blender/build_lights.py).
 //
 // Light: each material gets the light of the lamps of its own room from 2 textures (`patch`). A grid tells which
 // 2 lamps shine on a point, so the light does not go through walls and no shader has a light count. The grid is one
 // texture: the cells of house 16 (5 cm, one row of the texture for each level; house 20 reads the same cells in its
-// frame, with an offset to its lamps) and beside them the cells of house 18 (10 cm). The point selects the house, so
-// one rule serves all materials. This light has no shadows. The 3 lamps nearest to the camera are also real point
-// lights with cube shadow maps; their part of the texture light fades out while the real light fades in.
+// frame, with an offset to its lamps) and beside them the cells of house 18 and of house 14 (10 cm; these 2 houses
+// have the same rules, with the data of `meta.k18` and `meta.k14`). The point selects the house, so one rule and
+// one grid texture serve all materials: a house adds no texture unit to a shader. This light has no shadows. The
+// 3 lamps nearest to the camera are also real point lights with cube shadow maps; their part of the texture light
+// fades out while the real light fades in.
 //
 // Short lights (`flash`): the flash of a shot, the motor of a rocket, a blast, an electric arc. Up to 6 of them shine in the same
 // shader, without shadows. The same grid keeps a short light in the rooms that it is in.
@@ -32,14 +34,15 @@ import { house20 } from './house20.js';
 // shaders at each distance: a light must not go on when a player comes near.
 
 const LEVELS = ['B1', 'F1', 'F2', 'F3', 'F4', 'F5', 'AT'];      // houses 16 and 20
-const LEVELS18 = ['B1', 'F1', 'F2', 'F3'];
+const LEVELS_K = { 18: ['B1', 'F1', 'F2', 'F3'], 14: ['B1', 'F1', 'F2', 'F3', 'F4', 'F5'] };      // houses 18 and 14: the levels with lamps
 const FH = 2.8, CEIL = 2.58;                          // floor to floor, floor to ceiling (build_k16.py)
 const GRID_W = 1288, GRID_H = 204, CELL = 0.05, GRID_MIN = -0.2;     // house 16: 64.4 x 10.2 m for each level
-const CELL18 = 0.1, PAD18 = 0.2;                      // house 18: 30 x 78 m for each level, 3.7 MB with these cells
-const EDGE18 = 0.16;                                  // house 18: the outer walls are the open air to this depth, as in house 16
-const EPS18 = 0.0015;                                 // house 18: a wall face on the edge of a cell lights both cells
-const GROW18 = 2;                                     // house 18: the light of a room goes this many cells into its walls (reveals, door leaves)
-const NO_LAMP = 65535;                                // house 18: a cell inside the walls of the house without a lamp
+// Houses 18 and 14 (the `K` in a name):
+const CELL_K = 0.1, PAD_K = 0.2;                      // house 18: 30 x 78 m for each level, 3.7 MB with these cells; house 14: 15 x 49 m, 1.8 MB
+const EDGE_K = 0.16;                                  // the outer walls are the open air to this depth, as in house 16
+const EPS_K = 0.0015;                                 // a wall face on the edge of a cell lights both cells
+const GROW_K = 2;                                     // the light of a room goes this many cells into its walls (reveals, door leaves)
+const NO_LAMP = 65535;                                // a cell inside the walls of the house without a lamp
 const ATTIC = 13.9;                                   // above this height no lamp shines
 const POOL = 3;                                       // real lights with shadows
 const REAL_REACH = 14, KEEP = 1.5, FADE_S = 0.3;
@@ -49,7 +52,7 @@ const BOUNCE = 0.35;                                  // part of the light that 
 // The body of a house hides the yard lamps and the flashes in the open air from the yard behind it. The body is
 // BODY_IN inside the facades: the facades, their reveals, the balconies and the loggias stay outside it.
 // BODY16 = the body of the plan of house 16 (x0, y0, z0, x1, y1, z1) in the frame of the house (houses 16 and 20).
-// House 18: its footprint rectangles of the meta, from its basement floor to BODY_IN below its roof.
+// Houses 18 and 14: the footprint rectangles of the meta, from the basement floor to BODY_IN below the roof.
 const BODY_IN = 0.3;
 const BODY16 = [0.3, -2.4, 0.3, 63.7, 13.7, 9.5];
 const FX_MAX = 6;                                     // short lights in the shaders: the strongest at the camera
@@ -112,7 +115,7 @@ function hash(a, b = 0, c = 0) {
   return (h >>> 0) / 4294967296;
 }
 
-const roomType = (name) => (/^Комната/.test(name) ? 'room' : name === 'Кухня' ? 'kitchen' : /Прихожая|Коридор/.test(name) ? 'hall' : 'bath');
+const roomType = (name) => (/^Комната/.test(name) ? 'room' : name === 'Кухня' ? 'kitchen' : /Прихожая|Коридор|Холл/.test(name) ? 'hall' : 'bath');
 
 // Houses 16 and 20: level row of the grid for a point of the frame of the house, as `k16LCell` (GLSL) below.
 function gridRow(x, y, z) {
@@ -128,10 +131,11 @@ const gl = (v) => {
 };
 
 /**
- * The GLSL of the lamps. `k`: `k20` (frame of house 20: x, y, z, cos, sin), `off20` (first lamp of house 20), `g18`
- * (grid of house 18: x0, z0, nx, nz), `stairs18` ([x0, x1, z0, z1] of each stair hall of house 18), `bulbs18` and
- * `slabs18` (the 3 heights between the level rows of house 18: in a stair hall, in a room), `top18` (no lamp above
- * it), `body18` ([x0, z0, x1, z1] of each part of the body of house 18) with its heights `body18y` ([y0, y1]).
+ * The GLSL of the lamps. `k`: `k20` (frame of house 20: x, y, z, cos, sin), `off20` (first lamp of house 20), `grids`
+ * (the grid of house 18 and that of house 14, see `kPlan` in `setupLights`: `id` (index of the house), `key`, `x0`,
+ * `z0`, `nx`, `nz`, `u0` (its first column of the texture), `rules` ([x0, x1, z0, z1] of each stair hall), `cuts` and
+ * `slabs` (the heights between the level rows: in a stair hall, in a room), `top` (no lamp above it), `body`
+ * ([x0, z0, x1, z1] of each part of the body of the house) with its heights `bodyY` ([y0, y1])).
  * `cellAt` (JS, in `setupLights`) must give the same result as `k16LCell`.
  */
 function shaders(k) {
@@ -139,11 +143,49 @@ function shaders(k) {
   // a game point (GLSL vec3 expression) in the frame of house 20
   const to20 = (p) => `vec3((${p}.x - ${gl(k.k20.x)}) * ${gl(k.k20.cos)} - (${p}.z - ${gl(k.k20.z)}) * ${gl(k.k20.sin)}, ${p}.y - ${gl(k.k20.y)}, `
     + `(${p}.x - ${gl(k.k20.x)}) * ${gl(k.k20.sin)} + (${p}.z - ${gl(k.k20.z)}) * ${gl(k.k20.cos)})`;
-  const b18 = k.body18, [b18y0, b18y1] = k.body18y;
-  const all18 = [Math.min(...b18.map((b) => b[0])), Math.min(...b18.map((b) => b[1])), Math.max(...b18.map((b) => b[2])), Math.max(...b18.map((b) => b[3]))];
+  const vec4s = (name, rects) => `const vec4 ${name}[${rects.length}] = vec4[${rects.length}](${rects.map((r) => `vec4(${r.map(gl).join(', ')})`).join(', ')});`;
+  // houses 18 and 14: the cell of the point p in the grid `G`
+  const kCell = (G) => /* glsl */ `
+  g = (p.xz - vec2(${gl(G.x0)}, ${gl(G.z0)})) * ${gl(1 / CELL_K)};
+  if (g.x >= 0.0 && g.x < ${G.nx}.0 && g.y >= 0.0 && g.y < ${G.nz}.0) {      // house ${G.key}
+    bool stair = false;
+    for (int i = 0; i < ${G.rules.length}; i++) {
+      vec4 r = k16LStairs${G.key}[i];
+      if (p.x > r.x && p.x < r.y && p.z > r.z && p.z < r.w) stair = true;
+    }
+    float row = ${G.slabs.map((s, i) => `step(stair ? ${gl(G.cuts[i])} : ${gl(s)}, p.y)`).join(' + ')};
+    vec4 c = floor(texelFetch(k16LGrid, ivec2(${G.u0} + int(g.y), int(g.x) + int(row) * ${G.nx}), 0) * 255.0 + 0.5);
+    ab = vec2(c.r + c.g * 256.0, c.b + c.a * 256.0);
+    yard = ab.x + ab.y < 0.5;
+    if (ab.x > ${NO_LAMP - 0.5} || p.y >= ${gl(G.top)}) ab = vec2(0.0);
+    return ab;
+  }`;
+  // houses 18 and 14: the segment from a to b goes into the body of the house
+  const kBehind = (G) => {
+    const b = G.body, [y0, y1] = G.bodyY;
+    const all = [Math.min(...b.map((r) => r[0])), Math.min(...b.map((r) => r[1])), Math.max(...b.map((r) => r[2])), Math.max(...b.map((r) => r[3]))];
+    return /* glsl */ `
+  if (k16LHouse.${'xyzw'[G.id]} > 0.5) {      // house ${G.key}: first the box of all its parts, then each part
+    s = k16LSpan(a, b, vec3(${gl(all[0])}, ${gl(y0)}, ${gl(all[1])}), vec3(${gl(all[2])}, ${gl(y1)}, ${gl(all[3])}));
+    if (s.x < s.y && s.x < 1.0 && s.y > 0.0) {
+      bool into = false;
+      for (int i = 0; i < ${b.length}; i++) {
+        vec4 r = k16LBody${G.key}[i];
+        s = k16LSpan(a, b, vec3(r.x, ${gl(y0)}, r.y), vec3(r.z, ${gl(y1)}, r.w));
+        if (s.x >= s.y) continue;
+        if (s.x <= 0.0 && s.y > 0.0) {      // the light is in the house
+          into = false;
+          break;
+        }
+        if (s.x < 1.0) into = true;
+      }
+      if (into) return true;
+    }
+  }`;
+  };
   // `k16LCell`: needs only the sampler k16LGrid (`checkCells` compiles it alone)
   const cell = /* glsl */ `
-const vec4 k16LStairs18[${k.stairs18.length}] = vec4[${k.stairs18.length}](${k.stairs18.map((r) => `vec4(${r.map(gl).join(', ')})`).join(', ')});
+${k.grids.map((G) => vec4s(`k16LStairs${G.key}`, G.rules)).join('\n')}
 // The 2 lamps that shine on the game point p, as row of k16LData + 1 (0 = no lamp). yard = the point is in the open
 // air: not inside the walls of a house.
 vec2 k16LCell(vec3 p, out bool yard) {
@@ -173,21 +215,7 @@ vec2 k16LCell(vec3 p, out bool yard) {
     }
     return ab;
   }
-  yard = true;
-  g = (p.xz - vec2(${gl(k.g18.x0)}, ${gl(k.g18.z0)})) * ${gl(1 / CELL18)};
-  if (g.x >= 0.0 && g.x < ${k.g18.nx}.0 && g.y >= 0.0 && g.y < ${k.g18.nz}.0) {      // house 18
-    bool stair = false;
-    for (int i = 0; i < ${k.stairs18.length}; i++) {
-      vec4 r = k16LStairs18[i];
-      if (p.x > r.x && p.x < r.y && p.z > r.z && p.z < r.w) stair = true;
-    }
-    vec3 lv = stair ? vec3(${k.bulbs18.map(gl).join(', ')}) : vec3(${k.slabs18.map(gl).join(', ')});
-    float row = dot(step(lv, vec3(p.y)), vec3(1.0));
-    vec4 c = floor(texelFetch(k16LGrid, ivec2(${GRID_W} + int(g.y), int(g.x) + int(row) * ${k.g18.nx}), 0) * 255.0 + 0.5);
-    ab = vec2(c.r + c.g * 256.0, c.b + c.a * 256.0);
-    yard = ab.x + ab.y < 0.5;
-    if (ab.x > ${NO_LAMP - 0.5} || p.y >= ${gl(k.top18)}) ab = vec2(0.0);
-  }
+  yard = true;${k.grids.map(kCell).join('')}
   return ab;
 }
 `;
@@ -200,8 +228,8 @@ uniform vec4 k16LFxPos[${FX_MAX}];      // place, range
 uniform vec4 k16LFxCol[${FX_MAX}];      // light; w: 1 = it is in the open air, 2 = in a part of a house without lamps
 uniform vec4 k16LFxZone[${FX_MAX}];     // the lamps (id of the grid) of the rooms that it is in
 uniform int k16LFxN;
-uniform vec3 k16LHouse;                 // 1 = the house stands: x = house 16, y = house 18, z = house 20
-const vec4 k16LBody18[${b18.length}] = vec4[${b18.length}](${b18.map((r) => `vec4(${r.map(gl).join(', ')})`).join(', ')});
+uniform vec4 k16LHouse;                 // 1 = the house stands: x = house 16, y = house 18, z = house 20, w = house 14
+${k.grids.map((G) => vec4s(`k16LBody${G.key}`, G.body)).join('\n')}
 const vec3 k16LBodyMin = vec3(${BODY16.slice(0, 3).map(gl).join(', ')});
 const vec3 k16LBodyMax = vec3(${BODY16.slice(3).map(gl).join(', ')});
 // The part of the segment from a to b in the box (lo, hi): (t of the entry, t of the exit), a at t = 0, b at t = 1.
@@ -225,20 +253,7 @@ bool k16Behind(vec3 a, vec3 b) {
     s = k16LSpan(${to20('a')}, ${to20('b')}, k16LBodyMin, k16LBodyMax);
     if (s.x < s.y && s.x > 0.0 && s.x < 1.0) return true;
   }
-  if (k16LHouse.y > 0.5) {      // house 18: first the box of all its parts, then each part
-    s = k16LSpan(a, b, vec3(${gl(all18[0])}, ${gl(b18y0)}, ${gl(all18[1])}), vec3(${gl(all18[2])}, ${gl(b18y1)}, ${gl(all18[3])}));
-    if (s.x < s.y && s.x < 1.0 && s.y > 0.0) {
-      bool into = false;
-      for (int i = 0; i < ${b18.length}; i++) {
-        vec4 r = k16LBody18[i];
-        s = k16LSpan(a, b, vec3(r.x, ${gl(b18y0)}, r.y), vec3(r.z, ${gl(b18y1)}, r.w));
-        if (s.x >= s.y) continue;
-        if (s.x <= 0.0 && s.y > 0.0) return false;      // the light is in the house
-        if (s.x < 1.0) into = true;
-      }
-      if (into) return true;
-    }
-  }
+${k.grids.map(kBehind).join('')}
   return false;
 }
 ${cell}// The light of lamp id - 1 at the view-space point p; false for id 0 (no lamp).
@@ -325,7 +340,7 @@ bool k16LampLight(float id, vec3 p, out IncidentLight light, out vec3 bounce) {
  * @param {THREE.WebGLRenderer} o.renderer
  * @param {THREE.Scene} o.scene
  * @param {THREE.Camera} o.camera
- * @param {object} o.meta          k16_meta.json (`lamps`, `switches`, `panels`, `k18`, `k20`)
+ * @param {object} o.meta          k16_meta.json (`lamps`, `switches`, `panels`, `k18`, `k20`, `k14`)
  * @param {number} o.fpLayer       layer of the first-person arms: the real lights shine on it
  * @param {object} o.autumn        autumn.js: `state()` (the clock), `sun`, `light`
  */
@@ -336,60 +351,90 @@ export function setupLights({ renderer, scene, camera, meta, fpLayer, autumn, sh
   // ---------------------------------------------------------------- houses
   // A plan has the rules of a project: houses 16 and 20 have the plan of house 16. All points of a rule are in the
   // frame of the house.
-  const K18 = meta.k18, k20 = house20(meta.k20);
-  const floors18 = LEVELS18.map((l) => K18.floors[l]), ceils18 = LEVELS18.map((l) => K18.ceil[l]);
-  const slabs18 = [1, 2, 3].map((i) => (ceils18[i - 1] + floors18[i]) / 2);      // the middle of each floor slab
-  const top18 = ceils18[3] + 0.1;
-  // the stair halls of house 18 (2 cm into their walls) and the heights of their bulbs, from the entries of the bulbs
-  const stairs18 = [], bulbs18 = [1e3, 1e3, 1e3];
-  for (const m of meta.lamps) {
-    if (m.h !== 1 || !m.stair) continue;
-    if (m.column < 3) bulbs18[m.column] = m.p[1];
-    const [x0, x1, z0, z1] = m.rooms[0];
-    if (!stairs18.some((s) => s.sec === m.sec)) stairs18.push({ sec: m.sec, hall: m.rooms[0], rule: [x0 - 0.02, x1 + 0.02, z0 - 0.02, z1 + 0.02] });
-  }
-  const inStair18 = (x, z) => {
-    for (const { rule: r } of stairs18) if (x > r[0] && x < r[1] && z > r[2] && z < r[3]) return true;
-    return false;
-  };
-  const row18 = (y) => (y >= slabs18[0]) + (y >= slabs18[1]) + (y >= slabs18[2]);
-  const gridRow18 = (x, y, z) => (inStair18(x, z) ? (y >= bulbs18[0]) + (y >= bulbs18[1]) + (y >= bulbs18[2]) : row18(y));
-  const PLANS = {
-    16: {
-      levels: LEVELS,
-      /** The level row of a height in a room. */
-      row: (y) => (y < -0.11 ? 0 : Math.min(6, Math.floor((y + 0.11) / FH) + 1)),
-      stair(x, z) {
-        const xw = ((x % 16) + 16) % 16;
-        return xw > 6.4 && xw < 9.6 && z > 0 && z < 4.9;
-      },
-      /** The camera is inside the house. */
-      inside: (x, y, z) => x > 0 && x < 64 && z > 0 && z < 9.8 && y < 15.2,
-      floor: (li) => (li === 0 ? -2.4 : (li - 1) * FH),
-      top: (li) => (li === 0 ? 0.4 : li * FH),
-      section: (m) => Math.floor(m.p[0] / 16),
-      panelLevel: (m) => Math.min(5, Math.floor(m.p[1] / FH) + 1),
-      flat: (sec, li, side) => `${'ABCD'[sec]}-${LEVELS[li]}-${side}`,
-      // From the landing the east flat (3 rooms) is on the left, the west flat (2 rooms) on the right.
-      sides: ['R', 'L', 'M', null],
+  const k20 = house20(meta.k20);
+  const PLAN16 = {
+    levels: LEVELS,
+    /** The level row of a height in a room. */
+    row: (y) => (y < -0.11 ? 0 : Math.min(6, Math.floor((y + 0.11) / FH) + 1)),
+    stair(x, z) {
+      const xw = ((x % 16) + 16) % 16;
+      return xw > 6.4 && xw < 9.6 && z > 0 && z < 4.9;
     },
-    18: {
-      levels: LEVELS18,
-      row: row18,
-      stair: inStair18,
-      inside: (x, y, z) => y < K18.roof + 1.5 && K18.boxes.some((b) => x > b[0] && x < b[2] && z > b[1] && z < b[3]),
-      floor: (li) => floors18[li],
-      top: (li) => (li < 3 ? floors18[li + 1] : K18.roof),
+    /** The camera is inside the house. */
+    inside: (x, y, z) => x > 0 && x < 64 && z > 0 && z < 9.8 && y < 15.2,
+    floor: (li) => (li === 0 ? -2.4 : (li - 1) * FH),
+    top: (li) => (li === 0 ? 0.4 : li * FH),
+    section: (m) => Math.floor(m.p[0] / 16),
+    panelLevel: (m) => Math.min(5, Math.floor(m.p[1] / FH) + 1),
+    flat: (sec, li, side) => `${'ABCD'[sec]}-${LEVELS[li]}-${side}`,
+    // From the landing the east flat (3 rooms) is on the left, the west flat (2 rooms) on the right.
+    sides: ['R', 'L', 'M', null],
+  };
+  /**
+   * The plan of house 18 or of house 14 from its data of the meta: `key` = '18' or '14' (`meta.k18`, `meta.k14`),
+   * `h` = the index of the house. `grid` of the plan = the grid of the house (`shaders` tells its fields; also `K`,
+   * `halls`, `open`, `inHall`, `gridRow` and `y0`, the floor of its basement). A house of this kind has its own plan.
+   */
+  function kPlan(key, h) {
+    const K = meta[`k${key}`], levels = LEVELS_K[key], last = levels.length - 1;
+    const floors = levels.map((l) => K.floors[l]), ceils = levels.map((l) => K.ceil[l]);
+    const slabs = floors.slice(1).map((f, i) => (ceils[i] + f) / 2);      // the middle of each floor slab
+    // The stair halls (2 cm into their walls), from the entries of the landing bulbs. A bulb with `column` is in the
+    // hall when its room is the hall.
+    const bulbs = meta.lamps.filter((m) => m.h === h && m.stair), halls = [];
+    for (const m of bulbs) {
+      if (m.column < 1 || halls.some((s) => s.sec === m.sec)) continue;
+      const [x0, x1, z0, z1] = m.rooms[0];
+      halls.push({ sec: m.sec, hall: m.rooms[0], rule: [x0 - 0.02, x1 + 0.02, z0 - 0.02, z1 + 0.02] });
+    }
+    const inHall = (m) => halls.some((s) => s.sec === m.sec && s.hall.every((v, i) => v === m.rooms[0][i]));
+    // The heights between the level rows of a stair hall: the heights of its bulbs. House 18: the hall goes down to
+    // the basement and has a bulb there (`open`). House 14: the hall starts at the street door, on a slab of 0.2 m
+    // above a room of the basement; the bulb of column 0 is in the room at the foot of the flight behind the landing.
+    const cuts = slabs.map(() => 1e3);
+    for (const m of bulbs) if (m.column < last && inHall(m)) cuts[m.column] = m.p[1];
+    const open = bulbs.some((m) => m.column === 0 && inHall(m));
+    if (!open) cuts[0] = K.entry - 0.1;
+    const inStair = (x, z) => {
+      for (const { rule: r } of halls) if (x > r[0] && x < r[1] && z > r[2] && z < r[3]) return true;
+      return false;
+    };
+    const count = (list, y) => {
+      let n = 0;
+      for (const v of list) n += y >= v;
+      return n;
+    };
+    const row = (y) => count(slabs, y);
+    const x0 = Math.min(...K.boxes.map((b) => b[0])) - PAD_K, z0 = Math.min(...K.boxes.map((b) => b[1])) - PAD_K;
+    return {
+      levels,
+      row,
+      stair: inStair,
+      inside: (x, y, z) => y < K.roof + 1.5 && K.boxes.some((b) => x > b[0] && x < b[2] && z > b[1] && z < b[3]),
+      floor: (li) => floors[li],
+      top: (li) => (li < last ? floors[li + 1] : K.floors.AT ?? K.roof),      // house 18 has no attic
       section: (m) => m.sec,
-      panelLevel: (m) => LEVELS18.indexOf(m.lvl),
-      flat: (sec, li, side) => `${sec}-${LEVELS18[li]}-${side}`,
-      // From the landing flat L (3 rooms) is on the left, flat R (2 rooms) on the right (AGENTS.md, section 3).
+      panelLevel: (m) => levels.indexOf(m.lvl),
+      flat: (sec, li, side) => `${sec}-${levels[li]}-${side}`,
+      // From the landing flat L is on the left, flat R on the right, flat M (house 14, floors 2..5) straight ahead
+      // (AGENTS.md, section 3).
       sides: ['L', 'R', 'M', null],
-    },
-  };
-  // houses[h]: h = 0 house 16, 1 house 18, 2 house 20. `group` has the frame of the house: its fixtures are its
-  // children, in the coordinates of the plan. `box` = [x0, z0, x1, z1] of its fixtures in its frame.
-  const houses = [[16, null], [18, null], [16, k20]].map(([plan, f], id) => {
+      grid: {
+        id: h, key, K, halls, open, inHall, slabs, cuts, y0: floors[0], top: ceils[last] + 0.1,      // the attic of house 14 has no lamp
+        x0, z0, u0: 0,
+        nx: Math.ceil((Math.max(...K.boxes.map((b) => b[2])) + PAD_K - x0) / CELL_K),
+        nz: Math.ceil((Math.max(...K.boxes.map((b) => b[3])) + PAD_K - z0) / CELL_K),
+        gridRow: (x, y, z) => (inStair(x, z) ? count(cuts, y) : row(y)),
+        rules: halls.length ? halls.map((s) => s.rule) : [[0, 0, 0, 0]],
+        // the tower of a stair hall of house 18 (1.2 m) is too thin for a part of the body
+        body: K.boxes.filter((b) => Math.min(b[2] - b[0], b[3] - b[1]) > 2).map((b) => [b[0] + BODY_IN, b[1] + BODY_IN, b[2] - BODY_IN, b[3] - BODY_IN]),
+        bodyY: [floors[0], K.roof - BODY_IN],
+      },
+    };
+  }
+  // houses[h]: h = 0 house 16, 1 house 18, 2 house 20, 3 house 14. `group` has the frame of the house: its fixtures
+  // are its children, in the coordinates of the plan. `box` = [x0, z0, x1, z1] of its fixtures in its frame.
+  const houses = [[PLAN16, null], [kPlan('18', 1), null], [PLAN16, k20], [kPlan('14', 3), null]].map(([plan, f], id) => {
     const group = new THREE.Group();
     group.name = `lights${id}`;
     if (f) {
@@ -399,7 +444,7 @@ export function setupLights({ renderer, scene, camera, meta, fpLayer, autumn, sh
     group.updateMatrix();
     scene.add(group);
     return {
-      id, plan: PLANS[plan], group, matrix: group.matrix, x: f?.x ?? 0, y: f?.y ?? 0, z: f?.z ?? 0, cos: f?.cos ?? 1, sin: f?.sin ?? 0,
+      id, plan, group, matrix: group.matrix, x: f?.x ?? 0, y: f?.y ?? 0, z: f?.z ?? 0, cos: f?.cos ?? 1, sin: f?.sin ?? 0,
       lamps: [], switches: [], panels: [], meters: [], units: [], outs: [], batches: [], anim: new Set(), meterOf: new Map(),
       box: [Infinity, Infinity, -Infinity, -Infinity],
       dark: false,       // the house falls: no power
@@ -436,13 +481,20 @@ export function setupLights({ renderer, scene, camera, meta, fpLayer, autumn, sh
   }
 
   // ---------------------------------------------------------------- lamps, switches, panels
-  // The entries of the meta in the order of their numbers: house 16, house 18, then house 16 again for house 20.
+  // The entries of the meta in the order of their numbers: house 16, house 18, house 16 again for house 20, house 14.
+  const ofHouse = (list, h) => list.filter((m) => (h === 2 ? !m.h : (m.h ?? 0) === h));
   const numbered = (list) => {
-    if (list.some((m, j) => j > 0 && (m.h ?? 0) < (list[j - 1].h ?? 0))) throw new Error('k16_meta.json: the lamps of house 16 must come before those of house 18');
-    return [...list.map((m) => [m, m.h ?? 0]), ...list.filter((m) => !m.h).map((m) => [m, 2])];
+    if (list.some((m, j) => j > 0 && (m.h ?? 0) < (list[j - 1].h ?? 0))) throw new Error('k16_meta.json: the lamps, switches and panels must be in the order of the houses 16, 18, 14');
+    return houses.flatMap((H) => ofHouse(list, H.id).map((m) => [m, H.id]));
   };
-  // an index of the meta in an entry of house 16 is an index of house 20 with this shift
-  const lampShift = (h) => (h === 2 ? meta.lamps.length : 0), switchShift = (h) => (h === 2 ? meta.switches.length : 0);
+  // An index of the meta in an entry of house h -> the number in the game: + shift[h]. The entries of house 20 stand
+  // between those of house 18 and those of house 14.
+  const shifts = (list) => {
+    const n16 = ofHouse(list, 0).length;
+    return [0, 0, n16 + ofHouse(list, 1).length, n16];
+  };
+  const lampShifts = shifts(meta.lamps), switchShifts = shifts(meta.switches);
+  const lampShift = (h) => lampShifts[h], switchShift = (h) => switchShifts[h];
   const restOf = (p, r) => new THREE.Matrix4().makeRotationY(r).setPosition(p[0], p[1], p[2]);
   const widen = (H, p) => {
     const b = H.box;
@@ -457,7 +509,7 @@ export function setupLights({ renderer, scene, camera, meta, fpLayer, autumn, sh
     const [x0, x1, z0, z1] = m.rooms[0] ?? [0, 0, 0, 0];
     const w = x1 - x0, l = z1 - z0;
     const stair = !!m.stair, column = m.column ?? -1;
-    // 12% of the landing bulbs are dead: by the meta in houses 16 and 18, by a hash in house 20
+    // 12% of the landing bulbs are dead: by the meta in houses 16, 18 and 14, by a hash in house 20
     const dead = h === 2 && stair && column >= 1 ? hash(i, 12) < 0.12 : !!m.dead;
     const lamp = {
       i, house: H, k: m.k, def, p: m.p, r: m.r, lvl: m.lvl, li: H.plan.levels.indexOf(m.lvl), rooms: m.rooms,
@@ -531,17 +583,18 @@ export function setupLights({ renderer, scene, camera, meta, fpLayer, autumn, sh
   for (const u of units) u.house.units.push(u);
 
   // ---------------------------------------------------------------- textures: which lamps shine where
-  // One texture: the grid of house 16 (GRID_W x GRID_H x 7 levels) and, to the right of it, the grid of house 18
-  // (its z along the width, its x and the 4 levels along the height).
-  const g18 = {
-    x0: Math.min(...K18.boxes.map((b) => b[0])) - PAD18, z0: Math.min(...K18.boxes.map((b) => b[1])) - PAD18, nx: 0, nz: 0,
-  };
-  g18.nx = Math.ceil((Math.max(...K18.boxes.map((b) => b[2])) + PAD18 - g18.x0) / CELL18);
-  g18.nz = Math.ceil((Math.max(...K18.boxes.map((b) => b[3])) + PAD18 - g18.z0) / CELL18);
-  const ATLAS_W = GRID_W + g18.nz, ATLAS_H = Math.max(GRID_H * LEVELS.length, g18.nx * LEVELS18.length);
+  // One texture: the grid of house 16 (GRID_W x GRID_H x 7 levels) and, to the right of it, the grids of house 18
+  // and of house 14 (the z of the house along the width, its x and its levels along the height).
+  const grids = houses.filter((H) => H.plan.grid).map((H) => H.plan.grid);
+  let ATLAS_W = GRID_W;
+  for (const G of grids) {
+    G.u0 = ATLAS_W;
+    ATLAS_W += G.nz;
+  }
+  const ATLAS_H = Math.max(GRID_H * LEVELS.length, ...grids.map((G) => G.nx * (G.slabs.length + 1)));
   const grid = new Uint8Array(ATLAS_W * ATLAS_H * 4);
   const at16 = (i, k, row) => 4 * (i + ATLAS_W * (k + row * GRID_H));
-  const at18 = (ix, kz, row) => 4 * (GRID_W + kz + ATLAS_W * (ix + row * g18.nx));
+  const atK = (G, ix, kz, row) => 4 * (G.u0 + kz + ATLAS_W * (ix + row * G.nx));
   const setCell = (o, slot, id) => {
     grid[o + slot * 2] = id & 255;
     grid[o + slot * 2 + 1] = id >> 8;
@@ -578,43 +631,48 @@ export function setupLights({ renderer, scene, camera, meta, fpLayer, autumn, sh
       }
     }
   }
-  // House 18. Its cells are as wide as its thin walls, so a cell gets the lamp of each room that it touches (a wall
-  // face is then lit by the lamp on its side: the lamp behind a face gives it no light). The walls have no cell of
-  // a room: the light of the nearest room goes GROW18 cells into them, for the reveals and the door leaves.
-  {
-    const { x0: gx, z0: gz, nx, nz } = g18, rows = LEVELS18.length;
+  // Houses 18 and 14. The cells are as wide as the thin walls, so a cell gets the lamp of each room that it touches
+  // (a wall face is then lit by the lamp on its side: the lamp behind a face gives it no light). The walls have no
+  // cell of a room: the light of the nearest room goes GROW_K cells into them, for the reveals and the door leaves.
+  for (const H of houses) {
+    const G = H.plan.grid;
+    if (!G) continue;
+    const { x0: gx, z0: gz, nx, nz, K } = G, rows = H.plan.levels.length;
+    const at = (i, k, row) => atK(G, i, k, row);
+    const inHall = (l) => l.stair && G.inHall(l);
     // the cells that touch [lo, hi] (`pad` wider), or the cells with their centre in it (pad < 0: narrower)
     const touch = (lo, hi, o, n, pad) => (pad < 0
-      ? [Math.max(0, Math.ceil((lo - pad - o) / CELL18 - 0.5)), Math.min(n - 1, Math.floor((hi + pad - o) / CELL18 - 0.5))]
-      : [Math.max(0, Math.floor((lo - pad - o) / CELL18)), Math.min(n - 1, Math.floor((hi + pad - o) / CELL18))]);
-    for (const [bx0, bz0, bx1, bz1] of K18.boxes) {      // inside the outer walls
-      const [i0, i1] = touch(bx0, bx1, gx, nx, -EDGE18), [k0, k1] = touch(bz0, bz1, gz, nz, -EDGE18);
-      for (let row = 0; row < rows; row++) for (let i = i0; i <= i1; i++) for (let k = k0; k <= k1; k++) setCell(at18(i, k, row), 0, NO_LAMP);
+      ? [Math.max(0, Math.ceil((lo - pad - o) / CELL_K - 0.5)), Math.min(n - 1, Math.floor((hi + pad - o) / CELL_K - 0.5))]
+      : [Math.max(0, Math.floor((lo - pad - o) / CELL_K)), Math.min(n - 1, Math.floor((hi + pad - o) / CELL_K))]);
+    for (const [bx0, bz0, bx1, bz1] of K.boxes) {      // inside the outer walls
+      const [i0, i1] = touch(bx0, bx1, gx, nx, -EDGE_K), [k0, k1] = touch(bz0, bz1, gz, nz, -EDGE_K);
+      for (let row = 0; row < rows; row++) for (let i = i0; i <= i1; i++) for (let k = k0; k <= k1; k++) setCell(at(i, k, row), 0, NO_LAMP);
     }
     const free = new Uint8Array(nx * nz * rows);          // the cells that touch a room: not a wall
-    LEVELS18.forEach((lvl, row) => {
-      for (const r of K18.levels[lvl].rooms) {
-        const [i0, i1] = touch(r.X0, r.X1, gx, nx, EPS18), [k0, k1] = touch(r.Y0, r.Y1, gz, nz, EPS18);
+    H.plan.levels.forEach((lvl, row) => {
+      for (const r of K.levels[lvl].rooms) {
+        const [i0, i1] = touch(r.X0, r.X1, gx, nx, EPS_K), [k0, k1] = touch(r.Y0, r.Y1, gz, nz, EPS_K);
         for (let i = i0; i <= i1; i++) for (let k = k0; k <= k1; k++) free[i + nx * (k + nz * row)] = 1;
       }
     });
-    for (const l of houses[1].lamps) {
-      if (l.stair || l.out) continue;
+    for (const l of H.lamps) {
+      if (inHall(l) || l.out) continue;
       for (const [x0, x1, z0, z1] of l.rooms) {
-        const [i0, i1] = touch(x0, x1, gx, nx, EPS18), [k0, k1] = touch(z0, z1, gz, nz, EPS18);
-        for (let i = i0; i <= i1; i++) for (let k = k0; k <= k1; k++) shine(at18(i, k, l.li), l.i + 1);
+        const [i0, i1] = touch(x0, x1, gx, nx, EPS_K), [k0, k1] = touch(z0, z1, gz, nz, EPS_K);
+        for (let i = i0; i <= i1; i++) for (let k = k0; k <= k1; k++) shine(at(i, k, l.li), l.i + 1);
       }
     }
-    // the stair halls are open from the basement to the roof: the bulb below a point and the bulb above it
+    // The stair halls are open from their lowest level (house 18: the basement, house 14: the street door) to the
+    // roof: the bulb below a point and the bulb above it.
     const hall = new Uint8Array(nx * nz * rows);          // the cells with the light of a stair hall
-    for (const { sec, hall: [x0, x1, z0, z1] } of stairs18) {
-      const bulbs = houses[1].lamps.filter((l) => l.stair && l.sec === sec);
-      const [i0, i1] = touch(x0, x1, gx, nx, EPS18), [k0, k1] = touch(z0, z1, gz, nz, EPS18);
-      for (let row = 0; row < rows; row++) {
+    for (const { sec, hall: [x0, x1, z0, z1] } of G.halls) {
+      const bulbs = H.lamps.filter((l) => l.sec === sec && inHall(l));
+      const [i0, i1] = touch(x0, x1, gx, nx, EPS_K), [k0, k1] = touch(z0, z1, gz, nz, EPS_K);
+      for (let row = G.open ? 0 : 1; row < rows; row++) {
         const below = bulbs.find((l) => l.column === row - 1), above = bulbs.find((l) => l.column === row);
         for (let i = i0; i <= i1; i++) {
           for (let k = k0; k <= k1; k++) {
-            const o = at18(i, k, row);
+            const o = at(i, k, row);
             grid[o] = grid[o + 1] = grid[o + 2] = grid[o + 3] = 0;
             if (below) setCell(o, 0, below.i + 1);
             if (above) setCell(o, 1, above.i + 1);
@@ -627,15 +685,15 @@ export function setupLights({ renderer, scene, camera, meta, fpLayer, autumn, sh
     // outer face must stay in the open air (the bulbs behind it would give it their reflected light).
     const source = (i, k, row, pass) => {
       if (i < 0 || i >= nx || k < 0 || k >= nz || (pass && hall[i + nx * (k + nz * row)])) return false;
-      const o = at18(i, k, row), a = idAt(o, 0);
+      const o = at(i, k, row), a = idAt(o, 0);
       return (a && a !== NO_LAMP) || idAt(o, 1) > 0;
     };
-    for (let pass = 0; pass < GROW18; pass++) {
+    for (let pass = 0; pass < GROW_K; pass++) {
       const fill = [];
       for (let row = 0; row < rows; row++) {
         for (let i = 0; i < nx; i++) {
           for (let k = 0; k < nz; k++) {
-            if (free[i + nx * (k + nz * row)] || idAt(at18(i, k, row), 0) !== NO_LAMP) continue;      // only a wall cell inside the house
+            if (free[i + nx * (k + nz * row)] || idAt(at(i, k, row), 0) !== NO_LAMP) continue;      // only a wall cell inside the house
             const di = source(i - 1, k, row, pass) ? -1 : source(i + 1, k, row, pass) ? 1 : 0;
             const dk = di ? 0 : source(i, k - 1, row, pass) ? -1 : source(i, k + 1, row, pass) ? 1 : 0;
             if (di || dk) fill.push(i, k, row, i + di, k + dk);
@@ -643,8 +701,8 @@ export function setupLights({ renderer, scene, camera, meta, fpLayer, autumn, sh
         }
       }
       for (let j = 0; j < fill.length; j += 5) {
-        const row = fill[j + 2], from = at18(fill[j + 3], fill[j + 4], row);
-        grid.copyWithin(at18(fill[j], fill[j + 1], row), from, from + 4);
+        const row = fill[j + 2], from = at(fill[j + 3], fill[j + 4], row);
+        grid.copyWithin(at(fill[j], fill[j + 1], row), from, from + 4);
         hall[fill[j] + nx * (fill[j + 1] + nz * row)] = hall[fill[j + 3] + nx * (fill[j + 4] + nz * row)];
       }
     }
@@ -684,20 +742,22 @@ export function setupLights({ renderer, scene, camera, meta, fpLayer, autumn, sh
       return c;
     }
     c.yard = true;
-    const i = Math.floor((x - g18.x0) / CELL18), k = Math.floor((z - g18.z0) / CELL18);
-    if (i >= 0 && i < g18.nx && k >= 0 && k < g18.nz) {
-      const o = at18(i, k, gridRow18(x, y, z));
+    for (const G of grids) {
+      const i = Math.floor((x - G.x0) / CELL_K), k = Math.floor((z - G.z0) / CELL_K);
+      if (i < 0 || i >= G.nx || k < 0 || k >= G.nz) continue;
+      const o = atK(G, i, k, G.gridRow(x, y, z));
       c.a = idAt(o, 0);
       c.b = idAt(o, 1);
       c.yard = c.a + c.b === 0;
-      if (c.a === NO_LAMP || y >= top18) c.a = c.b = 0;
+      if (c.a === NO_LAMP || y >= G.top) c.a = c.b = 0;
+      break;
     }
     return c;
   }
 
   /**
    * A check of the 2 twins: `cellAt` (JS) against `k16LCell` (GLSL, on the GPU) at `n` random points in and round the
-   * 3 houses, on all levels. The points keep 2 mm clear of the edges of the rules, where the rounding of the GPU
+   * 4 houses, on all levels. The points keep 2 mm clear of the edges of the rules, where the rounding of the GPU
    * decides. Returns { n, lamps (points with a lamp), differ, first }: `differ` must be 0; `first` = the first
    * point that differs, [x, y, z, [JS a, b, yard], [GLSL a, b, yard]].
    */
@@ -706,19 +766,20 @@ export function setupLights({ renderer, scene, camera, meta, fpLayer, autumn, sh
     const pts = new Float32Array(n * 4);
     let s = seed;
     const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
-    const cuts16 = [ATTIC], cuts18 = [...slabs18, ...bulbs18, top18];      // the heights where a level rule changes
+    const cuts16 = [ATTIC];      // the heights where a level rule changes
     for (let k = -1; k < 7; k++) cuts16.push(k * FH - 0.11, k * FH - 0.6);
     const clear = (v, cuts) => cuts.every((c) => Math.abs(v - c) > 0.002);
     // a point in a random cell (also 20 or 10 cells outside the grid), in the middle half of the cell
     const inCell = (lo, count, more, size) => lo + (Math.floor(rnd() * (count + 2 * more)) - more + 0.25 + 0.5 * rnd()) * size;
     for (let i = 0; i < n;) {
-      const H = houses[Math.floor(rnd() * 3)];
+      const H = houses[Math.floor(rnd() * houses.length)], G = H.plan.grid;
       let x, y, z;
-      if (H.id === 1) {
-        x = inCell(g18.x0, g18.nx, 10, CELL18);
-        z = inCell(g18.z0, g18.nz, 10, CELL18);
-        y = floors18[0] - 1 + rnd() * (top18 - floors18[0] + 2);
-        if (!clear(y, cuts18) || stairs18.some(({ rule: r }) => Math.min(Math.abs(x - r[0]), Math.abs(x - r[1]), Math.abs(z - r[2]), Math.abs(z - r[3])) < 0.002)) continue;
+      if (G) {
+        x = inCell(G.x0, G.nx, 10, CELL_K);
+        z = inCell(G.z0, G.nz, 10, CELL_K);
+        y = G.y0 - 1 + rnd() * (G.top - G.y0 + 2);
+        if (!clear(y, G.slabs) || !clear(y, G.cuts) || !clear(y, [G.top])
+          || G.rules.some((r) => Math.min(Math.abs(x - r[0]), Math.abs(x - r[1]), Math.abs(z - r[2]), Math.abs(z - r[3])) < 0.002)) continue;
       } else {
         const lx = inCell(GRID_MIN, GRID_W, 20, CELL), lz = inCell(GRID_MIN, GRID_H, 20, CELL), ly = -3.4 + 18.5 * rnd();
         if (!clear(ly, cuts16)) continue;
@@ -790,19 +851,12 @@ void main() {
   const fxCol = Array.from({ length: FX_MAX }, () => new THREE.Vector4());
   const fxZone = Array.from({ length: FX_MAX }, () => new THREE.Vector4());
   const fxCount = { value: 0 };
-  const stands = { value: new THREE.Vector3(1, 1, 1) };      // 1 = the house stands (x, y, z = houses 16, 18, 20)
+  const stands = { value: new THREE.Vector4(1, 1, 1, 1) };      // 1 = the house stands (x, y, z, w = houses 16, 18, 20, 14)
   const uniforms = {
     k16LGrid: { value: gridTex }, k16LData: { value: dataTex }, k16LOutPos: { value: outPos }, k16LOutCol: { value: outCol },
     k16LFxPos: { value: fxPos }, k16LFxCol: { value: fxCol }, k16LFxZone: { value: fxZone }, k16LFxN: fxCount, k16LHouse: stands,
   };
-  const { pars: PARS_GLSL, main: MAIN_GLSL, cell: CELL_GLSL } = shaders({
-    outs: outPos.length,
-    k20: houses[2], off20, g18, top18, slabs18, bulbs18,
-    // the tower of a stair hall (1.2 m) is too thin for a part of the body
-    body18: K18.boxes.filter((b) => Math.min(b[2] - b[0], b[3] - b[1]) > 2).map((b) => [b[0] + BODY_IN, b[1] + BODY_IN, b[2] - BODY_IN, b[3] - BODY_IN]),
-    body18y: [floors18[0], K18.roof - BODY_IN],
-    stairs18: stairs18.length ? stairs18.map((s) => s.rule) : [[0, 0, 0, 0]],
-  });
+  const { pars: PARS_GLSL, main: MAIN_GLSL, cell: CELL_GLSL } = shaders({ outs: outPos.length, k20: houses[2], off20, grids });
 
   // ---------------------------------------------------------------- materials
   const patched = new WeakSet();
