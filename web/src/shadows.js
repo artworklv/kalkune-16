@@ -38,11 +38,12 @@ export function setupShadows(renderer) {
   const stats = { still: 0, moved: 0, casters: [0, 0] };
   let swept = -Infinity, cached = true;
 
-  // The kind of each new caster. A caster keeps its kind.
-  function sweep(scene, soon) {
-    const now = performance.now();
-    if (now - swept < (soon ? 100 : 500)) return;
-    swept = now;
+  // The kind of each new caster. A caster keeps its kind. `now` = a cache is made in this frame: a caster that is new
+  // must be in it (the cache of a lamp is not made again for a long time). Else twice in a second is enough.
+  function sweep(scene, now) {
+    const t = performance.now();
+    if (!now && t - swept < 500) return;
+    swept = t;
     scene.traverse((o) => {
       if (!o.castShadow || !o.isMesh || (o.layers.mask & (STATIC_BIT | MOVING_BIT)) || !(o.layers.mask & CASTERS)) return;
       let fixed = false;
@@ -121,9 +122,9 @@ export function setupShadows(renderer) {
       moving.clear();
       return;
     }
-    let soon = late;
-    for (const light of lights) soon ||= light.shadow.needsUpdate;
-    sweep(scene, soon);
+    let fresh = late;      // a cache is made in this frame
+    for (const light of lights) fresh ||= light.shadow.needsUpdate || (moving.has(light) && !caches.has(light));
+    sweep(scene, fresh);
     for (const light of lights) {
       const shadow = light.shadow;
       const still = shadow.needsUpdate || late || !caches.has(light);
