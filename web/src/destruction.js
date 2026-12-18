@@ -2652,6 +2652,13 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     collapse: (seed, age = 0) => insts[0].collapse(seed, age),
     /** House `h` stands again; `craters` = the craters that stay (game coordinates), from the server. */
     rebuild: (h = 0, craters = null) => rebuildHouse(h, craters),
+    /** Removes the fire, the smoke, the debris and the shake of the blasts (the end of the warm-up of the loading). */
+    clearEffects() {
+      fire.clear();
+      smoke.clear();
+      clearDebris();
+      shake = 0;
+    },
     /** Camera shake offset for this frame (metres). */
     shake(out) {
       return out.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(shake * 0.18);
