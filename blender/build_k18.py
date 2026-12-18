@@ -1113,25 +1113,6 @@ def ground_holes():
     return [(y0 + AX, y1 + AX, -(x1 + BZ), -(x0 + BZ)) for x0, y0, x1, y1 in FOOTPRINT]
 
 
-def rects_minus(outer, holes):
-    """A rectangle (X0, X1, Y0, Y1) without the holes, as rectangles."""
-    xs = sorted({outer[0], outer[1], *[v for h in holes for v in h[:2] if outer[0] < v < outer[1]]})
-    ys = sorted({outer[2], outer[3], *[v for h in holes for v in h[2:] if outer[2] < v < outer[3]]})
-    out, started = [], {}
-    for j in range(len(ys)):
-        cur = set()
-        if j < len(ys) - 1:
-            ym = (ys[j] + ys[j + 1]) / 2
-            free = [i for i in range(len(xs) - 1)
-                    if not any(h[0] < (xs[i] + xs[i + 1]) / 2 < h[1] and h[2] < ym < h[3] for h in holes)]
-            cur = set(int_runs(free))
-        for r in [r for r in started if r not in cur]:
-            out.append((xs[r[0]], xs[r[1]], ys[started.pop(r)], ys[j]))
-        for r in cur:
-            started.setdefault(r, j)
-    return out
-
-
 def build(k):
     """Builds the house with the tools of build_k16.py (`k`: its names). The geometry goes to STATE['geo'], apart from
     the geometry of house 16; the doors, the window panes and the materials go to the lists of build_k16.py."""
