@@ -519,6 +519,7 @@ function collide() {
   onFloor = false;
   respond(world.capsuleIntersect(player));
   respond(glass.collide(player));       // whole window panes
+  respond(lights.collide(player));      // the open leaves of the stair panels
   collideDoors();
 }
 function respond(r) {
@@ -653,7 +654,7 @@ function fly(dt) {
 // ---------------------------------------------------------------- doors
 const ray = new THREE.Raycaster();
 ray.far = 2.4;
-let aimed = null, aimedSwitch = null;
+let aimed = null, aimedSwitch = null, aimedPanel = null;
 function updateAim() {
   ray.setFromCamera({ x: 0, y: 0 }, camera);
   // a door in a hole or in the ruins is gone; one behind a wall is out of reach
@@ -662,12 +663,20 @@ function updateAim() {
   _ray.set(ray.ray.origin, ray.ray.direction);
   const wall = world.rayDistance(_ray, ray.far);
   aimed = hit && hit.distance <= wall + 0.05 ? hit.object.userData.door : null;
-  // a wall switch wins when it is nearer than the door (all switches are in house 16: none in its ruins)
+  // a wall switch or a stair panel wins when it is nearer than the door (all are in house 16: none in its ruins)
   const sw = destruction.ruined ? null : lights.aimSwitch(ray.ray);
   aimedSwitch = sw && sw.dist <= wall + 0.1 && (!aimed || sw.dist < hit.distance) ? sw : null;
+  const pn = destruction.ruined || aimedSwitch ? null : lights.aimPanel(ray.ray);
+  aimedPanel = pn && pn.dist <= wall + 0.1 && (!aimed || pn.dist < hit.distance) ? pn : null;
   if (aimedSwitch) {
     aimed = null;
     hintEl.textContent = `E — ${aimedSwitch.on ? 'выключить' : 'включить'} свет`;
+    hintEl.style.display = 'block';
+  } else if (aimedPanel) {
+    aimed = null;
+    const p = aimedPanel, where = p.apt ? `в кв. ${p.apt}` : 'на площадке';
+    hintEl.textContent = p.meter < 0 ? `E — ${p.open ? 'закрыть' : 'открыть'} щиток`
+      : p.broken ? `Счётчик разбит: нет света ${where}` : `E — ${p.off ? 'включить' : 'отключить'} свет ${where}`;
     hintEl.style.display = 'block';
   } else if (aimed) {
     const what = { entrance: 'дверь в подъезд', basement: 'дверь в подвал', apt_door: 'дверь квартиры', balcony: 'балконную дверь', door: 'дверь' }[aimed.kind] || 'дверь';
@@ -680,6 +689,12 @@ function updateAim() {
 function interact() {
   if (aimedSwitch) {
     game?.onSwitch(aimedSwitch.i, lights.toggle(aimedSwitch.i));
+    return;
+  }
+  if (aimedPanel) {
+    const { panel, meter, broken } = aimedPanel;
+    if (meter < 0) game?.onPanel(panel, lights.usePanel(panel));
+    else if (!broken) game?.onMeter(meter, lights.useMeter(meter));
     return;
   }
   if (!aimed) return;
@@ -1077,7 +1092,7 @@ const loadWorld = () => loading ??= load().then(() => {
       spectate: () => game.spectate(),
       // the camera matrix is otherwise updated only when a frame is drawn: aim (interact, fire) uses it at once
       tick: (dt = 0.066) => { syncCamera(); camera.updateMatrixWorld(); game.update(dt, performance.now() / 1000, true); },
-      state: () => ({ x: player.start.x, feet: player.start.y - RADIUS, z: player.start.z, yaw, pitch, v: velocity.toArray().map((v) => +v.toFixed(2)), onFloor, onLadder, crouched, loc: locEl.textContent, aimed: aimedSwitch ? 'switch' : aimed?.kind ?? null }),
+      state: () => ({ x: player.start.x, feet: player.start.y - RADIUS, z: player.start.z, yaw, pitch, v: velocity.toArray().map((v) => +v.toFixed(2)), onFloor, onLadder, crouched, loc: locEl.textContent, aimed: aimedSwitch ? 'switch' : aimedPanel ? (aimedPanel.meter < 0 ? 'panel' : `meter ${aimedPanel.meter}`) : aimed?.kind ?? null, hint: hintEl.style.display === 'none' ? '' : hintEl.textContent }),
     };
   }
   applyGraphics();

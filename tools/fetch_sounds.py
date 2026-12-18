@@ -78,6 +78,7 @@ FREESOUND = {
     405538: ('nebulasnails', 2723982, 'Pistol Cock.wav'),
     521377: ('Jarusca', 10847299, 'Rocket Launch'),
     235968: ('tommccann', 4265427, 'Explosion_01.wav'),
+    396470: ('kev_durr', 5415774, 'Electric Sparks.wav'),
 }
 
 GUNS = 'Prepared SFX Library/'
@@ -133,6 +134,7 @@ SOUNDS = {
     'door_creak': [('k-rpg', 'Audio/creak1.ogg'), ('k-rpg', 'Audio/creak2.ogg')],
     'rain_loop': [('rain', '3.ogg')],
     'switch': [('k-ui', f'Audio/switch_00{i}.ogg') for i in (2, 5)],
+    'spark': [(396470, None, t, d) for t, d in ((1.0, 0.45), (4.2, 0.8), (7.6, 1.2))],
     # ---- HUD
     'ui_hit': [('k-ui', 'Audio/tick_001.ogg')],
     'ui_kill': [('k-ui', 'Audio/confirmation_001.ogg')],

@@ -10,11 +10,15 @@ import * as THREE from 'three';
 // shader has a light count. This light has no shadows. The 3 lamps nearest to the camera are also real point lights
 // with cube shadow maps; their part of the texture light fades out while the real light fades in.
 //
-// Short lights (`flash`): the flash of a shot, the motor of a rocket and a blast. Up to 6 of them shine in the same
+// Short lights (`flash`): the flash of a shot, the motor of a rocket, a blast, an electric arc. Up to 6 of them shine in the same
 // shader, without shadows. The same grid keeps a short light in the rooms that it is in.
 //
 // Schedule: at night the lamps of the flats go on and off by a hash of the flat, the switch and the day, the same
 // on all clients. A switch that a player used wins until the next edge of the schedule.
+//
+// Panels: each stair panel has 2 leaves that open and close, and 4 meters. A meter feeds the lamps of one flat of
+// its floor (the landing bulb for the 4th). A meter that a player switched off or that a shot broke gives no power.
+// The index of a meter is 4 x panel + n.
 
 const LEVELS = ['B1', 'F1', 'F2', 'F3', 'F4', 'F5', 'AT'];
 const FH = 2.8, CEIL = 2.58;                          // floor to floor, floor to ceiling (build_k16.py)
@@ -28,6 +32,15 @@ const BOUNCE = 0.35;                                  // part of the light that 
 const OUT_MAX = 6;
 const FX_MAX = 6;                                     // short lights in the shaders: the strongest at the camera
 const FX_CAP = 24;                                    // a surface at a flash does not burn out: its light rises to this
+const PANEL_OPEN = -100 * Math.PI / 180;              // the leaves turn about the hinge (model y) when open
+const PANEL_SPEED = 4;                                // rad/s
+const LEAF_Z = 0.113, LEAF_W = 0.44, LEAF_H = 0.43;   // front of the closed leaves; size of a leaf pair
+// The meters in the axes of the panel model (x right as seen from the front, y up, z out of the wall): the centre of
+// the dial and the flat side that it feeds (null = the landing bulb). From the landing the east flat (3 rooms) is on
+// the left, the west flat (2 rooms) on the right.
+const METERS = [[-0.255, -0.020, 'R'], [-0.110, -0.020, 'L'], [-0.255, -0.250, 'M'], [-0.110, -0.250, null]];
+const METER_Z = 0.093, METER_R = 0.065;               // dial face; radius of the head
+const ARC_OUT = 0.15;                                 // the light of an electric arc is this far in front of it
 
 /**
  * `at` = the light source in the axes of the fixture (x, y up, z out of the wall); `hit` = radius and `half` = half
@@ -61,6 +74,7 @@ export const FLASHES = {
   // a shaped charge: a short white flash and little fire
   heat: { color: 0xfff2dc, power: 320, range: 24, life: 0.09, tail: { color: 0xff8a3a, power: 45, life: 0.5 } },
   c4: { color: 0xffe2b0, power: 900, range: 40, life: 0.14, tail: { color: 0xff7a2a, power: 160, life: 0.9 } },
+  arc: { color: 0xc4d6ff, power: 8, range: 4, life: 0.07 },                     // an electric arc (`flare`): one crackle
 };
 const flashLife = (d) => Math.max(d.life ?? 0, d.tail?.life ?? 0);
 const flashRgb = new Map();      // colour number -> THREE.Color in the working colour space
@@ -224,9 +238,24 @@ export function setupLights({ renderer, scene, camera, meta, fpLayer, autumn }) 
     gone: false, tier: 0, parts: [],
   }));
   const panels = meta.panels.map((m, i) => {
-    const li = Math.min(5, Math.floor(m.p[1] / FH) + 1);
-    return { i, p: m.p, r: m.r, rest: restOf(m.p, m.r), cell: cellOf(m.p, LEVELS[li]), li, stair: true, gone: false, tier: 0, parts: [] };
+    const li = Math.min(5, Math.floor(m.p[1] / FH) + 1), rest = restOf(m.p, m.r);
+    return {
+      i, p: m.p, r: m.r, rest, inv: rest.clone().invert(), cell: cellOf(m.p, LEVELS[li]), li, stair: true, gone: false, tier: 0, parts: [],
+      pos: new THREE.Vector3().fromArray(m.p), normal: new THREE.Vector3(Math.sin(m.r), 0, Math.cos(m.r)), open: false, angle: 0,
+    };
   });
+  const meters = panels.flatMap((pn) => METERS.map(([x, y, side], n) => ({
+    i: pn.i * 4 + n, panel: pn, n, apt: side && `${'ABCD'[Math.floor(pn.p[0] / 16)]}-${LEVELS[pn.li]}-${side}`,
+    pos: new THREE.Vector3(x, y, METER_Z).applyMatrix4(pn.rest), off: false, broken: false, lamps: [],
+  })));
+  // the meter of each lamp: a lamp of a flat, or the landing bulb of a floor; the others have none
+  const meterOfApt = new Map(meters.filter((m) => m.apt).map((m) => [m.apt, m]));
+  for (const l of lamps) {
+    const sec = Math.floor(l.p[0] / 16);
+    l.meter = l.apt ? meterOfApt.get(l.apt) ?? null
+      : l.stair && l.column >= 1 ? meters.find((m) => !m.apt && m.panel.li === l.column && Math.floor(m.panel.p[0] / 16) === sec) ?? null : null;
+    l.meter?.lamps.push(l);
+  }
 
   // A unit of the schedule: one switch with its lamps, or a lamp without a switch. units[j] = switch j.
   const aptIds = new Map();
@@ -361,8 +390,8 @@ export function setupLights({ renderer, scene, camera, meta, fpLayer, autumn }) 
     const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
     root.traverse((o) => {
       if (!o.isMesh) return;
-      const part = /_(body|glow|glass|key)(_\d+)?$/.exec(o.name)?.[1] ?? /_(body|glow|glass|key)$/.exec(o.parent.name)?.[1];
-      if (!part) throw new Error(`lights.glb: ${o.name} is not a body, glow, glass or key`);
+      const part = /_(body|glow|glass|key|door|mglass\d)(_\d+)?$/.exec(o.name)?.[1] ?? /_(body|glow|glass|key|door|mglass\d)$/.exec(o.parent.name)?.[1];
+      if (!part) throw new Error(`lights.glb: ${o.name} is not a body, glow, glass, key, door or meter glass`);
       const rel = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld);
       const variants = [];
       if (part === 'glow') {
@@ -397,6 +426,7 @@ export function setupLights({ renderer, scene, camera, meta, fpLayer, autumn }) 
   function partVisible(o, part) {
     if (o.gone || o.tier === 2 || (mode && (mode === 2 || o.k === 'bulkhead')) && o.k !== 'street') return false;
     if (o.tier === 1) return part === 'glowOn' && o.level > 0.3;
+    if (part.startsWith('mglass')) return !meters[o.i * 4 + Number(part[6])].broken;
     if (!o.def) return true;         // a switch, a panel
     const bare = o.def.bulb && (o.broken || o.dead);      // the bulb is gone: only the socket stays
     if (part === 'glowOn') return o.level > 0.3;
@@ -414,6 +444,23 @@ export function setupLights({ renderer, scene, camera, meta, fpLayer, autumn }) 
       if (mode === 0) e.batch.setMatrixAt(e.id, e.m);
     }
   }
+  // the leaves of a panel: turned by `angle` about the hinge
+  function setLeaves(pn) {
+    for (const e of pn.parts) {
+      if (e.part !== 'door') continue;
+      e.m.multiplyMatrices(pn.rest, e.rel).multiply(_tilt.makeRotationY(pn.angle));
+      if (mode === 0) e.batch.setMatrixAt(e.id, e.m);
+    }
+  }
+  function swingPanels(dt) {
+    for (const pn of panels) {
+      const target = pn.open ? PANEL_OPEN : 0;
+      if (pn.angle === target) continue;
+      const s = Math.sign(target - pn.angle) * dt * PANEL_SPEED;
+      pn.angle = Math.abs(target - pn.angle) <= Math.abs(s) ? target : pn.angle + s;
+      setLeaves(pn);
+    }
+  }
   const owners = () => [lamps, switches, panels];
 
   /** Makes the fixtures, the switches and the panels from the loaded lights.glb. */
@@ -429,7 +476,7 @@ export function setupLights({ renderer, scene, camera, meta, fpLayer, autumn }) 
   // ---------------------------------------------------------------- state of a lamp
   const anim = new Set();            // lamps whose light changes in each frame (a tube that starts, a street lamp that warms)
   function relight(l, silent = false) {
-    const on = l.on && !l.broken && !l.dead && !l.gone && !dark;
+    const on = l.on && !l.broken && !l.dead && !l.gone && !dark && !(l.meter && (l.meter.off || l.meter.broken));
     if (on !== l.lit) {
       l.lit = on;
       l.flick = on && !silent && l.def.start ? 0.8 + 0.7 * Math.random() : 0;
@@ -681,14 +728,14 @@ export function setupLights({ renderer, scene, camera, meta, fpLayer, autumn }) 
   /**
    * A short light of kind `kind` (FLASHES) at `pos`. It shines in the room of `pos` and in the rooms of the points
    * `also` (the eye of the shooter; the room behind a wall that a blast breaks), not through the other walls.
-   * Returns the light: a held light follows its `pos` and goes out with `end()`.
+   * Returns the light: a held light follows its `pos` and goes out with `end()`; `gain` scales its power.
    */
   function flash(kind, pos, also = null) {
     const def = FLASHES[kind];
     if (!def) return null;
     const f = {
       def, pos: pos.clone(), also: also && also.map((p) => p.clone()), zone: new THREE.Vector4(), open: 0,
-      t: 0, fresh: true, dead: false, level: 0, score: 0, r: 0, g: 0, b: 0,
+      t: 0, fresh: true, dead: false, level: 0, score: 0, r: 0, g: 0, b: 0, gain: 1,
       end() { this.dead = true; },
     };
     setZone(f);
@@ -711,7 +758,7 @@ export function setupLights({ renderer, scene, camera, meta, fpLayer, autumn }) 
       const dim = 1 - (f.open & 1 ? 0.75 : 0.35) * day;      // by day a flash shows less, least of all in the open air
       let a = d.hold ? 1 : Math.max(0, 1 - f.t / d.life) ** 2;
       if (d.flicker) a *= 1 - d.flicker * Math.random();
-      a *= d.power * dim;
+      a *= d.power * dim * f.gain;
       const c = rgbOf(d.color);
       f.r = c.r * a; f.g = c.g * a; f.b = c.b * a;
       f.level = a;
@@ -762,7 +809,7 @@ export function setupLights({ renderer, scene, camera, meta, fpLayer, autumn }) 
     return hits;
   }
 
-  /** A bullet breaks lamp `i`. `quiet` = no glass and no sound (the state of a player who joins). */
+  /** A bullet or a blast breaks lamp `i`. A lamp that shone gives an electric arc. `quiet` = no effects. */
   function breakLamp(i, dir, quiet = false) {
     const l = lamps[i];
     if (!l || l.broken) return;
@@ -771,7 +818,10 @@ export function setupLights({ renderer, scene, camera, meta, fpLayer, autumn }) 
     relight(l);
     if (quiet || !fx || mode) return;
     fx.particles({ n: 10, p: l.pos, v: _v.copy(dir ?? DOWN).multiplyScalar(1.5), spread: 2, tile: 4, color: 0xf2f2f0, size: 0.012, life: 0.9, gravity: 1, drag: 0.6, spin: 14, hold: true });
-    if (shone) fx.sparks(l.pos, DOWN, 8);
+    if (shone) {
+      fx.electric(l.pos, l.def.at[2] ? _w.set(Math.sin(l.r), 0, Math.cos(l.r)) : DOWN, { power: 0.7, life: 0.6, size: 0.8 });
+      audio.play('spark', l.pos, 0.6);
+    }
     audio.play('glass_break', l.pos, 0.5);
     audio.play('hit_glass', l.pos);
   }
@@ -784,6 +834,99 @@ export function setupLights({ renderer, scene, camera, meta, fpLayer, autumn }) 
       relight(l);
     }
   }
+  function repower(m) {
+    for (const l of m.lamps) relight(l);
+  }
+  /** A bullet or a blast breaks meter `i`: no power for its flat, arcs and sparks. `quiet` = no effects. */
+  function breakMeter(i, dir, quiet = false) {
+    const m = meters[i];
+    if (!m || m.broken) return;
+    m.broken = true;
+    show(m.panel);
+    repower(m);
+    if (quiet || !fx || mode || dark) return;
+    const n = m.panel.normal;
+    fx.particles({ n: 8, p: m.pos, v: _v.copy(dir ?? n).multiplyScalar(-1).add(n).multiplyScalar(1.2), spread: 1.2, tile: 4, color: 0xf2f2f0, size: 0.01, life: 0.9, gravity: 1, drag: 0.6, spin: 14, hold: true });
+    fx.electric(m.pos, n, { power: 1.2, life: 1.6, size: 1 });
+    audio.play('spark', m.pos);
+    audio.play('hit_glass', m.pos, 0.6);
+  }
+  /** The server mended these meters. */
+  function mendMeters(list) {
+    for (const i of list) {
+      const m = meters[i];
+      if (!m || !m.broken) continue;
+      m.broken = false;
+      show(m.panel);
+      repower(m);
+    }
+  }
+  /** Meter `i` is switched off (`off`) or on: by the own player (`own`) or by another player. */
+  function setMeter(i, off, own = false) {
+    const m = meters[i];
+    if (!m || m.off === off) return;
+    m.off = off;
+    repower(m);
+    if (own || m.pos.distanceToSquared(camera.position) < 100) audio?.play('switch', m.pos);
+  }
+  /** The leaves of panel `i` open or close. */
+  function setPanel(i, open) {
+    const pn = panels[i];
+    if (!pn || pn.open === open) return;
+    pn.open = open;
+    audio?.play(open ? 'door_open' : 'door_close', pn.pos, 0.35);
+  }
+  /** The whole meters on a ray (origin `o`, unit direction `d`, length `max`): up to 2 of { i, dist, point }, nearest first. */
+  function rayMeters(o, d, max) {
+    const hits = [];
+    for (const m of meters) {
+      if (m.broken || m.panel.gone) continue;
+      _w.subVectors(m.pos, o);
+      const t = _w.dot(d);
+      if (t < -METER_R || t > max + METER_R) continue;
+      const gap = _w.lengthSq() - t * t;
+      if (gap > METER_R * METER_R) continue;
+      const dist = Math.max(0, t - Math.sqrt(METER_R * METER_R - gap));
+      if (dist <= max) hits.push({ i: m.i, dist, point: new THREE.Vector3().copy(o).addScaledVector(d, dist) });
+    }
+    hits.sort((a, b) => a.dist - b.dist);
+    if (hits.length > 2) hits.length = 2;
+    return hits;
+  }
+  const _bray = new THREE.Ray(), _bp = new THREE.Vector3();
+  // nothing solid between the blast and `q` (`d` = distance, `slack` = the part before `q` that may be solid)
+  function inSight(p, q, d, slack) {
+    _bray.origin.copy(p);
+    _bray.direction.subVectors(q, p).divideScalar(d || 1);
+    return d < slack || world.rayDistance(_bray, d) >= d - slack;
+  }
+  // the blast reaches the room of lamp `l`: `hole` m around `p`, also through a wall or a slab
+  function inRoom(l, p, hole) {
+    if (l.out) return false;
+    const floor = l.li === 0 ? -2.4 : (l.li - 1) * FH;
+    if (p.y < floor - hole || p.y > floor + FH + hole) return false;
+    return l.rooms.some(([x0, x1, z0, z1]) => p.x > x0 - hole && p.x < x1 + hole && p.z > z0 - hole && p.z < z1 + hole);
+  }
+  /**
+   * The lamps and the meters that a blast at `p` (array or Vector3) breaks: the ones within `reach` m in sight of
+   * the blast, and the lamps of the rooms that its hole (`hole` m) reaches. At most `maxLamps` and `maxMeters`.
+   */
+  function blastHits(p, reach, hole, maxLamps = 16, maxMeters = 8) {
+    const c = Array.isArray(p) ? _bp.fromArray(p) : _bp.copy(p);
+    const out = { lamps: [], meters: [] };
+    if (mode) return out;
+    for (const l of lamps) {
+      if (l.broken || l.gone || out.lamps.length >= maxLamps) continue;
+      const d = l.pos.distanceTo(c);
+      if (d <= reach && (inRoom(l, c, hole) || inSight(c, l.pos, d, 0.25))) out.lamps.push(l.i);
+    }
+    for (const m of meters) {
+      if (m.broken || m.panel.gone || out.meters.length >= maxMeters) continue;
+      const d = m.pos.distanceTo(c);
+      if (d <= reach && inSight(c, m.pos, d, 0.15)) out.meters.push(m.i);      // the meter is 2 cm behind the front of the panel body
+    }
+    return out;
+  }
   /** A switch was used: `at` = the game hour of the server. */
   function setOverride(i, on, at) {
     const u = units[i];
@@ -791,12 +934,26 @@ export function setupLights({ renderer, scene, camera, meta, fpLayer, autumn }) 
     u.override = { on, at };
     setUnit(u, wanted(u), false);
   }
-  /** The state of the server at `welcome`: the used switches [i, on, at] and the broken lamps. */
-  function setServer({ sw, lamps: broken }) {
+  /**
+   * The state of the server at `welcome`: the used switches [i, on, at], the broken lamps, the open panels, the
+   * meters that are switched off and the broken meters.
+   */
+  function setServer({ sw, lamps: broken, panels: open, off, meters: dead }) {
     for (const u of units) u.override = null;
     for (const [i, on, at] of sw) if (units[i]?.sw >= 0) units[i].override = { on, at };
     const set = new Set(broken);
     for (const l of lamps) l.broken = set.has(l.i);
+    const opened = new Set(open), offSet = new Set(off), deadSet = new Set(dead);
+    for (const pn of panels) {
+      pn.open = opened.has(pn.i);
+      pn.angle = pn.open ? PANEL_OPEN : 0;
+      setLeaves(pn);
+    }
+    for (const m of meters) {
+      m.off = offSet.has(m.i);
+      m.broken = deadSet.has(m.i);
+    }
+    for (const pn of panels) show(pn);
     schedule(true);
     for (const l of lamps) relight(l, true);
   }
@@ -821,6 +978,103 @@ export function setupLights({ renderer, scene, camera, meta, fpLayer, autumn }) 
     }
     return best;
   }
+  const _paim = { panel: -1, meter: -1, dist: 0, open: false, off: false, broken: false, apt: null };
+  const _lo = new THREE.Vector3(), _ld = new THREE.Vector3();
+  /**
+   * The panel on the ray, not farther than `reach`: { panel, meter (-1 = the panel itself), dist, open, off,
+   * broken, apt } (reused) or null. A meter can be reached only when its panel is open.
+   */
+  function aimPanel(ray, reach = 1.6) {
+    if (mode) return null;
+    let best = Infinity, panel = -1, meter = -1;
+    for (const pn of panels) {
+      if (pn.gone || pn.pos.distanceToSquared(ray.origin) > (reach + 0.6) ** 2) continue;
+      _lo.copy(ray.origin).applyMatrix4(pn.inv);
+      _ld.copy(ray.direction).transformDirection(pn.inv);
+      const at = (z) => (z - _lo.z) / _ld.z;
+      if (_ld.z < -0.1) {                // from the front
+        let t = at(METER_Z), hit = -1;
+        if (pn.open) {
+          const x = _lo.x + _ld.x * t, y = _lo.y + _ld.y * t;
+          for (let n = 0; n < 4; n++) if ((x - METERS[n][0]) ** 2 + (y - METERS[n][1]) ** 2 < METER_R * METER_R) hit = n;
+        }
+        if (hit < 0) {
+          t = at(LEAF_Z);
+          const x = _lo.x + _ld.x * t, y = _lo.y + _ld.y * t;
+          if (Math.abs(x) > 0.37 || Math.abs(y) > 0.46) t = Infinity;
+        }
+        if (t >= 0 && t < best) { best = t; panel = pn.i; meter = hit < 0 ? -1 : pn.i * 4 + hit; }
+      }
+      if (pn.angle) {                    // the open leaves: both faces
+        const c = Math.cos(-pn.angle), s = Math.sin(-pn.angle);
+        const px = _lo.x + 0.37, pz = _lo.z - (LEAF_Z - 0.0015);
+        const qx = c * px + s * pz, qz = -s * px + c * pz, dx = c * _ld.x + s * _ld.z, dz = -s * _ld.x + c * _ld.z;
+        if (Math.abs(dz) > 1e-4) {
+          const t = -qz / dz, x = qx + dx * t, y = _lo.y + _ld.y * t;
+          if (t >= 0 && t < best && x > 0 && x < LEAF_W && Math.abs(y) < LEAF_H) { best = t; panel = pn.i; meter = -1; }
+        }
+      }
+    }
+    if (panel < 0 || best > reach) return null;
+    const pn = panels[panel], m = meters[meter];
+    _paim.panel = panel;
+    _paim.meter = meter;
+    _paim.dist = best;
+    _paim.open = pn.open;
+    _paim.off = !!m?.off;
+    _paim.broken = !!m?.broken;
+    _paim.apt = m ? m.apt : null;
+    return _paim;
+  }
+  const _push = { normal: new THREE.Vector3(), depth: 0 }, _q = new THREE.Vector3(), _inv = new THREE.Matrix4();
+  /**
+   * The open leaves of the panels push a capsule (`start`, `end`, `radius`) out: { normal, depth } (reused) of the
+   * deepest contact, or null.
+   */
+  function collide(cap) {
+    let found = false;
+    _push.depth = 0;
+    for (const pn of panels) {
+      if (!pn.angle || pn.gone || mode) continue;
+      if (Math.abs(pn.p[0] - cap.start.x) > 1.2 || Math.abs(pn.p[2] - cap.start.z) > 1.2 || cap.start.y > pn.p[1] + 1 || cap.end.y < pn.p[1] - 1) continue;
+      const e = pn.parts.find((x) => x.part === 'door');
+      if (!e) continue;
+      _inv.copy(e.m).invert();
+      for (const t of [0, 0.5, 1]) {
+        _q.lerpVectors(cap.start, cap.end, t).applyMatrix4(_inv);
+        const x = THREE.MathUtils.clamp(_q.x, 0, LEAF_W), z = THREE.MathUtils.clamp(_q.z, -0.0015, 0.0015);
+        if (Math.abs(_q.y) > LEAF_H + 0.01) continue;
+        const dx = _q.x - x, dz = _q.z - z, dist = Math.hypot(dx, dz);
+        if (dist === 0 || dist >= cap.radius || cap.radius - dist <= _push.depth) continue;
+        _push.depth = cap.radius - dist;
+        _push.normal.set(dx / dist, 0, dz / dist).transformDirection(e.m);
+        _push.normal.y = 0;
+        _push.normal.normalize();
+        found = true;
+      }
+    }
+    return found ? _push : null;
+  }
+  /** The own player opens or closes panel `i`. Returns the new state. */
+  function usePanel(i) {
+    setPanel(i, !panels[i].open);
+    return panels[i].open;
+  }
+  /** The own player switches meter `i` off or on. Returns `off`. */
+  function useMeter(i) {
+    setMeter(i, !meters[i].off, true);
+    return meters[i].off;
+  }
+
+  /**
+   * One crackle of an electric arc at `p` on a surface with the normal `n`: a short light (`arc`) of strength `k`
+   * (1 = full), a little in front of the arc, so that the surface at it does not burn out.
+   */
+  function flare(p, n, k) {
+    const f = flash('arc', _q.copy(p).addScaledVector(n, ARC_OUT));
+    if (f) f.gain = k;
+  }
+
   /** The own player uses switch `i`. Returns the new state. */
   function toggle(i) {
     const u = units[i];
@@ -863,9 +1117,15 @@ export function setupLights({ renderer, scene, camera, meta, fpLayer, autumn }) 
     dark = true;
     for (const l of lamps) relight(l, true);
   }
-  /** A new house: all lamps whole, no used switch. */
+  /** A new house: all lamps and meters whole, all panels closed, no used switch. */
   function rebuild() {
     dark = false;
+    for (const pn of panels) {
+      pn.open = false;
+      pn.angle = 0;
+      setLeaves(pn);
+    }
+    for (const m of meters) m.off = m.broken = false;
     for (const list of owners()) for (const o of list) {
       o.gone = false;
       for (const e of o.parts) e.batch.setMatrixAt(e.id, e.m);
@@ -914,6 +1174,7 @@ export function setupLights({ renderer, scene, camera, meta, fpLayer, autumn }) 
       if (mode === 1) follow();
     }
     animate(dt);
+    if (mode === 0) swingPanels(dt);
     fast -= dt;
     if (fast <= 0) {
       fast = 0.25;
@@ -934,15 +1195,18 @@ export function setupLights({ renderer, scene, camera, meta, fpLayer, autumn }) 
   }
 
   return {
-    lamps, switches, panels, units,
+    lamps, switches, panels, meters, units,
     patch, patchTree, unpatched, addFixtures,
     /** `world` and `destruction` of destruction.js, audio.js, fx.js. */
     attach(o) { ({ world, destruction, audio, fx } = o); },
     update, lampAt, rayLamps, breakLamp, mend, setServer, setOverride, aimSwitch, toggle, collapse, rebuild, flash,
+    rayMeters, breakMeter, mendMeters, setMeter, setPanel, aimPanel, usePanel, useMeter, blastHits, flare, collide,
     state: () => ({
       lamps: lamps.length, lit: lamps.reduce((n, l) => n + l.lit, 0), broken: lamps.reduce((n, l) => n + l.broken, 0),
       gone: lamps.reduce((n, l) => n + l.gone, 0), switches: switches.length, real: slots.filter((s) => s.lamp >= 0).map((s) => s.lamp),
       flashes: fxLights.length,
+      open: panels.filter((p) => p.open).map((p) => p.i), off: meters.filter((m) => m.off).map((m) => m.i),
+      deadMeters: meters.filter((m) => m.broken).map((m) => m.i),
     }),
   };
 }

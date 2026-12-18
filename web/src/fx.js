@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 
-// Shot effects: bullet holes and stains (decals), dust, chips, sparks, blood, muzzle flashes, rocket trails.
+// Shot effects: bullet holes and stains (decals), dust, chips, sparks, blood, muzzle flashes, rocket trails,
+// electric arcs.
 // Atlases from blender/build_props.py: fx/decals.png + fx/decals_n.png (4 x 4 tiles), fx/particles.png (4 x 2 tiles).
 
 const SURFACES = {
@@ -36,6 +37,7 @@ const FLASH = { pm: 0.12, ak74m: 0.25, svd: 0.3, rpg7: 0.6 };
 const DECALS = 2048;
 const DOOR_DECALS = 16, DOOR_TOTAL = 64;
 const CAP_NORMAL = 2200, CAP_ADD = 800;
+const MAX_ZAPS = 12;          // electric arcs at one time
 
 const rand = (a, b) => a + Math.random() * (b - a);
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
@@ -515,6 +517,73 @@ export function createFx({ scene, octree, world, light, ambient }) {
     if (jet) heatJet(q, normal, jet);
   }
 
+  // ---------------------------------------------------------------- electric arcs
+  // A zap crackles for `life` seconds: in short bursts, 1..4 jagged arcs on the surface around its point, a blue
+  // glow, sparks and a short light of lights.js (`flare`). Each arc is 8 stretched additive particles that live 0.06 s.
+  const zaps = [];
+  const _pts = Array.from({ length: 9 }, () => new THREE.Vector3());
+  const _tu = new THREE.Vector3(), _tv = new THREE.Vector3(), _za = new THREE.Vector3(), _zb = new THREE.Vector3(), _zd = new THREE.Vector3();
+  const _seg = new THREE.Vector3();
+  function bolt(a, b, width) {
+    _pts[0].copy(a);
+    _pts[8].copy(b);
+    for (let step = 8; step > 1; step >>= 1) {
+      for (let i = 0; i < 8; i += step) {
+        const m = _pts[i + step / 2], len = _pts[i].distanceTo(_pts[i + step]);
+        m.lerpVectors(_pts[i], _pts[i + step], rand(0.4, 0.6)).add(_seg.randomDirection().multiplyScalar(len * 0.35));
+      }
+    }
+    for (let i = 0; i < 8; i++) {
+      const len = _seg.subVectors(_pts[i + 1], _pts[i]).length();
+      if (len < 1e-4) continue;
+      _seg.divideScalar(len);
+      _za.addVectors(_pts[i], _pts[i + 1]).multiplyScalar(0.5);
+      particles({ p: _za, tile: P.spark, color: 0xeef3ff, alpha: 3, size: width, axis: _seg, axisLen: Math.max(1.01, len / width + 0.5), life: 0.06, additive: true, sizeJitter: 0 });
+      particles({ p: _za, tile: P.spark, color: 0x4a6cff, alpha: 1.2, size: width * 4, axis: _seg, axisLen: Math.max(1.01, len / (width * 4) + 1), life: 0.06, additive: true, sizeJitter: 0 });
+    }
+  }
+  // a random direction in the plane of the surface (normal `n`)
+  function inPlane(n, out) {
+    _tu.crossVectors(n, Math.abs(n.y) < 0.9 ? _w.set(0, 1, 0) : _w.set(1, 0, 0)).normalize();
+    _tv.crossVectors(n, _tu);
+    const a = Math.random() * Math.PI * 2;
+    return out.copy(_tu).multiplyScalar(Math.cos(a)).addScaledVector(_tv, Math.sin(a));
+  }
+  /**
+   * A short circuit at `p` on a surface with the normal `n`: a burst of sparks and hot drops, a puff of smoke, then
+   * arcs that crackle for `life` s. `power` scales the sparks and the light, `size` the arcs (1 = up to 16 cm).
+   */
+  function electric(p, n, { power = 1, life = 1, size = 1 } = {}) {
+    if (zaps.length >= MAX_ZAPS) zaps.shift();
+    zaps.push({ p: p.clone(), n: n.clone().normalize(), power, life, size, t: 0, next: 0 });
+    sparks(p, n, Math.round(16 * power), [2, 6], 0.02);
+    particles({ n: Math.round(8 * power), p, dir: n, cone: 1.3, speed: [0.5, 2.2], tile: P.spark, color: 0xffe2a8, size: 0.012, life: [0.7, 1.3], gravity: 1, drag: 0.4, stretch: 0.01, additive: true, hold: true });
+    particles({ n: 3, p, v: _v.copy(n).multiplyScalar(0.3), spread: 0.2, tile: P.smoke, color: 0x55575a, alpha: 0.45, size: [0.05, 0.35], life: 1.6, drag: 2, spin: 0.6 });
+    light.flare(p, n, power);
+  }
+  function updateZaps(dt) {
+    for (let k = zaps.length - 1; k >= 0; k--) {
+      const z = zaps[k];
+      z.t += dt;
+      z.next -= dt;
+      if (z.t >= z.life) { zaps.splice(k, 1); continue; }
+      if (z.next > 0) continue;
+      const left = 1 - z.t / z.life;
+      z.next = rand(0.025, 0.08) / (0.5 + left);
+      if (Math.random() > 0.3 + 0.6 * left) continue;          // a pause in the crackle
+      const arcs = 1 + Math.floor(Math.random() * (1 + 3 * left * Math.min(1, z.power)));
+      for (let j = 0; j < arcs; j++) {
+        _za.copy(z.p).addScaledVector(inPlane(z.n, _zd), rand(0, 0.04) * z.size).addScaledVector(z.n, 0.01);
+        _zb.copy(z.p).addScaledVector(inPlane(z.n, _zd), rand(0.05, 0.16) * z.size).addScaledVector(z.n, rand(0, 0.06) * z.size);
+        bolt(_za, _zb, 0.008 * z.size);
+      }
+      _za.copy(z.p).addScaledVector(z.n, 0.03);
+      particles({ p: _za, tile: P.flashFront, color: 0x8fb0ff, alpha: 0.8, size: rand(0.12, 0.3) * z.size * (0.5 + left), life: 0.05, additive: true });
+      if (Math.random() < 0.15 + 0.5 * left) sparks(z.p, z.n, 1 + Math.floor(5 * left * z.power), [1.5, 4], 0.014);
+      light.flare(z.p, z.n, rand(0.4, 1) * (0.3 + 0.7 * left) * z.power);
+    }
+  }
+
   /** One step of the trail of a rocket at `pos` that flies along `dir`: a smoke puff and the flame of the motor behind it. */
   function trail(pos, dir) {
     particles({ n: 1, p: pos, spread: 0.3, tile: P.smoke, color: 0x8c8c88, alpha: 0.55, size: [0.1, 0.8], life: 1.5, drag: 1.2, spin: 0.6 });
@@ -553,6 +622,7 @@ export function createFx({ scene, octree, world, light, ambient }) {
     muzzle,
     particles,
     sparks,
+    electric,
     floorUnder,
     /** Removes all decals and particles (house rebuilt). */
     clear() {
@@ -561,8 +631,10 @@ export function createFx({ scene, octree, world, light, ambient }) {
       decalNext = 0;
       while (doorRing.length) freeDoorSlot(doorRing[0]);
       normal.n = additive.n = 0;
+      zaps.length = 0;
     },
     update(dt) {
+      updateZaps(dt);
       normal.update(dt);
       additive.update(dt);
       // a blast hole takes the decals on its wall with it: 128 decals per frame

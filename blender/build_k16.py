@@ -1630,9 +1630,9 @@ def place_lights():
             dead = dict(dead=True) if zlib.crc32(f'dead:{sec}:{lvl}'.encode()) % 100 < 12 else {}
             lamp('bulb_wall', X0 + bx, z + BULB_H, by, math.atan2(nx, ny), lvl, None, 'Площадка', hall, -1, stair=True, column=col, **dead)
             PANELS.append(dict(p=p3(X0 + bx, z + PANEL_H, by), r=round(math.atan2(nx, ny), 3)))
-            # collision, 5 mm clear of the wall face (plan y 4.83): the body of the panel and its two open leaves
+            # collision, 5 mm clear of the wall face (plan y 4.83): the body of the panel. Its leaves open and close
+            # in the game (lights.js): they have no static collision.
             box(gc, X0 + 6.52, X0 + 7.26, -4.825, -4.715, z + 0.94, z + 1.86, 'metal_dark')
-            box(gc, X0 + 7.24, X0 + 7.32, -4.715, -4.36, z + 0.94, z + 1.86, 'metal_dark')
     for si in range(len(SECTIONS)):      # under the canopy of each entrance
         lamp('bulkhead', 16.0 * si + 8.06, 1.45, -1.0, 0.0, 'F1', None, 'Подъезд', [], -1, out=True)
     for X in (16.0, 48.0):               # street lamps on poles behind the drive

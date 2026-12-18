@@ -115,6 +115,9 @@ door_creak_2.ogg        Kenney, https://kenney.nl/assets/rpg-audio (creak2.ogg)
 rain_loop.ogg           Ylmir, https://opengameart.org/content/rain-loopable (3.ogg)
 switch_1.ogg            Kenney, https://kenney.nl/assets/interface-sounds (switch_002.ogg)
 switch_2.ogg            Kenney, https://kenney.nl/assets/interface-sounds (switch_005.ogg)
+spark_1.ogg             kev_durr, "Electric Sparks.wav", https://freesound.org/s/396470/
+spark_2.ogg             kev_durr, "Electric Sparks.wav", https://freesound.org/s/396470/
+spark_3.ogg             kev_durr, "Electric Sparks.wav", https://freesound.org/s/396470/
 ui_hit.ogg              Kenney, https://kenney.nl/assets/interface-sounds (tick_001.ogg)
 ui_kill.ogg             Kenney, https://kenney.nl/assets/interface-sounds (confirmation_001.ogg)
 ui_click.ogg            Kenney, https://kenney.nl/assets/interface-sounds (click_001.ogg)

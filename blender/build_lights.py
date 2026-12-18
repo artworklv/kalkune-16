@@ -19,6 +19,8 @@ Each root empty l_<kind> has the mesh children
                      "on" map, Emission Strength 1, double sided (the two bulbs also have alpha, see glow_bulb)
     l_<kind>_glass   clear glass, shared material k16l_glass
     l_switch_key     (switch only) the rocker, material l_switch, origin on the rocking axis (local X)
+    l_panel_door     (panel only) the two leaves, closed, material l_panel, origin on the hinge axis (local Z)
+    l_panel_mglass<n> (panel only) the glass of meter n (0..3), material k16l_glass
 
 Outputs:
     blender/tex/lights/l_<kind>_color.jpg, _orm.png, _normal.png, _glow_color.jpg|png, _glow_emit.jpg
@@ -66,12 +68,16 @@ CLS.update({
     # helpers of this file
     'plastic_key':      dict(kind='polymer', col='#e2d9c2', rough=0.4, bump=0.04),   # rocker: own slot, split off
     'paint_panel_back': dict(kind='paint', col='#8f9a86', rough=0.6),               # rear wall of the upper bay
-    'paper_white':      dict(kind='rubber', col='#e6e3d6', rough=0.8),              # circuit sticker
+    'paper_white':      dict(kind='rubber', col='#e6e3d6', rough=0.8),              # circuit sticker (on a leaf)
     'mark_red':         dict(kind='rubber', col='#b3261e', rough=0.6),              # mark on the meter disk
+    'paint_leaf':       dict(kind='paint', col='#7e8286', rough=0.55),              # panel leaves: own slots, split off
+    'paint_leaf_in':    dict(kind='paint', col='#b9b7a8', rough=0.6),
 })
 USED = ('brass_aged', 'enamel_white', 'enamel_ivory', 'carbolite', 'ceramic_red', 'plastic_ivory', 'cord',
         'paint_panel', 'paint_panel_in', 'board_brown', 'dial_white', 'alu_cast', 'concrete_pole', 'paint_grey',
-        'plastic_key', 'paint_panel_back', 'paper_white', 'mark_red', 'wood_laminate', 'rubber')
+        'plastic_key', 'paint_panel_back', 'paper_white', 'mark_red', 'wood_laminate', 'rubber', 'paint_leaf',
+        'paint_leaf_in')
+LEAF_SLOTS = ('src_paint_leaf', 'src_paint_leaf_in', 'src_paper_white')
 BR, EW, CB, AL, PI = 'brass_aged', 'enamel_white', 'carbolite', 'alu_cast', 'plastic_ivory'
 TMP = 'enamel_white'          # placeholder class of glow and glass parts (their material is replaced)
 DN = (0, 0, -1)               # axis of the ceiling fixtures
@@ -195,8 +201,8 @@ def paint_vents(g, col):
 
 
 def paint_schema(g, col):
-    """panel: ruled circuit table of the sticker (the open leaf lies close to the YZ plane)."""
-    m = g.f('MAXIMUM', g.lt(g.f('FRACT', g.div(g.z, 24.0)), 0.08), g.lt(g.f('FRACT', g.div(g.y, 37.0)), 0.06))
+    """panel: ruled circuit table of the sticker (the leaves are built closed: the sticker is in the XZ plane)."""
+    m = g.f('MAXIMUM', g.lt(g.f('FRACT', g.div(g.z, 24.0)), 0.08), g.lt(g.f('FRACT', g.div(g.x, 37.0)), 0.06))
     return g.mix(g.mul(m, 0.8), col, C('#26262c'))
 
 
@@ -325,11 +331,6 @@ def xf(obs, mat):
     m.translation = m.translation * MM
     for ob in obs:
         ob.data.transform(m)
-
-
-def spin_z(obs, pivot, deg):
-    p = Vector(pivot)
-    xf(obs, Matrix.Translation(p) @ Matrix.Rotation(math.radians(deg), 4, 'Z') @ Matrix.Translation(-p))
 
 
 def cut(ob, n):
@@ -761,8 +762,9 @@ def build_switch():
 
 
 def build_panel():
-    """Stair landing distribution panel 740 x 920 x 110 (ref panel.png): open left part with breakers above and
-    four meters below, closed right door, two leaves swung 100 degrees out on the left edge, cable upward."""
+    """Stair landing distribution panel 740 x 920 x 110 (ref panel.png): left part with breakers above and four
+    meters below behind two leaves on the left edge (built closed; the game swings them open), closed right door,
+    cable upward."""
     PP, PIN, DW = 'paint_panel', 'paint_panel_in', 'dial_white'
     W, H, D = 370, 460, 110
     box('top', -W, W, -D, 0, H - 3, H, PP, bev=0)
@@ -812,7 +814,7 @@ def build_panel():
     # lower bay (z -430 ... 90): brown board, four meters 2 x 2
     quad('board', -W + 3, 78, -H + 3, 88.5, -12, 'board_brown')
     box('strip', 20, 70, -22, -12, -400, -330, 'paint_panel_back', bev=0)
-    glass_jobs = []
+    meters = []
 
     def meter(n, cx, zt):
         box(f'm{n}_base', cx - 65, cx + 65, -57, -12, zt - 160, zt, CB, bev=2.0)        # 130 x 160 x 45
@@ -833,33 +835,30 @@ def build_panel():
             xw, zw, xb = cx - 30 + 30 * j, zt - 205, 30 + 9 * (n % 2) + 6 * j
             wire(f'm{n}_wire{j}', [(xw, -30, zw + 4), (xw, -18, zw - 10 - 5 * j), (xb, -16, zw - 10 - 5 * j),
                                    (xb, -15, zw + 70)], PI if (j + n) % 3 else 'cord')
-        glass_jobs.append(org)
+        meters.append(org)
     for n, (cx, zt) in enumerate(((-255, 52), (-110, 52), (-255, -178), (-110, -178))):
         meter(n, cx, zt)
 
-    # two leaves, built closed on the hinge line x = -370 and swung 100 degrees out
-    leaves = []
+    # two leaves on the hinge line x = -370, closed (the knuckles of the hinges stay with the body)
     for nm, z0, z1, holes in (('leaf_up', 93, 428, []),                                 # 440 x 335
                               ('leaf_low', -428, 87, [rect(-160, -70, -52, 8), rect(-160, -70, -282, -222)])):
-        n0 = len(PARTS)
-        prism(nm + '_out', rect(-W, -W + 440, z0, z1), -D - 3, -D - 1.5, PP, holes=holes)
-        prism(nm + '_in', rect(-W, -W + 440, z0, z1), -D - 1.5, -D, PIN, holes=holes)
+        prism(nm + '_out', rect(-W, -W + 440, z0, z1), -D - 3, -D - 1.5, 'paint_leaf', holes=holes)
+        prism(nm + '_in', rect(-W, -W + 440, z0, z1), -D - 1.5, -D, 'paint_leaf_in', holes=holes)
         if not holes:
             box('sticker', -270, -100, -D, -D + 0.6, 190, 400, 'paper_white', bev=0)
-        leaves += PARTS[n0:]
         for z in (z0 + 60, z1 - 60):
             tube(nm + '_hinge', [(-W - 2, -D - 3, z - 22), (-W - 2, -D - 3, z + 22)], 5, PP, sides=6, caps=True)
-    spin_z(leaves, (-W, -D - 1.5, 0), -100)
 
     # feed cable 8 mm up the wall with two clips
     tube('cable', [(-200, -5, H - 2), (-200, -5, 800)], 4, 'rubber', sides=6, caps=True)
     for z in (560, 720):
         box('clip', -214, -186, -10.5, 0, z - 6, z + 6, AL, bev=0)
     body = take()
-    for i, org in enumerate(glass_jobs):
+    glasses = {}
+    for i, org in enumerate(meters):           # one object for each meter: a shot breaks one glass
         rev(f'm{i}_glass', [(53, 51.5), (57, 38), (58.5, 0)], TMP, org, OUT, seg=16)
-    glass = take()
-    return dict(body=body, glass=glass)
+        glasses[f'mglass{i}'] = take()
+    return dict(body=body, door_slots=LEAF_SLOTS, door_pivot=(-W, -D - 1.5, 0), glasses=glasses)
 
 
 #            kind            builder             bake px  triangle budget
@@ -982,16 +981,16 @@ def glow_material(root, paths):
     return m
 
 
-def split_faces(ob, slot_name, name):
-    """Move the faces of one material slot into a new object."""
-    idx = next(i for i, m in enumerate(ob.data.materials) if m.name == slot_name)
+def split_faces(ob, slot_names, name):
+    """Move the faces of the material slots `slot_names` into a new object."""
+    idx = {i for i, m in enumerate(ob.data.materials) if m.name in slot_names}
     select_only([ob], ob)
     bpy.context.tool_settings.mesh_select_mode = (False, False, True)
     bpy.ops.object.mode_set(mode='EDIT')
     bpy.ops.mesh.select_all(action='DESELECT')
     bpy.ops.object.mode_set(mode='OBJECT')
     for p in ob.data.polygons:
-        p.select = p.material_index == idx
+        p.select = p.material_index in idx
     bpy.ops.object.mode_set(mode='EDIT')
     bpy.ops.mesh.separate(type='SELECTED')
     bpy.ops.object.mode_set(mode='OBJECT')
@@ -1027,12 +1026,19 @@ def make_fixture(root, fn, res):
     mat = export_material(root, bake(body, root, res))
     obs = dict(body=body)
     if 'key' in spec:                # the rocker shares the texture of the body; its origin is the rocking axis
-        key = split_faces(body, 'src_plastic_key', root + '_key')
+        key = split_faces(body, ('src_plastic_key',), root + '_key')
         piv = Vector(spec['pivot']) * MM
         key.data.transform(Matrix.Translation(-piv))
         key.location = piv
         set_material(key, mat)
         obs['key'] = key
+    if 'door_slots' in spec:         # the leaves of the panel share the texture of the body; origin on the hinge axis
+        door = split_faces(body, spec['door_slots'], root + '_door')
+        piv = Vector(spec['door_pivot']) * MM
+        door.data.transform(Matrix.Translation(-piv))
+        door.location = piv
+        set_material(door, mat)
+        obs['door'] = door
     set_material(body, mat)
     if spec.get('glow'):
         glow = group(root + '_glow', spec['glow'], smooth.get('glow', 62))
@@ -1044,6 +1050,11 @@ def make_fixture(root, fn, res):
         unwrap(glass)
         set_material(glass, glass_material())
         obs['glass'] = glass
+    for nm, parts in spec.get('glasses', {}).items():
+        glass = group(f'{root}_{nm}', parts, smooth.get('glass', 62))
+        unwrap(glass)
+        set_material(glass, glass_material())
+        obs[nm] = glass
     for ob in obs.values():
         ob.parent = rob
     tris = {k: sum(len(p.vertices) - 2 for p in ob.data.polygons) for k, ob in obs.items()}

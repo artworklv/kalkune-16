@@ -452,14 +452,18 @@ export function setupGame(ctx) {
     return best;
   }
 
-  /** Everything a bullet meets: walls/doors, the player it hits, the glass and the lamps it breaks before that. */
+  /**
+   * Everything a bullet meets: walls/doors, the player it hits, the glass, the lamps and the meters it breaks before
+   * that. A meter is 2 cm behind the front of the panel body that stops the bullet.
+   */
   function traceShot(o, d, range) {
     const info = reachInfo(o, d, range);
     const target = firstLiving(o, d, info.dist);
     const dist = target ? target.h.dist : info.dist;
     const panes = glass.rayPanes(o, d, dist);
     const lamps = ctx.lights.rayLamps(o, d, dist);
-    return { info, target, dist, panes, lamps };
+    const meters = ctx.lights.rayMeters(o, d, Math.min(range, dist + 0.15));
+    return { info, target, dist, panes, lamps, meters };
   }
 
   // ---------------------------------------------------------------- bullets in flight
@@ -482,7 +486,7 @@ export function setupGame(ctx) {
 
   function addBullet(own, s, id, w, o, d, from) {
     const b = {
-      own, s, id, w, o: o.clone(), p: o.clone(), v: d.clone().normalize().multiplyScalar(BULLETS[w].v0), t: 0, flown: 0, g: [], l: [],
+      own, s, id, w, o: o.clone(), p: o.clone(), v: d.clone().normalize().multiplyScalar(BULLETS[w].v0), t: 0, flown: 0, g: [], l: [], m: [],
       line: streak(), whizzed: false, from, stopped: false,
     };
     bullets.push(b);
@@ -565,6 +569,11 @@ export function setupGame(ctx) {
       ctx.lights.breakLamp(x.i, d);
       b.l.push(x.i);
     }
+    for (const x of tr.meters) {
+      if (b.m.length >= 2) break;       // as the server (MAX_METERS_SHOT)
+      ctx.lights.breakMeter(x.i, d);
+      b.m.push(x.i);
+    }
     if (tr.target || tr.info.surface) {
       b.p.copy(prev).addScaledVector(d, tr.dist);
       b.flown += tr.dist;
@@ -577,7 +586,7 @@ export function setupGame(ctx) {
   // The end of an own bullet: tell the server, then show the hit.
   function landOwn(b, res, send = true) {
     const hit = res.tr?.target ? res.tr.target.pl.id : null;
-    if (send) net.send({ t: 'land', s: b.s, p: point(b.p), hit, g: b.g, l: b.l });
+    if (send) net.send({ t: 'land', s: b.s, p: point(b.p), hit, g: b.g, l: b.l, m: b.m });
     dropBullet(b, true);
     shotLand(res.at, res.d, b.p, b.w, hit, null, res.tr);
     return hit;
@@ -809,7 +818,8 @@ export function setupGame(ctx) {
     return world.rayDistance(_ray, dist) >= dist - 0.3;
   }
 
-  // Only the owner of a rocket decides where it explodes, who is in sight of the blast and which glass breaks.
+  // Only the owner of a rocket decides where it explodes, who is in sight of the blast and which glass, lamps and
+  // meters break.
   function explode(rid, r, at) {
     _p.copy(r.o).addScaledVector(r.d, at);
     _a.copy(_p).addScaledVector(r.d, -0.1);   // a step back out of the wall
@@ -817,7 +827,8 @@ export function setupGame(ctx) {
     for (const pl of players.values()) if (pl.alive && exposed(_a, _p, pl.pos, pl.crouched)) v.push(pl.id);
     if (alive && exposed(_a, _p, ctx.feet(), ctx.view().crouched)) v.push(myId);
     const g = blastGlass(point(_a), rocketRule.radius);
-    net.send({ t: 'boom', id: rid, p: point(_p), v, g });
+    const { lamps: l, meters: m } = ctx.lights.blastHits(_a, rocketRule.radius, rocketRule.hole);
+    net.send({ t: 'boom', id: rid, p: point(_p), v, g, l, m });
     // the server answers with `boom`; until then the rocket stays where it hit
     r.mesh.visible = false;
     r.sound?.stop();
@@ -1030,7 +1041,7 @@ export function setupGame(ctx) {
         // the clock, the weather, the used switches and the broken lamps (a server without them sends nothing)
         serverLights = !!ev.env;
         if (ev.env) ctx.autumn.setEnv(ev.env);
-        ctx.lights.setServer({ sw: ev.sw ?? [], lamps: ev.lamps ?? [] });
+        ctx.lights.setServer({ sw: ev.sw ?? [], lamps: ev.lamps ?? [], panels: ev.panels ?? [], off: ev.off ?? [], meters: ev.meters ?? [] });
         const now = clock();
         for (const c of ev.charges) addCharge(c, now);
         collapseAt = 0;
@@ -1108,7 +1119,9 @@ export function setupGame(ctx) {
         _o.fromArray(ev.o);
         _p.fromArray(ev.p);
         shotLand(_o, _d.subVectors(_p, _o).normalize(), _p, ev.w, ev.hit ?? null, ev.g, null);
-        for (const i of ev.l ?? []) ctx.lights.breakLamp(i, _d);      // the own bullets broke their lamps in flight
+        // the own bullets broke their lamps and meters in flight
+        for (const i of ev.l ?? []) ctx.lights.breakLamp(i, _d);
+        for (const i of ev.m ?? []) ctx.lights.breakMeter(i, _d);
         break;
       }
       case 'rocket':
@@ -1123,6 +1136,8 @@ export function setupGame(ctx) {
         blastMark(p, jet, 'heat', true);
         for (const i of ev.g ?? []) glass.breakPane(i, null, null, 3, p);
         if (ev.g?.length) glassSound(p);
+        for (const i of ev.l ?? []) ctx.lights.breakLamp(i, null);
+        for (const i of ev.m ?? []) ctx.lights.breakMeter(i, null);
         lastBlast = { p, t: clock() };
         ruin = ev.ruin;
         audio.play('explosion', p);
@@ -1140,10 +1155,14 @@ export function setupGame(ctx) {
         destruction.blast(ev.p, 3, ev.hole, ev.crater ?? 0);
         const p = new THREE.Vector3().fromArray(ev.p);
         blastMark(p, c ? _n.fromArray(c.n).negate() : _n.set(0, -1, 0), 'c4');
-        // the server keeps only the panes of shots and rockets: the glass of a C4 blast breaks on each client
+        // the server keeps only the panes, lamps and meters of shots and rockets: those of a C4 blast break on each
+        // client
         const panes = blastGlass(ev.p, c4Rule.hole);
         for (const i of panes) glass.breakPane(i, null, null, 3, p);
         if (panes.length) glassSound(p);
+        const wreck = ctx.lights.blastHits(p, rules[C4].range, c4Rule.hole);
+        for (const i of wreck.lamps) ctx.lights.breakLamp(i, null);
+        for (const i of wreck.meters) ctx.lights.breakMeter(i, null);
         lastBlast = { p, t: clock() };
         ruin = ev.ruin;
         audio.play('explosion', p);
@@ -1170,7 +1189,14 @@ export function setupGame(ctx) {
         ctx.lights.setOverride(ev.i, ev.on, ev.at);
         break;
       case 'relamp':
-        ctx.lights.mend(ev.i);
+        ctx.lights.mend(ev.i ?? []);
+        ctx.lights.mendMeters(ev.m ?? []);
+        break;
+      case 'panel':
+        ctx.lights.setPanel(ev.i, ev.open);
+        break;
+      case 'meter':
+        ctx.lights.setMeter(ev.i, ev.off);
         break;
       case 'defused': {
         const c = charges.get(ev.id);
@@ -1579,6 +1605,14 @@ export function setupGame(ctx) {
     /** The own player used wall switch `i`. */
     onSwitch(i, on) {
       if (mode === 'play' && serverLights) net.send({ t: 'sw', i, on });
+    },
+    /** The own player opened or closed stair panel `i`. */
+    onPanel(i, open) {
+      if (mode === 'play' && serverLights) net.send({ t: 'panel', i, open });
+    },
+    /** The own player switched meter `i` off or on. */
+    onMeter(i, off) {
+      if (mode === 'play' && serverLights) net.send({ t: 'meter', i, off });
     },
     /** The places of all that moves and casts a shadow: the own player, the other players, the bodies that fall. */
     casters() {
