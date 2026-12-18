@@ -142,7 +142,9 @@ export function plan18(k) {
   const b = boundsOf([...k.boxes, ...k.loggias]);
   const ground = k.entry - 0.3;                             // the street is 0.3 m below the entrance level (sheet AR-6)
   const min = [Math.floor(b[0]) - 3, Math.floor((k.floors.B1 - 1.1) * 4) / 4, Math.floor(b[1]) - 3];
-  const stairs = k.stairs.map(([x0, z0, x1, z1]) => [x0 + 0.02, z0 + 0.02, x1 - 0.02, z1 - 0.02]);
+  // 5 cm inside the rectangles of the meta: the faces of the walls round a stair hall are 2 cm inside them, and a
+  // face on the edge of a rule is cut in the picture and not in the collision (or the other way)
+  const stairs = k.stairs.map(([x0, z0, x1, z1]) => [x0 + 0.05, z0 + 0.05, x1 - 0.05, z1 - 0.05]);
   const y0 = [...cellY];
   const blocks = names.map((name, i) => {
     const [x0, z0, x1, z1] = k.blocks[name];

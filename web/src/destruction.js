@@ -480,7 +480,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
         if (d >= best) continue;
         if (cut && tag < SITE) {
           const H = insts[tag];
-          if (H.cutting && (H.brokenOff(t) || H.sdfW(_hit.x, _hit.y, _hit.z) < H.cutDepth(t))) continue;
+          if (H.cutting && (H.brokenOff(t) || H.rayCut(t, _hit.x, _hit.y, _hit.z))) continue;
         }
         if (dig && groundGone(t, _hit.x, _hit.z)) continue;
         best = d;
@@ -532,7 +532,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
         if (H.ruined) return;
         if (H.cutting) {
           depth = H.cutDepth(t);
-          cut = !Number.isNaN(depth) && H.nearCut(t);
+          cut = (t.k16mix || !Number.isNaN(depth)) && H.nearCut(t);
           if (cut && H.brokenOff(t)) return;
         }
       }
@@ -540,7 +540,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
         splitGround(t.a, t.b, t.c, box, out, 0);
         return;
       }
-      splitSolid(t.a, t.b, t.c, cut ? depth : NaN, box, out, 0, cut ? t.k16holes : NO_HOLES);
+      splitSolid(t.a, t.b, t.c, cut ? depth : NaN, box, out, 0, cut ? t.k16holes : NO_HOLES, cut && t.k16mix ? H : null, t);
     },
     /**
      * Rigid-body physics: the soil faces (changed ground, earth behind the basement walls) and the faces of the
@@ -591,24 +591,34 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     return d;
   }
   const _st = new THREE.Triangle();
-  function splitSolid(a, b, c, depth, box, out, level, list) {
+  // `H`, `t`: the house and the triangle when the cut rule changes over the triangle (`k16mix`): each small piece
+  // then has the rule at its middle
+  function splitSolid(a, b, c, depth, box, out, level, list, H = null, t = null) {
     if (!box.intersectsTriangle(_st.set(a, b, c))) return;
     const mx = (a.x + b.x + c.x) / 3, my = (a.y + b.y + c.y) / 3, mz = (a.z + b.z + c.z) / 3;
     // the farthest corner from the centroid bounds the change of the distance over the piece
     const reach = Math.sqrt(Math.max(_q.set(mx, my, mz).distanceToSquared(a), _q.distanceToSquared(b), _q.distanceToSquared(c)));
     const s = holeDist(list, mx, my, mz);
     const local = _sc.copy(box).expandByScalar(1).containsBox(_sb.setFromPoints([a, b, c]));
-    if (local && !(s - reach <= depth)) { out.push([a, b, c]); return; }   // near the cell and outside the cut
-    if (s + reach < depth) return;                                         // all of it in the cut
-    if (reach < 0.2 || level > 14) {
-      if (s >= depth) out.push([a, b, c]);
-      return;
+    if (H) {
+      if (local && s - reach > 0) { out.push([a, b, c]); return; }         // near the cell and outside every cut
+      if (reach < 0.2 || level > 14) {
+        if (!(s < H.depthAtGame(t, mx, my, mz))) out.push([a, b, c]);
+        return;
+      }
+    } else {
+      if (local && !(s - reach <= depth)) { out.push([a, b, c]); return; }   // near the cell and outside the cut
+      if (s + reach < depth) return;                                         // all of it in the cut
+      if (reach < 0.2 || level > 14) {
+        if (s >= depth) out.push([a, b, c]);
+        return;
+      }
     }
     const ab = a.clone().lerp(b, 0.5), bc = b.clone().lerp(c, 0.5), ca = c.clone().lerp(a, 0.5);
-    splitSolid(a, ab, ca, depth, box, out, level + 1, list);
-    splitSolid(ab, b, bc, depth, box, out, level + 1, list);
-    splitSolid(ca, bc, c, depth, box, out, level + 1, list);
-    splitSolid(ab, bc, ca, depth, box, out, level + 1, list);
+    splitSolid(a, ab, ca, depth, box, out, level + 1, list, H, t);
+    splitSolid(ab, b, bc, depth, box, out, level + 1, list, H, t);
+    splitSolid(ca, bc, c, depth, box, out, level + 1, list, H, t);
+    splitSolid(ab, bc, ca, depth, box, out, level + 1, list, H, t);
   }
 
   // ---------------------------------------------------------------- shared parts of the falling balconies
@@ -1233,19 +1243,52 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
       }
       return t.k16m;
     }
-    // How deep in a hole the shaders cut a triangle: 0 for walls (and the sills and wall tops inside the house),
-    // SLAB_CUT for floors, ceilings, balcony slabs and the roof, NaN for never (the stair halls, the basement floor,
-    // the porches). The yard (tag SITE) is never cut: the world does not ask for it.
+    // How deep in a hole the shaders cut a face with the normal height `ny` at a point of the frame of the house:
+    // 0 for walls (and the sills and wall tops inside the house), SLAB_CUT for floors, ceilings, balcony slabs and
+    // the roof, NaN for never (the stair halls, the basement floor, the porches). The twin of the rule in
+    // FRAGMENT_CUT.
+    function depthAt(ny, x, y, z) {
+      if (plan.inStair(x, y, z)) return NaN;
+      if (Math.abs(ny) < 0.5) return 0;
+      if (!plan.keepHorizontal(x, y, z)) return 0;
+      return plan.slabCuttable(x, y, z) ? SLAB_CUT : NaN;
+    }
+    // The rule at the middle of a triangle. `t.k16mix`: the triangle reaches over the edge of a rule (a stair hall;
+    // a slab also over the outline of the house or a zone of `keeps`): the shader has the rule of each fragment, so
+    // the collision takes the rule at the point (`depthAtGame`). The yard (tag SITE) is never cut: the world does
+    // not ask for it.
+    const _ca = new THREE.Vector3(), _cb = new THREE.Vector3(), _cc = new THREE.Vector3(), _cq = new THREE.Vector3();
     function cutDepth(t) {
       if (t.k16c === undefined) {
         const n = triNormal(t);
         const [x, y, z] = middle(t);
-        if (plan.inStair(x, y, z)) t.k16c = NaN;
-        else if (Math.abs(n.y) < 0.5) t.k16c = 0;
-        else if (!plan.keepHorizontal(x, y, z)) t.k16c = 0;
-        else t.k16c = plan.slabCuttable(x, y, z) ? SLAB_CUT : NaN;
+        t.k16c = depthAt(n.y, x, y, z);
+        // the box of the triangle in the frame of the house, against the rectangles of the rules
+        toLocal(_ca.copy(t.a)); toLocal(_cb.copy(t.b)); toLocal(_cc.copy(t.c));
+        const x0 = Math.min(_ca.x, _cb.x, _cc.x), x1 = Math.max(_ca.x, _cb.x, _cc.x);
+        const z0 = Math.min(_ca.z, _cb.z, _cc.z), z1 = Math.max(_ca.z, _cb.z, _cc.z);
+        const part = (r) => x1 > r[0] && x0 < r[2] && z1 > r[1] && z0 < r[3] && !(x0 >= r[0] && x1 <= r[2] && z0 >= r[1] && z1 <= r[3]);
+        let mix = plan.stairs.some(part);
+        if (!mix && Math.abs(n.y) >= 0.5) {
+          const inside = plan.inside(x, z, 0.01);
+          mix = plan.keeps.some(part) || plan.inside(x0, z0, 0.01) !== inside || plan.inside(x1, z0, 0.01) !== inside
+            || plan.inside(x0, z1, 0.01) !== inside || plan.inside(x1, z1, 0.01) !== inside;
+        }
+        t.k16mix = mix;
       }
       return t.k16c;
+    }
+    /** The rule at a game point of a triangle with `k16mix`. */
+    function depthAtGame(t, x, y, z) {
+      toLocal(_cq.set(x, y, z));
+      return depthAt(t.k16n.y, _cq.x, _cq.y, _cq.z);
+    }
+    // the shaders cut the triangle at the game point (a ray hit)
+    function rayCut(t, x, y, z) {
+      const s = sdfW(x, y, z);
+      if (s >= 0) return false;
+      const depth = cutDepth(t);
+      return s < (t.k16mix ? depthAtGame(t, x, y, z) : depth);
     }
     // a triangle of a broken-off balcony (not the facade it hung on)
     function brokenOff(t) {
@@ -1254,17 +1297,23 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
       return !plan.inside(m[0], m[2], 0.03) && field.read(1, m[0], m[1], m[2]) < 0.04;
     }
     // a cuttable triangle; the game points `a` (and `b`), projected on its plane, lie inside a hole by `margin`
+    // (a triangle with `k16mix`: its point nearest to `a`, `b`, because the rule is not the same over its plane)
     function holed(t, margin, a, b) {
-      const depth = cutDepth(t);
-      if (Number.isNaN(depth)) return false;
+      const depth = cutDepth(t), mix = t.k16mix;
+      if (!mix && Number.isNaN(depth)) return false;
       if (brokenOff(t)) return true;
       const n = t.k16n;
       for (let i = 0; i < 2; i++) {
         const p = i ? b : a;
         if (!p) break;
-        const d = n.dot(_q.subVectors(p, t.a));
-        _q.copy(p).addScaledVector(n, -d);
-        if (sdfW(_q.x, _q.y, _q.z) > depth - margin) return false;
+        if (mix) t.closestPointToPoint(p, _q);
+        else {
+          const d = n.dot(_q.subVectors(p, t.a));
+          _q.copy(p).addScaledVector(n, -d);
+        }
+        const s = sdfW(_q.x, _q.y, _q.z);
+        if (s > -margin) return false;            // not in a hole by `margin`, whatever the rule is
+        if (!(s <= (mix ? depthAtGame(t, _q.x, _q.y, _q.z) : depth) - margin)) return false;
       }
       return true;
     }
@@ -2261,7 +2310,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
       toLocal,
       turnInv,
       // for the world: see there
-      holed, brokenOff, cutDepth, lowSite, nearCut,
+      holed, brokenOff, cutDepth, depthAtGame, rayCut, lowSite, nearCut,
       /** The sphere (frame of the house) reaches the box of the hole field. */
       reaches: (x, y, z, r) => x + r > FX && x - r < FX + FNX * F_CELL && y + r > FY && y - r < FY + FNY * F_CELL && z + r > FZ && z - r < FZ + FNZ * F_CELL,
       addHole,
