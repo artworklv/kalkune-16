@@ -13,6 +13,7 @@ import { createPhysics } from './physics.js';
 import { createFx, surfaceOf } from './fx.js';
 import { createGlass } from './glass.js';
 import { loadActors } from './actors.js';
+import { setupCurtains } from './curtains.js';
 
 // World: three x = along the building (0..64 m, sections A..D), y = up, z = plan depth
 // (0 = entrance facade axis, 9.8 = rear facade axis), as exported by blender/build_k16.py.
@@ -245,6 +246,7 @@ let physics = null;         // Rapier world: glass shards, ragdolls (physics.js)
 let fx = null;              // bullet holes, dust, sparks, blood (fx.js)
 let glass = null;           // breakable panes (glass.js)
 let actors = null;          // characters and weapons (actors.js)
+let curtains = null;        // curtains at the windows (curtains.js)
 
 // ---------------------------------------------------------------- graphics options (start panel), kept in localStorage
 const GFX_KEY = 'k16.gfx';
@@ -358,6 +360,8 @@ async function load() {
   lights.attach({ world, destruction, audio, fx });
   glass = createGlass({ scene, meta, root: gltf.scene, doors, physics, fx, destruction, world, light: lights });
   batches.push(...glass.batches);
+  curtains = setupCurtains({ renderer, meta, houses, destruction, world, lights, glass, audio });
+  batches.push(...curtains.batches);
   progress(0.95, 'Загрузка персонажей…');
   actors = await loadActors({ scene, camera, physics, fx, fpLayer: FP_LAYER, scope: autumn.scope, light: lights, onProgress: (p) => progress(0.95 + 0.05 * p) });
   renderer.shadowMap.needsUpdate = true;
@@ -497,6 +501,7 @@ function onCollapse(age) {
 function onRebuild() {
   setCulling(true);
   lights.rebuild();
+  curtains.rebuild(0);
   ride = null;
   fx.clear();           // a new house: no bullet holes
   for (const d of doors) {
@@ -673,7 +678,7 @@ function fly(dt) {
 // ---------------------------------------------------------------- doors
 const ray = new THREE.Raycaster();
 ray.far = 2.4;
-let aimed = null, aimedSwitch = null, aimedPanel = null;
+let aimed = null, aimedSwitch = null, aimedPanel = null, aimedCurtain = null;
 function updateAim() {
   ray.setFromCamera({ x: 0, y: 0 }, camera);
   // a door in a hole or in the ruins is gone; one behind a wall is out of reach
@@ -687,7 +692,13 @@ function updateAim() {
   aimedSwitch = sw && sw.dist <= wall + 0.1 && (!aimed || sw.dist < hit.distance) ? sw : null;
   const pn = destruction.ruined || aimedSwitch ? null : lights.aimPanel(ray.ray);
   aimedPanel = pn && pn.dist <= wall + 0.1 && (!aimed || pn.dist < hit.distance) ? pn : null;
-  if (aimedSwitch) {
+  // a curtain wins when it is nearer than the door, the switch or the panel
+  aimedCurtain = curtains.aim(ray.ray, Math.min(ray.far, wall + 0.05, aimedSwitch?.dist ?? aimedPanel?.dist ?? (aimed ? hit.distance : Infinity)));
+  if (aimedCurtain) {
+    aimed = aimedSwitch = aimedPanel = null;
+    hintEl.textContent = aimedCurtain.hint;
+    hintEl.style.display = 'block';
+  } else if (aimedSwitch) {
     aimed = null;
     hintEl.textContent = `E — ${aimedSwitch.on ? 'выключить' : 'включить'} свет`;
     hintEl.style.display = 'block';
@@ -706,6 +717,10 @@ function updateAim() {
 // A door opens away from the player, so the swinging leaf never sweeps through them. A door with a fixed swing
 // opens into its room, as built, unless the player stands inside its sweep there (e.g. in a small toilet).
 function interact() {
+  if (aimedCurtain) {
+    game?.onCurtain(aimedCurtain.i, curtains.toggle(aimedCurtain.i));
+    return;
+  }
   if (aimedSwitch) {
     game?.onSwitch(aimedSwitch.i, lights.toggle(aimedSwitch.i));
     return;
@@ -1023,6 +1038,7 @@ function frame(now = performance.now()) {
     }
     // the steps below run also in the pause: doors, players and shots come from the network
     animateDoors(dt);
+    curtains.update(dt);
     physics.step(dt);
     glass.update(dt);
     fx.update(dt);
@@ -1033,7 +1049,7 @@ function frame(now = performance.now()) {
     audio.weather(env.rain, env.wet);
     if (active && canAct()) updateAim();      // also over the ruins of house 16: the doors of house 18 stay
     else {
-      aimed = aimedSwitch = null;
+      aimed = aimedSwitch = aimedCurtain = null;
       hintEl.style.display = 'none';
     }
     game.update(dt, now / 1000, active);
@@ -1065,7 +1081,7 @@ const loadWorld = () => loading ??= load().then(() => {
   placePlayer(meta.spawn.x, meta.spawn.y, meta.spawn.z, Math.PI);
   game = setupGame({
     scene, camera, world, destruction, c4Models, doors, doorMeshes, audio, place: placePlayer, onMode, onCollapse, onRebuild,
-    actors, fx, glass, physics, fpLayer: FP_LAYER, fpCamera, autumn, lights, velocity,
+    actors, fx, glass, physics, fpLayer: FP_LAYER, fpCamera, autumn, lights, curtains, velocity,
     // recoil turns the view (rad)
     turn: (dYaw, dPitch) => {
       yaw += dYaw;
@@ -1095,7 +1111,7 @@ const loadWorld = () => loading ??= load().then(() => {
     // scripted play for automated checks: k16.place(x, feetY, z, yaw), k16.keys.KeyW = true, k16.state()
     window.k16 = {
       keys, doors, octree, world, destruction, player, THREE, velocity, collide, collideDoors, step, controls, renderer, scene, camera,
-      fx, glass, physics, houses,
+      fx, glass, physics, houses, curtains,
       place: placePlayer,
       look: (y, p = 0) => { yaw = y; pitch = p; },
       interact: () => { updateAim(); interact(); },
@@ -1111,7 +1127,7 @@ const loadWorld = () => loading ??= load().then(() => {
       spectate: () => game.spectate(),
       // the camera matrix is otherwise updated only when a frame is drawn: aim (interact, fire) uses it at once
       tick: (dt = 0.066) => { syncCamera(); camera.updateMatrixWorld(); game.update(dt, performance.now() / 1000, true); },
-      state: () => ({ x: player.start.x, feet: player.start.y - RADIUS, z: player.start.z, yaw, pitch, v: velocity.toArray().map((v) => +v.toFixed(2)), onFloor, onLadder, crouched, loc: locEl.textContent, aimed: aimedSwitch ? 'switch' : aimedPanel ? (aimedPanel.meter < 0 ? 'panel' : `meter ${aimedPanel.meter}`) : aimed?.kind ?? null, hint: hintEl.style.display === 'none' ? '' : hintEl.textContent }),
+      state: () => ({ x: player.start.x, feet: player.start.y - RADIUS, z: player.start.z, yaw, pitch, v: velocity.toArray().map((v) => +v.toFixed(2)), onFloor, onLadder, crouched, loc: locEl.textContent, aimed: aimedCurtain ? 'curtain' : aimedSwitch ? 'switch' : aimedPanel ? (aimedPanel.meter < 0 ? 'panel' : `meter ${aimedPanel.meter}`) : aimed?.kind ?? null, hint: hintEl.style.display === 'none' ? '' : hintEl.textContent }),
     };
   }
   applyGraphics();

@@ -1042,6 +1042,7 @@ export function setupGame(ctx) {
         serverLights = !!ev.env;
         if (ev.env) ctx.autumn.setEnv(ev.env);
         ctx.lights.setServer({ sw: ev.sw ?? [], lamps: ev.lamps ?? [], panels: ev.panels ?? [], off: ev.off ?? [], meters: ev.meters ?? [] });
+        ctx.curtains.setServer(ev.curtains ?? []);
         const now = clock();
         for (const c of ev.charges) addCharge(c, now);
         collapseAt = 0;
@@ -1289,6 +1290,9 @@ export function setupGame(ctx) {
       }
       case 'door':
         if (ctx.doors[ev.i]) ctx.doors[ev.i].target = ev.a;
+        break;
+      case 'curtain':
+        ctx.curtains.set(ev.i, ev.a);
         break;
     }
   }
@@ -1588,6 +1592,10 @@ export function setupGame(ctx) {
     },
     onDoor(i, a) {
       if (mode === 'play') net.send({ t: 'door', i, a });
+    },
+    /** The own player opened (`a` 1) or closed (0) curtain `i`. */
+    onCurtain(i, a) {
+      if (mode === 'play') net.send({ t: 'curtain', i, a });
     },
     /** The own player can use the time and weather menu: not a spectator; alive, when the server has the clock. */
     get canSetEnv() { return mode === 'menu' || (mode === 'play' && (alive || !serverLights)); },
