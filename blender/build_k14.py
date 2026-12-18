@@ -278,7 +278,10 @@ def window_boxes(lvl):
 def outer_walls(lvl):
     """The envelope of the body: the two long walls (the entrance facade is open at the stair halls above the
     basement), the two ends and the walls between the sections."""
-    out = [(0.0, DEPTH - OUT_T, LENGTH, DEPTH), (0.0, 0.0, END_T, DEPTH), (LENGTH - END_T, 0.0, LENGTH, DEPTH)]
+    # The end walls of the basement have the thickness of the package (model/build.py: 0.08 m). With the 0.32 m of the
+    # floors above, the last store of S3 is 0.6 m wide and its door has a clear width of 0.56 m: no player can pass.
+    end = 0.08 if lvl == 'B1' else END_T
+    out = [(0.0, DEPTH - OUT_T, LENGTH, DEPTH), (0.0, 0.0, end, DEPTH), (LENGTH - end, 0.0, LENGTH, DEPTH)]
     out += [(e - 0.15, 0.0, e + 0.15, DEPTH) for e in EDGES[1:-1]]
     if lvl == 'B1':
         return out + [(0.0, 0.0, LENGTH, OUT_T)]
