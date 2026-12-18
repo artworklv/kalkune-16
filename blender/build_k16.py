@@ -781,6 +781,89 @@ WALL_MAT = {**{n: 'wallpaper' for n in _ROOM}, **{n: 'wallpaper_hall' for n in _
 FLOOR_MAT = {**{n: 'parquet' for n in _ROOM}, **{n: 'linoleum' for n in _HALL}, **{n: 'tile_floor' for n in _BATH}, 'Кухня': 'kitchen_floor'}
 FLOOR_LIFT = {**{n: 0.006 for n in _ROOM}, **{n: 0.005 for n in _HALL}, **{n: 0.008 for n in _BATH}, 'Кухня': 0.007}
 
+# ----------------------------------------------------------------------------- curtains
+# Each window of a room or of a kitchen has curtains in the game. The build gives only the places; web/src/curtains.js
+# makes the cornices and the fabric from them. House 20 has no places of its own: the game uses the places of house 16
+# in the frame of house 20.
+CURTAINS = []           # k16_meta.json `curtains`: house 16, then house 18 (see curtain_place)
+CURTAIN_KIND = {**{n: 'room' for n in _ROOM}, 'Кухня': 'kitchen'}     # a room of each other name has no curtains
+CURTAIN_SIDE = 0.30     # a cornice goes this far past the opening, where the wall is free
+CURTAIN_DEPTH = 0.24    # the curtains hang in a strip of this depth in front of the inner wall face
+CURTAIN_GAP = 0.03      # between a curtain and a side wall or a door
+
+
+def curtain_place(h, kind, apt, room, lvl, axis, face, n, u0, u1, lo, hi, levels, door=None):
+    """Adds the curtains of one window to CURTAINS. The arguments are game coordinates in the frame of house `h`
+    (x, z = plan depth, heights): `axis` 0 = the wall goes along x, 1 = along z; `face` = the inner wall face on the
+    other axis; `n` = +1 or -1, the direction into the room on that axis; u0..u1 = the opening along the wall;
+    lo..hi = the free wall face for the cornice; `levels` = (floor, sill, head, ceiling); `door` = (a, b), the part
+    of the opening that is a loggia door.
+    A place in the meta: `h` house, `i` the number of its first curtain in its house (a room window has 2 numbers:
+    the tulle, then the drapes; a kitchen window has 1), `k` 'room' or 'kitchen', `apt`, `room`, `lvl`,
+    `p` the middle of the opening on the inner wall face at the floor [x, y, z], `n` the unit normal into the room
+    [x, z], `d` the direction along the wall [x, z] (to the right hand of a person in the room who looks at the
+    window), `w` the width of the opening, `y` [floor, sill, head, ceiling], `c` [left, right] the free wall face
+    from the middle to each side, `door` [a, b] along `d` from the middle."""
+    mid = (u0 + u1) / 2
+    d = n if axis == 0 else -n
+    left, right = (mid - lo, hi - mid) if d > 0 else (hi - mid, mid - lo)
+    p = (mid, face) if axis == 0 else (face, mid)
+    e = dict(h=h, i=HOUSES[h].get('curtains', 0), k=kind, apt=apt, room=room, lvl=lvl,
+             p=[round(p[0], 3), round(levels[0], 3), round(p[1], 3)],
+             n=[0, n] if axis == 0 else [n, 0], d=[d, 0] if axis == 0 else [0, d],
+             w=round(u1 - u0, 3), y=[round(v, 3) for v in levels], c=[round(left, 3), round(right, 3)])
+    if door:
+        e['door'] = sorted(round((v - mid) * d, 3) for v in door)
+    HOUSES[h]['curtains'] = e['i'] + (2 if kind == 'room' else 1)
+    CURTAINS.append(e)
+
+
+def curtain_window(lvl, t, d, along_x, line, sgn, th, u0, u1):
+    """The curtain place of one window of house 16; the arguments are those of build_level (sheet coordinates of the
+    section). The cornice stops at the next wall across and at a balcony door: the door and its swing stay free."""
+    face = line + sgn * th / 2
+    mid, deep = (u0 + u1) / 2, face + sgn * 0.4
+    r = room_at(lvl, t.X(mid if along_x else deep), deep if along_x else mid)
+    kind = CURTAIN_KIND.get(r['name']) if r and r['apt'] else None
+    if not kind:
+        return
+    lo, hi = u0 - CURTAIN_SIDE, u1 + CURTAIN_SIDE
+    s0, s1 = sorted((face, face + sgn * CURTAIN_DEPTH))
+    # the walls across, and the walls on the edges of the section (the wall between two sections is on one sheet only)
+    runs = [(-1.0, 0.15), (15.85, 17.0)] if along_x else [(-1.0, 0.15), (DEPTH - 0.15, DEPTH + 1.0)]
+    for w in d['walls']:
+        x0, y0, x1, y1 = w['box']
+        if (abs(x0 - x1) < 0.02) != along_x:
+            continue
+        a, c0, c1 = (x0, y0, y1) if along_x else (y0, x0, x1)
+        if c0 < s1 - 0.01 and c1 > s0 + 0.01:
+            runs.append((a - w['t'] / 2, a + w['t'] / 2))
+    for o in d['openings']:
+        x0, y0, x1, y1 = o['box']
+        same = (abs(y0 - line) < 0.02 and abs(y1 - line) < 0.02) if along_x else (abs(x0 - line) < 0.02 and abs(x1 - line) < 0.02)
+        if o['kind'] == 'ext_door' and same:
+            runs.append((x0, x1) if along_x else (y0, y1))
+    for a, b in runs:
+        if b <= u0 + 0.01:
+            lo = max(lo, b + CURTAIN_GAP)
+        elif a >= u1 - 0.01:
+            hi = min(hi, a - CURTAIN_GAP)
+    for o in d['openings']:
+        # the leaf of a door of the room must not reach the curtains: the plans have no such door
+        x0, y0, x1, y1 = o['box']
+        hx, hy = (x1, y1) if o.get('hinge_end') else (x0, y0)
+        hu, hc = (hx, hy) if along_x else (hy, hx)
+        reach = math.hypot(x1 - x0, y1 - y0) + 0.05
+        if o['kind'] in ('door', 'apt_door') and lo - reach < hu < hi + reach and s0 - reach < hc < s1 + reach:
+            print('curtains: a door swings into the curtains of a window', lvl, o['box'], (u0, u1))
+    z0 = EL[lvl]
+    levels = (z0, z0 + WIN_SILL, z0 + WIN_HEAD, z0 + CEIL)
+    if along_x:
+        (a0, a1), (b0, b1) = sorted((t.X(u0), t.X(u1))), sorted((t.X(lo), t.X(hi)))
+        curtain_place(0, kind, r['apt'], r['name'], lvl, 0, face, sgn, a0, a1, b0, b1, levels)
+    else:
+        curtain_place(0, kind, r['apt'], r['name'], lvl, 1, t.X(face), t.sign * sgn, u0, u1, lo, hi, levels)
+
 
 def interior_mat(lvl, X, Y, Z):
     py = -Y
@@ -1091,6 +1174,8 @@ def build_level(lvl):
                 style = 'balcony' if any(beside(o['box'], bd) for bd in balcony_doors) else 'room'
                 window_unit(t, along_x, line, sgn, u0, u1, *hole, style=style)
                 register_open(t, along_x, line, u0, u1, *hole)
+                if lvl in FLOORS:
+                    curtain_window(lvl, t, d, along_x, line, sgn, th, u0, u1)
             elif kind == 'ext_door' and lvl == 'B1':
                 lbox(t, GEO['deco'], along_x, u0, u1, line - 0.02, line + 0.02, *hole, 'basement_glass')
             elif kind == 'ext_door' and lvl == 'AT':
@@ -1758,6 +1843,7 @@ def write_meta():
         k18=K18.meta(),
         k20=SITE.meta(),
         houses=HOUSES,
+        curtains=CURTAINS,
         lamps=LAMPS,
         switches=SWITCHES,
         panels=PANELS,
@@ -1814,7 +1900,7 @@ def main():
     props = place_props(coll)
     HOUSES[0].update(doors=len(own_doors), panes=own_panes)
     HOUSES[1].update(doors=len(DOORS) - len(own_doors), panes=len(PANES) - own_panes)
-    HOUSES[2].update(doors=len(own_doors), panes=own_panes)
+    HOUSES[2].update(doors=len(own_doors), panes=own_panes, curtains=HOUSES[0]['curtains'])
     SITE.copy_house(k, coll, [c for c in cells if c] + [col], [door_obs[n] for n in own_doors], own_panes, props)
     apts = write_meta()
     out = os.path.join(PUB, 'k16.glb')
@@ -1827,6 +1913,8 @@ def main():
     print('doors', len(DOORS), 'ladders', len(LADDERS))
     print('panes', len(PANES), 'door panes', sum(1 for p in PANES if p['door']))
     print('lamps', len(LAMPS), 'switches', len(SWITCHES), 'panels', len(PANELS))
+    print('curtains', {h['key']: h['curtains'] for h in HOUSES}, 'windows',
+          {f'{HOUSES[h]["key"]} {k}': sum(1 for c in CURTAINS if c['h'] == h and c['k'] == k) for h in (0, 1) for k in ('room', 'kitchen')})
     for n in ('solid', 'deco', 'glass', 'col'):
         print(n, len(GEO[n].F), 'faces')
     print('glb', out, os.path.getsize(out) // 1024, 'KiB')

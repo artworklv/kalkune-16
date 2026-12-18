@@ -10,7 +10,7 @@ bun install
 bunx vite            # http://localhost:5173
 ```
 
-WASD move, mouse look, Shift run, Space jump, C/Ctrl crouch, E door, light switch, stair panel or meter, M floor plan,
+WASD move, mouse look, Shift run, Space jump, C/Ctrl crouch, E door, curtain, light switch, stair panel or meter, M floor plan,
 W/S on the ladder at the 5th floor hatch.
 P opens the time and weather menu in the pause panel: a slider and 6 buttons (dawn, morning, day, sunset, evening, night)
 for the time of day, and a list of the 7 kinds of weather. A living player sets them for all players.
@@ -131,6 +131,26 @@ Kalkūnes iela, the road between houses 16 and 18, the path past the end of hous
 front of house 20, the track from its north-west end, and the road from the parking place to the junction.
 `AGENTS.md`, section 2c, has the decisions.
 
+## Curtains
+
+Each window of a room and of a kitchen in the three houses has curtains, as in Soviet flats of the 1970s and 1980s
+(`web/src/curtains.js`; the places come from `curtains` of `k16_meta.json`, the fabrics from
+`blender/build_curtains.py`). A room has a cornice above the window, a white or cream tulle (cotton lace with flowers,
+leaves or an ornament) next to the glass and 2 heavy drapes on the room side: mustard, gold jacquard, olive with small
+flowers, dark red with a gold ornament, beige with dots, brown stripes, brown with leaves. A kitchen has 2 short white
+cotton curtains with a lace edge on a string over the lower half of the window: blue check, red dots or small flowers.
+Bathrooms, toilets, stair halls and basements have none. A flat has one drape, one tulle and one kitchen fabric; the
+flats beside, above and below it have other fabrics.
+
+Walk up to a curtain, aim at it and press E: the drapes go to the 2 sides or close, the tulle goes to one side or
+closes, the kitchen curtains open or close. An open curtain stays a narrow bundle at the side of the window: aim at the
+bundle to close it. By day the tulle is closed, the drapes are open and the kitchen curtains are closed; about 15% of
+the windows differ. All players see the same curtains (the server keeps them). Closed drapes keep the sun out of the
+room. The tulle lets the light through: a lit room shows in the street at night. A balcony door of houses 16 and 20
+stays free of curtains. In house 18 the curtains of a room go across the loggia door too: move the tulle aside (it
+goes to the side away from the door), then open the door. Bullets and players go through a curtain. A wall hole cuts
+it; when a house falls, its curtains fall with it, and the new house has them as on a new day.
+
 ## Rebuild the model
 
 1. `python3 tools/extract_plan.py` — reads the vector plans (sheets 02–08), the entrance facade (sheet 10) and the 6 texture pairs (sheet 12) from the PDF into `data/plan.json` and `data/tex/`. Needs poppler (`pdftocairo`, `pdftotext`, `pdfimages`).
@@ -144,6 +164,8 @@ front of house 20, the track from its north-west end, and the road from the park
    the effect atlases `web/public/fx/`.
    `/Applications/Blender.app/Contents/MacOS/Blender -b -P blender/build_lights.py` — writes `web/public/lights.glb` (the
    lamps, the wall switch and the electrical panel) and the previews `blender/previews/lights_*.png`.
+   `/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P blender/build_curtains.py` — draws the
+   fabrics of the curtains into `web/public/curtains/` (13 textures, 1.3 MB; no downloaded images).
 6. `tools/setup_mpfb.sh` (once: MPFB2 and the MakeHuman assets into the project Blender profile `.blender-user/`), then
    `BLENDER_USER_RESOURCES=$PWD/.blender-user /Applications/Blender.app/Contents/MacOS/Blender -b -P blender/build_chars.py` —
    writes `web/public/chars_m.glb`, `chars_f.glb` and `chars_meta.json`. It reads the grips from `weapons.glb`.
@@ -161,7 +183,7 @@ A sound of another player comes from its place. The page loads the sounds togeth
   falling plaster, a ricochet, the whiz of a bullet that passes near.
 - Players: steps on concrete, wood, grass, wet ground and the ladder (from the floor finish; faster and louder in a run,
   quiet in a crouch), a jump, a landing, a crouch, pain, death.
-- House: doors, wall switches, and the rain (louder in heavy rain, quiet and dull in the house, silent in dry weather).
+- House: doors, wall switches, curtains, and the rain (louder in heavy rain, quiet and dull in the house, silent in dry weather).
 
 `python3 tools/fetch_sounds.py` makes the files again from Kenney, OpenGameArt and Freesound. Needs `ffmpeg`.
 `web/public/sfx/LICENSE.txt` gives the source of each file. The files `glass_break`, `glass_shards`, `glass_crunch`

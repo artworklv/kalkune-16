@@ -837,6 +837,8 @@ def build_level(k, fr, lvl):
             n = (0, s) if along else (s, 0)
             mat = 'boards' if lvl == 'B1' else 'door_apartment' if h['kind'] == 'apt_door' else 'door_white'
             k.door_leaf(name, fr, along, line, u0 + 0.03, u1 - 0.03, h['z0'] + 0.01, h['z1'] - 0.04, line, 0.04, mat, n, h['kind'])
+    if lvl != 'B1':
+        curtain_places(k, L, names)
     # rooms: finish of the floors, data for the plan and the location text
     rooms, fills, apts = [], [], defaultdict(lambda: dict(rooms=0))
     floor_mat = {**k.FLOOR_MAT, **FLOOR_MAT}
@@ -877,6 +879,67 @@ def build_level(k, fr, lvl):
 def h_block(h):
     x0, y0, x1, y1 = h['rect']
     return block_at((x0 + x1) / 2, (y0 + y1) / 2)[1]
+
+
+def curtain_places(k, L, names):
+    """The curtain places of one floor (`curtain_place` in build_k16.py): each window of a room or of a kitchen.
+    In a room, the loggia door beside the window is a part of one wide opening: the curtains hang on the room side of
+    the door, and the tulle goes to the other side when a player opens it. In a kitchen the door stays free."""
+    grid = L.grid
+    blocked = L.solid | ~L.inside
+    for h in L.holes:
+        if h['kind'] != 'window':
+            continue
+        sgn = 1 if h['in'][1] else -1
+        region = h['sides'][1 if sgn > 0 else 0]
+        info = names.get(region)
+        kind = k.CURTAIN_KIND.get(info['name']) if info and info['apt'] else None
+        if not kind:
+            continue
+        along = h['along_x']
+        at = (lambda u, c: (u, c)) if along else (lambda u, c: (c, u))      # (along, across) -> sheet (x, y)
+        ul, cl = (grid.xs, grid.ys) if along else (grid.ys, grid.xs)        # the grid lines along and across the wall
+        x0, y0, x1, y1 = h['rect']
+        u0, t0, u1, t1 = at(x0, y0) + at(x1, y1)
+        # the inner wall face at the middle of the window: a wall across at an edge of the opening makes the
+        # rectangle of the hole deeper than the wall
+        q = grid.cell(*at((u0 + u1) / 2, (t0 if sgn > 0 else t1) + sgn * 0.02))
+        while L.solid[q]:
+            q = at(q[0], q[1] + sgn) if along else at(q[1], q[0] + sgn)
+        face = cl[at(*q)[1] + (sgn < 0)]
+        # the loggia door of the same room, in the same wall, beside the window
+        door = None
+        for o in L.holes:
+            v0, w0, v1, w1 = at(*o['rect'][:2]) + at(*o['rect'][2:])
+            if o['kind'] == 'balcony' and o['along_x'] == along and region in o['sides'] and w0 < t1 and w1 > t0 and min(abs(v1 - u0), abs(v0 - u1)) < 0.3:
+                door = (v0, v1)
+        a, b = (min(u0, door[0]), max(u1, door[1])) if door and kind == 'room' else (u0, u1)
+        # the free wall face: to the walls in the strip of the curtains
+        lo, hi = a - k.CURTAIN_SIDE, b + k.CURTAIN_SIDE
+        ca, cb = sorted((face + sgn * 0.03, face + sgn * k.CURTAIN_DEPTH))
+        (i0, j0), (i1, j1) = (grid.cell(*at(lo - k.CURTAIN_GAP, ca)), grid.cell(*at(hi + k.CURTAIN_GAP, cb)))
+        for i in range(i0, i1 + 1):
+            for j in range(j0, j1 + 1):
+                if blocked[i, j]:
+                    n = at(i, j)[0]
+                    if ul[n] + ul[n + 1] < u0 + u1:
+                        lo = max(lo, ul[n + 1] + k.CURTAIN_GAP)
+                    else:
+                        hi = min(hi, ul[n] - k.CURTAIN_GAP)
+        if door and kind != 'room':
+            if door[1] <= u0 + 0.3:
+                lo = max(lo, min(u0, door[1] + k.CURTAIN_GAP))
+            else:
+                hi = min(hi, max(u1, door[0] - k.CURTAIN_GAP))
+            door = None
+        levels = (L.zb + DZ, h['z0'] + DZ, h['z1'] + DZ, L.zt + DZ)
+        # sheet -> game: x = sheet Y + AX, z = sheet X + BZ
+        if along:
+            k.curtain_place(1, kind, info['apt'], info['name'], L.lvl, 1, face + AX, sgn, a + BZ, b + BZ, lo + BZ, hi + BZ, levels,
+                            door and (door[0] + BZ, door[1] + BZ))
+        else:
+            k.curtain_place(1, kind, info['apt'], info['name'], L.lvl, 0, face + BZ, sgn, a + AX, b + AX, lo + AX, hi + AX, levels,
+                            door and (door[0] + AX, door[1] + AX))
 
 
 def build_slabs(k, fr):
