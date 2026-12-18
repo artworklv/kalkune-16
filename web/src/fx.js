@@ -519,7 +519,8 @@ export function createFx({ scene, octree, world, light, ambient }) {
 
   // ---------------------------------------------------------------- electric arcs
   // A zap crackles for `life` seconds: in short bursts, 1..4 jagged arcs on the surface around its point, a blue
-  // glow, sparks and a short light of lights.js (`flare`). Each arc is 8 stretched additive particles that live 0.06 s.
+  // glow, sparks and a short light of lights.js (`flare`). Each arc is 8 stretched additive particles that live 0.1 s
+  // at full light (`hold`: a particle ages before its first frame, and a slow frame would end it unseen).
   const zaps = [];
   const _pts = Array.from({ length: 9 }, () => new THREE.Vector3());
   const _tu = new THREE.Vector3(), _tv = new THREE.Vector3(), _za = new THREE.Vector3(), _zb = new THREE.Vector3(), _zd = new THREE.Vector3();
@@ -538,8 +539,8 @@ export function createFx({ scene, octree, world, light, ambient }) {
       if (len < 1e-4) continue;
       _seg.divideScalar(len);
       _za.addVectors(_pts[i], _pts[i + 1]).multiplyScalar(0.5);
-      particles({ p: _za, tile: P.spark, color: 0xeef3ff, alpha: 3, size: width, axis: _seg, axisLen: Math.max(1.01, len / width + 0.5), life: 0.06, additive: true, sizeJitter: 0 });
-      particles({ p: _za, tile: P.spark, color: 0x4a6cff, alpha: 1.2, size: width * 4, axis: _seg, axisLen: Math.max(1.01, len / (width * 4) + 1), life: 0.06, additive: true, sizeJitter: 0 });
+      particles({ p: _za, tile: P.spark, color: 0xeef3ff, alpha: 2, size: width, axis: _seg, axisLen: Math.max(1.01, len / width + 0.5), life: 0.1, additive: true, hold: true, sizeJitter: 0 });
+      particles({ p: _za, tile: P.spark, color: 0x4a6cff, alpha: 0.8, size: width * 4, axis: _seg, axisLen: Math.max(1.01, len / (width * 4) + 1), life: 0.1, additive: true, hold: true, sizeJitter: 0 });
     }
   }
   // a random direction in the plane of the surface (normal `n`)
