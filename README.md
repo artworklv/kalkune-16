@@ -78,6 +78,10 @@ The server is the private repo `kalkune-16-server` (Rust, WebSocket), at `wss://
 The server holds HP, armor, ammo, items, doors, the clock and the weather, the wall holes and craters, the broken glass,
 lamps and meters, the switches, the panels and the curtains. A client finds the hits of its own bullets in its model.
 `web/src/net.js` is the link, `web/src/game.js` holds the players, weapons, items and the combat HUD.
+The page and the server have a protocol number (`PROTO` in `net.js`): a page that is older than the server gets the
+message to load it again. The server sends the players that moved 30 times in a second; the page shows the other
+players 100 ms behind the newest data, between two poses of the server (`web/src/remote.js`), so that they move
+smoothly also on a link with jitter.
 
 ## Weapons, characters, hits and glass
 
