@@ -183,7 +183,19 @@ resumeBtn.addEventListener('click', () => {
 document.addEventListener('pointerlockchange', () => {
   const locked = document.pointerLockElement === document.body;
   overlay.classList.toggle('hidden', locked);
-  if (!locked) syncEnvMenu();
+  if (!locked) {
+    syncEnvMenu();
+    restoreBox.hidden = !game?.canRestore;
+  }
+});
+
+// ---------------------------------------------------------------- restore the map (pause panel)
+// The house and the yard as new for all players, at once. Only the player SuperEdgar sees the block; the server checks
+// the name too.
+const restoreBox = $('restorebox');
+$('restore').addEventListener('click', () => {
+  game.restore();
+  document.body.requestPointerLock();       // back to the game: the player sees the new house
 });
 
 // ---------------------------------------------------------------- time and weather menu (pause panel, key P)
@@ -475,7 +487,8 @@ function onCollapse(age) {
   }
 }
 
-function onRebuild() {
+// `ruins`: the house was down (a player on the heap goes to the street); else it stood with holes (restore).
+function onRebuild(ruins = true) {
   setCulling(true);
   lights.rebuild();
   ride = null;
@@ -486,7 +499,7 @@ function onRebuild() {
   }
   // a player on the heap over the footprint would stand inside the walls of the new house: to the street
   const x = player.start.x, z = player.start.z, feet = player.start.y - RADIUS;
-  if (game.mode === 'play' && game.alive && x > -0.3 && x < 64.3 && z > -1.4 && z < 11.2 && feet > -0.9) {
+  if (ruins && game.mode === 'play' && game.alive && x > -0.3 && x < 64.3 && z > -1.4 && z < 11.2 && feet > -0.9) {
     placePlayer(8 + 16 * Math.min(3, Math.max(0, Math.floor(x / 16))), -0.96, -9, Math.PI);
   } else if (game.mode === 'play' && game.alive && !(x > -0.3 && x < 64.3 && z > -0.3 && z < 10.1)) {
     // in a crater: the yard is whole again, the player stands on it

@@ -26,6 +26,7 @@ const BAZOOKA = 3;
 const C4 = 4;
 const ARMOR_KIND = 5;
 const COLLAPSE_W = 5;                  // kill cause "under the ruins"
+const RESTORE_NAME = 'SuperEdgar';     // the player who can restore the map (RESTORE_NAME of the server)
 const NO_WEAPON = 255;
 const FUSES = [0, 5, 10, 20, 30];      // C4 fuse choices in seconds; 0 = radio
 const DEFUSE_REACH = 2.2;
@@ -1218,16 +1219,23 @@ export function setupGame(ctx) {
         showStats();
         break;
       }
-      case 'rebuild':
+      case 'rebuild': {
+        const ruins = destruction.collapsing || destruction.ruined;     // a restore can come before any collapse
         destruction.rebuild();
-        ctx.onRebuild();
+        ctx.onRebuild(ruins);
         collapseAt = 0;
         ruin = 0;
         for (const id of [...items.keys()]) removeItem(id);
+        for (const id of [...charges.keys()]) removeCharge(id);
         for (const it of ev.items) addItem(it);
         glass.mendAll();
-        toast('Дом отстроен заново');
+        if (ev.by != null) {       // a player restored the map
+          feed(`${nameOf(ev.by)} восстановил карту`);
+          toast('Карта восстановлена');
+        } else toast('Дом отстроен заново');
+        showStats();
         break;
+      }
       case 'hurt':
         flashHurt();
         hurtView(ev.by, ev.dmg);
@@ -1588,6 +1596,12 @@ export function setupGame(ctx) {
     },
     onDoor(i, a) {
       if (mode === 'play') net.send({ t: 'door', i, a });
+    },
+    /** The own player can restore the map: the server knows the player under the name RESTORE_NAME. */
+    get canRestore() { return mode !== 'menu' && welcomed && myName === RESTORE_NAME; },
+    /** "Восстановить карту": the server rebuilds the house and the yard and sends `rebuild` to all players. */
+    restore() {
+      if (this.canRestore) net.send({ t: 'restore' });
     },
     /** The own player can use the time and weather menu: not a spectator; alive, when the server has the clock. */
     get canSetEnv() { return mode === 'menu' || (mode === 'play' && (alive || !serverLights)); },
