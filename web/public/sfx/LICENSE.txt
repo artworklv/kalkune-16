@@ -64,7 +64,22 @@ hit_metal_3.ogg         Kenney, https://kenney.nl/assets/impact-sounds (impactMe
 ricochet_1.ogg          morganpurkis, "Ricochet 2.wav", https://freesound.org/s/392975/
 ricochet_2.ogg          Artmasterrich, "Bullet_Ricochet_01", https://freesound.org/s/345413/
 ricochet_3.ogg          saturdaysoundguy, "Ricochet 4.wav", https://freesound.org/s/394187/
-bullet_whiz.ogg         modusmogulus, "Fly-by whiz SFX (subsonic)", https://freesound.org/s/789222/
+ricochet_4.ogg          cedarstudios, "ricochet.mp3", https://freesound.org/s/148840/
+ricochet_5.ogg          cedarstudios, "ricochet.mp3", https://freesound.org/s/148840/
+ricochet_6.ogg          harrisonlace, "BLLTBy_Bullet Fly By with Ricochet x 4", https://freesound.org/s/886465/
+bullet_whiz_1.ogg       modusmogulus, "Fly-by whiz SFX (subsonic)", https://freesound.org/s/789222/
+bullet_whiz_2.ogg       Daleonfire, "Whizzby", https://freesound.org/s/505238/
+bullet_whiz_3.ogg       haydensayshi123, "Bullet Fly Bys", https://freesound.org/s/138680/
+bullet_whiz_4.ogg       haydensayshi123, "Bullet Fly Bys", https://freesound.org/s/138680/
+bullet_crack_1.ogg      qubodup, "Real Bullet Flyby Sound", https://freesound.org/s/855248/
+bullet_crack_2.ogg      morganpurkis, "Bullet Crack.wav", https://freesound.org/s/386854/
+bullet_crack_3.ogg      GO_s0unds123, "Bullet Fly By", https://freesound.org/s/730351/
+bullet_crack_4.ogg      GO_s0unds123, "Bullet Fly By", https://freesound.org/s/730351/
+rocket_glance_1.ogg     BlenderDiplom, "Deep metal clang", https://freesound.org/s/201094/
+rocket_glance_2.ogg     Rickplayer, "Metal Impact", https://freesound.org/s/530486/
+rocket_glance_3.ogg     qubodup, "Rubber Metal Wood Impact Collision Bang", https://freesound.org/s/54850/
+rocket_glance_4.ogg     qubodup, "Rubber Metal Wood Impact Collision Bang", https://freesound.org/s/54850/
+scrape.ogg              dslrguide, "Scraping Stone", https://freesound.org/s/321488/
 step_concrete_1.ogg     Kenney, https://kenney.nl/assets/impact-sounds (footstep_concrete_000.ogg)
 step_concrete_2.ogg     Kenney, https://kenney.nl/assets/impact-sounds (footstep_concrete_001.ogg)
 step_concrete_3.ogg     Kenney, https://kenney.nl/assets/impact-sounds (footstep_concrete_002.ogg)

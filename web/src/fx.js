@@ -46,6 +46,7 @@ const pick = (a) => a[Math.floor(Math.random() * a.length)];
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _z = new THREE.Vector3(0, 0, 1);
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _n = new THREE.Vector3(), _ray = new THREE.Ray();
 const _dn = new THREE.Vector3(), _roll = new THREE.Quaternion(), _zero = new THREE.Matrix4().makeScale(0, 0, 0), _c = new THREE.Color();
+const _ax = new THREE.Vector3(), _ay = new THREE.Vector3(), _al = new THREE.Vector3();
 const DOWN = new THREE.Vector3(0, -1, 0);
 
 // a random unit vector inside the cone of half-angle `ang` around the unit vector `axis`
@@ -108,19 +109,28 @@ export function createFx({ scene, octree, world, light, ambient }) {
   const decalLive = new Uint8Array(DECALS);
   let decalNext = 0, decalCount = 0, holeCheck = 0;
 
-  // world matrix of a decal at `p` on the plane with normal `n`: 3 mm off the surface, random roll
-  function decalMatrix(p, n, size, out) {
+  // world matrix of a decal at `p` on the plane with normal `n`: 3 mm off the surface. Without `along` the roll is
+  // random; with `along` the local x axis lies along the projection of `along` on the plane, `stretch` times longer.
+  function decalMatrix(p, n, size, out, along = null, stretch = 1) {
     _q.setFromUnitVectors(_z, _n.copy(n).normalize());
-    _roll.setFromAxisAngle(_z, Math.random() * Math.PI * 2);
+    let roll = Math.random() * Math.PI * 2;
+    if (along) {
+      _ax.set(1, 0, 0).applyQuaternion(_q);
+      _ay.copy(along).addScaledVector(_n, -along.dot(_n));
+      // sin of the roll = (_ax × _ay) · n (written out: `p` can be one of the module temps)
+      const sin = (_ax.y * _ay.z - _ax.z * _ay.y) * _n.x + (_ax.z * _ay.x - _ax.x * _ay.z) * _n.y + (_ax.x * _ay.y - _ax.y * _ay.x) * _n.z;
+      if (_ay.lengthSq() > 1e-8) roll = Math.atan2(sin, _ax.dot(_ay));
+    }
+    _roll.setFromAxisAngle(_z, roll);
     _q.multiply(_roll);
     const s = size * rand(0.8, 1.2);
-    return out.compose(_v.copy(p).addScaledVector(_n, 0.003), _q, _s.set(s, s, s));
+    return out.compose(_v.copy(p).addScaledVector(_n, 0.003), _q, _s.set(s * stretch, s, s));
   }
 
-  function decal(point, normal, tile, size) {
+  function decal(point, normal, tile, size, along = null, stretch = 1) {
     const i = decalNext;
     decalNext = (decalNext + 1) % DECALS;
-    decals.setMatrixAt(i, decalMatrix(point, normal, size, _m));
+    decals.setMatrixAt(i, decalMatrix(point, normal, size, _m, along, stretch));
     decals.geometry.attributes.aTile.setX(i, tile);
     decals.geometry.attributes.aTile.needsUpdate = true;
     decals.instanceMatrix.needsUpdate = true;
@@ -139,7 +149,7 @@ export function createFx({ scene, octree, world, light, ambient }) {
 
   // door decals: one small InstancedMesh per door node, 64 in all (the oldest is reused)
   const doorRing = [];      // { mesh, slot } oldest first
-  function decalOnDoor(doorNode, point, normal, tile, size) {
+  function decalOnDoor(doorNode, point, normal, tile, size, along = null, stretch = 1) {
     let mesh = doorNode.userData.fxDecals;
     if (!mesh) {
       mesh = doorNode.userData.fxDecals = decalMesh(DOOR_DECALS);
@@ -156,7 +166,8 @@ export function createFx({ scene, octree, world, light, ambient }) {
     doorNode.updateWorldMatrix(true, false);
     const lp = doorNode.worldToLocal(_w.copy(point));
     const ln = _dn.copy(normal).transformDirection(_m.copy(doorNode.matrixWorld).invert());
-    mesh.setMatrixAt(slot, decalMatrix(lp, ln, size, _m));
+    const la = along && _al.copy(along).transformDirection(_m);
+    mesh.setMatrixAt(slot, decalMatrix(lp, ln, size, _m, la, stretch));
     mesh.geometry.attributes.aTile.setX(slot, tile);
     mesh.geometry.attributes.aTile.needsUpdate = true;
     mesh.instanceMatrix.needsUpdate = true;
@@ -441,6 +452,50 @@ export function createFx({ scene, octree, world, light, ambient }) {
     }
   }
 
+  /**
+   * A bullet glances off a building surface at `point` and flies on along `out`: a scrape along `out` (on the door
+   * leaf `doorNode` when given) and particles thrown along `out`. Returns true when it made sparks.
+   */
+  function ricochet(point, normal, surface, out, doorNode = null) {
+    const tiles = HOLE_TILES[surface] ?? HOLE_TILES.plaster;
+    if (tiles.length) {
+      const size = (HOLE_SIZE[surface] ?? 0.07) * 0.7;
+      if (doorNode) decalOnDoor(doorNode, point, normal, pick(tiles), size, out, 3);
+      else decal(point, normal, pick(tiles), size, out, 3);
+    }
+    const p = _back.copy(point).addScaledVector(normal, 0.01);
+    switch (surface) {
+      case 'metal':
+        sparks(p, out, 16, [8, 14]);
+        return true;
+      case 'wood':
+        particles({ n: 5, p, dir: out, cone: 0.4, speed: [2, 4], tile: P.chip, color: CHIP.wood, size: 0.012, life: 0.8, gravity: 1, drag: 0.6, stretch: 0.35, hold: true });
+        dust(p, normal, DUST.wood, 3, true);
+        return false;
+      case 'grass':
+      case 'soft':
+        particles({ n: 6, p, dir: out, cone: 0.5, speed: [1.5, 3], tile: P.dust, color: DUST[surface], alpha: 0.6, size: [0.06, 0.3], life: 0.8, drag: 3 });
+        if (surface === 'grass') chips(p, out, CHIP.grass, 4, 0.02);
+        return false;
+      default: {    // plaster, brick, tile, asphalt: dust, chips and, from a steel core, sparks
+        dust(p, normal, DUST[surface] ?? DUST.plaster, 5);
+        chips(p, out, CHIP[surface] ?? CHIP.plaster, 4);
+        if (Math.random() >= 0.6) return false;
+        sparks(p, out, 6, [6, 10], 0.02);
+        return true;
+      }
+    }
+  }
+
+  /** A rocket glances off a surface at `point` and flies on along `out`: a long scorch, a fan of sparks, chips, dust. */
+  function glance(point, normal, surface, out) {
+    decal(point, normal, TILE.scorch, 0.35, out, 4);
+    const p = _back.copy(point).addScaledVector(normal, 0.03);
+    particles({ n: 50, p, dir: out, cone: 0.45, speed: [6, 18], tile: P.spark, color: 0xffd27a, alpha: 2, size: 0.03, life: [0.25, 0.6], gravity: 1, drag: 1.5, stretch: 0.03, additive: true });
+    chips(p, out, CHIP[surface] ?? CHIP.plaster, 14, 0.02);
+    dust(p, normal, DUST[surface] ?? DUST.plaster, 10);
+  }
+
   /** A bullet hits flesh: mist, droplets (stains on the floor) and a splat on the wall behind (within 2.5 m). */
   function blood(point, dir, weapon = 'ak74m') {
     const floor = floorUnder(point);
@@ -615,6 +670,8 @@ export function createFx({ scene, octree, world, light, ambient }) {
   return {
     surfaceOf,
     impact,
+    ricochet,
+    glance,
     decal,
     decalOnDoor,
     blood,

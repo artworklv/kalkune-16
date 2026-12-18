@@ -34,7 +34,8 @@ const MIX = {
   dry_fire: [0.5, 1, 10], shell: [0.2, 1, 8], weapon_pickup: [0.6, 2, 15], weapon_switch: [0.45, 1.5, 12], armor_pickup: [0.6, 2, 15],
   hit_flesh: [0.8, 3, 40], hit_armor: [0.8, 3, 40], hit_wall: [0.7, 3, 50], wall_debris: [0.4, 2, 25], hit_wood: [0.7, 3, 50],
   hit_glass: [0.7, 3, 50], glass_break: [0.9, 5, 70], glass_shards: [0.6, 3, 40], glass_crunch: [0.4, 1.5, 12],
-  hit_metal: [0.7, 4, 60], ricochet: [0.45, 4, 60], bullet_whiz: [0.7, 1, 10],
+  hit_metal: [0.7, 4, 60], ricochet: [0.55, 4, 70], bullet_whiz: [0.8, 1, 12], bullet_crack: [0.9, 1.5, 40],
+  rocket_glance: [1, 8, 150], scrape: [0.7, 4, 60],
   step_concrete: [0.35, 1.5, 22], step_wood: [0.35, 1.5, 22], step_grass: [0.35, 1.5, 22], step_wet: [0.35, 1.5, 22], step_ladder: [0.4, 1.5, 22],
   jump: [0.3, 1.5, 15], land: [0.6, 2, 25], cloth: [0.3, 1, 8], punch: [0.8, 2, 25],
   hurt: [0.7, 2.5, 30], death: [0.8, 3, 40], body_fall: [0.6, 2, 25],
@@ -42,6 +43,11 @@ const MIX = {
   rain_loop: [0.25, 0, 0], ui_hit: [0.5, 0, 0], ui_kill: [0.5, 0, 0], ui_click: [0.4, 0, 0],
 };
 const HRTF_RANGE = 40;      // m; a sound farther than this uses the cheap panner
+const SOUND_SPEED = 343;    // m/s; a faster bullet cracks
+const FLYBY_CRACK = 12;     // m; the crack of a bullet that passes the ears nearer than this
+const FLYBY_WHIZ = 4;       // m; the whiz of a bullet that passes nearer than this
+const FLYBY_SWEEP = 3;      // m; the whiz moves this far before and after the nearest point
+const RICO_SWEEP = 15;      // m; the whine of a ricochet moves this far along the new path
 const RAIN_INDOORS = 0.3;   // part of the rain volume that comes through the walls
 
 /**
@@ -61,6 +67,7 @@ export function setupAudio({ camera, doors }) {
 
   const _ray = new THREE.Ray(new THREE.Vector3(), new THREE.Vector3(0, -1, 0)), _below = { tri: null };
   const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _tri = new THREE.Triangle();
+  const _x = new THREE.Vector3(), _y = new THREE.Vector3();
 
   // A browser starts the sound only after an action of the user.
   const wake = () => { if (ctx?.state === 'suspended') ctx.resume(); };
@@ -97,9 +104,10 @@ export function setupAudio({ camera, doors }) {
 
   /**
    * Plays one take of the sound `name`. `at` (Vector3) = the place; null = a sound of the own player.
-   * `delay` in seconds. Does nothing before the sounds are loaded, and for a place that is too far.
+   * `delay` in seconds. With `to` (Vector3) the sound moves from `at` to `to` while the take plays.
+   * Does nothing before the sounds are loaded, and for a place that is too far.
    */
-  function play(name, at = null, volume = 1, delay = 0) {
+  function play(name, at = null, volume = 1, delay = 0, to = null) {
     const takes = buffers.get(name);
     if (!takes || ctx.state !== 'running') return;
     const [gain, ref, far] = MIX[name];
@@ -109,8 +117,17 @@ export function setupAudio({ camera, doors }) {
     lastTake.set(name, i);
     const source = new AudioBufferSourceNode(ctx, { buffer: takes[i], playbackRate: 0.95 + Math.random() * 0.1 });
     const out = source.connect(new GainNode(ctx, { gain: gain * volume }));
-    (at ? out.connect(panner(at, ref, far)) : out).connect(master);
-    source.start(ctx.currentTime + delay);
+    const pan = at && panner(at, ref, far);
+    (pan ? out.connect(pan) : out).connect(master);
+    const t0 = ctx.currentTime + delay;
+    if (pan && to) {
+      const t1 = t0 + takes[i].duration / source.playbackRate.value;
+      for (const [param, a, b] of [[pan.positionX, at.x, to.x], [pan.positionY, at.y, to.y], [pan.positionZ, at.z, to.z]]) {
+        param.setValueAtTime(a, t0);
+        param.linearRampToValueAtTime(b, t1);
+      }
+    }
+    source.start(t0);
     played[name] = (played[name] ?? 0) + 1;
   }
 
@@ -142,22 +159,39 @@ export function setupAudio({ camera, doors }) {
   /** A bullet hits `surface` (a class of surfaceOf, 'flesh' or 'armor') at `at`; null = the own body. */
   function impact(surface, at) {
     play(IMPACT[surface] ?? 'hit_wall', at, surface === 'soft' || surface === 'grass' ? 0.5 : 1);
-    if (!at || surface === 'soft' || surface === 'grass') return;
-    if (surface === 'metal') {
-      if (Math.random() < 0.5) play('ricochet', at);
-    } else if (!(surface in IMPACT)) {
-      if (Math.random() < 0.15) play('ricochet', at);
-      if (Math.random() < 0.3) play('wall_debris', at, 1, 0.1);
+    if (!at || surface === 'soft' || surface === 'grass' || surface in IMPACT) return;
+    if (Math.random() < 0.3) play('wall_debris', at, 1, 0.1);
+  }
+
+  /**
+   * A bullet flies the straight step from `a` along unit `d` for `len` m at `speed` m/s; `from` = the start of its leg
+   * (the muzzle or the last ricochet). Within `skip` m of `from` the shot or the ricochet itself is heard. A step that
+   * passes the ears: the crack of a supersonic bullet (within FLYBY_CRACK m) and the whiz (within FLYBY_WHIZ m),
+   * which moves along the path past the ears: HRTF gives the side.
+   */
+  function flyby(a, d, len, speed, from, skip) {
+    const t = _w.subVectors(camera.position, a).dot(d);
+    if (t < 0 || t > len || from.distanceToSquared(camera.position) < skip * skip) return;
+    _v.copy(a).addScaledVector(d, t);
+    const miss = _v.distanceTo(camera.position);
+    const sonic = speed > SOUND_SPEED;
+    if (sonic && miss < FLYBY_CRACK) play('bullet_crack', _v, THREE.MathUtils.clamp(1.5 / (miss + 0.5), 0.2, 1));
+    if (miss < FLYBY_WHIZ) {
+      play('bullet_whiz', _x.copy(_v).addScaledVector(d, -FLYBY_SWEEP), (1 - miss / FLYBY_WHIZ) ** 0.7 * (sonic ? 0.6 : 1), 0,
+        _y.copy(_v).addScaledVector(d, FLYBY_SWEEP));
     }
   }
 
-  /** The bullet of another player flies from `o` to `p`: the whiz, if it passes near the ears. */
-  function whiz(o, p) {
-    _v.subVectors(p, o);
-    const t = _w.subVectors(camera.position, o).dot(_v) / _v.lengthSq();
-    if (!(t > 0 && t < 0.98) || _w.lengthSq() < 64) return;       // the shot ends before the ears, or the shooter is near
-    _v.multiplyScalar(t).add(o);
-    if (_v.distanceToSquared(camera.position) < 6.25) play('bullet_whiz', _v);
+  /** A bullet glanced off `surface` at `at` and flies on along `out`: the hit and the whine that flies away. */
+  function ricochet(surface, at, out) {
+    play(IMPACT[surface] ?? 'hit_wall', at, surface === 'soft' || surface === 'grass' ? 0.4 : 0.7);
+    play('ricochet', at, 1, 0, _x.copy(at).addScaledVector(out, RICO_SWEEP));
+  }
+
+  /** A rocket glanced off a surface at `at` along `out`: a clang and a scrape. */
+  function glance(at, out) {
+    play('rocket_glance', at);
+    play('scrape', at, 0.8, 0.03, _x.copy(at).addScaledVector(out, 3));
   }
 
   // ---------------------------------------------------------------- floors
@@ -317,7 +351,7 @@ export function setupAudio({ camera, doors }) {
   }
 
   return {
-    load, scan, update, play, loop, shot, impact, whiz, walker,
+    load, scan, update, play, loop, shot, impact, flyby, ricochet, glance, walker,
     /** House 18 (`k18` of k16_meta.json): `boxes`, `loggias`, `roof`, `floors`. House 20: its frame (house20.js). */
     shelter(house, frame20) {
       k18 = house;

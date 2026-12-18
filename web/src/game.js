@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { createNet } from './net.js';
-import { BULLETS, MAX_FLIGHT, ZERO, stepBullet } from './ballistics.js';
+import {
+  BULLETS, MAX_FLIGHT, ZERO, stepBullet,
+  MAX_RICOCHETS, RICOCHET_DRAG, MIN_RICOCHET_SPEED, ROCKET_GLANCE, bulletRicochet, rocketGlance,
+} from './ballistics.js';
 
 // Multiplayer layer: the other players, weapons, armor, items, rockets, C4 charges and the combat HUD.
 // The server (repo kalkune-16-server) owns HP, armor, ammo, items, deaths, respawns, charges, wall holes, broken
@@ -79,10 +82,14 @@ export function setupGame(ctx) {
 
   const players = new Map();     // id -> remote player
   const items = new Map();       // id -> { id, k, p, mesh, asked }
-  const rockets = new Map();     // rid -> { owner, o, d, t0, s, reach, mesh, trail }
+  // rid -> { owner, o, d (start and direction of the current leg), t0 (launch), t1 (start of the leg), v (speed),
+  // turns (glances), spin (tumble after a glance), s, reach, mesh, sound, light }
+  const rockets = new Map();
   const charges = new Map();     // id -> { id, by, p, n, end (clock time, 0 = radio), group, led, screen }
   const lastHit = new Map();     // victim id -> { dir, point, part, w, t }: the push of a ragdoll
-  // bullets in flight: { own, s, id (shooter), w, o, p, v, t, flown, g (panes broken), line, whizzed, from, stopped }
+  // bullets in flight: { own, s, id (shooter), w, o (start of the current leg: the muzzle or the last ricochet), p, v,
+  // k (drag), t, flown, rico (ricochets), leg (`flown` at the start of the leg), g (panes broken), line, whizzed, from,
+  // stopped }
   const bullets = [];
   const streaks = [];            // pooled lines
 
@@ -93,7 +100,8 @@ export function setupGame(ctx) {
   const _ray = new THREE.Ray();
   const _o = new THREE.Vector3(), _d = new THREE.Vector3(), _p = new THREE.Vector3(), _a = new THREE.Vector3(), _c = new THREE.Vector3();
   const _n = new THREE.Vector3(), _q = new THREE.Quaternion();
-  const _right = new THREE.Vector3(), _up = new THREE.Vector3(), _seg = new THREE.Vector3();
+  const _right = new THREE.Vector3(), _up = new THREE.Vector3(), _seg = new THREE.Vector3(), _out = new THREE.Vector3();
+  const _sa = new THREE.Vector3(), _sd = new THREE.Vector3();
 
   // ---------------------------------------------------------------- C4 looks
   // The charge is a CC0 model (data/c4, tools/make_c4.py). The timer module and the radio receiver on top of it
@@ -433,6 +441,12 @@ export function setupGame(ctx) {
     return info;
   }
 
+  // The surface under the point `p` of a ricochet or a glance that another client reported (normal `n`).
+  function surfaceAt(p, n) {
+    const info = reachInfo(_sa.copy(p).addScaledVector(n, 0.1), _sd.copy(n).negate(), 0.3);
+    return info.surface ? info : { point: p, normal: n, surface: 'plaster', door: null };
+  }
+
   // Distance to the first wall, door leaf or glass pane on the ray (rockets).
   function reach(o, d, range) {
     const dist = reachInfo(o, d, range).dist;
@@ -470,7 +484,8 @@ export function setupGame(ctx) {
   // ---------------------------------------------------------------- bullets in flight
   // A bullet starts at the eye and flies with gravity and drag (ballistics.js). The own client traces each step of
   // its own bullets against walls, doors, glass and the other players, and reports the end (`land`). The bullets of
-  // the others fly here only for the look and the whiz; their `land` event shows the hit.
+  // the others fly here only for the look and the flyby sound; their `rico` and `land` events show the ricochets and the
+  // hit.
   function streak() {
     let line = streaks.find((t) => !t.userData.used);
     if (!line) {
@@ -487,7 +502,8 @@ export function setupGame(ctx) {
 
   function addBullet(own, s, id, w, o, d, from) {
     const b = {
-      own, s, id, w, o: o.clone(), p: o.clone(), v: d.clone().normalize().multiplyScalar(BULLETS[w].v0), t: 0, flown: 0, g: [], l: [], m: [],
+      own, s, id, w, o: o.clone(), p: o.clone(), v: d.clone().normalize().multiplyScalar(BULLETS[w].v0), k: BULLETS[w].k,
+      t: 0, flown: 0, rico: 0, leg: 0, g: [], l: [], m: [],
       line: streak(), whizzed: false, from, stopped: false,
     };
     bullets.push(b);
@@ -514,7 +530,7 @@ export function setupGame(ctx) {
       pos.setXYZ(0, b.from.x, b.from.y, b.from.z);
       b.from = null;
     } else {
-      _a.copy(b.v).normalize().multiplyScalar(-Math.min(STREAK, b.flown)).add(b.p);
+      _a.copy(b.v).normalize().multiplyScalar(-Math.min(STREAK, b.flown - b.leg)).add(b.p);
       pos.setXYZ(0, _a.x, _a.y, _a.z);
     }
     pos.setXYZ(1, b.p.x, b.p.y, b.p.z);
@@ -529,7 +545,7 @@ export function setupGame(ctx) {
    */
   function advance(b, dt) {
     const prev = b.p.clone();
-    stepBullet(b.p, b.v, BULLETS[b.w].k, dt);
+    stepBullet(b.p, b.v, b.k, dt);
     b.t += dt;
     const d = _seg.subVectors(b.p, prev);
     let len = d.length();
@@ -551,14 +567,13 @@ export function setupGame(ctx) {
         end = true;
       }
       b.stopped = end;
-      if (!b.whizzed && _c.subVectors(camera.position, prev).dot(d) <= len) {
-        b.whizzed = true;
-        audio.whiz(b.o, b.p);
-      }
+      passEar(b, prev, d, len);
       b.flown += len;
       return null;
     }
     const tr = traceShot(prev, d, len);
+    const stops = !!(tr.target || tr.info.surface);
+    if (b.rico) passEar(b, prev, d, stops ? tr.dist : len);      // the own bullet is heard after a ricochet only
     for (const x of tr.panes) {
       if (b.g.length >= 8) break;
       glass.breakPane(x.i, x.point, d, 1, prev);
@@ -575,13 +590,53 @@ export function setupGame(ctx) {
       ctx.lights.breakMeter(x.i, d);
       b.m.push(x.i);
     }
-    if (tr.target || tr.info.surface) {
+    if (stops) {
       b.p.copy(prev).addScaledVector(d, tr.dist);
       b.flown += tr.dist;
+      // a player never deflects a bullet; the glass, lamps and meters of this step broke already
+      if (!tr.target && glance(b, d, tr.info)) {
+        b.from ??= prev;      // the streak of this frame ends at the ricochet
+        return null;
+      }
       return { tr, at: prev, d: d.clone() };
     }
     b.flown += len;
     return end ? { tr: null, at: prev, d: d.clone() } : null;
+  }
+
+  // The step from `prev` along `d` (`len` m) passes the ears: the crack and the whiz, once per leg.
+  function passEar(b, prev, d, len) {
+    if (b.whizzed || _c.subVectors(camera.position, prev).dot(d) > len) return;
+    b.whizzed = true;
+    audio.flyby(prev, d, len, b.v.length(), b.o, b.rico ? 1 : 8);
+  }
+
+  // Sparks, scrape, light and the whine of a ricochet at `p` on `surface` (normal `n`); the bullet flies on along `out`.
+  function ricochetFx(p, n, surface, out, doorNode = null) {
+    if (fx.ricochet(p, n, surface, out, doorNode)) ctx.lights.flash('rico', p);
+    audio.ricochet(surface, p, out);
+  }
+
+  /**
+   * An own bullet along `d` meets the surface `info` (reachInfo): it glances off (bulletRicochet) or stops. On a
+   * ricochet the bullet flies on from the surface, the server and the others get `rico`, and true is returned.
+   */
+  function glance(b, d, info) {
+    if (b.rico >= MAX_RICOCHETS) return false;
+    const speed = b.v.length();
+    if (speed < MIN_RICOCHET_SPEED) return false;
+    const keep = bulletRicochet(d, info.normal, info.surface, Math.random, _out);
+    if (!keep) return false;
+    b.rico++;
+    b.p.copy(info.point).addScaledVector(info.normal, 0.01);
+    b.v.copy(_out).multiplyScalar(speed * keep);
+    b.k *= RICOCHET_DRAG;
+    b.o.copy(b.p);
+    b.leg = b.flown;
+    b.whizzed = false;
+    net.send({ t: 'rico', s: b.s, p: point(b.p), d: unit(_out), n: unit(info.normal), v: Math.round(speed * keep) });
+    ricochetFx(b.p, info.normal, info.surface, _out, info.door?.node);
+    return true;
   }
 
   // The end of an own bullet: tell the server, then show the hit.
@@ -776,7 +831,8 @@ export function setupGame(ctx) {
     }
     ctx.lights.flash('rpg7', o);
     rockets.set(ev.rid, {
-      owner: ev.id, o, d, t0: now, s: 0, reach: reach(o, d, rocketRule.speed * rocketRule.life), mesh,
+      owner: ev.id, o, d, t0: now, t1: now, v: rocketRule.speed, turns: 0, spin: null, s: 0,
+      reach: reach(o, d, rocketRule.speed * rocketRule.life), mesh,
       sound: audio.loop('rocket_fly_loop', o), light: ctx.lights.flash('rocket', o),      // the flame of the motor
     });
   }
@@ -837,13 +893,48 @@ export function setupGame(ctx) {
     r.exploded = clock();
   }
 
+  /**
+   * The own rocket reached the surface at the end of its leg: it glances off (rocketGlance) when its graze angle is
+   * low, the fuze does not fire. Glass always fires the fuze. True = it glanced; the server and the others get `deflect`.
+   */
+  function glanceRocket(rid, r, now) {
+    if (r.turns >= ROCKET_GLANCE.count) return false;
+    _o.copy(r.o).addScaledVector(r.d, Math.max(0, r.reach - 0.5));
+    const info = reachInfo(_o, r.d, 0.6);
+    if (!info.surface || glass.firstPane(_o, r.d, info.dist)) return false;
+    const out = new THREE.Vector3();
+    if (!rocketGlance(r.d, info.normal, Math.random, out)) return false;
+    const p = info.point.clone().addScaledVector(info.normal, 0.08);
+    net.send({ t: 'deflect', id: rid, p: point(p), d: unit(out), n: unit(info.normal) });
+    turnRocket(r, p, out, info, now);
+    return true;
+  }
+
+  // A rocket glanced off the surface `at` (reachInfo or surfaceAt) and flies on from `p` along `d`: a new leg, slower
+  // and tumbling; scorch, sparks, light and sound.
+  function turnRocket(r, p, d, at, now) {
+    r.o.copy(p);
+    r.d.copy(d);
+    r.t1 = now;
+    r.v *= ROCKET_GLANCE.keep;
+    r.turns++;
+    r.s = 0;
+    r.reach = reach(p, d, r.v * Math.max(0, rocketRule.life - (now - r.t0)));
+    r.mesh.quaternion.setFromUnitVectors(FORWARD, d);
+    r.spin = { axis: new THREE.Vector3().randomDirection().cross(d).normalize(), rate: 10 + 10 * Math.random() };
+    fx.glance(at.point, at.normal, at.surface, d);
+    audio.glance(p, d);
+    ctx.lights.flash('glance', p);
+  }
+
+  const REMOTE_HOLD = 1;      // s: a remote rocket waits at the wall this long for `boom` or `deflect`
   function moveRockets(now, dt) {
     for (const [rid, r] of rockets) {
       if (r.exploded) {
         if (now - r.exploded > 2) removeRocket(rid);      // the server refused the blast
         continue;
       }
-      const s = (now - r.t0) * rocketRule.speed;
+      let s = (now - r.t1) * r.v;
       if (r.owner === myId) {
         let at = -1;
         const end = Math.min(s, r.reach);
@@ -852,11 +943,18 @@ export function setupGame(ctx) {
           const h = firstLiving(_o, r.d, end - r.s);
           if (h) at = r.s + h.h.dist;
         }
-        if (at < 0 && s >= r.reach) at = r.reach - 0.05;
+        if (at < 0 && s >= r.reach) {
+          if (glanceRocket(rid, r, now)) continue;
+          at = r.reach - 0.05;
+        }
         if (at >= 0) { explode(rid, r, at); continue; }
-      } else if (s > r.reach + 2 || now - r.t0 > rocketRule.life) { removeRocket(rid); continue; }
+      } else {
+        if (now - r.t1 - r.reach / r.v > REMOTE_HOLD || now - r.t0 > rocketRule.life) { removeRocket(rid); continue; }
+        s = Math.min(s, r.reach);
+      }
       r.s = s;
       r.mesh.position.copy(r.o).addScaledVector(r.d, s);
+      if (r.spin && dt > 0) r.mesh.quaternion.premultiply(_q.setFromAxisAngle(r.spin.axis, r.spin.rate * dt));
       if (s > OWN_ROCKET_SHOW) r.mesh.visible = true;
       r.light.pos.copy(r.mesh.position).addScaledVector(r.d, -0.5);
       r.sound?.move(r.mesh.position);
@@ -1125,9 +1223,42 @@ export function setupGame(ctx) {
         for (const i of ev.m ?? []) ctx.lights.breakMeter(i, _d);
         break;
       }
+      case 'rico': {
+        // a late joiner has no bullet for it: then only the ricochet shows
+        const p = new THREE.Vector3().fromArray(ev.p);
+        const d = new THREE.Vector3().fromArray(ev.d).normalize();
+        const n = new THREE.Vector3().fromArray(ev.n).normalize();
+        const b = bullets.find((x) => !x.own && x.id === ev.id && x.s === ev.s);
+        if (b) {
+          b.p.copy(p).addScaledVector(n, 0.02);      // `p` has cm: lift it off the surface
+          b.v.copy(d).multiplyScalar(ev.v);
+          b.k *= RICOCHET_DRAG;
+          b.rico++;
+          b.o.copy(b.p);
+          b.leg = b.flown;
+          b.whizzed = false;
+          b.stopped = false;
+        }
+        const s = surfaceAt(p, n);
+        ricochetFx(s.point, s.normal, s.surface, d, s.door?.node);
+        break;
+      }
       case 'rocket':
         addRocket(ev, clock());
         break;
+      case 'deflect': {
+        const p = new THREE.Vector3().fromArray(ev.p);
+        const d = new THREE.Vector3().fromArray(ev.d).normalize();
+        const s = surfaceAt(p, new THREE.Vector3().fromArray(ev.n).normalize());
+        const r = rockets.get(ev.rid);
+        if (r) turnRocket(r, p, d, s, clock());
+        else {
+          fx.glance(s.point, s.normal, s.surface, d);
+          audio.glance(p, d);
+          ctx.lights.flash('glance', p);
+        }
+        break;
+      }
       case 'boom': {
         const r = rockets.get(ev.rid);
         const p = new THREE.Vector3().fromArray(ev.p);
@@ -1414,9 +1545,13 @@ export function setupGame(ctx) {
       const tr = res.tr;
       const hit = landOwn(b, res, false);
       return {
-        surface: tr && !tr.target ? tr.info.surface : null, panes: b.g, lamps: b.l, p: point(b.p),
+        surface: tr && !tr.target ? tr.info.surface : null, panes: b.g, lamps: b.l, p: point(b.p), rico: b.rico,
         hit: tr?.target ? { id: hit, part: tr.target.h.part, uv: tr.target.pl.actor.lastWoundUv ?? null } : null,
       };
+    },
+    /** Injects a server event (for example `shot` and `rico` of a dummy). */
+    event(ev) {
+      onEvent(ev);
     },
     /** Screen position (NDC x, y) of the sight of the first-person weapon, or null. */
     sight: () => fp?.sightNdc() ?? null,

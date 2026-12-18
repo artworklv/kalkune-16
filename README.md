@@ -173,7 +173,10 @@ A sound of another player comes from its place. The page loads the sounds togeth
 - C4: the charge on the wall, the beep of its timer, the button of the detonator, a defused charge, the blast, the
   storeys of the house that fall on each other.
 - Bullets: the hit on a body, on a vest, on a wall, on wood, on glass and on metal (from the material of the model),
-  falling plaster, a ricochet, the whiz of a bullet that passes near.
+  falling plaster, a ricochet (the whine flies away along the new path).
+- Bullets that pass near: the crack of a supersonic bullet (within 12 m) and the whiz (within 4 m). The whiz moves
+  along the path of the bullet past the ears, so it comes from the right side, the left side, the front or the back.
+- Rockets: a rocket that glances off a surface gives a clang and a scrape.
 - Players: steps on concrete, wood, grass, wet ground and the ladder (from the floor finish; faster and louder in a run,
   quiet in a crouch), a jump, a landing, a crouch, pain, death.
 - House: doors, wall switches, and the rain (louder in heavy rain, quiet and dull in the house, silent in dry weather).
