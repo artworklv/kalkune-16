@@ -77,6 +77,9 @@ ball of fire.
 
 ## Destruction and collapse
 
+The three houses (16, 18 and 20) break in the same way: each house has its own holes, its own count of destroyed walls
+and its own collapse. House 18 has no balconies that break off: the slabs of its loggias break as floors.
+
 A rocket blast makes a hole of 1.5 m radius in the walls, a C4 blast one of 4.5 m (`web/src/destruction.js`). The holes
 cut walls, sills, windows and doors. Floor slabs, ceilings, balcony slabs and the roof are harder: a hole cuts them
 0.35 m inside its sphere (a rocket on the floor makes a hole of about 1.15 m radius; a rocket at chest height does not
@@ -94,12 +97,13 @@ and brown dust. A blast at the bottom of a crater makes it deeper (down to 6 m; 
 basement walls, 2.65 m). A hole in a basement wall shows the earth behind it, and the blast blows out a pit there. The
 crater walls show the layers: humus (0–0.3 m), brown loam (to 1.2 m), wet sand (to 2.5 m), red-brown moraine loam with
 stones below; under the drive 7 cm of asphalt on 30 cm of crushed stone. Players, bullets, rockets, debris and the
-rigid bodies move in the craters. The server keeps the list of craters (`welcome.craters`); the yard is level again
-when the house is rebuilt. The HUD shows the
-destroyed part of the wall area. At 60 % the house collapses: in each section the
+rigid bodies move in the craters. Craters are possible on the whole site, also next to houses 18 and 20. The server
+keeps the list of craters (`welcome.craters`); the yard next to a house is level again when that house is rebuilt. The
+HUD shows the destroyed part of the wall area of the house that the player is in or nearest to. At 60 % that house
+collapses: in each section (house 18: in each block) the
 storey with the most holes fails first, the storeys above it fall on the storeys below (progressive "pancake" collapse),
 the sections follow one another, and a cloud of dust spreads. All players in the house die. The ruins are a heap of
-rubble for 60 s; then the house stands again with new items.
+rubble for 60 s; then the house stands again (house 16 with new items). The other houses stay as they are.
 
 C4 (slot 5): the left mouse button plants a charge on the wall, floor or ceiling in front of the player (up to 2 m).
 T selects the fuse for the next charges: radio or a timer of 5, 10, 20 or 30 s. The timer charge shows the countdown on its
@@ -116,7 +120,7 @@ flat on the left has 3 rooms, the flat straight ahead 1 room and the flat on the
 on the side away from the entrances; the basement store rooms have the numbers of the inventory (1–62).
 The walls and doors come from the sheets AR-2, AR-3 and AR-4 of the owner's package (`data/k18/`):
 `tools/extract_k18.py` writes `data/k18/plan.json`, `blender/build_k18.py` builds the house inside `build_k16.py`.
-House 18 is only in the client: it has no wall holes, no collapse and no items. `AGENTS.md`, section 2b, has the decisions.
+House 18 has wall holes, a collapse and craters as house 16; it has no items. `AGENTS.md`, section 2b, has the decisions.
 
 ## The third house: Kalkūnes iela 20, and the roads
 
@@ -124,7 +128,7 @@ House 20 has the project of house 16: 5 floors, 4 entrances, the same flats. It 
 41° to house 16; its entrance facade looks north-east to its parking place. The place and the angle come from the
 satellite image (the 4 entrance canopies) and agree with the footprint of OpenStreetMap.
 `blender/build_site.py` makes house 20 as linked copies of the objects of house 16, so `k16.glb` has each mesh once.
-House 20 is only in the client: it has no wall holes, no collapse, no items and no lamps. Its doors and its glass work.
+House 20 has wall holes, balconies that break off, a collapse and craters as house 16; it has no items.
 
 The same file builds the ground of the site with the roads: the drive in front of house 16 on to the junction and to
 Kalkūnes iela, the road between houses 16 and 18, the path past the end of house 18, the parking place and the drive in
