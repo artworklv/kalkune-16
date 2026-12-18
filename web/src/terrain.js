@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { NOISE_GLSL, valueNoise } from './noise.js';
 
-// Craters and the soil under the yard.
+// Craters and the soil under the yard of the 3 houses.
 //
 // The yard is flat (GROUND). A blast near the ground (server events `boom`/`blast` with `crater` > 0) lowers a height
 // map: a bowl with a raised rim and thrown soil round it. A blast under the surface (a basement wall) blows out a pit
@@ -12,19 +12,24 @@ import { NOISE_GLSL, valueNoise } from './noise.js';
 // it. The soil shader layers humus, loam, sand and moraine loam by the depth below the old ground.
 // Collision (world in destruction.js): the low site faces over a changed part do not count; the height map and the
 // soil behind the basement walls do. Rapier (physics.js) gets the same through `staticParts`.
+//
+// The map is in game coordinates and covers the whole site. Each house has its wall rule in its own frame
+// (houses.js): the rectangles of its outer wall faces (`out`) and the footing of its basement walls. The map and its
+// texture are made at the first crater.
 
 export const GROUND = -0.96;
-const X0 = -32, Z0 = -36, CELL = 0.25, NX = 512, NZ = 320;     // 128 x 80 m round the house
+const X0 = -32, Z0 = -36, CELL = 0.25, NX = 896, NZ = 800;     // game x -32..192, z -36..164: the site (server `MAP`)
 const TILE = 16;                                                 // texels per tile side: 4 m
 const TX = NX / TILE, TZ = NZ / TILE;
-/** The outer faces of the house walls: no ground inside. */
-export const HOUSE = { x0: -0.15, x1: 64.15, z0: -0.15, z1: 9.95 };
-const IN_WALL = 0.2;          // the map changes this far into the walls (hidden), so that a pit meets the wall face
-const FOOTING = -2.65;        // the basement walls end here: a pit next to the house stops at this depth
 const DEEPEST = GROUND - 6;
 /** The site faces below this height go where the ground changed. */
 export const LOW = GROUND + 0.45;
 const CHANGED = 0.003;        // metres
+// The map changes this far into the outer walls (hidden), so that a pit meets the wall face: all 4 texels round a
+// point at the wall face must change, also at a wall that is not parallel to the map (the diagonal of a texel).
+const IN_WALL = 0.36;
+const IN_SOIL = 0.2;          // a point this far in a house is in the wall, on the soil side: deeper is the house
+const IN_MESH = 0.18;         // the crater mesh has the cells this far in a house (the shader cuts it at the wall face)
 const RIM_MAX = 0.6;          // highest rim above the ground (collision and ray bounds)
 
 /** Soil layers from the top down: Poly Haven texture, bottom depth (metres below the old ground), flat colour. */
@@ -36,11 +41,13 @@ export const SOIL_LAYERS = [
 ];
 
 const f = (v) => v.toFixed(4);
-/** GLSL for every shader that reads the map: changed ground, thrown soil. Needs NOISE_GLSL (k16dVal) before it. */
+/**
+ * GLSL for every shader that reads the map (game coordinates): changed ground, thrown soil. Needs NOISE_GLSL
+ * (k16dVal) before it.
+ */
 export const TERRAIN_GLSL = /* glsl */ `
 uniform sampler2D k16tMap;   // r: surface - ground (m), g: changed (0/1), b: thrown soil (0..1)
 vec4 k16tAt(vec2 xz) { return texture(k16tMap, (xz - vec2(${f(X0)}, ${f(Z0)})) * vec2(${f(1 / (NX * CELL))}, ${f(1 / (NZ * CELL))})); }
-bool k16tOutside(vec3 p) { return p.x < ${f(HOUSE.x0 - 0.03)} || p.x > ${f(HOUSE.x1 + 0.03)} || p.z < ${f(HOUSE.z0 - 0.03)} || p.z > ${f(HOUSE.z1 + 0.03)}; }
 // clods of thrown soil: coverage 0..1 for the amount 'a'
 float k16tClods(vec3 p, float a) {
   if (a <= 0.0) return 0.0;
@@ -54,48 +61,110 @@ const smooth = (a, b, x) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
 };
-const inHouse = (x, z) => x > HOUSE.x0 && x < HOUSE.x1 && z > HOUSE.z0 && z < HOUSE.z1;
-// inside the house and not in the thickness of its outer walls
-const inCore = (x, z) => x > HOUSE.x0 + IN_WALL && x < HOUSE.x1 - IN_WALL && z > HOUSE.z0 + IN_WALL && z < HOUSE.z1 - IN_WALL;
-// distance outside the house rectangle (0 inside)
-const houseDist = (x, z) => Math.hypot(Math.max(HOUSE.x0 - x, 0, x - HOUSE.x1), Math.max(HOUSE.z0 - z, 0, z - HOUSE.z1));
-// a point in the thickness of an outer wall moves out to the ground just outside the wall (the map in the wall
-// band is coarse): out = [x, z]
-function outside(x, z, out) {
-  out[0] = x; out[1] = z;
-  if (!inHouse(x, z)) return out;
-  const a = x - HOUSE.x0, b = HOUSE.x1 - x, c = z - HOUSE.z0, e = HOUSE.z1 - z;
-  const m = Math.min(a, b, c, e);
-  if (m === a) out[0] = HOUSE.x0 - 0.13;
-  else if (m === b) out[0] = HOUSE.x1 + 0.13;
-  else if (m === c) out[1] = HOUSE.z0 - 0.13;
-  else out[1] = HOUSE.z1 + 0.13;
-  return out;
+
+// ---------------------------------------------------------------- the footprint of a house in its frame
+// `h` = { x, z, cos, sin, turned, group, out, footing, drive }: the frame (houses.js), the rectangles of the outer
+// wall faces, the footing of the basement walls, the drive in front of the house ([x0, z0, x1, z1] or null).
+function makeSite(h) {
+  const rects = h.out;
+  // the outline: the parts of each rectangle edge that are not inside another rectangle. An edge goes a -> b with
+  // the house on its left hand; (nx, nz) = the normal into the house.
+  const edges = [];
+  for (const [i, [x0, z0, x1, z1]] of rects.entries()) {
+    for (const [fix, lo, hi, alongX, nx, nz] of [[z0, x0, x1, true, 0, 1], [z1, x0, x1, true, 0, -1], [x0, z0, z1, false, 1, 0], [x1, z0, z1, false, -1, 0]]) {
+      let free = [[lo, hi]];
+      const probe = fix - (alongX ? nz : nx) * 0.02;      // just outside this edge
+      for (const [j, r] of rects.entries()) {
+        if (j === i) continue;
+        const [c0, c1, a0, a1] = alongX ? [r[1], r[3], r[0], r[2]] : [r[0], r[2], r[1], r[3]];
+        if (probe <= c0 || probe >= c1) continue;
+        free = free.flatMap(([p, q]) => [[p, Math.min(q, a0)], [Math.max(p, a1), q]].filter(([u, v]) => v - u > 1e-3));
+      }
+      for (const [p, q] of free) {
+        const a = alongX ? [p, fix] : [fix, p], b = alongX ? [q, fix] : [fix, q];
+        const flip = alongX ? nz < 0 : nx > 0;
+        edges.push(flip ? { ax: b[0], az: b[1], bx: a[0], bz: a[1], nx, nz } : { ax: a[0], az: a[1], bx: b[0], bz: b[1], nx, nz });
+      }
+    }
+  }
+  const s = {
+    x: h.x, z: h.z, cos: h.cos, sin: h.sin, turned: h.turned, group: h.group, rects, edges, footing: h.footing, drive: h.drive ?? null,
+    gb: null,
+  };
+  // bounds in game coordinates
+  const b = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const [x0, z0, x1, z1] of rects) {
+    for (const [x, z] of [[x0, z0], [x1, z0], [x0, z1], [x1, z1]]) {
+      const gx = s.x + x * s.cos + z * s.sin, gz = s.z - x * s.sin + z * s.cos;
+      b[0] = Math.min(b[0], gx); b[1] = Math.min(b[1], gz); b[2] = Math.max(b[2], gx); b[3] = Math.max(b[3], gz);
+    }
+  }
+  s.gb = b;
+  return s;
 }
-const _o = [0, 0];
+// game point -> the frame of the house: _l
+const _l = [0, 0];
+function toLocal(s, x, z) {
+  if (!s.turned) { _l[0] = x; _l[1] = z; return _l; }
+  const dx = x - s.x, dz = z - s.z;
+  _l[0] = dx * s.cos - dz * s.sin;
+  _l[1] = dx * s.sin + dz * s.cos;
+  return _l;
+}
+const gameX = (s, x, z) => s.x + x * s.cos + z * s.sin;
+const gameZ = (s, x, z) => s.z - x * s.sin + z * s.cos;
+const siteNear = (s, x0, z0, x1, z1) => x1 > s.gb[0] && x0 < s.gb[2] && z1 > s.gb[1] && z0 < s.gb[3];
+function inSite(s, x, z) {
+  for (const r of s.rects) if (x > r[0] && x < r[2] && z > r[1] && z < r[3]) return true;
+  return false;
+}
+// distance of the frame point (x, z) to the outline of the house; `_edge.e` = the nearest edge, (fx, fz) = the nearest
+// point of it
+const _edge = { e: null, fx: 0, fz: 0 };
+function edgeDist(s, x, z) {
+  let best = Infinity;
+  for (const e of s.edges) {
+    const ux = e.bx - e.ax, uz = e.bz - e.az;
+    const t = Math.min(1, Math.max(0, ((x - e.ax) * ux + (z - e.az) * uz) / (ux * ux + uz * uz)));
+    const fx = e.ax + ux * t, fz = e.az + uz * t;
+    const d = (x - fx) * (x - fx) + (z - fz) * (z - fz);
+    if (d < best) { best = d; _edge.e = e; _edge.fx = fx; _edge.fz = fz; }
+  }
+  return Math.sqrt(best);
+}
 
 /**
  * @param {object} o
  * @param {THREE.Scene} o.scene
  * @param {object} o.light       lights.js: `patch(material)` adds the light of the lamps
- * @param {number[][]} [o.blocked]   [x0, z0, x1, z1] boxes where the ground never changes (house 18, `k18.boxes`)
+ * @param {object[]} o.houses    the footprint of each house in its frame (see `makeSite`)
  */
-export function createTerrain({ scene, light, blocked = [] }) {
-  // a crater stops 0.5 m before another building (its low faces are not cut, it has no soil plates)
-  const keep = blocked.map(([x0, z0, x1, z1]) => [x0 - 0.5, z0 - 0.5, x1 + 0.5, z1 + 0.5]);
-  const fixed = (x, z) => inCore(x, z) || keep.some(([x0, z0, x1, z1]) => x > x0 && x < x1 && z > z0 && z < z1);
-  // inside another building (its basement is no soil)
-  const inBlocked = (x, z) => blocked.some(([x0, z0, x1, z1]) => x > x0 && x < x1 && z > z0 && z < z1);
-  const dh = new Float32Array(NX * NZ);        // surface height minus GROUND
-  const dirt = new Float32Array(NX * NZ);      // thrown soil
-  const dug = new Uint8Array(NX * NZ);         // changed, or next to a changed texel
-  const tileDug = new Uint8Array(TX * TZ);
-  const data = new Uint16Array(NX * NZ * 4);
-  const texture = new THREE.DataTexture(data, NX, NZ, THREE.RGBAFormat, THREE.HalfFloatType);
-  texture.minFilter = texture.magFilter = THREE.LinearFilter;
-  texture.wrapS = texture.wrapT = THREE.ClampToEdgeWrapping;
-  texture.generateMipmaps = false;
+export function createTerrain({ scene, light, houses }) {
+  const sites = houses.map(makeSite);
+  // the map: made at the first crater (12 MB)
+  let dh = null;               // surface height minus GROUND
+  let dirt = null;             // thrown soil
+  let dug = null;              // changed, or next to a changed texel
+  let tileDug = null;
+  let data = null;
+  let texture = new THREE.DataTexture(new Uint16Array(4), 1, 1, THREE.RGBAFormat, THREE.HalfFloatType);
   texture.needsUpdate = true;
+  /** The uniform `k16tMap` of all shaders: its value becomes the map at the first crater. */
+  const uniform = { value: texture };
+  function alloc() {
+    dh = new Float32Array(NX * NZ);
+    dirt = new Float32Array(NX * NZ);
+    dug = new Uint8Array(NX * NZ);
+    tileDug = new Uint8Array(TX * TZ);
+    data = new Uint16Array(NX * NZ * 4);
+    texture.dispose();
+    texture = new THREE.DataTexture(data, NX, NZ, THREE.RGBAFormat, THREE.HalfFloatType);
+    texture.minFilter = texture.magFilter = THREE.LinearFilter;
+    texture.wrapS = texture.wrapT = THREE.ClampToEdgeWrapping;
+    texture.generateMipmaps = false;
+    texture.needsUpdate = true;
+    uniform.value = texture;
+  }
   const craters = [];
   let gen = 0;                                  // changes with the map (cached triangle tests)
 
@@ -130,19 +199,57 @@ export function createTerrain({ scene, light, blocked = [] }) {
     return out.set(surfaceY(x - e, z) - surfaceY(x + e, z), 2 * e, surfaceY(x, z - e) - surfaceY(x, z + e)).normalize();
   }
 
+  // ---------------------------------------------------------------- the houses at a game point
+  // The house at (x, z) or the nearest of `list`: _at = { s, lx, lz (the point in its frame), depth (> 0: this far
+  // inside its outer wall faces; < 0: outside) }. `s` is null when no house of the list is within `reach`.
+  const _at = { s: null, lx: 0, lz: 0, depth: 0 };
+  function houseAt(list, x, z, reach) {
+    _at.s = null;
+    _at.depth = -Infinity;
+    for (const s of list) {
+      if (!siteNear(s, x - reach, z - reach, x + reach, z + reach)) continue;
+      const [lx, lz] = toLocal(s, x, z);
+      const d = inSite(s, lx, lz) ? edgeDist(s, lx, lz) : -edgeDist(s, lx, lz);
+      if (d > _at.depth) { _at.s = s; _at.lx = lx; _at.lz = lz; _at.depth = d; }
+    }
+    if (_at.s && _at.depth < -reach) _at.s = null;
+    return _at;
+  }
+  const sitesNear = (x0, z0, x1, z1) => sites.filter((s) => siteNear(s, x0, z0, x1, z1));
+  /** A game point inside the outer wall faces of a house. */
+  function inHouse(x, z, list = sites) {
+    for (const s of list) {
+      if (x < s.gb[0] || x > s.gb[2] || z < s.gb[1] || z > s.gb[3]) continue;
+      const [lx, lz] = toLocal(s, x, z);
+      if (inSite(s, lx, lz)) return true;
+    }
+    return false;
+  }
+  // a point in the thickness of an outer wall moves out to the ground just outside the wall (the map in the wall
+  // band is coarse): out = [x, z] in game coordinates. `at` = the result of houseAt for the point (depth > 0).
+  const _o = [0, 0];
+  function outside(at, x, z) {
+    _o[0] = x; _o[1] = z;
+    if (!at.s || at.depth <= 0) return _o;
+    edgeDist(at.s, at.lx, at.lz);
+    const ox = _edge.fx - _edge.e.nx * 0.13, oz = _edge.fz - _edge.e.nz * 0.13;
+    _o[0] = gameX(at.s, ox, oz); _o[1] = gameZ(at.s, ox, oz);
+    return _o;
+  }
+
   // ---------------------------------------------------------------- craters
   // Lowers the map by the bowl of one blast; returns false when the blast is too high above the ground.
   function carve(x, y, z, r) {
     if (!inMap(x, z)) return false;
-    // in the house: only at an outer wall below the ground (the server has the same rule, `blast_ground`)
-    if (inHouse(x, z)) {
-      const depthIn = Math.min(x - HOUSE.x0, HOUSE.x1 - x, z - HOUSE.z0, HOUSE.z1 - z);
-      if (depthIn > 0.6 || y >= GROUND) return false;
-    }
-    const s0 = inHouse(x, z) ? GROUND : surfaceY(x, z);
+    // in a house: only at an outer wall below the ground (the server has the same rule, `blast_ground`)
+    const at = houseAt(sites, x, z, 0);
+    const inside = !!at.s && at.depth > 0;
+    if (inside && (at.depth > 0.6 || y >= GROUND)) return false;
+    const s0 = inside ? GROUND : surfaceY(x, z);
     const above = y - s0;
     const A0 = 0.8 * r, B0 = 0.4 * r;
     if (above > 0.8 * B0) return false;
+    if (!dh) alloc();
     let A, D;
     if (above >= 0) {
       const k = 1 - above / (0.8 * B0);
@@ -156,21 +263,31 @@ export function createTerrain({ scene, light, blocked = [] }) {
     const reach = A * 2.3;
     const i0 = Math.max(1, Math.floor((x - reach - X0) / CELL)), i1 = Math.min(NX - 2, Math.ceil((x + reach - X0) / CELL));
     const k0 = Math.max(1, Math.floor((z - reach - Z0) / CELL)), k1 = Math.min(NZ - 2, Math.ceil((z + reach - Z0) / CELL));
+    const list = sitesNear(x - reach - 1.5, z - reach - 1.5, x + reach + 1.5, z + reach + 1.5);
     for (let k = k0; k <= k1; k++) {
       const pz = Z0 + (k + 0.5) * CELL;
       for (let i = i0; i <= i1; i++) {
         const px = X0 + (i + 0.5) * CELL;
-        if (fixed(px, pz)) continue;
         const dist = Math.hypot(px - x, pz - z), u = dist / A;
         if (u >= 2.3) continue;
+        // the house at this texel: no change inside it, behind its outer walls
+        let hd = Infinity, footing = DEEPEST;
+        if (list.length) {
+          const h = houseAt(list, px, pz, 1.5);
+          if (h.s) {
+            if (h.depth > IN_WALL) continue;
+            hd = Math.max(0, -h.depth);
+            footing = h.s.footing;
+          }
+        }
         const a = k * NX + i;
         const n = valueNoise(px * 1.4, 5, pz * 1.4), n2 = valueNoise(px * 3.3, 9, pz * 3.3);
         let h = dh[a];
-        const hd = houseDist(px, pz);
         if (u < 1) h -= D * (1 - u * u) * (0.82 + 0.36 * n);
-        // no rim at the house: a raised ground at a street door would keep the player in
+        // no rim at a house: a raised ground at a street door would keep the player in
         if (u > 0.6 && u < 1.6 && hd > 1) h += Math.min(0.22, 0.12 * D) * Math.exp(-(((u - 1.02) / 0.2) ** 2)) * (0.6 + 0.8 * n2);
-        const floor = hd < 1.2 ? FOOTING - GROUND : DEEPEST - GROUND;
+        // not lower than the footing of the basement walls within 1.2 m of a house
+        const floor = hd < 1.2 ? footing - GROUND : DEEPEST - GROUND;
         dh[a] = Math.max(floor, h);
         // thrown soil: all over the rim (the edge of the changed ground is covered), patchy further out
         dirt[a] = Math.max(dirt[a], smooth(1.6 * A + Math.min(1.1 * A, 2.2), 1.6 * A, dist) * (u < 1.7 ? 1 : 0.55 + 0.45 * n2));
@@ -179,15 +296,18 @@ export function createTerrain({ scene, light, blocked = [] }) {
     return { i0, i1, k0, k1 };
   }
 
-  // the changed flags, tiles and texture texels of the box (and one texel round it)
-  function refreshBox({ i0, i1, k0, k1 }) {
+  // the changed flags, tiles and texture texels of the box (and one texel round it); `upload`: these rows of the
+  // texture only (the whole map costs 6 MB for each crater)
+  function refreshBox({ i0, i1, k0, k1 }, upload) {
     i0 = Math.max(1, i0 - 1); i1 = Math.min(NX - 2, i1 + 1);
     k0 = Math.max(1, k0 - 1); k1 = Math.min(NZ - 2, k1 + 1);
+    const list = sitesNear(X0 + i0 * CELL, Z0 + k0 * CELL, X0 + (i1 + 1) * CELL, Z0 + (k1 + 1) * CELL);
     for (let k = k0; k <= k1; k++) {
       for (let i = i0; i <= i1; i++) {
         const px = X0 + (i + 0.5) * CELL, pz = Z0 + (k + 0.5) * CELL;
         let d = 0;
-        if (!fixed(px, pz)) {
+        const h = list.length ? houseAt(list, px, pz, 0) : _at;
+        if (!(list.length && h.s && h.depth > IN_WALL)) {
           for (let dk = -1; dk <= 1 && !d; dk++) {
             for (let di = -1; di <= 1; di++) {
               if (Math.abs(dh[(k + dk) * NX + i + di]) > CHANGED) { d = 1; break; }
@@ -201,6 +321,7 @@ export function createTerrain({ scene, light, blocked = [] }) {
         data[a * 4 + 1] = THREE.DataUtils.toHalfFloat(d);
         data[a * 4 + 2] = THREE.DataUtils.toHalfFloat(dirt[a]);
       }
+      if (upload) texture.addUpdateRange((k * NX + i0) * 4, (i1 - i0 + 1) * 4);
     }
     texture.needsUpdate = true;
   }
@@ -208,7 +329,7 @@ export function createTerrain({ scene, light, blocked = [] }) {
   // ---------------------------------------------------------------- soil material
   const SIZE = 1024;
   const soilUniforms = {
-    k16tMap: { value: texture },
+    k16tMap: uniform,
     k16sCol: { value: null },
     k16sNrm: { value: null },
     k16sReady: { value: 0 },
@@ -217,6 +338,26 @@ export function createTerrain({ scene, light, blocked = [] }) {
     const c = new THREE.Color(hex);
     return `const vec3 K16S_FLAT${i} = vec3(${f(c.r)}, ${f(c.g)}, ${f(c.b)});` + (Number.isFinite(bottom) ? `\nconst float K16S_BOTTOM${i} = ${f(bottom)};` : '');
   }).join('\n');
+  // the houses in GLSL: a game point in the frame of house i, inside the outer wall faces, on the drive of a house
+  const frameGlsl = (s) => `vec2(d.x * ${f(s.cos)} - d.y * ${f(s.sin)}, d.x * ${f(s.sin)} + d.y * ${f(s.cos)})`;
+  const sitesGlsl = /* glsl */ `
+bool k16sInHouse(vec2 g) {
+${sites.map((s) => `  if (g.x > ${f(s.gb[0])} && g.x < ${f(s.gb[2])} && g.y > ${f(s.gb[1])} && g.y < ${f(s.gb[3])}) {
+    vec2 d = g - vec2(${f(s.x)}, ${f(s.z)});
+    vec2 q = ${frameGlsl(s)};
+    if (${s.rects.map(([x0, z0, x1, z1]) => `(q.x > ${f(x0)} && q.x < ${f(x1)} && q.y > ${f(z0)} && q.y < ${f(z1)})`).join('\n      || ')}) return true;
+  }`).join('\n')}
+  return false;
+}
+bool k16sOnDrive(vec2 g) {
+${sites.filter((s) => s.drive).map((s) => `  {
+    vec2 d = g - vec2(${f(s.x)}, ${f(s.z)});
+    vec2 q = ${frameGlsl(s)};
+    if (q.x > ${f(s.drive[0])} && q.x < ${f(s.drive[2])} && q.y > ${f(s.drive[1])} && q.y < ${f(s.drive[3])}) return true;
+  }`).join('\n')}
+  return false;
+}
+`;
   function soilMaterial(plate) {
     const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82, metalness: 0, side: THREE.FrontSide });
     m.onBeforeCompile = (shader) => {
@@ -234,6 +375,7 @@ uniform float k16sReady;
 ${NOISE_GLSL}
 ${TERRAIN_GLSL}
 ${layerGlsl}
+${sitesGlsl}
 const float K16S_SCALE = 0.62;     // texture repeats per metre
 vec3 k16sFlat(int l) { return l == 0 ? K16S_FLAT0 : l == 1 ? K16S_FLAT1 : l == 2 ? K16S_FLAT2 : K16S_FLAT3; }
 // the textures in the colours of wet Latvian soil: the sand damp and browner
@@ -264,8 +406,9 @@ vec3 k16sTriNrm(int l, vec3 p, vec3 n, vec3 w) {
   ${plate
     // a plate stands where the soil is: under the surface just outside the wall
     ? 'if (sp.y > ${GROUND} + k16tAt(sp.xz - sn.xz * 0.15).r) discard;'.replace('${GROUND}', f(GROUND))
-    // the mesh shows only the changed ground; the building shaders draw the rest
-    : 'if (st.g < 0.5) discard;'}`)
+    // the mesh shows only the changed ground outside the houses (it ends at the outer wall faces); the building
+    // shaders draw the rest
+    : 'if (st.g < 0.5 || k16sInHouse(sp.xz)) discard;'}`)
         .replace('#include <map_fragment>', /* glsl */ `#include <map_fragment>
   // depth below the old ground, with wavy layer boundaries
   float sd = ${f(GROUND)} - sp.y + (k16dVal(sp * 1.7) - 0.5) * 0.12 + (k16dVal(vec3(sp.x * 0.33, 2.0, sp.z * 0.33)) - 0.5) * 0.3;
@@ -281,12 +424,12 @@ vec3 k16sTriNrm(int l, vec3 p, vec3 n, vec3 w) {
   sW /= sW.x + sW.y + sW.z;
   vec3 sCol = k16sTriCol(sa, sp, sW) * k16sTint(sa);
   if (sw > 0.0) sCol = mix(sCol, k16sTriCol(sb, sp, sW) * k16sTint(sb), sw);
-  // under the drive: 7 cm of asphalt on 30 cm of crushed stone (build_k16.py DRIVE)
-  if (sp.z > -11.75 && sp.z < -5.75 && sp.x > -12.0 && sp.x < 76.0) {
-    float rd = ${f(GROUND)} - sp.y;
+  // under the drive of a house: 7 cm of asphalt on 30 cm of crushed stone (build_k16.py DRIVE)
+  float rd = ${f(GROUND)} - sp.y;
+  if (rd < 0.37 && k16sOnDrive(sp.xz)) {
     float pebble = k16dVal(sp * 23.0);
     if (rd < 0.07) sCol = vec3(0.05, 0.05, 0.053) * (0.75 + 0.5 * pebble);
-    else if (rd < 0.37) sCol = mix(vec3(0.075, 0.068, 0.06), vec3(0.15, 0.142, 0.13), smoothstep(0.4, 0.8, pebble)) * (0.8 + 0.3 * k16dVal(sp * 61.0));
+    else sCol = mix(vec3(0.075, 0.068, 0.06), vec3(0.15, 0.142, 0.13), smoothstep(0.4, 0.8, pebble)) * (0.8 + 0.3 * k16dVal(sp * 61.0));
   }
   // wet October soil
   sCol *= 0.66;
@@ -351,22 +494,27 @@ vec3 k16sTriNrm(int l, vec3 p, vec3 n, vec3 w) {
   surface.visible = false;
   scene.add(surface);
 
-  // one cell of the map mesh is drawn when a corner changed and its centre is outside the house (the cells in the
-  // wall thickness would show as steps behind a wall hole; the soil plates stand there)
-  function cellShown(i, k) {
+  // One cell of the map is soil for the collision when a corner changed and its centre is outside the houses. The
+  // mesh has also the cells in the wall band (`band` m into a house): the shader cuts it at the outer wall faces
+  // (a house that is turned against the map has no stepped edge).
+  function cellShown(i, k, list = sites, band = 0) {
     const a = k * NX + i;
     if (!(dug[a] | dug[a + 1] | dug[a + NX] | dug[a + NX + 1])) return false;
-    return !inHouse(X0 + (i + 1) * CELL, Z0 + (k + 1) * CELL);
+    if (!list.length) return true;
+    const h = houseAt(list, X0 + (i + 1) * CELL, Z0 + (k + 1) * CELL, 0);
+    return !h.s || h.depth <= band;
   }
   function buildSurface() {
     const pos = [], nrm = [], idx = [];
     const _n = new THREE.Vector3();
+    const side = CELL * TILE;
     for (let tk = 0; tk < TZ; tk++) {
       for (let ti = 0; ti < TX; ti++) {
         if (!tileDug[tk * TX + ti]) continue;
         const base = pos.length / 3;
         const iEnd = Math.min(NX - 1, ti * TILE + TILE), kEnd = Math.min(NZ - 1, tk * TILE + TILE);
         const w = iEnd - ti * TILE + 1;
+        const list = sitesNear(X0 + ti * side, Z0 + tk * side, X0 + (ti + 1) * side + CELL, Z0 + (tk + 1) * side + CELL);
         for (let k = tk * TILE; k <= kEnd; k++) {
           for (let i = ti * TILE; i <= iEnd; i++) {
             const x = X0 + (i + 0.5) * CELL, z = Z0 + (k + 0.5) * CELL;
@@ -379,7 +527,7 @@ vec3 k16sTriNrm(int l, vec3 p, vec3 n, vec3 w) {
         }
         for (let k = tk * TILE; k < kEnd; k++) {
           for (let i = ti * TILE; i < iEnd; i++) {
-            if (!cellShown(i, k)) continue;
+            if (!cellShown(i, k, list, IN_MESH)) continue;
             const a = base + (k - tk * TILE) * w + (i - ti * TILE);
             idx.push(a, a + w, a + 1, a + 1, a + w, a + w + 1);
           }
@@ -395,21 +543,15 @@ vec3 k16sTriNrm(int l, vec3 p, vec3 n, vec3 w) {
     surface.visible = idx.length > 0;
   }
 
-  // soil plates against the outer faces of the basement walls (they face into the house)
-  const plates = (() => {
-    const e = 0.01, y0 = FOOTING, y1 = GROUND + RIM_MAX;
-    const { x0, x1, z0, z1 } = HOUSE;
-    const quads = [
-      [[x0, z0 - e], [x1, z0 - e], [0, 0, 1]],
-      [[x1, z1 + e], [x0, z1 + e], [0, 0, -1]],
-      [[x0 - e, z1], [x0 - e, z0], [1, 0, 0]],
-      [[x1 + e, z0], [x1 + e, z1], [-1, 0, 0]],
-    ];
+  // soil plates against the outer faces of the basement walls (they face into the house), in the frame of each house
+  const plates = sites.map((s) => {
+    const e = 0.01, y0 = s.footing, y1 = GROUND + RIM_MAX;
     const pos = [], nrm = [];
-    for (const [[ax, az], [bx, bz], n] of quads) {
+    for (const { ax, az, bx, bz, nx, nz } of s.edges) {
       // the front face of a quad looks along n: a, b seen from inside the house, left to right
-      const v = [[ax, y0, az], [bx, y0, bz], [bx, y1, bz], [ax, y1, az]];
-      for (const j of [0, 1, 2, 0, 2, 3]) { pos.push(...v[j]); nrm.push(...n); }
+      const ox = -nx * e, oz = -nz * e;
+      const v = [[ax + ox, y0, az + oz], [bx + ox, y0, bz + oz], [bx + ox, y1, bz + oz], [ax + ox, y1, az + oz]];
+      for (const j of [0, 1, 2, 0, 2, 3]) { pos.push(...v[j]); nrm.push(nx, 0, nz); }
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -417,65 +559,87 @@ vec3 k16sTriNrm(int l, vec3 p, vec3 n, vec3 w) {
     const m = new THREE.Mesh(g, plateMat);
     m.receiveShadow = true;
     m.frustumCulled = false;
-    scene.add(m);
+    s.group.add(m);
     return m;
-  })();
+  });
 
   // ---------------------------------------------------------------- collision
   const _n = new THREE.Vector3();
   /**
-   * Soil round a sphere (centre `c`, radius `r`): returns the depth of the sphere in the soil (0 = free) and sets
-   * `normal` to the direction out of it. Air is above the surface and inside the house above the footing.
+   * Soil round a sphere (centre `c`, radius `r`, game coordinates): returns the depth of the sphere in the soil
+   * (0 = free) and sets `normal` to the direction out of it. Air is above the surface and inside a house above its
+   * footing.
    */
   function soilDepth(c, r, normal) {
-    if (c.y - r > GROUND + RIM_MAX || inBlocked(c.x, c.z)) return 0;
-    const hd = houseDist(c.x, c.z);
-    const nearHouse = hd < r + 0.05 && c.y - r < GROUND;
+    if (c.y - r > GROUND + RIM_MAX) return 0;
+    const at = houseAt(sites, c.x, c.z, r + 0.05);
+    const nearHouse = !!at.s && c.y - r < GROUND;
     if (!nearHouse && !near(c.x - r, c.z - r, c.x + r, c.z + r)) return 0;
-    // air above the surface (the plane through the surface point under the centre; for a point in the house, the
+    // air above the surface (the plane through the surface point under the centre; for a point in a house, the
     // surface just outside its nearest outer wall: a hole in the wall leads there)
-    outside(c.x, c.z, _o);
+    const s = at.s, depth = at.depth, lx = at.lx, lz = at.lz;
+    outside(at, c.x, c.z);
     normalAt(_o[0], _o[1], _n);
     let air = (c.y - surfaceY(_o[0], _o[1])) * _n.y;
     normal.copy(_n);
+    if (!s) return Math.max(0, r - air);
     // air inside the house, above the footing
-    let house;
-    if (inHouse(c.x, c.z)) house = Math.min(c.x - HOUSE.x0, HOUSE.x1 - c.x, c.z - HOUSE.z0, HOUSE.z1 - c.z);
-    else house = -hd;
-    const hy = c.y - FOOTING;
-    const h = Math.min(house, hy);
+    const hy = c.y - s.footing;
+    const h = Math.min(depth, hy);
     if (h > air) {
       air = h;
-      if (hy < house) normal.set(0, 1, 0);
+      if (hy < depth) normal.set(0, 1, 0);
       else {
         // into the house from the nearest outer face
-        const dx0 = c.x - HOUSE.x0, dx1 = HOUSE.x1 - c.x, dz0 = c.z - HOUSE.z0, dz1 = HOUSE.z1 - c.z;
-        const m = Math.min(dx0, dx1, dz0, dz1);
-        normal.set(m === dx0 ? 1 : m === dx1 ? -1 : 0, 0, m === dz0 ? 1 : m === dz1 ? -1 : 0);
+        edgeDist(s, lx, lz);
+        const { nx, nz } = _edge.e;
+        normal.set(nx * s.cos + nz * s.sin, 0, -nx * s.sin + nz * s.cos);
       }
     }
     return Math.max(0, r - air);
   }
 
   const _p = new THREE.Vector3();
-  const soilAt = (p) => !inCore(p.x, p.z) && !inBlocked(p.x, p.z) && p.y < surfaceY(...outside(p.x, p.z, _o));
+  // a game point in the soil: under the surface, not in a house behind its outer walls
+  function soilAt(p) {
+    const at = houseAt(sites, p.x, p.z, 0);
+    if (at.s && at.depth > IN_SOIL) return false;
+    outside(at, p.x, p.z);
+    return p.y < surfaceY(_o[0], _o[1]);
+  }
   /** Distance along the ray to the soil (the changed ground or the soil behind a basement wall), not over `max`. */
   function raycast(ray, max, normal) {
     const o = ray.origin, d = ray.direction;
     let best = Infinity;
-    // the soil plates: where the ray leaves the house rectangle below the surface
-    if (inHouse(o.x, o.z)) {
-      let t = Infinity, nx = 0, nz = 0;
-      const face = (s, x, z) => { if (s < t) { t = s; nx = x; nz = z; } };
-      if (d.x > 1e-6) face((HOUSE.x1 - o.x) / d.x, -1, 0);
-      if (d.x < -1e-6) face((HOUSE.x0 - o.x) / d.x, 1, 0);
-      if (d.z > 1e-6) face((HOUSE.z1 - o.z) / d.z, 0, -1);
-      if (d.z < -1e-6) face((HOUSE.z0 - o.z) / d.z, 0, 1);
-      if (t < max) {
+    // the soil plates: where the ray leaves the outline of a house below the surface
+    const at = houseAt(sites, o.x, o.z, 0);
+    if (at.s && at.depth > 0) {
+      const s = at.s;
+      const dx = d.x * s.cos - d.z * s.sin, dz = d.x * s.sin + d.z * s.cos;      // the direction in the frame
+      let t = 0, nx = 0, nz = 0, out = false;
+      for (let guard = 0; guard < 8 && !out && t < max; guard++) {
+        // the rectangle at the point just after t that the ray leaves last
+        const x = at.lx + dx * (t + 1e-3), z = at.lz + dz * (t + 1e-3);
+        let far = -1;
+        for (const r of s.rects) {
+          if (!(x > r[0] && x < r[2] && z > r[1] && z < r[3])) continue;
+          let e = Infinity, ex = 0, ez = 0;
+          if (dx > 1e-6 && (r[2] - at.lx) / dx < e) { e = (r[2] - at.lx) / dx; ex = -1; ez = 0; }
+          if (dx < -1e-6 && (r[0] - at.lx) / dx < e) { e = (r[0] - at.lx) / dx; ex = 1; ez = 0; }
+          if (dz > 1e-6 && (r[3] - at.lz) / dz < e) { e = (r[3] - at.lz) / dz; ex = 0; ez = -1; }
+          if (dz < -1e-6 && (r[1] - at.lz) / dz < e) { e = (r[1] - at.lz) / dz; ex = 0; ez = 1; }
+          if (e > far) { far = e; nx = ex; nz = ez; }
+        }
+        if (far < 0) out = true;
+        else if (far === Infinity) break;       // a vertical ray stays in the house
+        else t = far;
+      }
+      if (out && t < max) {
         ray.at(t, _p);
-        if (_p.y > FOOTING && _p.y < surfaceY(_p.x - nx * 0.15, _p.z - nz * 0.15)) {
+        const gx = nx * s.cos + nz * s.sin, gz = -nx * s.sin + nz * s.cos;      // the normal into the house, game frame
+        if (_p.y > s.footing && _p.y < surfaceY(_p.x - gx * 0.15, _p.z - gz * 0.15)) {
           best = t;
-          normal?.set(nx, 0, nz);
+          normal?.set(gx, 0, gz);
         }
       }
     }
@@ -530,41 +694,57 @@ vec3 k16sTriNrm(int l, vec3 p, vec3 n, vec3 w) {
   function staticParts(box, out) {
     if (box.min.y > GROUND + RIM_MAX || box.max.y < DEEPEST) return;
     const V = (x, z) => new THREE.Vector3(x, surfaceY(x, z), z);
+    const list = sitesNear(box.min.x - 0.5, box.min.z - 0.5, box.max.x + 0.5, box.max.z + 0.5);
     if (near(box.min.x, box.min.z, box.max.x, box.max.z)) {
       const i0 = Math.max(0, Math.floor((box.min.x - X0) / CELL - 0.5)), i1 = Math.min(NX - 2, Math.ceil((box.max.x - X0) / CELL - 0.5));
       const k0 = Math.max(0, Math.floor((box.min.z - Z0) / CELL - 0.5)), k1 = Math.min(NZ - 2, Math.ceil((box.max.z - Z0) / CELL - 0.5));
       for (let k = k0; k < k1; k++) {
         for (let i = i0; i < i1; i++) {
-          if (!cellShown(i, k)) continue;
+          if (!cellShown(i, k, list)) continue;
           const xa = X0 + (i + 0.5) * CELL, za = Z0 + (k + 0.5) * CELL, xb = xa + CELL, zb = za + CELL;
           const a = V(xa, za), b = V(xb, za), c = V(xa, zb), e = V(xb, zb);
           out.push([a, c, b], [b, c, e]);
         }
       }
     }
-    // plates, in 0.5 m columns up to the surface outside the wall
-    const col = (ax, az, bx, bz, ox, oz) => {
-      const top = Math.min(surfaceY(ax + ox, az + oz), surfaceY(bx + ox, bz + oz));
-      if (top <= FOOTING) return;
-      const a = new THREE.Vector3(ax, FOOTING, az), b = new THREE.Vector3(bx, FOOTING, bz);
-      const c = new THREE.Vector3(bx, top, bz), e = new THREE.Vector3(ax, top, az);
-      out.push([a, b, c], [a, c, e]);
-    };
-    const { x0, x1, z0, z1 } = HOUSE;
-    for (const [fixed, lo, hi, alongX, out_] of [[z0, x0, x1, true, -0.15], [z1, x0, x1, true, 0.15], [x0, z0, z1, false, -0.15], [x1, z0, z1, false, 0.15]]) {
-      const inBox = alongX ? fixed >= box.min.z && fixed <= box.max.z : fixed >= box.min.x && fixed <= box.max.x;
-      if (!inBox) continue;
-      const a0 = Math.max(lo, alongX ? box.min.x : box.min.z), a1 = Math.min(hi, alongX ? box.max.x : box.max.z);
-      for (let s = a0; s < a1; s += 0.5) {
-        const e = Math.min(a1, s + 0.5);
-        if (alongX) col(s, fixed, e, fixed, 0, out_);
-        else col(fixed, s, fixed, e, out_, 0);
+    // plates, in 0.5 m columns up to the surface outside the wall; a column belongs to the cell of its middle
+    for (const s of list) {
+      if (box.max.y < s.footing) continue;
+      for (const e of s.edges) {
+        const len = Math.hypot(e.bx - e.ax, e.bz - e.az), ux = (e.bx - e.ax) / len, uz = (e.bz - e.az) / len;
+        const ox = -e.nx * 0.15, oz = -e.nz * 0.15;
+        for (let t = 0; t < len; t += 0.5) {
+          const t1 = Math.min(len, t + 0.5), tm = (t + t1) / 2;
+          const mx = e.ax + ux * tm, mz = e.az + uz * tm;
+          const gx = gameX(s, mx, mz), gz = gameZ(s, mx, mz);
+          if (gx < box.min.x || gx >= box.max.x || gz < box.min.z || gz >= box.max.z) continue;
+          const ax = e.ax + ux * t, az = e.az + uz * t, bx = e.ax + ux * t1, bz = e.az + uz * t1;
+          const top = Math.min(surfaceY(gameX(s, ax + ox, az + oz), gameZ(s, ax + ox, az + oz)), surfaceY(gameX(s, bx + ox, bz + oz), gameZ(s, bx + ox, bz + oz)));
+          if (top <= s.footing) continue;
+          const A = new THREE.Vector3(gameX(s, ax, az), s.footing, gameZ(s, ax, az)), B = new THREE.Vector3(gameX(s, bx, bz), s.footing, gameZ(s, bx, bz));
+          const C = new THREE.Vector3(B.x, top, B.z), E = new THREE.Vector3(A.x, top, A.z);
+          out.push([A, B, C], [A, C, E]);
+        }
       }
     }
   }
 
+  function clear() {
+    if (!craters.length) return;
+    craters.length = 0;
+    gen++;
+    dh.fill(0);
+    dirt.fill(0);
+    dug.fill(0);
+    tileDug.fill(0);
+    data.fill(0);
+    texture.clearUpdateRanges();
+    texture.needsUpdate = true;
+    buildSurface();
+  }
+
   return {
-    texture,
+    uniform,
     surfaceY,
     dugAt,
     near,
@@ -573,37 +753,31 @@ vec3 k16sTriNrm(int l, vec3 p, vec3 n, vec3 w) {
     raycast,
     staticParts,
     loadTextures,
+    inHouse,
     get count() { return craters.length; },
     get gen() { return gen; },
+    /** The craters in the order of the server: [x, y, z, r]. */
+    craters,
     /** Applies one blast to the ground; returns true when the ground changed. */
     crater(x, y, z, r, rebuild = true) {
       const box = carve(x, y, z, r);
       if (!box) return false;
       craters.push([x, y, z, r]);
       gen++;
-      refreshBox(box);
+      refreshBox(box, rebuild);
       if (rebuild) buildSurface();
       loadTextures();
       return true;
     },
     /** The craters of `welcome` (in server order). */
     set(list) {
-      this.clear();
+      clear();
       for (const [x, y, z, r] of list) this.crater(x, y, z, r, false);
-      buildSurface();
-    },
-    clear() {
       if (!craters.length) return;
-      craters.length = 0;
-      gen++;
-      dh.fill(0);
-      dirt.fill(0);
-      dug.fill(0);
-      tileDug.fill(0);
-      data.fill(0);
-      texture.needsUpdate = true;
+      texture.clearUpdateRanges();        // the whole map
       buildSurface();
     },
+    clear,
     plates,
     surface,
   };

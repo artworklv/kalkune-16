@@ -158,10 +158,14 @@ def boxes_of(name):
 FOOTPRINT = [q for n in BLOCKS for q in boxes_of(n)]
 
 
+WING = (13.2, 10.5)                 # the wing B5: sheet x below, sheet y above
+ROWS = (28.5, 45.1, 61.1)           # sheet x between the long blocks B1 | B2 | B3 | B4
+
+
 def block_at(x, y):
-    if x < 13.2 and y > 10.5:
+    if x < WING[0] and y > WING[1]:
         return 'B5'
-    return 'B1' if x < 28.5 else 'B2' if x < 45.1 else 'B3' if x < 61.1 else 'B4'
+    return 'B1' if x < ROWS[0] else 'B2' if x < ROWS[1] else 'B3' if x < ROWS[2] else 'B4'
 
 
 def stair_void(name, d0=-1.3):
@@ -1184,6 +1188,11 @@ def meta():
         floors={lvl: round(LEVEL_Z[lvl] + DZ, 3) for lvl in LEVELS},
         ceil={lvl: round(CEIL[lvl] + DZ, 3) for lvl in LEVELS},
         entry=round(ENTRY + DZ, 3),
+        # for the wall holes and the collapse (destruction.js): the stair halls behind the wall of the street doors,
+        # and the rule of `objects` for the cell of a face (levels B1 | F1 | F2 | F3 | RF by height, blocks by place)
+        stairs=[world(STAIRS[n].rect(0.0, STAIRS[n].W, D_WALL1, STAIRS[n].land)) for n in BLOCKS],
+        cells=dict(y=[round(c + DZ, 3) for c in CELL_Z], rows=[round(v + BZ, 3) for v in ROWS],
+                   wing=[round(WING[0] + BZ, 3), round(WING[1] + AX, 3)]),
         levels=STATE['levels'],
         apartments=dict(sorted(STATE['apartments'].items())),
     )

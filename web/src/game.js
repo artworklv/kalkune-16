@@ -57,8 +57,10 @@ export function setupGame(ctx) {
   let firing = false, active = false, lastFire = 0, lastSend = 0, lastWheel = 0, kick = 0;
   let killer = 0, killedBy = 0, deadUntil = 0, deadText = '', ruinText = '', retryTimer = 0, toastTimer = 0;
   let fuse = 0;                  // index in FUSES
-  let ruin = 0;                  // destroyed part of the wall area
-  let collapseAt = 0;            // clock time of the collapse start, 0 = the house stands
+  // for each house (0 = house 16, 1 = house 18, 2 = house 20):
+  const ruin = [0, 0, 0];        // destroyed part of the wall area
+  const collapseAt = [0, 0, 0];  // clock time of the collapse start, 0 = the house stands
+  const setRuin = (r) => { for (let h = 0; h < 3; h++) ruin[h] = (Array.isArray(r) ? r[h] : h === 0 ? r : 0) ?? 0; };
   let detonatorShow = 0;         // seconds the detonator stays in the hand after a press
   let deathAt = 0;               // clock time of the own death: the view falls to the floor
   const punch = { pitch: 0, yaw: 0, t: 0 };   // view punch of a hit, visual only
@@ -221,8 +223,10 @@ export function setupGame(ctx) {
   function showRuin(now) {
     let text = '';
     if (welcomed && collapseRule) {
-      if (collapseAt) text = `Дом обрушен · восстановление через ${Math.max(1, Math.ceil(collapseRule.rebuild - (now - collapseAt)))} с`;
-      else if (ruin > 0) text = `Разрушено стен: ${Math.floor(ruin * 100)}% · обрушение при ${Math.round(collapseRule.goal * 100)}%`;
+      // the house that the player is in, or the nearest one
+      const at = ctx.feet(), house = destruction.nearest(at.x, at.z), h = house.id, name = `Дом ${house.site.key}`;
+      if (collapseAt[h]) text = `${name} обрушен · восстановление через ${Math.max(1, Math.ceil(collapseRule.rebuild - (now - collapseAt[h])))} с`;
+      else if (ruin[h] > 0) text = `${name} · разрушено стен: ${Math.floor(ruin[h] * 100)}% · обрушение при ${Math.round(collapseRule.goal * 100)}%`;
     }
     if (text !== ruinText) ui.ruin.textContent = ruinText = text;
   }
@@ -1031,24 +1035,25 @@ export function setupGame(ctx) {
         for (const it of ev.items) addItem(it);
         for (const d of ctx.doors) d.target = 0;
         for (const [i, a] of ev.doors) if (ctx.doors[i]) ctx.doors[i].target = a;
-        // the house as the server has it: holes, charges, maybe a collapse in progress
-        if (destruction.collapsing) {
-          destruction.rebuild();
-          ctx.onRebuild();
+        // the houses as the server has them: holes, charges, maybe a collapse in progress
+        for (const house of destruction.houses) {
+          if (!house.collapsing) continue;
+          destruction.rebuild(house.id);
+          ctx.onRebuild(house.id);
         }
         destruction.setHoles(ev.holes, ev.craters ?? []);
-        ruin = ev.ruin;
+        setRuin(ev.ruin);
         // the clock, the weather, the used switches and the broken lamps (a server without them sends nothing)
         serverLights = !!ev.env;
         if (ev.env) ctx.autumn.setEnv(ev.env);
         ctx.lights.setServer({ sw: ev.sw ?? [], lamps: ev.lamps ?? [], panels: ev.panels ?? [], off: ev.off ?? [], meters: ev.meters ?? [] });
         const now = clock();
         for (const c of ev.charges) addCharge(c, now);
-        collapseAt = 0;
-        if (ev.collapse) {
-          collapseAt = now - ev.collapse.age;
-          destruction.collapse(ev.collapse.seed, ev.collapse.age);
-          ctx.onCollapse(ev.collapse.age);
+        collapseAt.fill(0);
+        for (const c of ev.collapse ?? []) {      // [{ h, seed, by, age }]: the houses that fall or are ruins
+          collapseAt[c.h] = now - c.age;
+          destruction.house(c.h).collapse(c.seed, c.age);
+          ctx.onCollapse(c.h, c.age);
         }
         showStats();
         showOnline();
@@ -1139,7 +1144,7 @@ export function setupGame(ctx) {
         for (const i of ev.l ?? []) ctx.lights.breakLamp(i, null);
         for (const i of ev.m ?? []) ctx.lights.breakMeter(i, null);
         lastBlast = { p, t: clock() };
-        ruin = ev.ruin;
+        setRuin(ev.ruin);
         audio.play('explosion', p);
         if (ev.hole > 0) audio.play('wall_debris', p, 1, 0.3);
         break;
@@ -1164,7 +1169,7 @@ export function setupGame(ctx) {
         for (const i of wreck.lamps) ctx.lights.breakLamp(i, null);
         for (const i of wreck.meters) ctx.lights.breakMeter(i, null);
         lastBlast = { p, t: clock() };
-        ruin = ev.ruin;
+        setRuin(ev.ruin);
         audio.play('explosion', p);
         audio.play('c4_blast', p);
         if (ev.hole > 0) audio.play('wall_debris', p, 1, 0.3);
@@ -1208,26 +1213,36 @@ export function setupGame(ctx) {
         break;
       }
       case 'collapse': {
-        for (const id of [...items.keys()]) removeItem(id);
-        for (const id of [...charges.keys()]) removeCharge(id);
-        collapseAt = clock();
-        destruction.collapse(ev.seed, 0);
-        ctx.onCollapse(0);
-        feed(`${nameOf(ev.by)} обрушил дом`);
-        toast('Дом обрушился!');
+        // house `h` falls. The server removed the charges at this house before (`defused`); the items are in house 16.
+        const h = ev.h ?? 0, name = destruction.house(h).site.key;
+        if (h === 0) for (const id of [...items.keys()]) removeItem(id);
+        collapseAt[h] = clock();
+        destruction.house(h).collapse(ev.seed, 0);
+        ctx.onCollapse(h, 0);
+        feed(`${nameOf(ev.by)} обрушил дом ${name}`);
+        toast(`Дом ${name} обрушился!`);
         showStats();
         break;
       }
-      case 'rebuild':
-        destruction.rebuild();
-        ctx.onRebuild();
-        collapseAt = 0;
-        ruin = 0;
-        for (const id of [...items.keys()]) removeItem(id);
-        for (const it of ev.items) addItem(it);
-        glass.mendAll();
-        toast('Дом отстроен заново');
+      case 'rebuild': {
+        // house `h` stands again: `holes` and `craters` are the lists that stay (the other houses)
+        const h = ev.h ?? 0;
+        destruction.rebuild(h, ev.craters ?? null);
+        let holes = 0;
+        destruction.eachHole(() => { holes++; });
+        if (ev.holes && ev.holes.length !== holes) destruction.setHoles(ev.holes, ev.craters ?? []);
+        ctx.onRebuild(h);
+        collapseAt[h] = 0;
+        ruin[h] = 0;
+        if (h === 0) {
+          for (const id of [...items.keys()]) removeItem(id);
+          for (const it of ev.items ?? []) addItem(it);
+        }
+        glass.mendHouse(h);
+        ctx.curtains?.rebuild(h);
+        toast(`Дом ${destruction.house(h).site.key} отстроен заново`);
         break;
+      }
       case 'hurt':
         flashHurt();
         hurtView(ev.by, ev.dmg);
@@ -1677,13 +1692,13 @@ export function setupGame(ctx) {
     drawOnPlan(g, levelZ, scale) {
       // wall holes: the cut of each sphere at the middle of the storey
       g.fillStyle = 'rgba(60, 20, 10, 0.45)';
-      for (const [x, y, z, r] of destruction.holes) {
+      destruction.eachHole((x, y, z, r) => {
         const dy = y - (levelZ + 1.3);
-        if (Math.abs(dy) >= r) continue;
+        if (Math.abs(dy) >= r) return;
         g.beginPath();
         g.arc(x * scale, z * scale, Math.sqrt(r * r - dy * dy) * scale, 0, TWO_PI);
         g.fill();
-      }
+      });
       for (const c of charges.values()) {
         if (c.p[1] < levelZ - 0.2 || c.p[1] >= levelZ + 2.6) continue;
         g.fillStyle = c.by === myId ? '#ff8a00' : '#7a4a00';
@@ -1707,8 +1722,9 @@ export function setupGame(ctx) {
       }
     },
     state: () => ({
-      mode, alive, connected: net.connected, id: myId, hp, armor, ammo: [...ammo], cur, fuse: FUSES[fuse], ruin, ads: adsE, bullets: bullets.length,
-      holes: destruction.holes.length, ruined: destruction.ruined, collapsing: destruction.collapsing,
+      mode, alive, connected: net.connected, id: myId, hp, armor, ammo: [...ammo], cur, fuse: FUSES[fuse], ruin: [...ruin], ads: adsE, bullets: bullets.length,
+      // of each house: [house 16, house 18, house 20]
+      holes: destruction.houses.map((house) => house.holes.length), ruined: destruction.houses.map((house) => house.ruined), collapsing: destruction.houses.map((house) => house.collapsing),
       charges: [...charges.values()].map((c) => ({ id: c.id, by: c.by, p: c.p, fuse: c.end ? Math.max(0, c.end - clock()) : 0 })),
       players: [...players.values()].map((pl) => ({ id: pl.id, name: pl.name, look: pl.look, alive: pl.alive, armored: pl.armored, x: pl.pos.x, y: pl.pos.y, z: pl.pos.z })),
       items: [...items.values()].map((it) => ({ id: it.id, k: it.k, p: it.p })),

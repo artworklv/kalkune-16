@@ -310,10 +310,16 @@ async function load() {
     const base = name.split('__')[0];      // static cells are exported as solid__B_F2, deco__A_site, ...
     const helper = base === 'col';         // invisible collision helpers: col (house 16), col__K18, col__K20
     const collide = base === 'solid' || helper;
+    // the tag of the collision triangles (destruction.js): the index of the house, + 4 for the yard (the ground of the
+    // site and the `_site` cells of each house: never cut, they stay when the house is a ruin)
+    const tag = (house ? house.id : 0) + (!house || /_site$/.test(name) ? 4 : 0);
     // breakable panes (pane__<i>, also inside door nodes) collide through glass.js and cast no shadow
     node.traverse((o) => {
       if (!o.isMesh) return;
-      if (collide) o.layers.enable(COLLIDE_LAYER);
+      if (collide) {
+        o.layers.enable(COLLIDE_LAYER);
+        o.userData.k16h = tag;
+      }
       if (house) o.material = house.material(o.material);
       const mat = o.material;
       if (mat.map) mat.map.anisotropy = maxAniso;
@@ -336,22 +342,23 @@ async function load() {
   scene.add(gltf.scene);
   buildOctree(gltf.scene);
   physics = await createPhysics(octree);
-  destruction = setupDestruction({ renderer, scene, camera, root: gltf.scene, octree, meta, doors, audio, physics, light: lights, ambient: autumn.light });
+  destruction = setupDestruction({ renderer, scene, camera, root: gltf.scene, octree, meta, houses, doors, audio, physics, light: lights, ambient: autumn.light });
   world = destruction.world;
   physics.setFilter(world.staticParts, world.soilParts);
   lights.addFixtures((await fixtures).scene);
   audio.scan(gltf.scene, destruction);
   batchCells(cells);
-  // door leaves: cut by holes like decoration (every face), moved by their node at a collapse.
-  // The doors of houses 18 and 20 have no cell (-1): nothing cuts or moves them.
+  // door leaves: cut by holes like decoration (every face), moved by their node at a collapse. A door has the cell of
+  // its hinge in the frame of its house (the node is a child of the group of the house).
   for (const door of doors) {
-    const code = door.k18 ? -1 : 1000 + destruction.cellAt(door.node.position.x, door.node.position.y);
+    const house = destruction.house(door.house), hinge = door.node.position;
+    const code = 1000 + house.cellAt(hinge.x, hinge.y, hinge.z);
     door.node.traverse((o) => {
       if (!o.isMesh) return;
       setCell(o, code);
       destruction.patch(o.material);
-      o.customDepthMaterial = destruction.depthMaterial;
-      o.customDistanceMaterial = destruction.distanceMaterial;
+      o.customDepthMaterial = house.depthMaterial;
+      o.customDistanceMaterial = house.distanceMaterial;
     });
   }
   fx = createFx({ scene, octree, world, light: lights, ambient: autumn.light });
@@ -385,6 +392,7 @@ function buildOctree(root) {
         new THREE.Vector3().fromBufferAttribute(pos, i + 2).applyMatrix4(obj.matrixWorld),
       );
       tri.surface = surface;
+      tri.k16h = obj.userData.k16h ?? 4;
       octree.addTriangle(tri);
     }
     if (geometry !== obj.geometry) geometry.dispose();
@@ -427,17 +435,20 @@ function batchCells(cells) {
     batch.receiveShadow = meshes[0].receiveShadow;
     batch.renderOrder = meshes[0].renderOrder;
     destruction.patch(material);
-    batch.customDepthMaterial = destruction.depthMaterial;
-    batch.customDistanceMaterial = destruction.distanceMaterial;      // the shadows of the lamps (cube maps)
+    const house = destruction.house(material.userData.house ?? 0);
+    batch.customDepthMaterial = house.depthMaterial;
+    batch.customDistanceMaterial = house.distanceMaterial;      // the shadows of the lamps (cube maps)
     batches.push(batch);
     parent.add(batch);
   }
 }
 const _toParent = new THREE.Matrix4(), _cellMatrix = new THREE.Matrix4();
-// During a collapse the cells leave their rest bounds: the renderer must not cull them by those bounds.
+// During a collapse the cells of the house `h` leave their rest bounds: the renderer must not cull them by those
+// bounds. (The ground of the site is in the batches of house 16.)
 const batches = [];
-function setCulling(on) {
+function setCulling(on, h) {
   for (const b of batches) {
+    if ((b.material.userData.house ?? 0) !== h) continue;
     b.perObjectFrustumCulled = on;
     b.frustumCulled = on;
   }
@@ -474,7 +485,8 @@ function addDoor(node) {
 const player = new Capsule(new THREE.Vector3(), new THREE.Vector3(), RADIUS);
 const velocity = new THREE.Vector3();
 let onFloor = false, onLadder = false, crouched = false, height = STAND_H;
-// A player inside the house at the start of a collapse falls with the floor under them: { cell, feet }.
+// A player inside a house at the start of its collapse falls with the floor under them: { house, cell, feet }
+// (`house` = its instance in destruction.js, `feet` in the frame of that house).
 let ride = null;
 
 function placePlayer(x, feetY, z, yawRad) {
@@ -485,37 +497,45 @@ function placePlayer(x, feetY, z, yawRad) {
   ride = null;
 }
 
-function onCollapse(age) {
-  setCulling(false);
-  lights.collapse();
-  const x = player.start.x, z = player.start.z, feet = player.start.y - RADIUS;
-  if (game.mode === 'play' && age === 0 && x > -0.3 && x < 64.3 && z > -1.4 && z < 11.2 && feet > -2.6) {
-    ride = { cell: destruction.cellAt(x, feet), feet: new THREE.Vector3(x, feet, z) };
+// House `h` starts to fall (`age` > 0: it fell before this player came).
+function onCollapse(h, age) {
+  setCulling(false, h);
+  lights.collapse(h);
+  const house = destruction.house(h), plan = house.plan;
+  const [x, z] = houses[h].local(player.start.x, player.start.z), feet = player.start.y - RADIUS;
+  if (game.mode === 'play' && age === 0 && plan.ride(x, z) && feet > plan.footing + 0.05) {
+    ride = { house, cell: house.cellAt(x, feet, z), feet: new THREE.Vector3(x, feet, z) };
   }
 }
 
-function onRebuild() {
-  setCulling(true);
-  lights.rebuild();
-  ride = null;
+// House `h` stands again.
+function onRebuild(h) {
+  setCulling(true, h);
+  lights.rebuild(h);
+  if (ride?.house.id === h) ride = null;
   fx.clear();           // a new house: no bullet holes
   for (const d of doors) {
+    if (d.house !== h) continue;
     d.target = d.angle = 0;
     d.node.rotation.y = d.yaw;
   }
-  // a player on the heap over the footprint would stand inside the walls of the new house: to the street
-  const x = player.start.x, z = player.start.z, feet = player.start.y - RADIUS;
-  if (game.mode === 'play' && game.alive && x > -0.3 && x < 64.3 && z > -1.4 && z < 11.2 && feet > -0.9) {
-    placePlayer(8 + 16 * Math.min(3, Math.max(0, Math.floor(x / 16))), -0.96, -9, Math.PI);
-  } else if (game.mode === 'play' && game.alive && !(x > -0.3 && x < 64.3 && z > -0.3 && z < 10.1) && feet < -1.0) {
-    // in a crater: the yard is level again, the player stands on it
-    placePlayer(x, -0.96, z, yaw);
+  if (game.mode !== 'play' || !game.alive) return;
+  const site = houses[h], plan = destruction.house(h).plan;
+  const px = player.start.x, pz = player.start.z, feet = player.start.y - RADIUS;
+  const [x, z] = site.local(px, pz);
+  if (plan.ride(x, z) && feet > -0.9) {
+    // a player on the heap over the footprint would stand inside the walls of the new house: to the street
+    const [sx, sz, look] = plan.street(x, z), [gx, gz] = site.world(sx, sz);
+    placePlayer(gx, -0.96, gz, look + site.yaw);
+  } else if (feet < destruction.terrain.surfaceY(px, pz) - 0.04 && !destruction.houseAt(px, pz, 0.3)) {
+    // in a crater that is gone: the yard is level again there, the player stands on it
+    placePlayer(px, destruction.terrain.surfaceY(px, pz), pz, yaw);
   }
 }
 
 const _ride = new THREE.Vector3();
 function rideCollapse() {
-  _ride.copy(ride.feet).applyMatrix4(destruction.cellMatrix(ride.cell));
+  ride.house.toGame(_ride.copy(ride.feet).applyMatrix4(ride.house.cellMatrix(ride.cell)));
   player.start.set(_ride.x, _ride.y + RADIUS + 0.02, _ride.z);
   player.end.copy(player.start).y += height - 2 * RADIUS;
   velocity.set(0, 0, 0);
@@ -682,10 +702,11 @@ function updateAim() {
   _ray.set(ray.ray.origin, ray.ray.direction);
   const wall = world.rayDistance(_ray, ray.far);
   aimed = hit && hit.distance <= wall + 0.05 ? hit.object.userData.door : null;
-  // a wall switch or a stair panel wins when it is nearer than the door (all are in house 16: none in its ruins)
-  const sw = destruction.ruined ? null : lights.aimSwitch(ray.ray);
+  // a wall switch or a stair panel wins when it is nearer than the door (lights.js has none in a house that falls or
+  // is a ruin)
+  const sw = lights.aimSwitch(ray.ray);
   aimedSwitch = sw && sw.dist <= wall + 0.1 && (!aimed || sw.dist < hit.distance) ? sw : null;
-  const pn = destruction.ruined || aimedSwitch ? null : lights.aimPanel(ray.ray);
+  const pn = aimedSwitch ? null : lights.aimPanel(ray.ray);
   aimedPanel = pn && pn.dist <= wall + 0.1 && (!aimed || pn.dist < hit.distance) ? pn : null;
   if (aimedSwitch) {
     aimed = null;
@@ -1048,7 +1069,7 @@ function frame(now = performance.now()) {
     cullTimer -= dt;
     if (cullTimer <= 0) {
       // facade doors stay visible: hiding them would open holes in the facade seen from the yard
-      for (const d of doors) d.node.visible = (d.k18 || !destruction.ruined) && (d.kind === 'entrance' || d.kind === 'basement' || d.kind === 'balcony' || d.at.distanceToSquared(camera.position) < 45 * 45);
+      for (const d of doors) d.node.visible = !destruction.house(d.house).ruined && (d.kind === 'entrance' || d.kind === 'basement' || d.kind === 'balcony' || d.at.distanceToSquared(camera.position) < 45 * 45);
       cullTimer = 0.5;
     }
   }
