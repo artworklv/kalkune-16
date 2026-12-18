@@ -1651,6 +1651,8 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
   const FIRE0 = C(0xffc070, 9), FIRE1 = C(0xa02808, 1.2), SMOKE0 = C(0x4a4642), SMOKE1 = C(0x8d8984);
   const DUST0 = C(0xa49a8a), DUST1 = C(0xc9c2b6), FLASH = C(0xfff0d0, 30);
   const SOIL0 = C(0x3e3126), SOIL1 = C(0x8a7c68);
+  const HEAT0 = C(0xfff4dc, 34), HEAT1 = C(0xffb050, 7);
+  const SOOT0 = C(0x2e2b29), SOOT1 = C(0x74706b);
   const _v = new THREE.Vector3(), _w = new THREE.Vector3();
   const randDir = (out) => {
     const u = Math.random() * 2 - 1, a = Math.random() * Math.PI * 2, s = Math.sqrt(1 - u * u);
@@ -1663,8 +1665,38 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     shake = Math.min(1, shake + power / (1 + d * d / (power * 60)));
   }
 
-  /** Fire, smoke, dust, debris and camera shake of one blast. `power` 1 = rocket, 3 = C4; `soil` > 0: a new crater. */
-  function explosion(p, power, hole, soil = 0) {
+  // The blast of a shaped charge (PG-7V) that flew along `jet`: a short white flash, a flat ring of dark smoke round
+  // the hit, a puff back along the flight and smoke behind the wall. No ball of fire: the charge is small, its force
+  // goes into the jet (the jet and the sparks: `blast` in fx.js).
+  const _jx = new THREE.Vector3(), _jy = new THREE.Vector3();
+  function heat(p, jet) {
+    _jx.set(0, 1, 0);
+    if (Math.abs(jet.y) > 0.9) _jx.set(1, 0, 0);
+    _jx.cross(jet).normalize();
+    _jy.crossVectors(jet, _jx);
+    fire.add(p, _v.set(0, 0, 0), 0.07, 0.8, 3.2, HEAT0, HEAT1, 1);
+    fire.add(p, _v.copy(jet).multiplyScalar(-3), 0.16, 0.5, 1.6, HEAT1, FIRE1, 0.9, 4);
+    for (let i = 0; i < 26; i++) {      // the ring: fast along the wall, soon still
+      const a = (i + Math.random()) / 26 * Math.PI * 2;
+      _w.copy(_jx).multiplyScalar(Math.cos(a)).addScaledVector(_jy, Math.sin(a)).multiplyScalar(6 + Math.random() * 7)
+        .addScaledVector(jet, -1 - Math.random() * 2);
+      smoke.add(_v.copy(p).addScaledVector(jet, -0.15), _w, 1.8 + Math.random() * 2.2, 0.35, 1.3 + Math.random() * 0.9, SOOT0, SOOT1, 0.6, 4.5, 0.25);
+    }
+    for (let i = 0; i < 9; i++) {       // the puff back
+      randDir(_w).multiplyScalar(1.2).addScaledVector(jet, -(3 + Math.random() * 6));
+      smoke.add(_v.copy(p).addScaledVector(jet, -0.2), _w, 2.2 + Math.random() * 2.5, 0.4, 1.6 + Math.random() * 1.2, SOOT0, SMOKE1, 0.55, 3, 0.4);
+    }
+    for (let i = 0; i < 8; i++) {       // behind the wall: the jet throws smoke and dust into the room
+      randDir(_w).multiplyScalar(1.5).addScaledVector(jet, 4 + Math.random() * 8);
+      smoke.add(_v.copy(p).addScaledVector(jet, 0.5), _w, 1.5 + Math.random() * 2, 0.3, 1 + Math.random() * 0.8, SMOKE0, DUST1, 0.45, 3.5, 0.2);
+    }
+  }
+
+  /**
+   * Fire, smoke, dust, debris and camera shake of one blast. `power` 1 = rocket, 3 = C4; `soil` > 0: a new crater;
+   * `jet` = the flight direction of a rocket with a shaped charge (no ball of fire).
+   */
+  function explosion(p, power, hole, soil = 0, jet = null) {
     if (soil > 0) {
       // a fountain of earth: brown dust and clods
       for (let i = 0; i < 20 * power; i++) {
@@ -1681,16 +1713,19 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
         spawnChunk(debrisSets[2], _v, _w, 0.03 + Math.random() ** 2 * 0.14 * Math.sqrt(power));
       }
     }
-    fire.add(p, _v.set(0, 0, 0), 0.12, 1.5 * power, 5 * power, FLASH, FIRE0, 1);
-    for (let i = 0; i < 14 * power; i++) {
-      randDir(_w);
-      fire.add(_v.copy(p).addScaledVector(_w, 0.2 * power), _w.multiplyScalar((3 + Math.random() * 6) * power), 0.25 + Math.random() * 0.45,
-        0.4 * power, (1.4 + Math.random()) * power, FIRE0, FIRE1, 0.9, 3.5, 1.5);
-    }
-    for (let i = 0; i < 18 * power; i++) {
-      randDir(_w);
-      smoke.add(_v.copy(p).addScaledVector(_w, 0.3 * power), _w.multiplyScalar((1 + Math.random() * 3) * power), 3 + Math.random() * 4,
-        0.8 * power, (2.5 + Math.random() * 2) * power, SMOKE0, SMOKE1, 0.55, 1.2, 0.35);
+    if (jet) heat(p, jet);
+    else {
+      fire.add(p, _v.set(0, 0, 0), 0.12, 1.5 * power, 5 * power, FLASH, FIRE0, 1);
+      for (let i = 0; i < 14 * power; i++) {
+        randDir(_w);
+        fire.add(_v.copy(p).addScaledVector(_w, 0.2 * power), _w.multiplyScalar((3 + Math.random() * 6) * power), 0.25 + Math.random() * 0.45,
+          0.4 * power, (1.4 + Math.random()) * power, FIRE0, FIRE1, 0.9, 3.5, 1.5);
+      }
+      for (let i = 0; i < 18 * power; i++) {
+        randDir(_w);
+        smoke.add(_v.copy(p).addScaledVector(_w, 0.3 * power), _w.multiplyScalar((1 + Math.random() * 3) * power), 3 + Math.random() * 4,
+          0.8 * power, (2.5 + Math.random() * 2) * power, SMOKE0, SMOKE1, 0.55, 1.2, 0.35);
+      }
     }
     if (hole > 0) {
       for (let i = 0; i < 16 * power; i++) {
@@ -1983,8 +2018,11 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     cellMatrix: (i) => cellMats[i],
     /** A point in house 16 or on its balconies: its glass has a cell. */
     inHouse: (x, z) => x > HOUSE.x0 - 1.5 && x < HOUSE.x1 + 1.5 && z > HOUSE.z0 - 1.5 && z < HOUSE.z1 + 1.5,
-    /** A blast: effects for everyone; a hole and a crater when the server reports them (their radius). */
-    blast(p, power, hole, crater = 0) {
+    /**
+     * A blast: effects for everyone; a hole and a crater when the server reports them (their radius). `jet` = the
+     * flight direction (Vector3) of a rocket with a shaped charge.
+     */
+    blast(p, power, hole, crater = 0, jet = null) {
       if (hole > 0) addHole(p[0], p[1], p[2], hole);
       const dug = crater > 0 && terrain.crater(p[0], p[1], p[2], crater);
       if (dug) {
@@ -1992,7 +2030,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
         physics?.refresh(new THREE.Vector3().fromArray(p), crater * 2.5);
         renderer.shadowMap.needsUpdate = true;
       }
-      explosion(new THREE.Vector3().fromArray(p), power, hole, dug ? crater : 0);
+      explosion(new THREE.Vector3().fromArray(p), power, hole, dug ? crater : 0, jet);
     },
     /** Holes and craters of `welcome`, without effects. */
     setHoles(list, craters = []) {

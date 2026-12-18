@@ -662,9 +662,15 @@ export function setupGame(ctx) {
       const from = fp?.muzzleWorld(new THREE.Vector3()) ?? camera.localToWorld(new THREE.Vector3(0.22, -0.18, -0.8));
       const b = addBullet(true, ++shotSeq, myId, cur, _o, _d, from);
       net.send({ t: 'fire', w: cur, o: point(_o), d: unit(_d), s: b.s });
+      muzzleLight(cur, from, _d, _o);
     }
     recoil(cur);
     showStats();
+  }
+
+  // The light of a muzzle flash: a little in front of the muzzle `from`; it shines also in the room of the eye `o`.
+  function muzzleLight(w, from, d, o) {
+    ctx.lights.flash(WEAPONS[w]?.id ?? 'pm', _p.copy(from).addScaledVector(d, 0.25), [o]);
   }
 
   /** A bullet of another player leaves the muzzle. */
@@ -676,7 +682,9 @@ export function setupGame(ctx) {
       from = pl.actor.muzzleWorld(new THREE.Vector3());
     }
     if (o.distanceToSquared(camera.position) < 3600) audio.shot(w, o);
-    if (BULLETS[w]) addBullet(false, s, shooter, w, o, d, from);
+    if (!BULLETS[w]) return;
+    addBullet(false, s, shooter, w, o, d, from);
+    muzzleLight(w, from ?? o, d, o);
   }
 
   /**
@@ -740,6 +748,7 @@ export function setupGame(ctx) {
 
   // ---------------------------------------------------------------- rockets
   const FORWARD = new THREE.Vector3(0, 0, -1);
+  const OWN_ROCKET_SHOW = 1.5;
   function addRocket(ev, now) {
     const o = new THREE.Vector3().fromArray(ev.o);
     const d = new THREE.Vector3().fromArray(ev.d).normalize();
@@ -749,18 +758,29 @@ export function setupGame(ctx) {
     mesh.traverse((x) => { if (x.isMesh) x.castShadow = castShadows; });
     scene.add(mesh);
     if (ev.id !== myId) {
-      players.get(ev.id)?.actor.fireAnim('rpg7');
+      players.get(ev.id)?.actor.fireAnim('rpg7');      // with the flames and the smoke at the tube (fx.muzzle)
       audio.shot(BAZOOKA, o);      // the own launch sounded in tryFire()
+    } else {
+      mesh.visible = false;        // the own rocket starts at the eye: it shows after OWN_ROCKET_SHOW m
+      fx.muzzle(fp?.muzzleWorld(new THREE.Vector3()) ?? o, d, 'rpg7', true);
     }
-    fx.muzzle(o, d, 'rpg7');
-    rockets.set(ev.rid, { owner: ev.id, o, d, t0: now, s: 0, reach: reach(o, d, rocketRule.speed * rocketRule.life), mesh, sound: audio.loop('rocket_fly_loop', o) });
+    ctx.lights.flash('rpg7', o);
+    rockets.set(ev.rid, {
+      owner: ev.id, o, d, t0: now, s: 0, reach: reach(o, d, rocketRule.speed * rocketRule.life), mesh,
+      sound: audio.loop('rocket_fly_loop', o), light: ctx.lights.flash('rocket', o),      // the flame of the motor
+    });
   }
 
-  /** Scorch and chips on the surface a blast at `p` came from (rocket: along `d`; C4: into its normal `n`). */
-  function blastMark(p, d) {
+  /**
+   * Scorch and chips on the surface a blast at `p` came from (rocket: along `d`; C4: into its normal `n`), and the
+   * light of the blast (`kind` of FLASHES in lights.js): in front of the surface, and in the room behind it.
+   * `heat` = a shaped charge: sparks back and along `d`.
+   */
+  function blastMark(p, d, kind, heat = false) {
+    ctx.lights.flash(kind, _o.copy(p).addScaledVector(d, -0.25), [_a.copy(p).addScaledVector(d, 0.7)]);
     _o.copy(p).addScaledVector(d, -0.3);
     const info = reachInfo(_o, d, 0.8);
-    fx.blast(p, info.surface ? info.normal : null, info.surface);
+    fx.blast(p, info.surface ? info.normal : null, info.surface, heat ? d : null);
   }
 
   /** Glass panes in sight of a blast. */
@@ -772,6 +792,7 @@ export function setupGame(ctx) {
     const r = rockets.get(rid);
     if (!r) return;
     r.sound?.stop();
+    r.light.end();
     scene.remove(r.mesh);
     rockets.delete(rid);
   }
@@ -824,6 +845,8 @@ export function setupGame(ctx) {
       } else if (s > r.reach + 2 || now - r.t0 > rocketRule.life) { removeRocket(rid); continue; }
       r.s = s;
       r.mesh.position.copy(r.o).addScaledVector(r.d, s);
+      if (s > OWN_ROCKET_SHOW) r.mesh.visible = true;
+      r.light.pos.copy(r.mesh.position).addScaledVector(r.d, -0.5);
       r.sound?.move(r.mesh.position);
       if (dt > 0) fx.trail(r.mesh.position, r.d);
     }
@@ -1095,8 +1118,9 @@ export function setupGame(ctx) {
         const r = rockets.get(ev.rid);
         const p = new THREE.Vector3().fromArray(ev.p);
         removeRocket(ev.rid);
-        destruction.blast(ev.p, 1, ev.hole, ev.crater ?? 0);
-        blastMark(p, r ? r.d : _d.set(0, -1, 0));
+        const jet = r ? r.d : new THREE.Vector3(0, -1, 0);      // the PG-7V is a shaped charge: its jet goes on along the flight
+        destruction.blast(ev.p, 1, ev.hole, ev.crater ?? 0, jet);
+        blastMark(p, jet, 'heat', true);
         for (const i of ev.g ?? []) glass.breakPane(i, null, null, 3, p);
         if (ev.g?.length) glassSound(p);
         lastBlast = { p, t: clock() };
@@ -1115,7 +1139,7 @@ export function setupGame(ctx) {
         removeCharge(ev.id);
         destruction.blast(ev.p, 3, ev.hole, ev.crater ?? 0);
         const p = new THREE.Vector3().fromArray(ev.p);
-        blastMark(p, c ? _n.fromArray(c.n).negate() : _n.set(0, -1, 0));
+        blastMark(p, c ? _n.fromArray(c.n).negate() : _n.set(0, -1, 0), 'c4');
         // the server keeps only the panes of shots and rockets: the glass of a C4 blast breaks on each client
         const panes = blastGlass(ev.p, c4Rule.hole);
         for (const i of panes) glass.breakPane(i, null, null, 3, p);
@@ -1350,6 +1374,7 @@ export function setupGame(ctx) {
       camera.updateMatrixWorld(true);
       _o.copy(camera.getWorldPosition(new THREE.Vector3()));
       const b = addBullet(true, 0, myId, w, _o, aimDir(_d, w, true), null);
+      muzzleLight(w, fp?.muzzleWorld(new THREE.Vector3()) ?? _o, _d, _o);
       let res = null;
       while (!res) res = advance(b, 1 / 240);
       const tr = res.tr;
@@ -1372,11 +1397,11 @@ export function setupGame(ctx) {
       setPose(pl, false, true, pl.weapon === NO_WEAPON ? NO_WEAPON : pl.weapon, pl.armored);
       pl.alive = true;
     },
-    /** A rocket blast at a point: effects, glass and the push of ragdolls; no hole, no damage. */
-    blast(x, y, z) {
-      const p = new THREE.Vector3(x, y, z);
-      destruction.blast([x, y, z], 1, 0);
-      fx.blast(p, null, null);
+    /** A rocket blast at a point, the rocket flew along (dx, dy, dz): effects, light, glass and the push of ragdolls; no hole, no damage. */
+    blast(x, y, z, dx = 0, dy = -1, dz = 0) {
+      const p = new THREE.Vector3(x, y, z), jet = new THREE.Vector3(dx, dy, dz).normalize();
+      destruction.blast([x, y, z], 1, 0, 0, jet);
+      blastMark(p, jet, 'heat', true);
       for (const i of glass.panesNear(p, 5)) glass.breakPane(i, null, null, 3, p);
       lastBlast = { p, t: clock() };
     },

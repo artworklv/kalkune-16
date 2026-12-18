@@ -206,8 +206,12 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
     const g = new THREE.Group();
     const L = FLASH_SIZE[id] ?? 0.2;
     // two crossed side planes along the barrel (-Z), and a star facing the shooter
+    const plane = new THREE.PlaneGeometry(L * 0.5, L);
+    const uv = plane.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getY(i), uv.getX(i));      // the flame of the atlas lies along u: turn it along the barrel
+    plane.rotateX(-Math.PI / 2).translate(0, 0, -L / 2);
     for (const rz of [0, Math.PI / 2]) {
-      const side = new THREE.Mesh(new THREE.PlaneGeometry(L * 0.5, L).rotateX(-Math.PI / 2).translate(0, 0, -L / 2), flashMats[0]);
+      const side = new THREE.Mesh(plane, flashMats[0]);
       side.rotation.z = rz;
       g.add(side);
     }
