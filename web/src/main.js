@@ -1117,8 +1117,9 @@ const _motion = { speed: 0, onFloor: true, crouched: false, breath: false, dx: 0
 let loading = null;
 // Loading: the effects of the destruction once, with the canvas hidden (game.warmStart). The frames compile their
 // shader programs and upload their textures; then the first rocket does not stop the game. The frames go on until no
-// program is new for WARM_QUIET frames, at least WARM_MIN s (the balcony falls and breaks), at most WARM_MAX s.
-const WARM_MIN = 2.5, WARM_QUIET = 20, WARM_MAX = 15;
+// program is new for WARM_QUIET frames, at least WARM_MIN s (the balcony falls and breaks), at most WARM_MAX s. A
+// hidden tab draws no frames: then each step waits WARM_STEP s at most, and the warm-up ends without them.
+const WARM_MIN = 2.5, WARM_QUIET = 20, WARM_MAX = 15, WARM_STEP = 0.2;
 async function warmUp() {
   progress(1, 'Подготовка эффектов…');
   const canvas = renderer.domElement;
@@ -1150,7 +1151,10 @@ async function warmUp() {
   while (age() < WARM_MAX && (age() < WARM_MIN || quiet < WARM_QUIET)) {
     game.warmFrame();
     renderer.shadowMap.needsUpdate = true;        // the shadow programs of the new casters too
-    await new Promise((done) => requestAnimationFrame(done));
+    await new Promise((done) => {
+      requestAnimationFrame(done);
+      setTimeout(done, WARM_STEP * 1000);
+    });
     const now = renderer.info.programs.length;
     quiet = now === programs ? quiet + 1 : 0;
     programs = now;
