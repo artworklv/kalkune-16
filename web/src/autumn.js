@@ -4,6 +4,8 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { GTAOBlendShader } from 'three/addons/shaders/GTAOShader.js';
+import { CopyShader } from 'three/addons/shaders/CopyShader.js';
 import { createScope } from './scope.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 
@@ -405,15 +407,14 @@ const GradeShader = {
     }`,
 };
 
-// Light shafts from the low sun: the sky pixels (depth 1) on the way from the pixel to the sun, decaying.
+// Light shafts from the low sun: the sky pixels (depth 1) on the way from the pixel to the sun, decaying. The output is
+// the shafts only: the blending adds them to the picture.
 const RaysShader = {
   uniforms: {
-    tDiffuse: { value: null }, tDepth: { value: null }, uSun: { value: new THREE.Vector2(0.5, 0.5) }, uAspect: { value: 1 },
+    tDepth: { value: null }, uSun: { value: new THREE.Vector2(0.5, 0.5) }, uAspect: { value: 1 },
     uStrength: { value: 0 }, uColor: { value: new THREE.Color(1.0, 0.88, 0.7).multiplyScalar(0.8) },
   },
-  vertexShader: /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: /* glsl */ `
-    uniform sampler2D tDiffuse;
     uniform sampler2D tDepth;
     uniform vec2 uSun;
     uniform float uAspect;
@@ -421,7 +422,6 @@ const RaysShader = {
     uniform vec3 uColor;
     varying vec2 vUv;
     void main() {
-      vec3 c = texture2D(tDiffuse, vUv).rgb;
       vec2 delta = (uSun - vUv) / 40.0;
       float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
       vec2 uv = vUv + delta * jitter;
@@ -432,7 +432,7 @@ const RaysShader = {
         uv += delta;
       }
       float fall = 1.0 - smoothstep(0.0, 0.9, length((vUv - uSun) * vec2(uAspect, 1.0)));
-      gl_FragColor = vec4(c + uColor * acc / 40.0 * uStrength * fall, 1.0);
+      gl_FragColor = vec4(uColor * acc / 40.0 * uStrength * fall, 0.0);
     }`,
 };
 
@@ -469,8 +469,9 @@ const AimBlurShader = {
 /**
  * `fpCamera` draws the first-person arms and weapon (objects on layer `fpLayer`) after the world, on a cleared depth
  * buffer: they never cut into a near wall. The lights shine on both layers; sky and drizzle stay on layer 0.
- * Post-processing: ambient occlusion and light shafts from the world depth (before the arms), the blur of the view
- * edge in the sights, bloom, the colour grade. `setGraphics` switches the options; the SVD scope draws first.
+ * The world and the arms have MSAA in one buffer; the ambient occlusion (half size) and the light shafts come from the
+ * world depth and are full-screen quads of the arms pass, drawn before the arms. Post-processing after that: the blur
+ * of the view edge in the sights, bloom, the colour grade. `setGraphics` switches the options; the SVD scope draws first.
  */
 export function setupAutumn(renderer, scene, camera, fpCamera, fpLayer) {
   const time = { value: 0 };
@@ -663,48 +664,68 @@ export function setupAutumn(renderer, scene, camera, fpCamera, fpLayer) {
   const scope = createScope();
   const opts = { ao: true, shadows: true, bump: true, bloom: false, rays: true, dof: true };
 
-  // each buffer of the composer has its own depth texture (the clone gets a copy)
-  const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4, depthTexture: new THREE.DepthTexture(1, 1) });
-  const composer = new EffectComposer(renderer, target);
-  let worldDepth = null;          // depth of the world, before the arms pass clears it
+  // The world and the arms are drawn with MSAA into one buffer (`view`): it is resolved 2 times in a frame (after
+  // the world with its depth, after the arms). The other passes are full-screen quads: the buffers of the composer
+  // have no MSAA and no depth. (Before: 5 MSAA resolves in a frame.)
+  const view = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4, depthTexture: new THREE.DepthTexture(1, 1) });
+  const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false }));
   const worldPass = new RenderPass(scene, camera);
   const renderScene = worldPass.render.bind(worldPass);
   worldPass.render = (r, writeBuffer, readBuffer, ...rest) => {
-    worldDepth = readBuffer.depthTexture;
-    renderScene(r, writeBuffer, readBuffer, ...rest);
+    view.resolveDepthBuffer = true;       // the depth of the world: for the AO and the light shafts
+    renderScene(r, writeBuffer, view, ...rest);
   };
   composer.addPass(worldPass);
-  // the light shafts read the world depth before the AO pass writes into the buffer that holds it
-  const rays = new ShaderPass(RaysShader);
-  const renderRays = rays.render.bind(rays);
-  rays.render = (...args) => {
-    rays.uniforms.tDepth.value = worldDepth;
-    renderRays(...args);
-  };
-  composer.addPass(rays);
-  // depth only: the normals come from the depth, so the holes and the collapse (shader changes) stay correct
-  const gtao = new GTAOPass(scene, camera, 1, 1, { depthTexture: target.depthTexture },
+  // depth only: the normals come from the depth, so the holes and the collapse (shader changes) stay correct.
+  // The pass only makes the AO texture, at half size (`resize`); `aoQuad` puts it on the picture.
+  const gtao = new GTAOPass(scene, camera, 1, 1, { depthTexture: view.depthTexture },
     { radius: 0.5, distanceExponent: 1, thickness: 1, scale: 1, samples: 12, distanceFallOff: 1, screenSpaceRadius: false },
     { lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 8 });
-  gtao.blendIntensity = 0.85;
-  const renderAo = gtao.render.bind(gtao);
-  gtao.render = (...args) => {
-    gtao.gtaoMaterial.uniforms.tDepth.value = gtao.pdMaterial.uniforms.tDepth.value = worldDepth;
-    renderAo(...args);
-  };
+  gtao.output = GTAOPass.OUTPUT.Off;
+  gtao.needsSwap = false;
   composer.addPass(gtao);
+  // Full-screen quads of the arms pass (layer `fpLayer`), drawn before the arms in the same render call: the light
+  // shafts (added), then the AO (multiplied). They read the depth of the world, which the resolve of the world put
+  // into `view.depthTexture`.
+  const QUAD_VERTEX = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
+  const quadGeo = new THREE.PlaneGeometry(2, 2);
+  const screenQuad = (material, order) => {
+    const q = new THREE.Mesh(quadGeo, material);
+    q.frustumCulled = false;
+    q.renderOrder = order;
+    q.layers.set(fpLayer);
+    q.visible = false;
+    scene.add(q);
+    return q;
+  };
+  const rays = screenQuad(new THREE.ShaderMaterial({
+    uniforms: { ...THREE.UniformsUtils.clone(RaysShader.uniforms), tDepth: { value: view.depthTexture } },
+    vertexShader: QUAD_VERTEX, fragmentShader: RaysShader.fragmentShader, depthTest: false, depthWrite: false,
+    blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
+  }), -1001);
+  const aoQuad = screenQuad(new THREE.ShaderMaterial({
+    uniforms: { tDiffuse: { value: gtao.pdRenderTarget.texture }, intensity: { value: 0.85 } },
+    vertexShader: QUAD_VERTEX, fragmentShader: GTAOBlendShader.fragmentShader, depthTest: false, depthWrite: false,
+    blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.ZeroFactor, blendSrcAlpha: THREE.DstAlphaFactor, blendDstAlpha: THREE.ZeroFactor,
+  }), -1000);
   const fpPass = new RenderPass(scene, fpCamera);
   fpPass.clear = false;
   fpPass.clearDepth = true;
   // the world is already in the buffer: the arms are drawn without the background
   const renderWorld = fpPass.render.bind(fpPass);
-  fpPass.render = (...args) => {
+  fpPass.render = (r, writeBuffer, readBuffer, ...rest) => {
     const bg = scene.background;
     scene.background = null;
-    renderWorld(...args);
+    view.resolveDepthBuffer = false;      // the depth of the arms goes nowhere
+    renderWorld(r, writeBuffer, view, ...rest);
     scene.background = bg;
   };
   composer.addPass(fpPass);
+  // the picture goes from `view` to the buffers of the composer
+  const toChain = new ShaderPass(CopyShader);
+  const renderCopy = toChain.render.bind(toChain);
+  toChain.render = (r, writeBuffer, readBuffer, ...rest) => renderCopy(r, writeBuffer, view, ...rest);
+  composer.addPass(toChain);
   const aimBlur = new ShaderPass(AimBlurShader);
   aimBlur.enabled = false;
   composer.addPass(aimBlur);
@@ -719,8 +740,10 @@ export function setupAutumn(renderer, scene, camera, fpCamera, fpLayer) {
     composer.setPixelRatio(renderer.getPixelRatio());
     composer.setSize(innerWidth, innerHeight);
     const res = renderer.getDrawingBufferSize(grade.uniforms.uRes.value);
+    view.setSize(res.x, res.y);
+    gtao.setSize(Math.ceil(res.x / 2), Math.ceil(res.y / 2));
     aimBlur.uniforms.uRes.value.copy(res);
-    aimBlur.uniforms.uAspect.value = rays.uniforms.uAspect.value = res.x / res.y;
+    aimBlur.uniforms.uAspect.value = rays.material.uniforms.uAspect.value = res.x / res.y;
     scope.resize(res.y);
   };
   resize();
@@ -782,11 +805,11 @@ export function setupAutumn(renderer, scene, camera, fpCamera, fpLayer) {
       // light shafts only by day, with the view toward the sun
       camera.getWorldDirection(_fwd);
       const facing = smoothstep(_fwd.dot(sunDir), 0, 0.5) * st.day * Math.min(1, sun.intensity);
-      rays.enabled = opts.rays && facing > 0;
-      if (rays.enabled) {
+      rays.visible = opts.rays && facing > 0;
+      if (rays.visible) {
         _sun.copy(camera.position).addScaledVector(sunDir, 400).project(camera);
-        rays.uniforms.uSun.value.set(_sun.x * 0.5 + 0.5, _sun.y * 0.5 + 0.5);
-        rays.uniforms.uStrength.value = 0.6 * facing;
+        rays.material.uniforms.uSun.value.set(_sun.x * 0.5 + 0.5, _sun.y * 0.5 + 0.5);
+        rays.material.uniforms.uStrength.value = 0.6 * facing;
       }
     },
     /** `a` = aim down the sights (0..1); `scoped` = the SVD scope is at the eye (a smaller sharp middle). */
@@ -800,9 +823,9 @@ export function setupAutumn(renderer, scene, camera, fpCamera, fpLayer) {
     setGraphics(o) {
       const bump = opts.bump;
       Object.assign(opts, o);
-      gtao.enabled = opts.ao;
+      gtao.enabled = aoQuad.visible = opts.ao;
       bloom.enabled = opts.bloom;
-      if (!opts.rays) rays.enabled = false;
+      if (!opts.rays) rays.visible = false;
       if (!opts.dof) aimBlur.enabled = false;
       if (opts.bump !== bump) applyBump();
       redrawShadows();      // the casters changed
