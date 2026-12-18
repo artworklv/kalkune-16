@@ -366,19 +366,16 @@ function buildOctree(root) {
   root.updateWorldMatrix(true, true);
   root.traverse((obj) => {
     if (!obj.isMesh || !octree.layers.test(obj.layers)) return;
-    const geometry = obj.geometry.index !== null ? obj.geometry.toNonIndexed() : obj.geometry;
-    const pos = geometry.getAttribute('position');
+    // the positions through the index: no non-indexed copy of all attributes
+    const pos = obj.geometry.getAttribute('position'), index = obj.geometry.index;
+    const corner = (k) => new THREE.Vector3().fromBufferAttribute(pos, index ? index.getX(k) : k).applyMatrix4(obj.matrixWorld);
     const surface = surfaceOf(obj.material.name);
-    for (let i = 0; i < pos.count; i += 3) {
-      const tri = new THREE.Triangle(
-        new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(obj.matrixWorld),
-        new THREE.Vector3().fromBufferAttribute(pos, i + 1).applyMatrix4(obj.matrixWorld),
-        new THREE.Vector3().fromBufferAttribute(pos, i + 2).applyMatrix4(obj.matrixWorld),
-      );
+    const n = index ? index.count : pos.count;
+    for (let i = 0; i < n; i += 3) {
+      const tri = new THREE.Triangle(corner(i), corner(i + 1), corner(i + 2));
       tri.surface = surface;
       octree.addTriangle(tri);
     }
-    if (geometry !== obj.geometry) geometry.dispose();
   });
   octree.build();
 }

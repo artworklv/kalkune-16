@@ -1913,9 +1913,11 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
   }
 
   // The heap and its collision, made at the start of the collapse: chunks thrown by the falling storeys land on it.
+  // The grid of the heap (buildRubble): W x D metres from (x0, z0), cells of `step`.
+  const HEAP = { W: 76, D: 24, x0: -6, z0: -7, step: 0.5 };
   function buildRubble() {
     // heap round the crushed storeys: the pancaked slabs stick out of it, broken material slides out over 4-5 m
-    const W = 76, D = 24, x0 = -6, z0 = -7, step = 0.5;
+    const { W, D, x0, z0, step } = HEAP;
     const geo = new THREE.PlaneGeometry(W, D, W / step, D / step);
     geo.rotateX(-Math.PI / 2);
     geo.translate(x0 + W / 2, 0, z0 + D / 2);
@@ -1976,19 +1978,28 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
   function settleRubble() {
     rubble.heap.scale.y = 1;
     const r = rng(holes.length + 11);
-    const ray = new THREE.Raycaster();
-    const surface = new THREE.Mesh(rubble.geo);
     for (let i = 0; i < 700; i++) {
       const x = -4 + r() * 72, z = -4.5 + r() * 19;
-      ray.set(_v.set(x, 30, z), _w.set(0, -1, 0));
-      const h = ray.intersectObject(surface, false)[0];
-      if (!h || h.point.y < -0.94) continue;
+      const y = heapY(x, z);
+      if (y < -0.94) continue;
       const size = 0.08 + r() ** 2.5 * 0.9;
-      spawnChunk(debrisSets[r() < 0.45 ? 0 : 1], h.point.setY(h.point.y + size * 0.1), _w.set(0, 0, 0), size, false);
+      spawnChunk(debrisSets[r() < 0.45 ? 0 : 1], _v.set(x, y + size * 0.1, z), _w.set(0, 0, 0), size, false);
     }
     ruined = true;
     for (const d of doors) if (!d.k18) d.node.visible = false;
     renderer.shadowMap.needsUpdate = true;
+  }
+
+  // Height of the heap surface at (x, z), inside the grid: the 2 triangles of the grid cell as PlaneGeometry makes them
+  // (a = (i, j), b = (i, j + 1), c = (i + 1, j + 1), d = (i + 1, j); faces a-b-d and b-c-d).
+  function heapY(x, z) {
+    const { W, x0, z0, step } = HEAP;
+    const row = W / step + 1, p = rubble.geo.attributes.position;
+    const fx = (x - x0) / step, fz = (z - z0) / step;
+    const i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j;
+    const a = p.getY(i + row * j), b = p.getY(i + row * (j + 1));
+    const c = p.getY(i + 1 + row * (j + 1)), d = p.getY(i + 1 + row * j);
+    return u + v <= 1 ? a + u * (d - a) + v * (b - a) : c + (1 - u) * (b - c) + (1 - v) * (d - c);
   }
 
   // the site cells stay with the batches (no collision mesh of their own): keep their geometry for the heap octree.
