@@ -306,7 +306,8 @@ async function load() {
     const base = name.split('__')[0];      // static cells are exported as solid__B_F2, deco__A_site, ...
     const helper = base === 'col';         // invisible collision helpers: col (house 16), col__K18, col__K20
     const collide = base === 'solid' || helper;
-    // breakable panes (pane__<i>, also inside door nodes) collide through glass.js and cast no shadow
+    // breakable panes (pane__<i>, also inside door nodes) collide through glass.js and cast no shadow. They receive
+    // shadows: else a lamp behind a wall makes a highlight on the glass.
     node.traverse((o) => {
       if (!o.isMesh) return;
       if (collide) o.layers.enable(COLLIDE_LAYER);
@@ -315,7 +316,7 @@ async function load() {
       if (mat.transparent) { mat.depthWrite = false; o.renderOrder = 2; }
       const pane = base === 'pane' || paneIndex(o) >= 0;
       o.castShadow = !pane && !helper;
-      o.receiveShadow = !pane;
+      o.receiveShadow = true;
     });
     if (helper) node.visible = false;
     if (name.startsWith('door_')) addDoor(node);
