@@ -25,7 +25,9 @@ import { plan16, plan18, planGlsl } from './plans.js';
 // balcony breaks off. The green channel of the field removes it from the building (no noise: the facade behind it
 // stays), and a separate mesh of the balcony tips over, falls as a Rapier body and breaks into pieces at the first
 // hard impact. Which balconies break follows from the hole list, so all clients agree; the flight of the pieces is
-// each client's own.
+// each client's own. The balcony and its pieces keep the damage of the break: the shaders cut them with the holes
+// that the balcony had then (at their place before the fall), its slab liners and rods go with them, and a piece that
+// the holes took nearly all of does not fall.
 //
 // Craters and soil: terrain.js (one map for the site, in game coordinates). The building shaders here drop the low
 // site faces over changed ground and lay the thrown soil on the ground; the world collision takes the soil from
@@ -41,6 +43,7 @@ const DECO = 1000;                        // cell code offset: cut every face of
 const NOCUT = 2000;                       // cell code offset: follow the cell at a collapse, never cut (rebar)
 const SLAB_CUT = -0.35;                   // a hole cuts slabs only this deep inside its sphere (metres)
 const SITE = 4;                           // triangle tag `k16h`: house index, + SITE for the yard (never cut, stays in a ruin)
+const FALL_HOLES = 16;                    // the holes that a broken-off balcony takes with it (the nearest)
 
 // ---------------------------------------------------------------- hole field
 const F_CELL = 0.25;
@@ -162,10 +165,31 @@ vec3 k16dGame(vec3 p) {
   return vec3(k16dPose.x + p.x * k16dPose.z + p.z * k16dPose.w, p.y + k16dY, k16dPose.y - p.x * k16dPose.w + p.z * k16dPose.z);
 }
 ${planGlsl(plan)}
+#ifdef K16D_FALLEN
+// a broken-off balcony: the holes that it had at the break (row = balcony; radius 0 ends the list). A later hole
+// does not change it.
+uniform highp sampler2D k16dFall;
+varying float vK16dFall;
+float k16dFallSdf(vec3 p) {
+  int row = int(vK16dFall + 0.5);
+  float d = 1.0;
+  for (int i = 0; i < K16D_FALLEN; i++) {
+    vec4 h = texelFetch(k16dFall, ivec2(i, row), 0);
+    if (h.w <= 0.0) break;
+    d = min(d, length(p - h.xyz) - h.w);
+  }
+  return max(d, -1.0);
+}
+#endif
 `;
 
 const VERTEX_HEAD = /* glsl */ `
 attribute float k16cell;
+#ifdef K16D_FALLEN
+attribute vec3 k16rest;        // the place in the frame of the house before the fall
+attribute float k16fall;       // the balcony
+varying float vK16dFall;
+#endif
 uniform highp sampler2D k16dCells;
 ${POSE_GLSL}
 varying vec3 vK16dRest;
@@ -181,6 +205,13 @@ mat4 k16dCellMat(float c) {
 // After <batching_vertex>: rest position (holes stay on the walls while a cell falls) and the cell transform. The
 // cell transform is in the frame of the house: a batch, a liner and a door are below the group of their house.
 const VERTEX_CELL = /* glsl */ `
+#ifdef K16D_FALLEN
+vK16dRest = k16rest;
+vK16dNy = normal.y;            // the hinge frame turns only about y
+vK16dCut = 1.0;
+vK16dFall = k16fall;
+mat4 k16dAnim = mat4(1.0);
+#else
 float k16dC = k16cell;
 vK16dCut = k16dC < -0.5 || k16dC > ${(NOCUT - 0.5).toFixed(1)} ? 0.0 : (k16dC > ${(DECO - 0.5).toFixed(1)} ? 2.0 : 1.0);
 if (k16dC > ${(NOCUT - 0.5).toFixed(1)}) k16dC -= ${NOCUT.toFixed(1)};
@@ -198,6 +229,7 @@ mat4 k16dAnim = k16dC > -0.5 ? k16dCellMat(k16dC) : mat4(1.0);
 #ifdef USE_BATCHING
   batchingMatrix = k16dAnim * batchingMatrix;
 #endif
+#endif
 `;
 
 const FRAGMENT_CUT = /* glsl */ `
@@ -213,7 +245,11 @@ if (k16tP.y < k16tTop && k16tOutside(vK16dRest)) {
   }
 }
 {
+#ifdef K16D_FALLEN
+  vec2 k16dF = vec2(k16dFallSdf(vK16dRest), 1.0);
+#else
   vec2 k16dF = k16dField2(vK16dRest);
+#endif
   // a broken-off balcony goes up to the facade (4 cm of margin for the filtered box edges); the facade stays
   if (vK16dCut > 0.5 && k16dF.y < 0.04 && !k16dIn(vK16dRest.xz, 0.012)) discard;
   float s = k16dF.x;
@@ -622,17 +658,19 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
   }
 
   // ---------------------------------------------------------------- shared parts of the falling balconies
-  const partMats = (() => {
-    const own = (src, fallbackColor) => {
-      const m = (src ?? new THREE.MeshStandardMaterial({ color: fallbackColor, roughness: 0.8 })).clone();
-      m.onBeforeCompile = () => {};
-      m.customProgramCacheKey = () => `${m.name}_falling`;
-      m.userData = {};
-      light.patch(m);
-      return m;
-    };
-    return { concrete: own(concreteMat), screen: own(mats.k16_screen, 0x9a9a92), metal: own(mats.k16_metal_dark, 0x2c2c2c) };
-  })();
+  // triangles in plain arrays: the slab liners and the rods that a broken-off balcony takes with it
+  class Sink {
+    constructor() {
+      this.p = [];
+      this.n = [];
+      this.uv = [];
+    }
+    push(p, n, uv) {
+      this.p.push(p[0], p[1], p[2]);
+      this.n.push(n[0], n[1], n[2]);
+      this.uv.push(uv[0], uv[1]);
+    }
+  }
   const rodMat = new THREE.MeshStandardMaterial({ color: 0x4b3326, roughness: 0.62, metalness: 0.55 });
   light.patch(rodMat);
   const PIECE_GROUP = 0x00080009;          // physics.js: member 0x0008, collides with the static world and pieces
@@ -743,13 +781,14 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
           rods.push(g);
         }
       }
-      out.push({ geo, c, mat: partMats.concrete, hull: hullOf(geo), density: 2400, rods: rods.length ? merged(rods) : null, flat: 1 });
+      // zone: the edges at the wall and at the front; the liners and the rods of the holes in it go with this piece
+      out.push({ geo, c, mat: 'concrete', hull: hullOf(geo), density: 2400, rods: rods.length ? merged(rods) : null, flat: 1, zone: [a0, aD, b0, bD] });
     }
     // the support beam in two
     const xs = x0 + L * (0.3 + r() * 0.4);
     for (const bx of [[x0, xs, 0, 0.16, 0, D * 0.2], [xs, x1, 0, 0.16, 0, D * 0.2]]) {
       const c = boxCentre(bx);
-      out.push({ geo: boxGeo(bx, c), c, mat: partMats.concrete, boxes: [bx], density: 2400, flat: 1 });
+      out.push({ geo: boxGeo(bx, c), c, mat: 'concrete', boxes: [bx], density: 2400, flat: 1 });
     }
     // each screen cracks along a slanting line
     for (const [a, cc, y0, y1, z0, z1] of P.screens) {
@@ -758,7 +797,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
         const [cx, cy] = centroid2(poly);
         const c = new THREE.Vector3(cx, cy, (z0 + z1) / 2);
         const geo = prism(poly, 0, 1, z0, z1, c);
-        out.push({ geo, c, mat: partMats.screen, hull: hullOf(geo), density: 1600, flat: 2 });
+        out.push({ geo, c, mat: 'screen', hull: hullOf(geo), density: 1600, flat: 2 });
       }
     }
     // the frames: in front (posts and rail), at each side
@@ -766,7 +805,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
       const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
       for (const bx of boxes) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], bx[2 * k]); hi[k] = Math.max(hi[k], bx[2 * k + 1]); }
       const c = new THREE.Vector3((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2);
-      out.push({ geo: merged(boxes.map((bx) => boxGeo(bx, c))), c, mat: partMats.metal, boxes, density: 600, flat: boxes === P.front ? 2 : 3 });
+      out.push({ geo: merged(boxes.map((bx) => boxGeo(bx, c))), c, mat: 'metal', boxes, density: 600, flat: boxes === P.front ? 2 : 3 });
     }
     return out;
   }
@@ -1196,9 +1235,10 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
 
     /** Adds the hole cut, the soot and the cell transform of this house to a material (keeps earlier patches). */
     // `liner`: a mesh on the edge of a hole (moved by its own cell attribute, cut only when a later hole takes its
-    // edge); `slab`: a liner on a slab edge, at SLAB_CUT
+    // edge); `slab`: a liner on a slab edge, at SLAB_CUT; `fallen`: a part of a broken-off balcony (the uniform
+    // `k16dFall`), cut by the holes that the balcony had at the break, at its place before the fall (`k16rest`)
     const fragmentHead = fieldGlsl(plan);
-    function patch(material, { liner = false, slab = false } = {}) {
+    function patch(material, { liner = false, slab = false, fallen = null } = {}) {
       if (material.userData.k16d) return;
       material.userData.k16d = true;
       const prev = material.onBeforeCompile;
@@ -1211,9 +1251,10 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
         K16D_SOOT: liner ? '0.7' : '0.36',
       };
       if (liner) material.defines.K16D_ATTR_ANIM = '';
+      if (fallen) material.defines.K16D_FALLEN = String(FALL_HOLES);
       material.onBeforeCompile = (shader, r) => {
         prev.call(material, shader, r);
-        Object.assign(shader.uniforms, uniforms);
+        Object.assign(shader.uniforms, uniforms, fallen);
         shader.vertexShader = VERTEX_HEAD + shader.vertexShader
           .replace('#include <batching_vertex>', '#include <batching_vertex>\n' + VERTEX_CELL)
           .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n#ifdef K16D_ATTR_ANIM\nobjectNormal = mat3(k16dAnim) * objectNormal;\n#endif')
@@ -1223,7 +1264,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
           .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, k16tDirt(k16tP), k16tCover) * k16dBurn;');
       };
       // the rules of the plan are constants in the shader: one program for each plan
-      material.customProgramCacheKey = () => `${prevKey.call(material)}|k16d${plan.key}${liner ? 'L' : ''}${slab ? 'S' : ''}`;
+      material.customProgramCacheKey = () => `${prevKey.call(material)}|k16d${plan.key}${liner ? 'L' : ''}${slab ? 'S' : ''}${fallen ? 'F' : ''}`;
       material.needsUpdate = true;
     }
 
@@ -1342,15 +1383,15 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     // ---------------------------------------------------------------- liners: the broken wall thickness
     const walls = plan.walls;
     const centre = new THREE.Vector3((plan.bounds[0] + plan.bounds[2]) / 2, 6, (plan.bounds[1] + plan.bounds[3]) / 2);
-    const linerMat = (src, shade, slab = false) => {
+    const linerMat = (src, shade, slab = false, fallen = null) => {
       const m = src.clone();
-      m.name = `${src.name}_${slab ? 'slab_' : ''}liner`;
+      m.name = `${src.name}_${slab ? 'slab_' : ''}liner${fallen ? '_fallen' : ''}`;
       m.color = m.color.clone().multiplyScalar(shade);
       m.side = THREE.DoubleSide;
       m.onBeforeCompile = () => {};
       m.customProgramCacheKey = () => m.name;
       m.userData = { house: id };
-      patch(m, { liner: true, slab });
+      patch(m, { liner: true, slab, fallen });
       light.patch(m);
       return m;
     };
@@ -1448,7 +1489,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     const slabOff = (sl, x, z) => (sl.stair && plan.inStair(x, z)) || (sl.skip !== undefined && sl.skip.some((r) => x > r[0] && x < r[2] && z > r[1] && z < r[3]));
 
     // one slab x one hole: rings through the thickness (tube) or a crater from the face near the centre
-    function slabLinerFor(sl, cx, cy, cz, R) {
+    function slabLinerFor(sl, cx, cy, cz, R, sink = liners.slab) {
       const Re = R + SLAB_CUT;
       if (Re <= 0.1 || cx < sl.x0 - Re || cx > sl.x1 + Re || cz < sl.z0 - Re || cz > sl.z1 + Re) return;
       const dNear = cy > sl.yt ? cy - sl.yt : cy < sl.yb ? sl.yb - cy : 0;
@@ -1498,7 +1539,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
         _n[0] = nx; _n[1] = ny; _n[2] = nz;
         for (const P of [A, B, C]) {
           _pa[0] = P[0]; _pa[1] = P[1]; _pa[2] = P[2];
-          liners.slab.push(_pa, _n, [P[3] * 0.5, P[4] * 0.5], cell);
+          sink.push(_pa, _n, [P[3] * 0.5, P[4] * 0.5], cell);
         }
       };
       for (let s = 0; s + 1 < rings.length; s++) {
@@ -1636,7 +1677,11 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     const _rt = new THREE.Vector3(), _rx = new THREE.Vector3(), _ry = new THREE.Vector3(), _rup = new THREE.Vector3();
     function emitRod(rod) {
       rod.start = rebar.count;
-      const P = rod.pts;
+      tube(rod.pts, rebar, rod.cell);
+      rod.n = rebar.count - rod.start;
+    }
+    // the tube of the rod line P into `sink`
+    function tube(P, sink, cell) {
       for (let i = 0; i + 1 < P.length; i++) {
         _rt.fromArray(P[i + 1]).sub(_ra.fromArray(P[i])).normalize();
         _rup.set(0, 1, 0);
@@ -1649,11 +1694,10 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
             _rn[0] = _rx.x * c + _ry.x * s; _rn[1] = _rx.y * c + _ry.y * s; _rn[2] = _rx.z * c + _ry.z * s;
             _rp[0] = Q[0] + _rn[0] * REBAR_R; _rp[1] = Q[1] + _rn[1] * REBAR_R; _rp[2] = Q[2] + _rn[2] * REBAR_R;
             _ruv[0] = (k + dk) / REBAR_SIDES; _ruv[1] = (i + dj) * 0.1;
-            rebar.push(_rp, _rn, _ruv, rod.cell);
+            sink.push(_rp, _rn, _ruv, cell);
           }
         }
       }
-      rod.n = rebar.count - rod.start;
     }
 
     // the whole mesh again, without the rods that holes and balconies took
@@ -1700,27 +1744,177 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     // The balcony and its pieces are children of the group of the house; their bodies have game coordinates.
     const falling = [];      // { b, g, phase: wait | tip | fly | done, t, angle, w, tipTo, r, body, prev, flown }
 
-    // the intact balcony: a group at the hinge; the front balconies turn half round (local z out of the facade)
-    function balconyMesh(b) {
+    // ---- the damage that a broken-off balcony takes with it: the holes that it had at the break (the shaders cut its
+    // parts at their place before the fall, as the house did), the liners of its slab and its rods. A later hole
+    // does not change it.
+    let fall = null;       // made at the first break: { data, tex (one row of holes for each balcony), mats, depth, distance }
+    function needFall() {
+      if (fall) return fall;
+      const data = new Float32Array(FALL_HOLES * Math.max(1, balconies.length) * 4);
+      const tex = new THREE.DataTexture(data, FALL_HOLES, Math.max(1, balconies.length), THREE.RGBAFormat, THREE.FloatType);
+      tex.minFilter = tex.magFilter = THREE.NearestFilter;
+      const u = { k16dFall: { value: tex } };
+      const own = (src, color) => {
+        const m = (src ?? new THREE.MeshStandardMaterial({ color, roughness: 0.8 })).clone();
+        m.name = `${m.name}_fallen`;
+        m.onBeforeCompile = () => {};
+        m.customProgramCacheKey = () => m.name;
+        m.userData = { house: id };
+        patch(m, { fallen: u });
+        light.patch(m);
+        return m;
+      };
+      const depth = new THREE.MeshDepthMaterial(), distance = new THREE.MeshDistanceMaterial();
+      patch(depth, { fallen: u });
+      patch(distance, { fallen: u });
+      fall = {
+        data, tex, depth, distance,
+        mats: { concrete: own(concreteMat), screen: own(mats.k16_screen, 0x9a9a92), metal: own(mats.k16_metal_dark, 0x2c2c2c), liner: linerMat(concreteMat, 0.55, true, u) },
+      };
+      return fall;
+    }
+    // the hinge frame of a balcony at rest (frame of the house); the front balconies turn half round
+    function restMatrix(b) {
+      return new THREE.Matrix4().compose(new THREE.Vector3((b.X0 + b.X1) / 2, b.Y - 0.3, b.wall),
+        new THREE.Quaternion().setFromAxisAngle(_Y, b.front ? Math.PI : 0), new THREE.Vector3(1, 1, 1));
+    }
+    const boxGap = (b, x, y, z) => Math.hypot(Math.max(b.lo[0] - x, 0, x - b.hi[0]), Math.max(b.lo[1] - y, 0, y - b.hi[1]), Math.max(b.lo[2] - z, 0, z - b.hi[2]));
+    // Call before the house loses the balcony: its rods are still there.
+    function takeDamage(b) {
+      const F = needFall();
+      const near = holes.map((h) => [h, boxGap(b, h[0], h[1], h[2]) - h[3]]).filter(([, d]) => d < 0)
+        .sort((p, q) => p[1] - q[1]).slice(0, FALL_HOLES).map(([h]) => h);
+      const row = b.i * FALL_HOLES * 4;
+      F.data.fill(0, row, row + FALL_HOLES * 4);
+      near.forEach((h, k) => F.data.set(h, row + k * 4));
+      F.tex.needsUpdate = true;
+      const M0 = restMatrix(b);
+      const dmg = { M0, inv: M0.clone().invert(), near, liner: new Sink(), rods: [] };
+      const sl = slabs.find((s) => s.balcony === b);
+      for (const [x, y, z, R] of near) slabLinerFor(sl, x, y, z, R, dmg.liner);
+      for (const rod of rods) {
+        const [x, y, z] = rod.base;
+        if (rod.anchor || boxGap(b, x, y, z) > 0 || rodGone(rod)) continue;
+        const s = new Sink();
+        tube(rod.pts, s, 0);
+        dmg.rods.push({ base: new THREE.Vector3(x, y, z).applyMatrix4(dmg.inv), s });
+      }
+      return dmg;
+    }
+    // the frozen holes of a balcony at a point of the frame of the house, as the shader (+ the jagged edge)
+    function fallSdf(dmg, x, y, z) {
+      let d = 1;
+      for (const [hx, hy, hz, R] of dmg.near) d = Math.min(d, Math.hypot(x - hx, y - hy, z - hz) - R);
+      return Math.max(d, -1) + jag(x, y, z);
+    }
+    const _fr = new THREE.Vector3(), _fn = new THREE.Vector3();
+    // the attributes of the cut: the place before the fall (hinge frame + c -> frame of the house) and the balcony
+    function withRest(geo, f, c = _zero3) {
+      const p = geo.attributes.position, rest = new Float32Array(p.count * 3);
+      for (let i = 0; i < p.count; i++) _fr.fromBufferAttribute(p, i).add(c).applyMatrix4(f.dmg.M0).toArray(rest, i * 3);
+      geo.setAttribute('k16rest', new THREE.BufferAttribute(rest, 3));
+      geo.setAttribute('k16fall', new THREE.BufferAttribute(new Float32Array(p.count).fill(f.b.i), 1));
+      return geo;
+    }
+    // triangles of a sink (frame of the house) whose middle (hinge frame x, z) `pick` takes, around c in the hinge frame
+    function sinkGeo(src, inv, c, pick, rest, f) {
+      const keep = [];
+      for (let t = 0; t < src.p.length; t += 9) {
+        _fr.set((src.p[t] + src.p[t + 3] + src.p[t + 6]) / 3, (src.p[t + 1] + src.p[t + 4] + src.p[t + 7]) / 3, (src.p[t + 2] + src.p[t + 5] + src.p[t + 8]) / 3).applyMatrix4(inv);
+        if (pick(_fr.x, _fr.z)) keep.push(t);
+      }
+      if (!keep.length) return null;
+      const n = keep.length * 3, pos = new Float32Array(n * 3), nrm = new Float32Array(n * 3), uv = new Float32Array(n * 2);
+      const at = rest ? new Float32Array(n * 3) : null;
+      let o = 0;
+      for (const t of keep) {
+        for (let v = 0; v < 3; v++, o++) {
+          const i = t + v * 3;
+          _fr.fromArray(src.p, i);
+          if (at) _fr.toArray(at, o * 3);
+          _fr.applyMatrix4(inv).sub(c).toArray(pos, o * 3);
+          _fn.fromArray(src.n, i).transformDirection(inv).toArray(nrm, o * 3);
+          uv[o * 2] = src.uv[(i / 3) * 2];
+          uv[o * 2 + 1] = src.uv[(i / 3) * 2 + 1];
+        }
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+      g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+      if (at) {
+        g.setAttribute('k16rest', new THREE.BufferAttribute(at, 3));
+        g.setAttribute('k16fall', new THREE.BufferAttribute(new Float32Array(n).fill(f.b.i), 1));
+      }
+      return g;
+    }
+    // a mesh of the fallen balcony that the frozen holes cut (also in its shadow)
+    function fallMesh(geo, mat) {
+      const m = new THREE.Mesh(geo, mat);
+      m.castShadow = m.receiveShadow = true;
+      m.customDepthMaterial = fall.depth;
+      m.customDistanceMaterial = fall.distance;
+      return m;
+    }
+    // the slab liners and the rods of the holes whose place (hinge frame x, z) `pick` takes, as children of `obj`
+    function addDamage(obj, f, c, pick) {
+      const liner = sinkGeo(f.dmg.liner, f.dmg.inv, c, pick, true, f);
+      if (liner) obj.add(fallMesh(liner, fall.mats.liner));
+      const rodSet = f.dmg.rods.filter((rd) => pick(rd.base.x, rd.base.z));
+      if (!rodSet.length) return;
+      const geo = merged(rodSet.map((rd) => sinkGeo(rd.s, f.dmg.inv, c, () => true, false, f)));
+      const m = new THREE.Mesh(geo, rodMat);
+      m.castShadow = true;
+      obj.add(m);
+    }
+
+    // the balcony as it broke off: a group at the hinge, cut by its holes
+    function balconyMesh(f) {
+      const { b } = f;
       const P = balconyParts(b);
       const g = new THREE.Group();
-      const M = partMats;
+      const M = fall.mats;
       for (const [geos, mat] of [[[P.slab, P.support], M.concrete], [P.screens, M.screen], [[...P.sides.flat(), ...P.front], M.metal]]) {
-        const m = new THREE.Mesh(merged(geos.map((bx) => boxGeo(bx))), mat);
-        m.castShadow = m.receiveShadow = true;
-        g.add(m);
+        g.add(fallMesh(withRest(merged(geos.map((bx) => boxGeo(bx))), f), mat));
       }
-      g.position.set((b.X0 + b.X1) / 2, b.Y - 0.3, b.wall);
-      g.quaternion.setFromAxisAngle(_Y, b.front ? Math.PI : 0);
+      addDamage(g, f, _zero3, () => true);
+      f.dmg.M0.decompose(g.position, g.quaternion, g.scale);
       g.userData.base = g.quaternion.clone();
       group.add(g);
       return g;
     }
 
-    function pieceObject(s) {
-      const m = new THREE.Mesh(s.geo, s.mat);
-      m.castShadow = m.receiveShadow = true;
+    // The share of a piece that its holes left (samples in its box): a piece that is nearly all gone does not fall.
+    const _pb = new THREE.Box3();
+    function remains(s, f) {
+      s.geo.computeBoundingBox();
+      _pb.copy(s.geo.boundingBox);
+      const depth = s.zone ? SLAB_CUT : 0;
+      let kept = 0;
+      for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++) for (let k = 0; k < 4; k++) {
+        _fr.set(_pb.min.x + (_pb.max.x - _pb.min.x) * (i + 0.5) / 4, _pb.min.y + (_pb.max.y - _pb.min.y) * (j + 0.5) / 3,
+          _pb.min.z + (_pb.max.z - _pb.min.z) * (k + 0.5) / 4).add(s.c).applyMatrix4(f.dmg.M0);
+        if (fallSdf(f.dmg, _fr.x, _fr.y, _fr.z) >= depth) kept++;
+      }
+      return kept / 48;
+    }
+
+    // a piece of a shattered balcony, or null when the holes took nearly all of it
+    function pieceObject(s, f) {
+      if (f.dmg.near.length && remains(s, f) < 0.15) {
+        s.geo.dispose();
+        s.rods?.dispose();
+        return null;
+      }
+      const m = fallMesh(withRest(s.geo, f, s.c), fall.mats[s.mat]);
       if (s.rods) m.add(new THREE.Mesh(s.rods, rodMat));
+      if (s.zone) {
+        const [a0, aD, b0, bD] = s.zone, D = balconyParts(f.b).D;
+        addDamage(m, f, s.c, (x, z) => {
+          const t = Math.min(1, Math.max(0, z / D));
+          return x >= a0 + (aD - a0) * t && x < b0 + (bD - b0) * t;
+        });
+      }
       group.add(m);
       return m;
     }
@@ -1749,10 +1943,10 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     function breakBalcony(b, instant, delay = 0) {
       if (b.broken) return;
       b.broken = true;
+      const dmg = takeDamage(b);
       needField().addBox(b.lo, b.hi);
       fieldGen = field.gen;
       physics?.refresh(toGame(new THREE.Vector3((b.lo[0] + b.hi[0]) / 2, (b.lo[1] + b.hi[1]) / 2, (b.lo[2] + b.hi[2]) / 2)), 3);
-      const g = balconyMesh(b);
       const r = rng(1000 + b.i);
       // the slab bars stay in the facade, bent down
       const bend = new THREE.Vector3(0, -1.4, 0), d = new THREE.Vector3(0, 0, b.front ? -1 : 1);
@@ -1760,7 +1954,8 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
         addRod(r, new THREE.Vector3(x, b.Y - 0.09, b.wall), d, bend, 0.75, 0, true);
       }
       rebarDirty = true;
-      const f = { b, g, phase: delay > 0 ? 'wait' : 'tip', t: -delay, angle: 0, w: 0, tipTo: 0.35 + r() * 0.5, r, body: null, prev: new THREE.Vector3(), flown: 0 };
+      const f = { b, g: null, dmg, phase: delay > 0 ? 'wait' : 'tip', t: -delay, angle: 0, w: 0, tipTo: 0.35 + r() * 0.5, r, body: null, prev: new THREE.Vector3(), flown: 0 };
+      f.g = balconyMesh(f);
       falling.push(f);
       if (instant || !physics) while (f.phase !== 'done') stepFall(f, 1 / 30, false);
     }
@@ -1772,7 +1967,8 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
       const out = b.front ? -1 : 1, xm = (b.X0 + b.X1) / 2;
       const base = f.g.userData.base;
       for (const s of shatterParts(b, r)) {
-        const obj = pieceObject(s);
+        const obj = pieceObject(s, f);
+        if (!obj) continue;
         // lying flat: the slab parts as they are, the screens and the front frame on their back, the side frames on
         // their side
         const q = new THREE.Quaternion().setFromAxisAngle(_Y, (r() - 0.5) * 0.9);
@@ -1832,7 +2028,8 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
       _fwq.copy(turn).multiply(q);          // the turn of the balcony in the game frame
       let n = 0;
       for (const s of shatterParts(f.b, f.r)) {
-        const obj = pieceObject(s);
+        const obj = pieceObject(s, f);
+        if (!obj) continue;
         _fp.copy(s.c).applyMatrix4(f.g.matrixWorld);
         obj.position.copy(toLocal(_fwp.copy(_fp)));
         obj.quaternion.copy(q);
