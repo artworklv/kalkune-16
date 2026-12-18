@@ -55,11 +55,14 @@ const SUN_LOW = new THREE.Color(0xff9a5a), SUN_HIGH = new THREE.Color(0xf1dfc2),
 
 // Dry places: under the roof of a house no rain falls and no surface is wet. A place is a rectangle (x0, z0, x1, z1)
 // and the height of its roof. The first place is house 16; `addDry` adds the rectangles of house 18 (k16_meta.json).
+// House 20 is the first place in the frame of house 20: `uK20Dry` = its game point (x, z) and the cosine and the sine
+// of its turn (house20.js). Before the model is loaded this point is far away.
 const DRY_MAX = 24;
 const DRY = {
   uK16Dry: { value: Array.from({ length: DRY_MAX }, () => new THREE.Vector4()) },
   uK16DryTop: { value: new Array(DRY_MAX).fill(0) },
   uK16DryCount: { value: 1 },
+  uK20Dry: { value: new THREE.Vector4(1e6, 1e6, 1, 0) },
 };
 DRY.uK16Dry.value[0].set(-0.1, -0.1, 64.1, 9.9);
 DRY.uK16DryTop.value[0] = 15.25;
@@ -68,19 +71,24 @@ const DRY_GLSL = /* glsl */ `
 uniform vec4 uK16Dry[${DRY_MAX}];
 uniform float uK16DryTop[${DRY_MAX}];
 uniform int uK16DryCount;
+uniform vec4 uK20Dry;
 bool k16Dry(vec3 p, float pad, float up) {
   for (int i = 0; i < ${DRY_MAX}; i++) {
     if (i >= uK16DryCount) break;
     vec4 b = uK16Dry[i];
     if (p.x > b.x - pad && p.x < b.z + pad && p.z > b.y - pad && p.z < b.w + pad && p.y < uK16DryTop[i] + up) return true;
   }
-  return false;
+  vec2 d = p.xz - uK20Dry.xy;
+  vec2 q = vec2(d.x * uK20Dry.z - d.y * uK20Dry.w, d.x * uK20Dry.w + d.y * uK20Dry.z);
+  vec4 b = uK16Dry[0];
+  return q.x > b.x - pad && q.x < b.z + pad && q.y > b.y - pad && q.y < b.w + pad && p.y < uK16DryTop[0] + up;
 }
 `;
 // `rects` = [x0, z0, x1, z1] each, with the outer wall faces on their edges; `roof` = the height of the roof surface.
 // An edge moves in by 6 cm, so that the wall face on it is wet. An edge that one other rectangle covers moves out
-// instead: no wet strip between the two.
-function addDry(rects, roof) {
+// instead: no wet strip between the two. `frame20` = the frame of house 20 (house20.js).
+function addDry(rects, roof, frame20) {
+  DRY.uK20Dry.value.set(frame20.x, frame20.z, frame20.cos, frame20.sin);
   const M = 0.06, EPS = 0.01;
   const covered = (self, x0, z0, x1, z1) => rects.some((r) => r !== self && r[0] <= x0 + EPS && r[2] >= x1 - EPS && r[1] <= z0 + EPS && r[3] >= z1 - EPS);
   let n = 1;
@@ -491,13 +499,14 @@ export function setupAutumn(renderer, scene, camera, fpCamera, fpLayer) {
   // one directional light: the sun by day, the moon by night
   const sun = new THREE.DirectionalLight(0xf1dfc2, 1.1);
   for (const l of [hemi, ambient, sun]) l.layers.enable(fpLayer);
-  // the light looks at the middle of the two houses; its shadow camera covers the region of both (`fitShadow`)
-  const center = new THREE.Vector3(50, 0, 32);
+  // the light looks at the middle of the three houses; its shadow camera covers the region of all (`fitShadow`)
+  const center = new THREE.Vector3(75, 0, 62);
+  const SUN_DIST = 160;             // from `center` to the light: more than the way to the farthest corner + `near`
   sun.target.position.copy(center);
   sun.castShadow = true;
   sun.shadow.mapSize.set(4096, 4096);
-  Object.assign(sun.shadow.camera, { near: 20, far: 230 });
-  sun.shadow.bias = -0.0005;
+  Object.assign(sun.shadow.camera, { near: 20, far: 300 });
+  sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.04;
   sun.shadow.radius = 4;            // soft edges under thin cloud
   // The map is drawn again only when the light moved by 0.4° (here) or the scene changed (lights.js).
@@ -510,19 +519,20 @@ export function setupAutumn(renderer, scene, camera, fpCamera, fpLayer) {
   const dropU = drops.material.uniforms;
   scene.add(drops);
 
-  // Fits the shadow camera to the region x -14..114, y -3..17, z -14..78 (houses 16 and 18 with their yards), seen
-  // along the light. `dir` = the direction to the light; the axes of the camera are x = up × dir and y = dir × x.
-  const SHADOW_MIN = new THREE.Vector3(-14, -3, -14), SHADOW_MAX = new THREE.Vector3(114, 17, 78);
-  const _sx = new THREE.Vector3(), _sy = new THREE.Vector3(), _corner = new THREE.Vector3();
+  // Fits the shadow camera to the houses with their yards, seen along the light: the corners of the box x -14..114,
+  // y -3..17, z -14..78 (houses 16 and 18) and of the box of house 20 (`setDry`), as vectors from `center`.
+  // `dir` = the direction to the light; the axes of the camera are x = up × dir and y = dir × x.
+  const shadowPts = [];
+  for (let i = 0; i < 8; i++) shadowPts.push(new THREE.Vector3(i & 1 ? 114 : -14, i & 2 ? 17 : -3, i & 4 ? 78 : -14).sub(center));
+  const _sx = new THREE.Vector3(), _sy = new THREE.Vector3();
   function fitShadow(dir) {
     const cam = sun.shadow.camera;
     _sx.set(dir.z, 0, -dir.x).normalize();
     _sy.crossVectors(dir, _sx);
     cam.left = cam.bottom = Infinity;
     cam.right = cam.top = -Infinity;
-    for (let i = 0; i < 8; i++) {
-      _corner.set(i & 1 ? SHADOW_MAX.x : SHADOW_MIN.x, i & 2 ? SHADOW_MAX.y : SHADOW_MIN.y, i & 4 ? SHADOW_MAX.z : SHADOW_MIN.z).sub(center);
-      const x = _corner.dot(_sx), y = _corner.dot(_sy);
+    for (const p of shadowPts) {
+      const x = p.dot(_sx), y = p.dot(_sy);
       cam.left = Math.min(cam.left, x);
       cam.right = Math.max(cam.right, x);
       cam.bottom = Math.min(cam.bottom, y);
@@ -551,7 +561,7 @@ export function setupAutumn(renderer, scene, camera, fpCamera, fpLayer) {
       sun.color.copy(MOON);
       sun.intensity = 0.09 * (1 - W.cover) * smoothstep(elMoon, 0, rad(10)) * smoothstep(-el, rad(4), rad(8));
     }
-    sun.position.copy(center).addScaledVector(dir, 110);
+    sun.position.copy(center).addScaledVector(dir, SUN_DIST);
     fitShadow(dir);
     if (sun.intensity > 0 && dir.angleTo(shadowDir) > rad(0.4)) {
       shadowDir.copy(dir);
@@ -686,8 +696,15 @@ export function setupAutumn(renderer, scene, camera, fpCamera, fpLayer) {
 
   return {
     scope,
-    /** The dry places of house 18: see `addDry`. */
-    setDry: addDry,
+    /** The dry places of houses 18 and 20: see `addDry`. The shadow of the sun then covers house 20 too. */
+    setDry(rects, roof, frame20) {
+      addDry(rects, roof, frame20);
+      shadowPts.length = 8;
+      for (let i = 0; i < 8; i++) {       // house 20 with 12 m of yard, in its own frame
+        const [x, z] = frame20.world(i & 1 ? 76 : -12, i & 4 ? 22 : -14);
+        shadowPts.push(new THREE.Vector3(x, i & 2 ? 17 : -3, z).sub(center));
+      }
+    },
     /** Weather layers on the exterior materials of the loaded building. */
     patch(root) {
       const done = new Set();

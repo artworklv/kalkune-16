@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Octree } from 'three/addons/math/Octree.js';
+import { setCell } from './destruction.js';
 
 // Breakable window and door glass. Panes come from k16_meta.json `panes` (three.js coordinates; door panes relative
 // to the door hinge node) and the `pane__<i>` objects of k16.glb. A break fractures the pane radially from the impact
@@ -221,8 +222,8 @@ export function createGlass({ scene, meta, root, doors, physics, fx, destruction
     p.mesh.castShadow = false;
     p.mesh.receiveShadow = false;
     if (p.door) continue;
-    const code = 1000 + destruction.cellAt(p.c.x, p.c.y);
-    p.mesh.geometry.setAttribute('k16cell', new THREE.BufferAttribute(new Float32Array(p.mesh.geometry.attributes.position.count).fill(code), 1));
+    // the windows of houses 18 and 20 have no cell: they stay when house 16 falls
+    setCell(p.mesh, destruction.inHouse(p.c.x, p.c.z) ? 1000 + destruction.cellAt(p.c.x, p.c.y) : -1);
     if (!byMaterial.has(p.mesh.material)) byMaterial.set(p.mesh.material, { batch: null, shardMat: null, panes: [] });
     byMaterial.get(p.mesh.material).panes.push(p);
   }

@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { Octree } from 'three/addons/math/Octree.js';
+import { CubeOctree } from './octree.js';
 import { Capsule } from 'three/addons/math/Capsule.js';
 import { setupAutumn, WEATHERS } from './autumn.js';
 import { setupLights } from './lights.js';
 import { setupGame } from './game.js';
-import { setupDestruction } from './destruction.js';
+import { setupDestruction, setCell } from './destruction.js';
+import { house20, BOX16 } from './house20.js';
 import { setupAudio } from './audio.js';
 import { createPhysics } from './physics.js';
 import { createFx, surfaceOf } from './fx.js';
@@ -14,6 +15,7 @@ import { loadActors } from './actors.js';
 
 // World: three x = along the building (0..64 m, sections A..D), y = up, z = plan depth
 // (0 = entrance facade axis, 9.8 = rear facade axis), as exported by blender/build_k16.py.
+// House 20 is a copy of house 16 at another place (house20.js): `k20.local` gives the point of house 16.
 
 const GRAVITY = 20;
 const RADIUS = 0.3;
@@ -224,11 +226,12 @@ for (const button of envBox.querySelectorAll('button[data-hour]')) {
 envBox.addEventListener('toggle', syncEnvMenu);
 
 // ---------------------------------------------------------------- world
-const octree = new Octree();
+const octree = new CubeOctree();
 octree.layers.set(COLLIDE_LAYER);
 const doors = [];
 const doorMeshes = [];
 let meta = null;
+let k20 = null;             // the frame of house 20 (house20.js)
 let ladders = [];
 let destruction = null;     // holes, collapse, effects (destruction.js)
 let world = null;           // collision with holes and ruins: capsuleIntersect, sphereIntersect, rayDistance
@@ -272,12 +275,18 @@ function progress(p, text) {
 async function load() {
   audio.load();           // the game does not wait for the sounds
   meta = await (await fetch('k16_meta.json')).json();
-  ladders = meta.ladders;
-  // house 18: no rain and no wet surfaces under its roof, the sound of a room inside its walls
+  k20 = house20(meta.k20);
+  // the ladders of house 16 and of house 20: the middle of each hatch (game point) and the turn of its house
+  ladders = [null, k20].flatMap((house) => meta.ladders.map((l) => {
+    const mx = (l.X0 + l.X1) / 2, mz = (l.Y0 + l.Y1) / 2;
+    const [cx, cz] = house ? house.world(mx, mz) : [mx, mz];
+    return { ...l, house, cx, cz, yaw: house ? house.yaw : 0 };
+  }));
+  // houses 18 and 20: no rain and no wet surfaces under their roofs, the sound of a room inside their walls
   rects18 = [...meta.k18.boxes, ...meta.k18.loggias];
   bounds18 = [Math.min(...rects18.map((b) => b[0])), Math.min(...rects18.map((b) => b[1])), Math.max(...rects18.map((b) => b[2])), Math.max(...rects18.map((b) => b[3]))];
-  autumn.setDry(rects18, meta.k18.roof);
-  audio.shelter(meta.k18);
+  autumn.setDry(rects18, meta.k18.roof, k20);
+  audio.shelter(meta.k18, k20);
   lights ??= setupLights({ renderer, scene, camera, meta, fpLayer: FP_LAYER, autumn });
   const loader = new GLTFLoader();
   const c4 = loader.loadAsync('c4.glb');
@@ -293,7 +302,7 @@ async function load() {
   for (const node of [...gltf.scene.children]) {
     const name = node.name;
     const base = name.split('__')[0];      // static cells are exported as solid__B_F2, deco__A_site, ...
-    const helper = base === 'col';         // invisible collision helpers: col (house 16), col__K18 (house 18)
+    const helper = base === 'col';         // invisible collision helpers: col (house 16), col__K18, col__K20
     const collide = base === 'solid' || helper;
     // breakable panes (pane__<i>, also inside door nodes) collide through glass.js and cast no shadow
     node.traverse((o) => {
@@ -323,12 +332,12 @@ async function load() {
   audio.scan(gltf.scene, destruction);
   batchCells(gltf.scene);
   // door leaves: cut by holes like decoration (every face), moved by their node at a collapse.
-  // The doors of house 18 have no cell (-1): nothing cuts or moves them.
+  // The doors of houses 18 and 20 have no cell (-1): nothing cuts or moves them.
   for (const door of doors) {
     const code = door.k18 ? -1 : 1000 + destruction.cellAt(door.node.position.x, door.node.position.y);
     door.node.traverse((o) => {
       if (!o.isMesh) return;
-      o.geometry.setAttribute('k16cell', new THREE.BufferAttribute(new Float32Array(o.geometry.attributes.position.count).fill(code), 1));
+      setCell(o, code);
       destruction.patch(o.material);
       o.customDepthMaterial = destruction.depthMaterial;
       o.customDistanceMaterial = destruction.distanceMaterial;
@@ -385,7 +394,7 @@ function batchCells(root) {
     node.traverse((o) => {
       if (!o.isMesh) return;
       // the cell of each vertex: its collapse transform and whether holes cut it (destruction.js)
-      o.geometry.setAttribute('k16cell', new THREE.BufferAttribute(new Float32Array(o.geometry.attributes.position.count).fill(code), 1));
+      setCell(o, code);
       if (!groups.has(o.material)) groups.set(o.material, []);
       groups.get(o.material).push(o);
     });
@@ -428,8 +437,10 @@ function addDoor(node) {
     const b = o.geometry.boundingBox.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld));
     box.union(b);
   });
-  // `k18` = a door of house 18 (door_K1_entrance, ...): it stays when house 16 falls
-  const door = { node, box, target: 0, angle: 0, openAngle: node.userData.open ?? Math.PI / 2, kind: node.userData.kind ?? 'door', fixed: !!node.userData.fixed, k18: node.name.startsWith('door_K') };
+  // `k18` = a door of house 18 or 20 (door_K1_entrance, door_K20_F1_A_9, ...): it stays when house 16 falls.
+  // `yaw` = the turn of the closed leaf about the vertical axis: 0 in houses 16 and 18, the turn of house 20 there.
+  node.rotation.reorder('YXZ');
+  const door = { node, box, target: 0, angle: 0, yaw: node.rotation.y, openAngle: node.userData.open ?? Math.PI / 2, kind: node.userData.kind ?? 'door', fixed: !!node.userData.fixed, k18: node.name.startsWith('door_K') };
   node.traverse((o) => {
     if (!o.isMesh) return;
     o.userData.door = door;
@@ -469,7 +480,10 @@ function onRebuild() {
   lights.rebuild();
   ride = null;
   fx.clear();           // a new house: no bullet holes
-  for (const d of doors) d.target = d.angle = d.node.rotation.y = 0;
+  for (const d of doors) {
+    d.target = d.angle = 0;
+    d.node.rotation.y = d.yaw;
+  }
   // a player on the heap over the footprint would stand inside the walls of the new house: to the street
   const x = player.start.x, z = player.start.z, feet = player.start.y - RADIUS;
   if (game.mode === 'play' && game.alive && x > -0.3 && x < 64.3 && z > -1.4 && z < 11.2 && feet > -0.9) {
@@ -540,11 +554,21 @@ function collideDoors() {
   }
 }
 
-// Ladder zones (sheet 09: hatch 0.88 x 0.94 m above the 5th floor landing, rungs on its rear edge, +z).
+// Ladder zones (sheet 09: hatch 0.88 x 0.94 m above the 5th floor landing, rungs on its rear edge, +z), in the frame
+// of their house.
 let ladder = null;
 function ladderZone() {
-  const x = player.start.x, z = player.start.z, feet = player.start.y - RADIUS;
-  return ladders.find((l) => x > l.X0 - 0.1 && x < l.X1 + 0.1 && z > l.Y0 - 0.15 && z < l.Y1 + 0.1 && feet > l.Z0 - 0.2 && feet < l.Z1) || null;
+  const feet = player.start.y - RADIUS;
+  for (const l of ladders) {
+    let x = player.start.x, z = player.start.z;
+    if (l.house) {
+      const dx = x - l.house.x, dz = z - l.house.z;
+      x = dx * l.house.cos - dz * l.house.sin;
+      z = dx * l.house.sin + dz * l.house.cos;
+    }
+    if (x > l.X0 - 0.1 && x < l.X1 + 0.1 && z > l.Y0 - 0.15 && z < l.Y1 + 0.1 && feet > l.Z0 - 0.2 && feet < l.Z1) return l;
+  }
+  return null;
 }
 
 const fwd = new THREE.Vector3(), side = new THREE.Vector3();
@@ -568,8 +592,8 @@ function controls(dt) {
     velocity.y = climb * 1.8;
     if (!atTop) {
       // hold the climber in the hatch opening
-      velocity.x += ((ladder.X0 + ladder.X1) / 2 - player.start.x) * 8 * dt;
-      velocity.z += ((ladder.Y0 + ladder.Y1) / 2 - player.start.z) * 8 * dt;
+      velocity.x += (ladder.cx - player.start.x) * 8 * dt;
+      velocity.z += (ladder.cz - player.start.z) * 8 * dt;
     }
   } else if (onFloor && keys.Space) {
     velocity.y = 5.2;
@@ -584,7 +608,7 @@ function step(dt) {
   const wasOnFloor = onFloor;
   ladder = ladderZone();
   // standing at the foot of the ladder: climb only when pushing W toward the rungs
-  const facing = -Math.cos(yaw) > 0.3;
+  const facing = !!ladder && -Math.cos(yaw - ladder.yaw) > 0.3;
   onLadder = !!ladder && (player.start.y - RADIUS > ladder.Z0 + 0.15 || (keys.KeyW && facing));
   let damping = Math.exp(-6 * dt) - 1;
   if (!onFloor && !onLadder) {
@@ -612,7 +636,7 @@ function step(dt) {
 }
 
 // Spectator: free flight through the walls.
-const FLY_MIN = new THREE.Vector3(-60, -3, -60), FLY_MAX = new THREE.Vector3(130, 60, 95);
+const FLY_MIN = new THREE.Vector3(-60, -3, -60), FLY_MAX = new THREE.Vector3(185, 60, 155);
 function fly(dt) {
   const cp = Math.cos(pitch);
   fwd.set(-Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp);
@@ -679,7 +703,7 @@ function animateDoors(dt) {
     if (d.angle === d.target) continue;
     const s = Math.sign(d.target - d.angle) * dt * 2.6;
     d.angle = Math.abs(d.target - d.angle) <= Math.abs(s) ? d.target : d.angle + s;
-    d.node.rotation.y = d.angle;
+    d.node.rotation.y = d.yaw + d.angle;
     renderer.shadowMap.needsUpdate = true;
   }
 }
@@ -751,6 +775,29 @@ function locK18(x, z, feet) {
   return html;
 }
 
+// The location text in a house of the project of house 16 and in its yard. (x, z) = the point in the frame of this
+// house; `house` = the name of the house before the entrance ('' for house 16); `street` = its address.
+function locK16(x, z, feet, house, street) {
+  if (!inRect(BOX16, x, z)) {
+    let html = `<b>Двор</b> · ${street}, Kalkūni`;
+    if (z < 0 && x > 0 && x < 64) html += ` · у подъезда ${'ABCD'[Math.floor(x / 16)]}`;
+    if (z < 0 && feet > 1) html += ' · балкон';
+    if (z > 9.8 && feet > 1) html += ' · балкон (обратный фасад)';
+    return html;
+  }
+  const level = levelAt(feet);
+  const sec = 'ABCD'[Math.min(3, Math.floor(x / 16))];
+  let html = `<b>${house ? `${house} · подъезд` : 'Подъезд'} ${sec}</b> · ${LEVEL_NAMES[level]}`;
+  const r = roomAt(level === 'entry' ? 'F1' : level, x, z);
+  if (r && level !== 'AT') {
+    if (r.apt) html += ` · кв. <b>${r.apt}</b> (${meta.apartments[r.apt].rooms}-комн.)`;
+    html += ` · ${r.name === 'Площадка' ? 'лестничная клетка' : r.name}`;
+  }
+  return html;
+}
+// The yard of house 20 in the frame of this house: the house, its drive, its parking place and the track.
+const YARD20 = [-40, -34, 70, 22];
+
 const clockEl = $('clock');
 let lastLoc = '', lastClock = '';
 function updateHud() {
@@ -762,31 +809,19 @@ function updateHud() {
     clockEl.textContent = `${env.clock} · ${env.ru}`;
   }
   const x = player.start.x, z = player.start.z, feet = player.start.y - RADIUS;
-  const inside = x > 0 && x < 64 && z > 0 && z < 9.8;
-  // house 18 and the yard near it have their own text
-  let html = locK18(x, z, feet) ?? (x > 70 ? `<b>Двор</b> · ${meta.k18.name}, Kalkūni` : null);
-  if (html === null && !inside) {
-    html = '<b>Двор</b> · Kalkūnes iela 16, Kalkūni';
-    if (z < 0 && x > 0 && x < 64) html += ` · у подъезда ${'ABCD'[Math.floor(x / 16)]}`;
-    if (z < 0 && feet > 1) html += ' · балкон';
-    if (z > 9.8 && feet > 1) html += ' · балкон (обратный фасад)';
-  } else if (html === null) {
-    const level = levelAt(feet);
-    const sec = 'ABCD'[Math.min(3, Math.floor(x / 16))];
-    html = `<b>Подъезд ${sec}</b> · ${LEVEL_NAMES[level]}`;
-    const r = roomAt(level === 'entry' ? 'F1' : level, x, z);
-    if (r && level !== 'AT') {
-      if (r.apt) html += ` · кв. <b>${r.apt}</b> (${meta.apartments[r.apt].rooms}-комн.)`;
-      html += ` · ${r.name === 'Площадка' ? 'лестничная клетка' : r.name}`;
-    }
-  }
+  // house 18, house 20 and the yards near them have their own text
+  const [x20, z20] = k20.local(x, z);
+  let html = locK18(x, z, feet);
+  if (html === null && inRect(YARD20, x20, z20)) html = locK16(x20, z20, feet, 'Дом 20', k20.name);
+  html ??= x > 70 ? `<b>Двор</b> · ${meta.k18.name}, Kalkūni` : locK16(x, z, feet, '', 'Kalkūnes iela 16');
   if (onLadder) html += ' · лестница к люку';
   if (html !== lastLoc) { locEl.innerHTML = html; lastLoc = html; }
 }
 
-// One level of a house: the room colours, the walls and (`light`) the room names. `turned` = the plan is drawn
-// turned by -90° (drawPlan): the names stay upright.
-function drawLevel(ctx, lv, scale, light, turned) {
+// One level of a house: the room colours, the walls and (`light`) the room names. `turn` = the angle (rad) of the plan
+// on the screen (drawPlan): the names stay upright.
+function drawLevel(ctx, lv, scale, light, turn) {
+  const side = Math.abs(Math.sin(turn)) > 0.7;     // the plan lies on its side: a name goes across the room
   for (const f of lv.fills) {
     ctx.fillStyle = f.color;
     ctx.globalAlpha = light ? 1 : 0.75;
@@ -809,12 +844,12 @@ function drawLevel(ctx, lv, scale, light, turned) {
     const named = new Set();
     for (const r of lv.rooms) {
       if (r.part) continue;       // one more rectangle of a room that has its name already (house 18)
-      const w = (turned ? r.Y1 - r.Y0 : r.X1 - r.X0) * scale;
+      const w = (side ? r.Y1 - r.Y0 : r.X1 - r.X0) * scale;
       const label = r.name === 'Туалет' ? 'WC' : r.name;
       if (w < ctx.measureText(label).width * 0.8) continue;   // too narrow for its name (corridor legs)
       ctx.save();
       ctx.translate((r.X0 + r.X1) / 2 * scale, (r.Y0 + r.Y1) / 2 * scale);
-      if (turned) ctx.rotate(Math.PI / 2);
+      ctx.rotate(-turn);
       ctx.fillText(label, 0, 0);
       if (r.apt && !named.has(r.apt) && /^Комната( 1)?$/.test(r.name)) {
         named.add(r.apt);
@@ -825,16 +860,29 @@ function drawLevel(ctx, lv, scale, light, turned) {
   }
 }
 
-// Draws the levels `plans` with the point (cx, cz) at the middle of the canvas; `z` = the feet level of the plan
-// (game.drawOnPlan). `turned` = as sheet АР-3 of house 18: screen x = game z, screen y = -game x. All that is drawn
-// after the turn uses plan coordinates (x * scale, z * scale), so the players, the items and the arrow turn with it.
-function drawPlan(ctx, plans, z, cx, cz, scale, w, h, light, turned = false) {
+// Draws the levels `plans` with the game point (cx, cz) at the middle of the canvas; `z` = the feet level of the plan
+// (game.drawOnPlan). A plan is [level, house]: `house` = the frame of house 20 for a level of house 16 that is drawn
+// at house 20, else null. `turn` = the angle of the game frame on the screen: -90° as sheet АР-3 of house 18 (screen
+// x = game z, screen y = -game x), the turn of house 20 for the plan of house 20 with its entrance facade at the top.
+// All that is drawn after the turn uses plan coordinates (x * scale, z * scale), so the players, the items and the
+// arrow turn with it.
+function drawPlan(ctx, plans, z, cx, cz, scale, w, h, light, turn = 0) {
   ctx.save();
   ctx.clearRect(0, 0, w, h);
   ctx.translate(w / 2, h / 2);
-  if (turned) ctx.rotate(-Math.PI / 2);
+  ctx.rotate(turn);
   ctx.translate(-cx * scale, -cz * scale);
-  for (const lv of plans) drawLevel(ctx, lv, scale, light, turned);
+  for (const [lv, house] of plans) {
+    if (!house) {
+      drawLevel(ctx, lv, scale, light, turn);
+      continue;
+    }
+    ctx.save();
+    ctx.translate(house.x * scale, house.z * scale);
+    ctx.rotate(-house.yaw);
+    drawLevel(ctx, lv, scale, light, turn - house.yaw);
+    ctx.restore();
+  }
   game?.drawOnPlan(ctx, z, scale);
   // player
   const px = player.start.x * scale, pz = player.start.z * scale;
@@ -854,10 +902,16 @@ function updateMaps() {
   const x = player.start.x, z = player.start.z, feet = player.start.y - RADIUS;
   const level = levelAt(feet), level18 = levelAt18(feet);
   const lv = meta.levels[level === 'entry' ? 'F1' : level], lv18 = meta.k18.levels[PLAN18[level18]];
-  // in house 18 or within 3 m of it: its level for the players and the items, and its plan under key M
+  // in house 18 or 20 or within 3 m of it: its level for the players and the items, and its plan under key M
   const at18 = rects18.some((b) => inRect(b, x, z, 3));
-  // the minimap shows 11 m to each side: house 18 only when it is in reach
-  drawPlan(mini, inRect(bounds18, x, z, 12) ? [lv, lv18] : [lv], (at18 ? lv18 : lv).z, x, z, 11, 240, 240, false);
+  const [x20, z20] = k20.local(x, z);
+  const at20 = inRect(BOX16, x20, z20, 3);
+  // the minimap shows 11 m to each side: a house only when it is in reach
+  const plans = [];
+  if (inRect(BOX16, x, z, 12)) plans.push([lv, null]);
+  if (inRect(bounds18, x, z, 12)) plans.push([lv18, null]);
+  if (inRect(BOX16, x20, z20, 12)) plans.push([lv, k20]);
+  drawPlan(mini, plans, (at18 ? lv18 : lv).z, x, z, 11, 240, 240, false);
   if (mapOpen) {
     const h = at18 ? 520 : 260;
     if (bigCanvas.height !== h) bigCanvas.height = h;
@@ -866,13 +920,15 @@ function updateMaps() {
       // house 18 alone, turned as sheet АР-3: the street doors of B1..B4 at the bottom, the wing B5 top left
       const [x0, z0, x1, z1] = bounds18;
       const s = Math.min((bigCanvas.width - 40) / (z1 - z0), (h - 70) / (x1 - x0));
-      drawPlan(big, [lv18], lv18.z, (x0 + x1) / 2, (z0 + z1) / 2, s, bigCanvas.width, h, true, true);
+      drawPlan(big, [[lv18, null]], lv18.z, (x0 + x1) / 2, (z0 + z1) / 2, s, bigCanvas.width, h, true, -Math.PI / 2);
       caption = `Дом 18 · ${LEVEL_NAMES[level18]} — план повёрнут на 90°, как лист АР-3`;
       note = 'внизу входной фасад с подъездами B1–B4, слева вверху крыло B5; дом 16 — слева внизу, за краем плана';
     } else {
+      // house 16, or house 20 alone in its own frame: the same plan
       const s = (bigCanvas.width - 40) / 64;
-      drawPlan(big, [lv], lv.z, 32, 4.9, s, bigCanvas.width, h, true);
-      caption = `${LEVEL_NAMES[level]} — сверху входной фасад`;
+      const [cx, cz] = at20 ? k20.world(32, 4.9) : [32, 4.9];
+      drawPlan(big, [[lv, at20 ? k20 : null]], lv.z, cx, cz, s, bigCanvas.width, h, true, at20 ? k20.yaw : 0);
+      caption = `${at20 ? 'Дом 20 · ' : ''}${LEVEL_NAMES[level]} — сверху входной фасад`;
     }
     big.fillStyle = '#16303f';
     big.font = 'bold 15px system-ui';

@@ -202,10 +202,12 @@ export function setupAudio({ camera, doors }) {
     return _below.tri?.surface ?? 'plaster';
   }
 
-  // Inside the walls of house 16, or of house 18 below its roof (`k18` of k16_meta.json, given by `shelter`).
-  let k18 = null;
+  // Inside the walls of house 16 or 20, or of house 18 below its roof (`k18` of k16_meta.json and the frame of
+  // house 20, given by `shelter`).
+  let k18 = null, k20 = null;
   const inRects = (rects, p) => rects.some(([x0, z0, x1, z1]) => p.x > x0 && p.x < x1 && p.z > z0 && p.z < z1);
-  const indoors = (p) => (p.x > 0 && p.x < 64 && p.z > 0 && p.z < 9.8) || (!!k18 && p.y < k18.roof - 0.3 && inRects(k18.boxes, p));
+  const indoors = (p) => (p.x > 0 && p.x < 64 && p.z > 0 && p.z < 9.8) || (!!k18 && p.y < k18.roof - 0.3 && inRects(k18.boxes, p))
+    || (!!k20 && k20.inside(p.x, p.z));
   // The floor of a loggia of house 18 is under the roof too: it stays dry.
   const onLoggia = (p) => !!k18 && p.y > k18.floors.F1 - 0.5 && p.y < k18.roof - 0.3 && inRects(k18.loggias, p);
 
@@ -315,9 +317,10 @@ export function setupAudio({ camera, doors }) {
 
   return {
     load, scan, update, play, loop, shot, impact, whiz, walker,
-    /** House 18 (`k18` of k16_meta.json): `boxes`, `loggias`, `roof`, `floors`. */
-    shelter(house) {
+    /** House 18 (`k18` of k16_meta.json): `boxes`, `loggias`, `roof`, `floors`. House 20: its frame (house20.js). */
+    shelter(house, frame20) {
       k18 = house;
+      k20 = frame20;
     },
     /** The weather: `rain` 0..1 sets the volume of the rain, `wet` above 0.5 makes the steps on the street wet. */
     weather(rain, wet) {

@@ -1095,13 +1095,11 @@ ROAD = (72.0, 78.0)          # Blender X of the road between the two houses (Ope
 
 
 def build_site(k):
-    """The road between the houses (it leaves the drive of house 16), the drive along the wing, a pad from each
-    porch to its road."""
+    """A pad from each porch to its road: the road between the houses (ROAD) or the drive along the wing (DRIVE).
+    The roads are a part of the ground (build_site.py)."""
     gd = k.GEO['deco']
     G = GROUND + DZ
     asphalt = lambda kk, c, n: 'asphalt' if kk == '+z' else None
-    k.box(gd, 76.0, 128.0, DRIVE[0], DRIVE[1], G, G + 0.01, asphalt)
-    k.box(gd, ROAD[0], ROAD[1], -86.0, DRIVE[0], G, G + 0.01, asphalt)
     for x0, y0, x1, y1 in STATE['pads']:
         X0, X1, Y0, Y1 = y0 + AX, y1 + AX, -(x1 + BZ), -(x0 + BZ)
         if X0 > 79 and Y1 < 2.0:          # a long block: to the road between the houses

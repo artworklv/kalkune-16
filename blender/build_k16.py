@@ -282,15 +282,16 @@ MATDEF = {
 }
 
 
-def load_k18():
-    """Kalkūnes iela 18, the second house on the site (blender/build_k18.py). It is built with the tools of this file."""
-    spec = importlib.util.spec_from_file_location('build_k18', os.path.join(ROOT, 'blender', 'build_k18.py'))
+def load_part(name):
+    """A part of the build in its own file (blender/<name>.py). It works with the tools of this file."""
+    spec = importlib.util.spec_from_file_location(name, os.path.join(ROOT, 'blender', f'{name}.py'))
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
 
 
-K18 = load_k18()
+K18 = load_part('build_k18')        # Kalkūnes iela 18, the second house on the site
+SITE = load_part('build_site')      # the ground, the roads and house 20 (a copy of house 16)
 MATDEF.update(K18.MATDEF)
 
 
@@ -1484,14 +1485,9 @@ def build_envelope():
                     if a > x:
                         box(gd, x, a, *sorted((Y, Y + out * 0.012)), zc - 0.0125, zc + 0.0125, 'seam')
                     x = max(x, b)
-    # site: grass with a hole for the footprint, a concrete apron round the house, the drive behind a curb
+    # a concrete apron round the house. The ground, the drive and its curb are in build_site.py: house 20 is a copy
+    # of all that this file builds.
     G = EL['ground']
-    # the ground is open also over the basement of house 18
-    for r in K18.rects_minus((-240, 304, -240, 240), [(-0.3, 64.3, -10.1, 0.3)] + K18.ground_holes()):
-        box(gs, r[0], r[1], r[2], r[3], G - 0.4, G, lambda k, c, n: 'grass' if k == '+z' else None)
-    box(gd, -12, 76, DRIVE[0], DRIVE[1], G, G + 0.01, lambda k, c, n: 'asphalt' if k == '+z' else None)
-    # the curb stops at the road between the two houses (K18.ROAD)
-    box(gs, -12, K18.ROAD[0], DRIVE[0] - 0.15, DRIVE[0], G, G + 0.05, 'curb')
     for r in ((-0.15, 64.15, 0.15, 1.0), (-0.15, 64.15, -10.8, -9.95), (-1.0, -0.15, -10.8, 1.0), (64.15, 65.0, -10.8, 1.0)):
         box(gd, r[0], r[1], r[2], r[3], G, G + 0.02, 'concrete')
     for sec in SECTIONS:
@@ -1667,6 +1663,7 @@ def place_props(coll):
                 coll.objects.link(ob)
         for o in new:
             bpy.data.objects.remove(o, do_unlink=True)
+    return [o for o in coll.objects if o.name.startswith('prop_')]
 
 
 # ----------------------------------------------------------------------------- objects and export
@@ -1760,6 +1757,7 @@ def write_meta():
         spawn=dict(x=24.0, y=EL['ground'], z=-9.0, yaw=0.0),
         panes=[pane_meta(p) for p in PANES],
         k18=K18.meta(),
+        k20=SITE.meta(),
         lamps=LAMPS,
         switches=SWITCHES,
         panels=PANELS,
@@ -1783,14 +1781,20 @@ def main():
         build_stairs(sec)
     build_envelope()
     place_lights()
+    k = types.SimpleNamespace(**globals())
+    cells = []
     for name in ('solid', 'deco', 'glass'):
         for key, g in split_cells(GEO[name]).items():
-            make_object(f'{name}__{key}', g, coll, mats)
+            cells.append(make_object(f'{name}__{key}', g, coll, mats))
     col = make_object('col', GEO['col'], coll, mats)
     col.hide_render = True
+    # house 20 is a copy of house 16: the doors and the panes that are in the lists now
+    own_doors, own_panes = [d[0] for d in DOORS], len(PANES)
+    for name, g in SITE.ground(k, K18):
+        make_object(name, g, coll, mats)
     # house 18: its own cells (solid__K1_F2, ...) and collision helper; its doors and panes are in DOORS and PANES
-    K18.build(types.SimpleNamespace(**globals()))
-    for name, g in K18.objects(types.SimpleNamespace(**globals())):
+    K18.build(k)
+    for name, g in K18.objects(k):
         make_object(name, g, coll, mats).hide_render = name.startswith('col')
     door_obs = {}
     for name, g, hinge, angle, kind, fixed in DOORS:
@@ -1807,7 +1811,8 @@ def main():
             ob.location = (0, 0, 0)
         else:
             make_object(f'pane__{i}', gp, coll, mats)
-    place_props(coll)
+    props = place_props(coll)
+    SITE.copy_house(k, coll, [c for c in cells if c] + [col], [door_obs[n] for n in own_doors], own_panes, props)
     apts = write_meta()
     out = os.path.join(PUB, 'k16.glb')
     bpy.ops.export_scene.gltf(filepath=out, export_format='GLB', use_selection=False, export_extras=True,
