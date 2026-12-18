@@ -641,12 +641,41 @@ export function createFx({ scene, octree, world, light, ambient }) {
     }
   }
 
-  /** One step of the trail of a rocket at `pos` that flies along `dir`: a smoke puff and the flame of the motor behind it. */
-  function trail(pos, dir) {
-    particles({ n: 1, p: pos, spread: 0.3, tile: P.smoke, color: 0x8c8c88, alpha: 0.55, size: [0.1, 0.8], life: 1.5, drag: 1.2, spin: 0.6 });
+  /**
+   * The trail of a rocket over one frame, from `a` to `b` along `dir`. `stage` (rocketStage of ballistics.js): 0 = the
+   * grenade coasts out of the tube (no flame, no smoke), 1 = the sustainer motor burns (flame, dense smoke), 2 = only
+   * the tracer glows and the motor leaves a thin haze. At 294 m/s one frame is 5 m or more: the smoke is one streak
+   * over the whole segment with puffs on it (each 2.5 m, at most 6) and the glow is a motion streak, so the trail has
+   * no gaps at any frame rate and costs at most 10 particles a frame. `head` = also the flame behind the rocket at `b`.
+   */
+  function trail(a, b, dir, stage, head = true) {
+    if (stage === 0) return;
+    const len = a.distanceTo(b);
+    if (len < 1e-3) return;
+    const burn = stage === 1;
+    _w.addVectors(a, b).multiplyScalar(0.5);
+    const w = burn ? 0.3 : 0.14;
+    particles({ p: _w, tile: P.smoke, color: 0xa8a8a2, alpha: burn ? 0.6 : 0.15, size: [w, w * 1.6], axis: dir, axisLen: Math.max(1.01, len / w), life: burn ? 2 : 0.9, drag: 1.5, sizeJitter: 0.1 });
+    if (burn) {
+      const n = Math.min(6, Math.ceil(len / 2.5));
+      for (let i = 0; i < n; i++) {
+        particles({ p: _from.lerpVectors(a, b, (i + Math.random()) / n), spread: 0.3, tile: P.smoke, color: 0xa8a8a2, alpha: 0.5, size: [0.15, 0.9], life: 1.8, drag: 1.2, spin: 0.6 });
+      }
+    }
+    // the glow of the motor (or of the tracer), smeared over the frame
+    const g = burn ? 0.1 : 0.05;
+    particles({ p: _w, tile: P.spark, color: burn ? 0xffb060 : 0xff6a30, alpha: burn ? 2.2 : 1.5, size: g, axis: dir, axisLen: Math.max(1.01, len / g), life: 0.04, additive: true, hold: true, sizeJitter: 0 });
+    if (!head) return;
     _n.copy(dir).negate();
-    particles({ n: 1, p: _from.copy(pos).addScaledVector(dir, -0.9), tile: P.flashSide, color: 0xffc070, alpha: 3, size: 0.3, axis: _n, axisLen: 3, life: 0.05, additive: true, sizeJitter: 0.2 });
-    particles({ n: 1, p: _from.copy(pos).addScaledVector(dir, -0.5), tile: P.spark, color: 0xffb060, alpha: 3, size: 0.3, life: 0.05, additive: true });
+    if (burn) particles({ p: _from.copy(b).addScaledVector(dir, -0.9), tile: P.flashSide, color: 0xffc070, alpha: 3, size: 0.3, axis: _n, axisLen: 3, life: 0.05, additive: true, sizeJitter: 0.2 });
+    particles({ p: _from.copy(b).addScaledVector(dir, -0.5), tile: P.spark, color: burn ? 0xffb060 : 0xff7040, alpha: 3, size: burn ? 0.3 : 0.12, life: 0.05, additive: true });
+  }
+
+  /** The sustainer motor of a PG-7V that flies along `dir` starts at `p` (11 m from the tube): a flash and a puff. */
+  function ignite(p, dir) {
+    _n.copy(dir).negate();
+    particles({ p, tile: P.flashFront, color: 0xffc070, alpha: 2, size: 0.5, life: 0.05, additive: true, hold: true });
+    particles({ n: 4, p, dir: _n, cone: 0.6, speed: [2, 6], tile: P.smoke, color: 0x9a968e, alpha: 0.45, size: [0.2, 1.1], life: [0.8, 1.4], drag: 3, spin: 0.8 });
   }
 
   /**
@@ -678,6 +707,7 @@ export function createFx({ scene, octree, world, light, ambient }) {
     armorHit,
     blast,
     trail,
+    ignite,
     muzzle,
     particles,
     sparks,

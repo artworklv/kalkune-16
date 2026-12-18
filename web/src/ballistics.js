@@ -102,6 +102,40 @@ export function rocketGlance(d, n, rnd, out) {
   return glanceDir(d, n, g * DEG, rnd, out);
 }
 
+// The flight of the PG-7V; `r` = the rocket rules of the server (`welcome.rocket`, `RocketDef`). The booster throws the
+// grenade out of the tube at `v0`; the sustainer motor starts after `ignite` s (11 m) and burns for `burn` s up to
+// `speed` (294 m/s); then the air slows it (dv/dt = −drag·v²). `rocket_dist` of the server is the same function.
+export const rocketStage = (r, t) => (t < r.ignite ? 0 : t < r.ignite + r.burn ? 1 : 2);
+
+// Distance (m) flown t s after the launch.
+export function rocketDist(r, t) {
+  if (t <= 0) return 0;
+  if (t <= r.ignite) return r.v0 * t;
+  const s1 = r.v0 * r.ignite;
+  const u = t - r.ignite;
+  if (u <= r.burn) return s1 + r.v0 * u + (0.5 * (r.speed - r.v0) / r.burn) * u * u;
+  return s1 + 0.5 * (r.v0 + r.speed) * r.burn + Math.log1p(r.drag * r.speed * (u - r.burn)) / r.drag;
+}
+
+// Speed (m/s) t s after the launch.
+export function rocketSpeed(r, t) {
+  if (t <= r.ignite) return r.v0;
+  const u = t - r.ignite;
+  if (u <= r.burn) return r.v0 + ((r.speed - r.v0) * u) / r.burn;
+  return r.speed / (1 + r.drag * r.speed * (u - r.burn));
+}
+
+// Time (s) after the launch at which the rocket has flown s m (the inverse of rocketDist).
+export function rocketTime(r, s) {
+  if (s <= 0) return 0;
+  const s1 = r.v0 * r.ignite;
+  if (s <= s1) return s / r.v0;
+  const a = (r.speed - r.v0) / r.burn;
+  const s2 = s1 + 0.5 * (r.v0 + r.speed) * r.burn;
+  if (s <= s2) return r.ignite + (Math.sqrt(r.v0 * r.v0 + 2 * a * (s - s1)) - r.v0) / a;
+  return r.ignite + r.burn + Math.expm1(r.drag * (s - s2)) / (r.drag * r.speed);
+}
+
 // Height (m) of the path above the line of sight at distance x, for a launch at elevation a (rad).
 function heightAt(b, a, x) {
   const p = { x: 0, y: 0, z: 0 };
