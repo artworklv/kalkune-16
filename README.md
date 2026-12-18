@@ -67,8 +67,9 @@ cost of a frame.
   hidden for 0.3 s after a jump of the camera, after a new wall hole, and while a door or a drape moves near the
   camera. The answer of a query is 1 or 2 frames old: a cell that comes out from behind a near wall edge can show 1
   frame late. `?nocull` in the URL switches the culling off.
-- The plants and the manhole covers at the entrances (`web/src/props.js`) have 3 levels of detail: the mesh of the file,
-  30 % of its triangles from 10 m and about 10 % from 25 m. They were 63 % of the static triangles of a house.
+- The plants and the manhole covers at the entrances (`web/src/props.js`) have 3 levels of detail: the mesh of the file
+  with an error limit of 0.1 % of its size, 30 % of its triangles from 10 m and about 10 % from 25 m. They were 63 % of
+  the static triangles of a house.
 - The players, the weapons, the items, the rockets and the C4 charges have 3 levels of detail too (`web/src/lod.js`,
   made at the loading: the files do not change). A player near the camera is the model of the file without the skin
   under the clothes (36–51 thousand triangles → 25–39 thousand); from 8 m it has 3–6 thousand triangles, from 25 m
