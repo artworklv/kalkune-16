@@ -50,13 +50,13 @@ chance), keeps 70 % of its speed and tumbles; at most 2 glances. Glass always fi
 
 `Настройки графики` on the start panel (saved in `localStorage` `k16.gfx`, all on by default but the bloom): ambient
 occlusion (GTAO), dynamic shadows of players, items and rockets (the sun shadow map is drawn each frame), bump mapping
-of the interior finishes from their colour maps, bloom, light shafts toward the sun, and the blur of the view edge in
-the sights. The bloom is off by default: in Firefox on Windows it shows a black square now and then. A saved choice
-stays as it is.
+of the interior finishes from their colour maps, bloom, light shafts toward the sun, the blur of the view edge in
+the sights, and the levels of detail of the far objects. The bloom is off by default: in Firefox on Windows it shows a
+black square now and then. A saved choice stays as it is.
 
 ## What a frame draws
 
-The static parts of each house are in batches: the renderer skips the cells outside the view. Two more rules lower the
+The static parts of each house are in batches: the renderer skips the cells outside the view. More rules lower the
 cost of a frame.
 
 - Occlusion culling (`web/src/occlusion.js`): the main view does not draw the cells, door leaves, curtains, plants and
@@ -69,6 +69,15 @@ cost of a frame.
   frame late. `?nocull` in the URL switches the culling off.
 - The plants and the manhole covers at the entrances (`web/src/props.js`) have 3 levels of detail: the mesh of the file,
   30 % of its triangles from 10 m and about 10 % from 25 m. They were 63 % of the static triangles of a house.
+- The players, the weapons, the items, the rockets and the C4 charges have 3 levels of detail too (`web/src/lod.js`,
+  made at the loading: the files do not change). A player near the camera is the model of the file without the skin
+  under the clothes (36–51 thousand triangles → 25–39 thousand); from 8 m it has 3–6 thousand triangles, from 25 m
+  2–4 thousand. The weapon in the own hands is the model of the file. The flowers of the balconies and the door handles
+  of a house farther than 60 m are not drawn. The option `Упрощение дальних объектов` of the graphics menu switches
+  these rules; `?rawmesh` in the URL uses the models of the files.
+- The light of the lamps on the building materials is one shader loop, and only the world and the arms are drawn with
+  MSAA (the ambient occlusion is made at half size): on an Apple M1 Pro at 2400 × 1350 the yard of house 16 went from
+  20 to 45 FPS, a room and a landing from 21 to 55 FPS.
 
 Draw calls / triangles of a frame (all passes, `k16.perf()`), before → after, with the 4 houses, at 13:00, with the
 camera at rest: yard of house 16 at entrance B 409 / 942 000 → 338 / 508 000; a landing of house 16 290 / 486 000 →
@@ -374,7 +383,8 @@ cd web && bunx vite build
 `?debug` in the URL loads the model at once, does not connect to a server and gives the debug API `window.k16`
 (`k16.place`, `k16.interact`, `k16.state`, `k16.game`, `k16.destruction`, `k16.lights`, `k16.curtains`, `k16.env`).
 `await k16.perf()` gives the draw calls, the triangles and the time of a frame; `k16.occlusion.enabled = false` and
-`k16.props.lod = false` switch the occlusion culling and the levels of detail of the plants off, to compare.
+`k16.props.lod = false` switch the occlusion culling and the levels of detail of the plants off, to compare;
+`k16.lod.state()` gives the levels of the players and the items.
 
 A push to `main` builds `web/` and publishes it on GitHub Pages (`.github/workflows/pages.yml`). The server has its own
 deploy workflow in its repository. A change of the client–server messages needs the two deployments at the same time.

@@ -404,6 +404,7 @@ export function setupGame(ctx) {
       }
     });
     scene.add(mesh);
+    ctx.lods.add(mesh);
     items.set(it.id, { id: it.id, k: it.k, p: it.p, mesh, asked: 0 });
   }
 
@@ -841,6 +842,7 @@ export function setupGame(ctx) {
     mesh.position.copy(o);
     mesh.traverse((x) => { if (x.isMesh) x.castShadow = castShadows; });
     scene.add(mesh);
+    ctx.lods.add(mesh);
     if (ev.id !== myId) {
       players.get(ev.id)?.actor.fireAnim('rpg7');      // with the flames and the smoke at the tube (fx.muzzle)
       audio.shot(BAZOOKA, o);      // the own launch sounded in tryFire()
@@ -1067,6 +1069,7 @@ export function setupGame(ctx) {
     group.position.fromArray(ev.p).addScaledVector(_n.fromArray(ev.n), 0.004);
     group.quaternion.setFromUnitVectors(UP, _n.normalize()).multiply(_q.setFromAxisAngle(UP, ev.id * 2.39));
     scene.add(group);
+    ctx.lods.add(group);
     charges.set(ev.id, c);
   }
 

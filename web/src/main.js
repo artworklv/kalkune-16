@@ -17,6 +17,7 @@ import { setupCurtains } from './curtains.js';
 import { asset } from './assets.js';
 import { setupShadows } from './shadows.js';
 import { setupProps } from './props.js';
+import { createLods, capLevels, CAPS, ready as lodReady } from './lod.js';
 import { setupOcclusion } from './occlusion.js';
 
 // World: three x = along the building (0..64 m, sections A..D), y = up, z = plan depth
@@ -267,21 +268,27 @@ let glass = null;           // breakable panes (glass.js)
 let actors = null;          // characters and weapons (actors.js)
 let curtains = null;        // curtains at the windows (curtains.js)
 let props = null;           // the plants and manholes at the entrances, with levels of detail (props.js)
+let lods = null;            // the levels of detail of players, weapons, items, rockets and charges (lod.js)
 let occlusion = null;       // the main view does not draw the cells that walls hide (occlusion.js)
 
 // ---------------------------------------------------------------- graphics options (start panel), kept in localStorage
 const GFX_KEY = 'k16.gfx';
 // bloom is off by default (owner): in Firefox on Windows it shows a black square now and then
-const gfx = { ao: true, shadows: true, bump: true, bloom: false, rays: true, dof: true };
+const gfx = { ao: true, shadows: true, bump: true, bloom: false, rays: true, dof: true, lod: true };
 try {
   Object.assign(gfx, JSON.parse(localStorage.getItem(GFX_KEY) || '{}'));
 } catch {
   // a broken value: the defaults
 }
+const zoom = () => (autumn.scope.active ? 4 : 1);      // the PSO-1 scope: the levels of detail follow distance / zoom
+let cullTimer = 0;
 function applyGraphics() {
   autumn.setGraphics(gfx);
   actors?.setShadows(gfx.shadows);
   game?.setShadows(gfx.shadows);
+  if (lods) lods.enabled = gfx.lod;
+  if (props) props.lod = gfx.lod;
+  cullTimer = 0;      // the small parts of the far houses: at once
 }
 for (const box of document.querySelectorAll('#gfx input[type=checkbox]')) {
   box.checked = !!gfx[box.name];
@@ -327,6 +334,8 @@ async function load() {
   });
   const c4Scene = (await c4).scene;
   c4Models = { charge: c4Scene.getObjectByName('c4'), detonator: c4Scene.getObjectByName('detonator') };
+  await lodReady;
+  c4Models.charge.traverse((o) => { if (o.isMesh) capLevels(o.geometry, CAPS.hard); });
   progress(0.92, 'Сборка коллизий…');
   await new Promise((r) => setTimeout(r, 30));
   const maxAniso = renderer.capabilities.getMaxAnisotropy();
@@ -397,7 +406,8 @@ async function load() {
     });
   }
   batchDoors();
-  props = await setupProps({ nodes: propNodes, houses, camera, renderer, cellBase: (h) => destruction.house(h).plan.cells, zoom: () => (autumn.scope.active ? 4 : 1) });
+  props = await setupProps({ nodes: propNodes, houses, camera, renderer, cellBase: (h) => destruction.house(h).plan.cells, zoom });
+  props.lod = gfx.lod;
   batches.push(...props.batches);
   fx = createFx({ scene, octree, world, light: lights, ambient: autumn.light });
   lights.attach({ world, destruction, audio, fx });
@@ -407,7 +417,9 @@ async function load() {
   batches.push(...curtains.batches);
   occlusion = setupOcclusion({ renderer, camera, houses, destruction, lights, batches: batches.filter((b) => b.userData.cells) });
   progress(0.95, 'Загрузка персонажей…');
-  actors = await loadActors({ scene, camera, physics, fx, fpLayer: FP_LAYER, scope: autumn.scope, light: lights, onProgress: (p) => progress(0.95 + 0.05 * p) });
+  lods = createLods({ camera, zoom });
+  lods.enabled = gfx.lod;
+  actors = await loadActors({ scene, camera, physics, fx, fpLayer: FP_LAYER, scope: autumn.scope, light: lights, lods, onProgress: (p) => progress(0.95 + 0.05 * p) });
   renderer.shadowMap.needsUpdate = true;
   progress(1, 'Готово.');
 }
@@ -474,6 +486,10 @@ function batchCells(cells) {
       const id = batch.addInstance(batch.addGeometry(m.geometry));
       batch.setMatrixAt(id, _cellMatrix.multiplyMatrices(_toParent, m.matrixWorld));
       cells[id] = m.userData.cell;
+      if (SMALL.test(material.name)) {
+        m.geometry.computeBoundingBox();
+        smallParts.push({ batch, id, rest: _cellMatrix.clone(), box: m.geometry.boundingBox.clone().applyMatrix4(_cellMatrix), hidden: false });
+      }
     }
     batch.userData.cells = cells;
     batch.castShadow = meshes[0].castShadow;
@@ -489,6 +505,13 @@ function batchCells(cells) {
   }
 }
 const _toParent = new THREE.Matrix4(), _cellMatrix = new THREE.Matrix4();
+// The small parts of a house that is far away are not drawn (owner choice): the flowers of the balconies (cells of
+// these materials) and the handles of the doors, beyond SMALL_FAR metres. A hidden part has a matrix with the scale
+// 0: the visibility flags of a batch belong to occlusion.js. The option `lod` of the graphics menu switches it.
+const SMALL = /^k16_(leaf|petal_)/, SMALL_FAR = 60, ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
+const smallParts = [];      // { batch, id, rest (its matrix), box (in the frame of the house), hidden }
+const _eye = new THREE.Vector3();
+const isFar = (d, was) => d > (was ? SMALL_FAR * 0.87 : SMALL_FAR);      // a part returns at 87% of the distance
 
 // The door leaves are drawn in batches too: one `BatchedMesh` for each material of each house, not one draw call for
 // each part of each of the 1237 doors. The node of a door stays in the scene with its meshes: the aim ray, the
@@ -505,6 +528,7 @@ function batchDoors() {
   const inv = new THREE.Matrix4();
   for (const door of doors) {
     door.parts = [];
+    door.far = false;       // far from the camera: its handles are not drawn
     door.node.updateWorldMatrix(true, true);
     inv.copy(door.node.matrixWorld).invert();
     door.node.traverse((o) => {
@@ -513,7 +537,7 @@ function batchDoors() {
       if (!groups.has(key)) groups.set(key, { house: door.house, parent: door.node.parent, material: o.material, parts: [] });
       // a facade leaf swings out of the box of its cell: occlusion.js never hides it
       const cell = door.kind === 'entrance' || door.kind === 'basement' || door.kind === 'balcony' ? -1 : door.cell;
-      const part = { mesh: o, rel: new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld), batch: null, id: -1, cell };
+      const part = { mesh: o, rel: new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld), batch: null, id: -1, cell, small: o.material.name === 'k16_drip' };
       groups.get(key).parts.push(part);
       door.parts.push(part);
     });
@@ -552,7 +576,7 @@ const _doorMatrix = new THREE.Matrix4();
 function placeDoor(door) {
   const n = door.node;
   _doorMatrix.compose(n.position, n.quaternion, n.scale);
-  for (const p of door.parts) p.batch.setMatrixAt(p.id, _cellMatrix.multiplyMatrices(_doorMatrix, p.rel));
+  for (const p of door.parts) p.batch.setMatrixAt(p.id, p.small && door.far ? ZERO : _cellMatrix.multiplyMatrices(_doorMatrix, p.rel));
 }
 // During a collapse the cells of the house `h` leave their rest bounds: the renderer must not cull them by those
 // bounds. (The ground of the site is in the batches of house 16.)
@@ -1173,7 +1197,7 @@ function updateMaps() {
 
 // ---------------------------------------------------------------- loop
 let last = performance.now();
-let hudTimer = 0, cullTimer = 0;
+let hudTimer = 0;
 // FPS (frames counted over 0.5 s of real time) and the round trip to the server, bottom right
 const perfEl = $('perf');
 let perfFrames = 0, perfStart = performance.now();
@@ -1237,6 +1261,7 @@ function frame(now = performance.now()) {
       hintEl.style.display = 'none';
     }
     game.update(dt, now / 1000, active);
+    lods.update(dt);
     lights.update(dt, game.casters(), yaw + pitch);
     const chargeHint = active ? game.chargeHint() : null;
     if (chargeHint) {
@@ -1252,6 +1277,16 @@ function frame(now = performance.now()) {
       // The node of a door far away is not visible: its glass is not drawn (the leaf is in a batch), and a bullet
       // does not stop at it. Facade doors stay.
       for (const d of doors) d.node.visible = !destruction.house(d.house).ruined && (d.kind === 'entrance' || d.kind === 'basement' || d.kind === 'balcony' || d.at.distanceToSquared(camera.position) < 45 * 45);
+      // the small parts of the far houses
+      const k = gfx.lod ? 1 / zoom() : 0;      // 0 = all parts are drawn
+      for (const d of doors) {
+        const far = isFar(d.at.distanceTo(camera.position) * k, d.far);
+        if (far !== d.far) { d.far = far; placeDoor(d); }
+      }
+      for (const s of smallParts) {
+        const far = isFar(s.box.distanceToPoint(s.batch.parent.worldToLocal(_eye.copy(camera.position))) * k, s.hidden);
+        if (far !== s.hidden) { s.hidden = far; s.batch.setMatrixAt(s.id, far ? ZERO : s.rest); }
+      }
       cullTimer = 0.5;
     }
     // last: the camera, the wall holes and the field of view of this frame are final (game.update)
@@ -1334,7 +1369,7 @@ const loadWorld = () => loading ??= load().then(async () => {
   placePlayer(meta.spawn.x, meta.spawn.y, meta.spawn.z, Math.PI);
   game = setupGame({
     scene, camera, world, destruction, c4Models, doors, doorMeshes, audio, place: placePlayer, onMode, onCollapse, onRebuild, meta,
-    actors, fx, glass, physics, fpLayer: FP_LAYER, leafLayer: LEAF_LAYER, fpCamera, autumn, lights, curtains, velocity,
+    actors, fx, glass, physics, fpLayer: FP_LAYER, leafLayer: LEAF_LAYER, fpCamera, autumn, lights, curtains, velocity, lods,
     // recoil turns the view (rad)
     turn: (dYaw, dPitch) => {
       yaw += dYaw;
@@ -1367,7 +1402,7 @@ const loadWorld = () => loading ??= load().then(async () => {
     // scripted play for automated checks: k16.place(x, feetY, z, yaw), k16.keys.KeyW = true, k16.state()
     window.k16 = {
       keys, doors, octree, world, destruction, player, THREE, velocity, collide, collideDoors, step, controls, renderer, scene, camera,
-      fx, glass, physics, houses, curtains, shadows, props, occlusion,
+      fx, glass, physics, houses, curtains, shadows, props, occlusion, lod: lods,
       place: placePlayer,
       look: (y, p = 0) => { yaw = y; pitch = p; },
       interact: () => { updateAim(); interact(); },

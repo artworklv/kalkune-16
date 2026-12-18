@@ -1,13 +1,13 @@
 import * as THREE from 'three';
-import { MeshoptSimplifier } from 'three/addons/libs/meshopt_simplifier.module.js';
+import { ready, withIndex, positionsOf, simplify, pick } from './lod.js';
 
 // The Poly Haven models at the entrances (shrubs, nettles, manhole parts: the top nodes `prop_*` of k16.glb).
 //
 // They are 63% of the static triangles of a house: a nettle of 0.5 m has 6 000 to 8 000 triangles. Here all models
 // with one material of one house become one BatchedMesh (as the door leaves in main.js), and each model has 3 levels
-// of detail: the mesh of the file and 2 meshes with fewer triangles (meshoptimizer, made at the loading). The
-// distance to the camera selects the level of each model. Houses 16 and 20 share the meshes of the file: each mesh is
-// made simpler once.
+// of detail: the mesh of the file without the triangles that change nothing, and 2 meshes with fewer triangles
+// (lod.js, made at the loading). The distance to the camera selects the level of each model. Houses 16 and 20 share
+// the meshes of the file: each mesh is made simpler once.
 //
 // A level is the same vertex data with a shorter index: the picture of a model changes only in its silhouette.
 // The node of a model stays (not in the scene): destruction.js sets `visible` of the node when a crater takes the
@@ -22,42 +22,25 @@ const LODS = {
   water_manhole_cover: [[6, 0.15, 0.01], [20, 0.03, 0.05]],
 };
 const DEFAULT = LODS.shrub_04;      // a model that is not in the table
-const BACK = 0.87;                  // a finer level returns at 87% of the distance: no flicker at a limit
+// The largest error of level 0 (the model at the camera), as a part of the size of the model.
+const BASE = { shrub_04: 0.001, nettle_plant: 0.001, water_manhole_cover: 0.0005 };
 const TICK = 0.25;                  // seconds between two checks
 const PRUNE_ABOVE = 0.6;            // the last level kept more than this part of the triangles: again without its loose parts
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 
-// The vertex data of `g` with the index `indices`.
-function withIndex(g, indices) {
-  const level = new THREE.BufferGeometry();
-  for (const name in g.attributes) level.setAttribute(name, g.attributes[name]);
-  level.setIndex(new THREE.BufferAttribute(indices, 1));
-  level.boundingBox = g.boundingBox;
-  level.boundingSphere = g.boundingSphere;
-  return level;
-}
-
-// The 3 levels of a geometry: [the geometry, 2 geometries with fewer triangles]. Without WebAssembly: 3 times the geometry.
-function levelsOf(g, table) {
+// The 3 levels of a geometry: level 0 with the error `base`, 2 levels with fewer triangles from the mesh of the file.
+// Without WebAssembly: 3 times the geometry.
+function levelsOf(g, table, base) {
   if (!g.boundingBox) g.computeBoundingBox();
   if (!g.boundingSphere) g.computeBoundingSphere();
-  if (!MeshoptSimplifier.supported) return [g, g, g];
-  const pos = g.attributes.position, index = g.index.array;
-  let positions = pos.array;
-  if (pos.isInterleavedBufferAttribute || pos.itemSize !== 3 || pos.normalized || !(positions instanceof Float32Array)) {
-    positions = new Float32Array(pos.count * 3);
-    for (let i = 0; i < pos.count; i++) {
-      positions[3 * i] = pos.getX(i);
-      positions[3 * i + 1] = pos.getY(i);
-      positions[3 * i + 2] = pos.getZ(i);
-    }
-  }
-  const out = [g];
+  const index = g.index.array, positions = positionsOf(g);
+  const first = simplify(index, positions, 0, base);
+  const out = [first === index ? g : withIndex(g, first)];
   table.forEach(([, part, error], n) => {
     const target = Math.max(3, Math.floor(index.length * part / 3) * 3);
-    let [indices] = MeshoptSimplifier.simplify(index, positions, 3, target, error);
-    if (n === table.length - 1 && indices.length > PRUNE_ABOVE * index.length) [indices] = MeshoptSimplifier.simplify(index, positions, 3, target, error, ['Prune']);
-    out.push(indices.length >= 3 && indices.length < out[n].index.count ? withIndex(g, indices) : out[n]);
+    let indices = simplify(index, positions, target, error);
+    if (n === table.length - 1 && indices.length > PRUNE_ABOVE * index.length) indices = simplify(index, positions, target, error, ['Prune']);
+    out.push(indices.length < out[n].index.count ? withIndex(g, indices) : out[n]);
   });
   return out;
 }
@@ -73,12 +56,12 @@ function levelsOf(g, table) {
  * @returns {Promise<{ batches: THREE.BatchedMesh[], update(dt: number): void, state(): object, lod: boolean }>}
  */
 export async function setupProps({ nodes, houses, camera, renderer, cellBase, zoom }) {
-  await MeshoptSimplifier.ready;
+  await ready;
   const levels = new Map();        // geometry.uuid -> its 3 levels
   const groups = new Map();        // material (each house has its own) -> { house, parent, nodes, geometries }
   for (const node of nodes) {
     const g = node.geometry, table = LODS[node.material.name] ?? DEFAULT;
-    if (!levels.has(g.uuid)) levels.set(g.uuid, levelsOf(g, table));
+    if (!levels.has(g.uuid)) levels.set(g.uuid, levelsOf(g, table, BASE[node.material.name] ?? 0.001));
     let group = groups.get(node.material);
     if (!group) groups.set(node.material, group = { house: houses.findIndex((h) => h.owns(node.name)), parent: node.parent, far: table.map((l) => l[0]), nodes: [], geometries: new Set() });
     group.nodes.push(node);
@@ -147,13 +130,7 @@ export async function setupProps({ nodes, houses, camera, renderer, cellBase, zo
           renderer.shadowMap.needsUpdate = true;
         }
         if (!tick) continue;
-        let level = 0;
-        if (lod) {
-          const d = eye.distanceTo(it.at) * k;
-          level = it.level;
-          while (level < 2 && d > it.far[level]) level++;
-          while (level > 0 && d < it.far[level - 1] * BACK) level--;
-        }
+        const level = lod ? pick(it.level, eye.distanceTo(it.at) * k, it.far) : 0;
         if (level === it.level) continue;
         it.level = level;
         it.batch.setGeometryIdAt(it.id, it.geo[level]);
