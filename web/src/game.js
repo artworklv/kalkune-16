@@ -48,6 +48,7 @@ const round2 = (n) => Math.round(n * 100) / 100;
 const point = (v) => [round2(v.x), round2(v.y), round2(v.z)];
 const unit = (v) => [Math.round(v.x * 1e4) / 1e4, Math.round(v.y * 1e4) / 1e4, Math.round(v.z * 1e4) / 1e4];
 const clock = () => performance.now() / 1000;
+const ROCKET_HOLE = 1.5, C4_HOLE = 4.5;        // ROCKET.hole and C4.hole of the server, for the warm-up before `welcome`
 
 export function setupGame(ctx) {
   const { scene, camera, world, destruction, c4Models, fx, glass, actors, audio } = ctx;
@@ -1538,6 +1539,90 @@ export function setupGame(ctx) {
     net.connect();
   }
 
+  // ---------------------------------------------------------------- warm-up (loading, main.js)
+  // The first use of a shader program stops the game while the driver compiles it: 0.1–0.8 s for a building
+  // material. The first rockets brought several (glass shards of each glass material, the falling balcony, the muzzle
+  // flash, the weapons and the arms), and the first crater decoded and uploaded the soil textures. The loading shows
+  // these things once in front of the camera (the canvas is hidden): their programs, textures and code are ready
+  // before the game starts. `warmEnd` removes all of it: the houses as new.
+  const WARM_ID = -1;           // charges, items and players of the warm-up have negative ids
+  let warm = null;
+  /** Starts the warm-up; returns the place of its camera { x, feet, z, yaw, pitch }. `looks` = number of looks. */
+  async function warmStart(looks) {
+    warm = { shell: null, dummies: [], frame: 0 };     // `warmEnd` removes what is there, also after a fault
+    audio.silent(true);
+    await destruction.terrain.loadTextures();
+    const b = destruction.balconies[0];       // section A, F2, entrance facade (house 16 = game frame)
+    const x = (b.X0 + b.X1) / 2, z = -12;
+    const feet = destruction.terrain.surfaceY(x, z);
+    const ground = destruction.terrain.surfaceY(x + 4, -5);
+    // C4 at the balcony (it breaks off), a rocket into the wall, a rocket into the yard (a crater)
+    const c4 = [x, b.Y + 0.3, (b.Z0 + b.wall) / 2];
+    destruction.blast(c4, 3, C4_HOLE, 0);
+    blastMark(new THREE.Vector3().fromArray(c4), new THREE.Vector3(0, 0, 1), 'c4');
+    const rocket = [x + 8, 1.4, -0.16], jet = new THREE.Vector3(0, 0, 1);
+    destruction.blast(rocket, 1, ROCKET_HOLE, 0, jet);
+    blastMark(new THREE.Vector3().fromArray(rocket), jet, 'heat', true);
+    destruction.blast([x + 4, ground + 0.1, -5], 1, ROCKET_HOLE, ROCKET_HOLE, new THREE.Vector3(0, -0.3, 1).normalize());
+    // a pane of each glass material (window and door panes) of all houses
+    const kinds = new Set();
+    for (const p of glass.panes) {
+      const key = `${p.material.uuid}|${!!p.door}`;
+      if (kinds.has(key)) continue;
+      kinds.add(key);
+      glass.breakPane(p.i, null, null, 3, null);
+    }
+    const wreck = ctx.lights.blastHits(new THREE.Vector3().fromArray(c4), 10, C4_HOLE);
+    for (const i of wreck.lamps) ctx.lights.breakLamp(i, null);
+    for (const i of wreck.meters) ctx.lights.breakMeter(i, null);
+    // a rocket, the two C4 modules, an item of each kind and a player of each look, in front of the camera
+    const shell = warm.shell = actors.pg7v();
+    shell.position.set(x - 1, feet + 1.5, z + 3);
+    scene.add(shell);
+    addCharge({ id: WARM_ID, by: 0, p: [x + 0.5, feet + 1.2, z + 2], n: [0, 0, -1], fuse: 10 }, clock());
+    addCharge({ id: WARM_ID - 1, by: 0, p: [x + 0.8, feet + 1.2, z + 2], n: [0, 0, -1], fuse: 0 }, clock());
+    KINDS.forEach((_, k) => addItem({ id: WARM_ID - k, k, p: [x - 2 + k * 0.6, feet, z + 3] }));
+    for (let l = 0; l < looks; l++) {
+      const id = WARM_ID - l;
+      addPlayer(id, '', l);
+      const pl = players.get(id);
+      pl.to.set(x - 4 + l, feet, z + 5);
+      pl.from.copy(pl.to);
+      pl.pos.copy(pl.to);
+      pl.fresh = false;
+      setPose(pl, false, true, l % C4, l % 2 === 0);
+      warm.dummies.push(id);
+    }
+    if (!fp) setLook(myLook);
+    return { x, feet, z, yaw: Math.PI, pitch: Math.atan2(b.Y + 0.3 - feet - 1.6, -z) };
+  }
+  /** One frame of the warm-up: the first-person weapons in turn, with the muzzle flash, and the C4 in the hand. */
+  function warmFrame() {
+    testWeapon = Math.floor(warm.frame++ / 4) % C4;
+    showWeapon();
+    c4Hand.visible = detonator.visible = true;
+    fp.flashT = 1;
+  }
+  function warmEnd() {
+    if (!warm) return;
+    if (warm.shell) scene.remove(warm.shell);
+    removeCharge(WARM_ID);
+    removeCharge(WARM_ID - 1);
+    KINDS.forEach((_, k) => removeItem(WARM_ID - k));
+    for (const id of warm.dummies) removePlayer(players.get(id));
+    for (const H of destruction.houses) {
+      destruction.rebuild(H.id, []);
+      ctx.onRebuild(H.id, false);
+    }
+    glass.mendAll();
+    destruction.clearEffects();
+    if (fp) fp.flashT = 0;
+    testWeapon = -1;
+    showWeapon();
+    audio.silent(false);
+    warm = null;
+  }
+
   // ---------------------------------------------------------------- scripted checks (k16.test, ?debug only)
   let nextDummy = DUMMY_ID;
   const test = {
@@ -1784,6 +1869,9 @@ export function setupGame(ctx) {
     onCurtain(i, a) {
       if (mode === 'play') net.send({ t: 'curtain', i, a });
     },
+    warmStart,
+    warmFrame,
+    warmEnd,
     /** The own player can restore the map: the server knows the player under the name RESTORE_NAME. */
     get canRestore() { return mode !== 'menu' && welcomed && myName === RESTORE_NAME; },
     /** "Восстановить карту": the server rebuilds the houses and the yard and sends `rebuild` to all players. */

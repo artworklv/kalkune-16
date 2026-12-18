@@ -366,6 +366,7 @@ async function load() {
   physics = await createPhysics(octree);
   destruction = setupDestruction({ renderer, scene, camera, root: gltf.scene, octree, meta, houses, doors, audio, physics, light: lights, ambient: autumn.light });
   world = destruction.world;
+  destruction.terrain.loadTextures();      // the soil of the craters: fetched now, ready for the warm-up (warmUp)
   physics.setFilter(world.staticParts, world.soilParts);
   lights.addFixtures((await fixtures).scene);
   audio.scan(gltf.scene, destruction);
@@ -1183,7 +1184,69 @@ function frame(now = performance.now()) {
 const _feet = new THREE.Vector3(), _view = { yaw: 0, pitch: 0, crouched: false };
 const _motion = { speed: 0, onFloor: true, crouched: false, breath: false, dx: 0, dy: 0 };
 let loading = null;
-const loadWorld = () => loading ??= load().then(() => {
+// Loading: the effects of the destruction once, with the canvas hidden (game.warmStart). The frames compile their
+// shader programs and upload their textures; then the first rocket does not stop the game. The frames go on until no
+// program is new for WARM_QUIET frames, at least WARM_MIN s of frames (the balcony falls and breaks), at most WARM_MAX
+// s. A hidden tab draws no frames: the warm-up waits for the player to come back (the time away does not count). Only
+// the scripted checks of ?debug, also in a hidden tab, take a step after WARM_STEP s without a frame.
+const WARM_MIN = 2.5, WARM_QUIET = 20, WARM_MAX = 15, WARM_STEP = 0.2;
+async function warmUp() {
+  progress(1, 'Подготовка эффектов…');
+  const canvas = renderer.domElement;
+  canvas.style.visibility = 'hidden';
+  try {
+    await warmEffects();
+  } finally {
+    lights.warm(null);
+    audio.silent(false);
+    placePlayer(meta.spawn.x, meta.spawn.y, meta.spawn.z, Math.PI);
+    pitch = 0;
+    canvas.style.visibility = '';
+    progress(1, 'Готово.');
+    game.warmEnd();      // the houses as new, also after a fault in the warm-up
+  }
+}
+async function warmEffects() {
+  const at = await game.warmStart(lookSelect.options.length || 8);
+  placePlayer(at.x, at.feet, at.z, at.yaw);
+  pitch = at.pitch;
+  // the free real lamp lights draw their shadow maps at the warm-up site and at a lamp of each house
+  lights.warm([new THREE.Vector3(at.x, at.feet + 2.5, at.z + 4)]);
+  // First the programs of all objects at once, also of the hidden ones (far doors, the soil, a flash), in parallel
+  // where the driver can (KHR_parallel_shader_compile), with a render target as in the passes of the composer (no
+  // tone mapping, linear colour). The frames add the rest: the shadow programs and the pieces of the balcony that
+  // break on the ground.
+  const hidden = [];
+  scene.traverse((o) => {
+    if (o.visible) return;
+    hidden.push(o);
+    o.visible = true;
+  });
+  const target = new THREE.WebGLRenderTarget(1, 1);
+  renderer.setRenderTarget(target);
+  const compiled = renderer.compileAsync(scene, camera);
+  renderer.setRenderTarget(null);
+  for (const o of hidden) o.visible = false;
+  await compiled;
+  target.dispose();
+  let quiet = 0, programs = renderer.info.programs.length, age = 0, last = performance.now();
+  while (age < WARM_MAX && (age < WARM_MIN || quiet < WARM_QUIET)) {
+    game.warmFrame();
+    renderer.shadowMap.needsUpdate = true;        // the shadow programs of the new casters too
+    await new Promise((done) => {
+      requestAnimationFrame(done);
+      if (DEBUG) setTimeout(done, WARM_STEP * 1000);
+    });
+    const now = performance.now();
+    age += Math.min(0.25, (now - last) / 1000);
+    last = now;
+    const n = renderer.info.programs.length;
+    quiet = n === programs ? quiet + 1 : 0;
+    programs = n;
+  }
+}
+
+const loadWorld = () => loading ??= load().then(async () => {
   placePlayer(meta.spawn.x, meta.spawn.y, meta.spawn.z, Math.PI);
   game = setupGame({
     scene, camera, world, destruction, c4Models, doors, doorMeshes, audio, place: placePlayer, onMode, onCollapse, onRebuild,
@@ -1212,6 +1275,9 @@ const loadWorld = () => loading ??= load().then(() => {
       return _view;
     },
   });
+  applyGraphics();
+  // the game runs without the warm-up (with the stops of the first uses): a fault in it must not stop the loading
+  await warmUp().catch((e) => console.error('warm-up', e));
   if (DEBUG) {
     overlay.classList.add('hidden');
     // scripted play for automated checks: k16.place(x, feetY, z, yaw), k16.keys.KeyW = true, k16.state()
@@ -1236,7 +1302,6 @@ const loadWorld = () => loading ??= load().then(() => {
       state: () => ({ x: player.start.x, feet: player.start.y - RADIUS, z: player.start.z, yaw, pitch, v: velocity.toArray().map((v) => +v.toFixed(2)), onFloor, onLadder, crouched, loc: locEl.textContent, aimed: aimedCurtain ? 'curtain' : aimedSwitch ? 'switch' : aimedPanel ? (aimedPanel.meter < 0 ? 'panel' : `meter ${aimedPanel.meter}`) : aimed?.kind ?? null, hint: hintEl.style.display === 'none' ? '' : hintEl.textContent }),
     };
   }
-  applyGraphics();
   camera.position.copy(player.end);
   camera.rotation.set(0, yaw, 0);
   updateHud();

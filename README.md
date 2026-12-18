@@ -1,8 +1,13 @@
 # Kalkūnes iela 16 — first person
 
-Browser game: walk through the house from `Kalkuni16_plans.pdf` (4 sections, 60 flats, basement, 5 floors, attic).
+Browser game: a multiplayer first-person shooter in the apartment houses at Kalkūnes iela 16, 18 and 20 (Kalkūni,
+Latvia). House 16 comes from `Kalkuni16_plans.pdf` (4 sections, 60 flats, basement, 5 floors, attic); house 18 comes
+from the owner's package `data/k18/`; house 20 has the project of house 16. Walls break, houses collapse, blasts dig
+craters; the site has a clock, weather, lamps and curtains that all players share.
 
 ## Play
+
+Online: <https://edgarmeinart.github.io/kalkune-16/>
 
 ```sh
 cd web
@@ -14,8 +19,8 @@ WASD move, mouse look, Shift run, Space jump, C/Ctrl crouch, E door, curtain, li
 W/S on the ladder at the 5th floor hatch.
 P opens the time and weather menu in the pause panel: a slider and 6 buttons (dawn, morning, day, sunset, evening, night)
 for the time of day, and a list of the 7 kinds of weather. A living player sets them for all players.
-The player with the name `SuperEdgar` has the block `Карта` in the pause panel: `Восстановить карту` rebuilds the house
-and the yard for all players at once (no holes, craters, broken glass and lamps; new items).
+The player with the name `SuperEdgar` has the block `Карта` in the pause panel: `Восстановить карту` rebuilds the 3
+houses and the yard for all players at once (no holes, craters, broken glass and lamps; new items).
 5 C4, T C4 fuse (radio or timer 5–30 s), F radio detonator, E on a charge defuses it.
 Shift+G cheat menu: a number key gives a weapon with full ammo (1–5), full armor (6) or everything (7); 8 moves the
 clock of all players 3 hours on, 9 selects the next weather. The kill feed shows each use to all players.
@@ -30,6 +35,17 @@ on hip or sights, stance, movement and the burst; each shot kicks the view up, m
 In the sights the weapon sways with the breath. The SVD scope is a picture in the picture (`web/src/scope.js`,
 6° field, PSO-1-like reticle).
 
+A bullet that meets a surface at a low angle glances off (`RICOCHET` in `web/src/ballistics.js`). Each surface has its
+largest angle: metal 30°, tile 22°, asphalt 20°, plaster 18°, brick 16°, wood 8°; the chance falls from 1 at 0° to 0 at
+this angle. The bullet goes on flatter and to the side and tumbles (3 times the drag); each ricochet halves its damage.
+A bullet has at most 2 ricochets. Glass, players and a bullet slower than 80 m/s do not deflect. A ricochet leaves a scrape, and
+sparks on metal and often on stone.
+
+The rocket flies as a PG-7V: it leaves the tube at 115 m/s, its motor starts at 11 m and burns for 0.4 s up to 294 m/s,
+then the air slows it; it destroys itself after 4.5 s (about 900 m). Its path is a straight line. A wall at 50 m is
+0.33 s away. A rocket that meets a surface at less than 8° glances off without a blast (up to 18° with a falling
+chance), keeps 70 % of its speed and tumbles; at most 2 glances. Glass always fires the fuze.
+
 ## Graphics options
 
 `Настройки графики` on the start panel (saved in `localStorage` `k16.gfx`, all on by default but the bloom): ambient
@@ -38,18 +54,29 @@ of the interior finishes from their colour maps, bloom, light shafts toward the 
 the sights. The bloom is off by default: in Firefox on Windows it shows a black square now and then. A saved choice
 stays as it is.
 
+## Loading
+
+After the model is loaded, the page warms up for some seconds (2.5 s at least, 15 s at most; `warmUp` in
+`web/src/main.js`): with the canvas hidden and the sound off it plays each effect once — a C4 blast at a
+balcony, rockets into a wall and into the yard, broken glass, lamps and a meter, each item and each look — so that the
+driver compiles all shader programs before the game starts. Then it puts the houses back as new. Without this, the
+first rocket hit stopped the game for up to a second. If the player goes to another tab, the warm-up waits for the
+player to come back. A fault in the warm-up does not stop the loading.
+
 ## Multiplayer
 
 On entry the page asks for a name (`Играть`) and a look (`Внешность`: 5 men and 3 women in different clothes), or starts
 the spectator mode (`Только наблюдать`). The model is loaded and
 the collision data is built only after this choice (`?debug` loads at once). Up to 100 players share
-the house. A player starts at a random point of the yard round the house with 100 HP and no weapon. Weapons (ПМ, АК-74М, СВД,
-РПГ-7, C4) and armor vests lie in random flats; walk over one to take it. Left mouse button fires, 1–5 or the wheel select a weapon.
+the site. A player starts at a random point of the yard round house 16 with 100 HP and no weapon. Weapons (ПМ, АК-74М, СВД,
+РПГ-7, C4) and armor vests lie in random flats of house 16; walk over one to take it. Left mouse button fires, 1–5 or the wheel select a weapon.
 A dead player loses weapons and armor and returns after 5 s. The plan (M) and the minimap show the items of the floor.
 A spectator flies through the walls (WASD, Space up, C down, Shift fast), is not visible and cannot shoot or open doors.
 
 The server is the private repo `kalkune-16-server` (Rust, WebSocket), at `wss://k16.70-34-221-126.sslip.io/ws`.
 `bunx vite` connects to `ws://127.0.0.1:8787/ws`; `?server=<ws url>` selects another server.
+The server holds HP, armor, ammo, items, doors, the clock and the weather, the wall holes and craters, the broken glass,
+lamps and meters, the switches, the panels and the curtains. A client finds the hits of its own bullets in its model.
 `web/src/net.js` is the link, `web/src/game.js` holds the players, weapons, items and the combat HUD.
 
 ## Weapons, characters, hits and glass
@@ -94,6 +121,7 @@ body (Rapier), and takes the balconies below with it when it lands on them; its 
 impact (the ground, a balcony below, the pieces of another balcony) breaks it: the slab in 3–4 parts with bars at the
 breaks, the support in 2, each screen cracked in 2, the frames. The pieces collide with the world and with each other and
 stop after at most 9 s (then they are meshes only). A player who joins later sees the pieces in heaps under the facade.
+A balcony that falls, and its pieces, keep the holes, the broken edges and the rebar that they had at the break.
 
 A blast near the ground digs a crater (`web/src/terrain.js`): a bowl with a raised rim, thrown soil round it, clods
 and brown dust. A blast at the bottom of a crater makes it deeper (down to 6 m; at the house down to the footing of the
@@ -178,7 +206,10 @@ ground of the scan. The yard falls about 1.5 m from house 16 to the east and ris
 3. In Blender 5.3 with the Blender MCP add-on, run `blender/build_k16.py`
    (`exec(open(p).read(), {'__file__': p, '__name__': '__main__'})`), or headless: `blender -b -P blender/build_k16.py`.
    It writes `web/public/k16.glb` and `web/public/k16_meta.json`. `blender/Kalkuni16.blend` is the saved scene.
-   After a change of the ground, copy it to the server: `jq -c .ground web/public/k16_meta.json > ../kalkune-16-server/data/ground.json`.
+   After a change of the ground, of the walls, of the heights of a house, or of the number or the order of doors, panes,
+   lamps, switches, panels or curtains, write the server data again, in the server repository:
+   `python3 tools/points.py ../kalkune-16/web/public/k16_meta.json` (it writes `data/points.json` and
+   `data/ground.json`). Then run the server tests and deploy the server and the client at the same time.
 4. `/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup --python tools/make_c4.py` — writes
    `web/public/c4.glb` (the C4 charge and the radio detonator).
 5. `/Applications/Blender.app/Contents/MacOS/Blender -b -P blender/build_props.py` — writes `web/public/weapons.glb` and
@@ -186,14 +217,14 @@ ground of the scan. The yard falls about 1.5 m from house 16 to the east and ris
    `/Applications/Blender.app/Contents/MacOS/Blender -b -P blender/build_lights.py` — writes `web/public/lights.glb` (the
    lamps, the wall switch and the electrical panel) and the previews `blender/previews/lights_*.png`.
    `/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P blender/build_curtains.py` — draws the
-   fabrics of the curtains into `web/public/curtains/` (13 textures, 1.3 MB; no downloaded images).
+   fabrics of the curtains into `web/public/curtains/` (13 textures, 1.4 MB; no downloaded images).
 6. `tools/setup_mpfb.sh` (once: MPFB2 and the MakeHuman assets into the project Blender profile `.blender-user/`), then
    `BLENDER_USER_RESOURCES=$PWD/.blender-user /Applications/Blender.app/Contents/MacOS/Blender -b -P blender/build_chars.py` —
    writes `web/public/chars_m.glb`, `chars_f.glb` and `chars_meta.json`. It reads the grips from `weapons.glb`.
 
 ## Sounds
 
-`web/src/audio.js` plays the sound effects of `web/public/sfx/` (117 files, mono Ogg Vorbis, 1.7 MB, all CC0).
+`web/src/audio.js` plays the sound effects of `web/public/sfx/` (135 files, mono Ogg Vorbis, 1.9 MB, all CC0).
 A sound of another player comes from its place. The page loads the sounds together with the model.
 
 - Weapons: the shot of each weapon (pistol: Walther PPQ, assault rifle: AK-47, rifle: Mosin Nagant), the falling case, the
@@ -207,11 +238,12 @@ A sound of another player comes from its place. The page loads the sounds togeth
 - Rockets: a rocket that glances off a surface gives a clang and a scrape.
 - Players: steps on concrete, wood, grass, wet ground and the ladder (from the floor finish; faster and louder in a run,
   quiet in a crouch), a jump, a landing, a crouch, pain, death.
-- House: doors, wall switches, curtains, and the rain (louder in heavy rain, quiet and dull in the house, silent in dry weather).
+- House: doors, wall switches, curtains, a pane that breaks and its shards, the glass and the sparks of a broken lamp or
+  meter, and the rain (louder in heavy rain, quiet and dull in the house, silent in dry weather).
 
 `python3 tools/fetch_sounds.py` makes the files again from Kenney, OpenGameArt and Freesound. Needs `ffmpeg`.
-`web/public/sfx/LICENSE.txt` gives the source of each file. The files `glass_break`, `glass_shards`, `glass_crunch`
-and `punch` have no use yet: the game has no glass that breaks and no blow.
+`web/public/sfx/LICENSE.txt` gives the source of each file. The files `glass_crunch` and `punch` have no use yet: the
+game has no steps on broken glass and no blow.
 
 ## Time of day, weather and light
 
@@ -219,7 +251,7 @@ Late October in Latgale (`web/src/autumn.js`). The game has a clock: one game mi
 minutes. The sun follows the path of latitude 55.9° (it rises about 07:15 and sets about 16:45), then the moon and the
 stars come. The weather is one of clear, cloudy, overcast, drizzle, rain, fog and wet snow; it changes every 2–5 minutes
 and blends in 20 s: clouds, sun, haze, rain or snow, wet facades with streaks and rising damp, puddles with rain rings.
-The lawn is yellowed, with fallen leaves; AgX tone mapping, bloom and a muted colour grade. The server holds the clock and
+The lawn is yellowed, with fallen leaves; AgX tone mapping and a muted colour grade. The server holds the clock and
 the weather (`env`), so all players see the same; without a server the page starts at 14:30 with drizzle. The HUD shows
 the clock and the weather under the player count.
 
@@ -241,7 +273,8 @@ a blast breaks a meter: its glass falls out, it sparks and arcs for about 1.5 s,
 mends the meter after 5 minutes.
 The light of a lamp stays in its room (a grid of 5 cm cells tells each surface which 2 lamps shine on it). The 3 lit
 lamps nearest to the camera on its floor are also real point lights: the walls, the doors, the players and the bodies
-cast shadows from them, and the own player has a shadow too.
+cast shadows from them, and the own player has a shadow too. The lamps of the yard and the glass of each lit lamp show
+at each distance: a light does not go on when a player comes near.
 The 3 houses have lamps. House 20 has the lamps, switches, panels and street lamps of house 16 at its own place, with
 its own evenings (the schedule is different for each house). House 18 has a lamp in each room of each flat and a switch
 at the door of the room, on the latch side (the switch of a bathroom or a toilet is outside, in the hall); a bulb and
@@ -250,6 +283,8 @@ with 2 rooms, the lower left the middle flat, the lower right the landing bulb);
 stairs and in the store rooms that lead to other store rooms, all on one switch at the foot of the stairs; a lamp under
 each of its 5 canopies. `blender/build_k18.py` (`place_lights`) finds these places from the walls and doors of the
 sheets. The grid of house 18 has cells of 10 cm.
+
+## House 16: flats and entrances
 
 Sections A and B come from the detail plans; C and D are their mirrors (sheet notes "C и D зеркальны B и A").
 The PDF takes the room split from the standard project (sheet 01). The model follows the real building instead
@@ -278,3 +313,18 @@ on the right and a bench of three red-brown boards on concrete blocks on the lef
 grating lies at the basement window, with weeds along the facade, and a bush stands on the left. The 1st-floor windows
 next to the canopy have no inserts; the lowest stair window has one on each side. These parts and the lawn and drive use
 Poly Haven photo textures and models (`PHOTO_TEX`, `entrance_yard` in `blender/build_k16.py`).
+
+## Check and deploy
+
+```sh
+cd web && bunx vite build
+```
+
+`?debug` in the URL loads the model at once, does not connect to a server and gives the debug API `window.k16`
+(`k16.place`, `k16.interact`, `k16.state`, `k16.game`, `k16.destruction`, `k16.lights`, `k16.curtains`, `k16.env`).
+
+A push to `main` builds `web/` and publishes it on GitHub Pages (`.github/workflows/pages.yml`). The server has its own
+deploy workflow in its repository. A change of the client–server messages needs the two deployments at the same time.
+
+`AGENTS.md` (the requirements of the owner, the build decisions, the known problems and the full debug API) is a local
+file: it is not in this repository.
