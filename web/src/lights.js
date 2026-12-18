@@ -26,8 +26,10 @@ import { house20 } from './house20.js';
 // its floor (the landing bulb for the 4th). A meter that a player switched off or that a shot broke gives no power.
 // The index of a meter is 4 x panel + n.
 //
-// Cost: a house that is farther than its fixtures can be seen (`FAR`) has no draw call and no work in a frame. The
-// schedule works for all houses (their windows show from far away), but only at the edges of the schedule.
+// Cost: of a house that is farther than `FAR`, only the glass of the lit lamps is drawn (a lamp shows in its window
+// and under its canopy from far away), and its fixtures have no work in a frame. The schedule works for all houses
+// (their windows show from far away), but only at the edges of the schedule. All lamps of the yard shine in the
+// shaders at each distance: a light must not go on when a player comes near.
 
 const LEVELS = ['B1', 'F1', 'F2', 'F3', 'F4', 'F5', 'AT'];      // houses 16 and 20
 const LEVELS18 = ['B1', 'F1', 'F2', 'F3'];
@@ -42,7 +44,7 @@ const ATTIC = 13.9;                                   // above this height no la
 const POOL = 3;                                       // real lights with shadows
 const REAL_REACH = 14, KEEP = 1.5, FADE_S = 0.3;
 const CAST_NEAR = 4;                                  // a body nearer than this to a lamp casts a shadow also from another room (a doorway)
-const FAR = 60, MID = 22;                             // fixtures: nothing farther than FAR, only the lit glass farther than MID
+const FAR = 60, MID = 22;                             // fixtures: only the lit glass farther than MID; a house farther than FAR has no other work
 const BOUNCE = 0.35;                                  // part of the light that the room reflects
 // The body of a house hides the yard lamps and the flashes in the open air from the yard behind it. The body is
 // BODY_IN inside the facades: the facades, their reveals, the balconies and the loggias stay outside it.
@@ -50,8 +52,6 @@ const BOUNCE = 0.35;                                  // part of the light that 
 // House 18: its footprint rectangles of the meta, from its basement floor to BODY_IN below its roof.
 const BODY_IN = 0.3;
 const BODY16 = [0.3, -2.4, 0.3, 63.7, 13.7, 9.5];
-const OUT_MAX = 6;                                    // lamps of the yard in the shaders: the lit ones nearest to the camera
-const OUT_REACH = 90;                                 // a house farther than this gives no lamp of the yard
 const FX_MAX = 6;                                     // short lights in the shaders: the strongest at the camera
 const FX_CAP = 24;                                    // a surface at a flash does not burn out: its light rises to this
 const PANEL_OPEN = -100 * Math.PI / 180;              // the leaves turn about the hinge (model y) when open
@@ -194,8 +194,8 @@ vec2 k16LCell(vec3 p, out bool yard) {
   const pars = /* glsl */ `
 uniform highp sampler2D k16LGrid;
 uniform highp sampler2D k16LData;
-uniform vec4 k16LOutPos[${OUT_MAX}];
-uniform vec3 k16LOutCol[${OUT_MAX}];
+uniform vec4 k16LOutPos[${k.outs}];     // the lamps of the yard: place, range (0 = the lamp is off)
+uniform vec3 k16LOutCol[${k.outs}];
 uniform vec4 k16LFxPos[${FX_MAX}];      // place, range
 uniform vec4 k16LFxCol[${FX_MAX}];      // light; w: 1 = it is in the open air, 2 = in a part of a house without lamps
 uniform vec4 k16LFxZone[${FX_MAX}];     // the lamps (id of the grid) of the rooms that it is in
@@ -273,11 +273,12 @@ bool k16LampLight(float id, vec3 p, out IncidentLight light, out vec3 bounce) {
   }
   // the lamps of the yard: all that is outside the rooms (the yard, the facades with their reveals, the balconies)
   if (!k16Any && k16Out) {
-    for (int i = 0; i < ${OUT_MAX}; i++) {
-      vec3 l = (viewMatrix * vec4(k16LOutPos[i].xyz, 1.0)).xyz - geometryPosition;
+    for (int i = 0; i < ${k.outs}; i++) {
+      // the reach in the game frame first: most lamps are too far from this point
+      vec3 l = k16LOutPos[i].xyz - k16wp;
       float d = length(l);
       if (d < k16LOutPos[i].w && !k16Behind(k16LOutPos[i].xyz, k16wp)) {
-        directLight.direction = l / max(d, 1e-4);
+        directLight.direction = normalize((viewMatrix * vec4(l, 0.0)).xyz);
         directLight.color = k16LOutCol[i] * getDistanceAttenuation(d, k16LOutPos[i].w, 2.0);
         directLight.visible = true;
         RE_Direct(directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
@@ -766,17 +767,24 @@ void main() {
   const dataTex = new THREE.DataTexture(data, 3, lamps.length, THREE.RGBAFormat, THREE.FloatType);
   dataTex.minFilter = dataTex.magFilter = THREE.NearestFilter;
   let dataDirty = true;
-  // the lamps of the yard in the shaders: `pickOut` selects them
-  const outPos = Array.from({ length: OUT_MAX }, () => new THREE.Vector4(0, -100, 0, 0));
-  const outCol = Array.from({ length: OUT_MAX }, () => new THREE.Vector3());
-  const outNow = new Array(OUT_MAX).fill(null);
+  // the lamps of the yard in the shaders: each has its place in the lists for good (`outIndex`)
+  const outLamps = lamps.filter((l) => l.out);
+  const outPos = Array.from({ length: Math.max(1, outLamps.length) }, () => new THREE.Vector4(0, -100, 0, 0));
+  const outCol = outPos.map(() => new THREE.Vector3());
+  outLamps.forEach((l, k) => {
+    l.outIndex = k;
+    outPos[k].set(l.pos.x, l.pos.y, l.pos.z, 0);
+  });
   for (const l of lamps) data.set([l.pos.x, l.pos.y, l.pos.z, l.def.range], l.i * 12);
   function writeRow(l) {
     const o = l.i * 12, direct = l.def.power * l.level * (1 - l.w), back = l.def.power * l.level * l.bounce;
     data[o + 4] = l.color.r * direct; data[o + 5] = l.color.g * direct; data[o + 6] = l.color.b * direct;
     data[o + 8] = l.color.r * back; data[o + 9] = l.color.g * back; data[o + 10] = l.color.b * back;
     dataDirty = true;
-    if (l.outIndex >= 0) outCol[l.outIndex].set(l.color.r, l.color.g, l.color.b).multiplyScalar(direct);
+    if (l.outIndex >= 0) {
+      outCol[l.outIndex].set(l.color.r, l.color.g, l.color.b).multiplyScalar(direct);
+      outPos[l.outIndex].w = direct > 0 ? l.def.range : 0;
+    }
   }
   const fxPos = Array.from({ length: FX_MAX }, () => new THREE.Vector4(0, -100, 0, 0));
   const fxCol = Array.from({ length: FX_MAX }, () => new THREE.Vector4());
@@ -788,6 +796,7 @@ void main() {
     k16LFxPos: { value: fxPos }, k16LFxCol: { value: fxCol }, k16LFxZone: { value: fxZone }, k16LFxN: fxCount, k16LHouse: stands,
   };
   const { pars: PARS_GLSL, main: MAIN_GLSL, cell: CELL_GLSL } = shaders({
+    outs: outPos.length,
     k20: houses[2], off20, g18, top18, slabs18, bulbs18,
     // the tower of a stair hall (1.2 m) is too thin for a part of the body
     body18: K18.boxes.filter((b) => Math.min(b[2] - b[0], b[3] - b[1]) > 2).map((b) => [b[0] + BODY_IN, b[1] + BODY_IN, b[2] - BODY_IN, b[3] - BODY_IN]),
@@ -868,7 +877,8 @@ void main() {
           const geo = batch.addGeometry(o.geometry);
           batch.castShadow = false;
           batch.receiveShadow = true;
-          batch.visible = H.near;
+          batch.userData.part = name;
+          batch.visible = H.near || name === 'glowOn';
           if (material.transparent) batch.renderOrder = 2;
           for (const owner of owners) {
             const e = { batch, id: batch.addInstance(geo), part: name, rel, m: new THREE.Matrix4().multiplyMatrices(owner.rest, rel) };
@@ -882,7 +892,7 @@ void main() {
     });
   }
 
-  // `tier` of a fixture: 0 = all parts, 1 = only the glass that shines (far away), 2 = nothing (too far, behind floors)
+  // `tier` of a fixture: 0 = all parts, 1 = only the glass that shines (far away), 2 = nothing (behind floors)
   function partVisible(o, part) {
     const mode = o.house.mode;
     if (o.gone || o.tier === 2 || (mode && (mode === 2 || o.k === 'bulkhead')) && o.k !== 'street') return false;
@@ -1115,42 +1125,6 @@ void main() {
       if (!free) break;
       free.want = l.i;
       l.slot = true;
-    }
-  }
-  // The lamps of the yard that shine in the shaders: the lit ones nearest to the camera, of the houses within
-  // OUT_REACH. A lamp that has a slot keeps it over a lamp that is less than 1 m nearer.
-  const _outs = [];
-  function pickOut() {
-    const cam = camera.position;
-    let n = 0;
-    for (const H of houses) {
-      if (!H.outs.length || away(H, cam.x, cam.z) > OUT_REACH) continue;
-      for (const l of H.outs) {
-        if (!l.lit) continue;
-        l.score = l.pos.distanceTo(cam) - l.def.range - (l.outIndex >= 0 ? 1 : 0);
-        _outs[n++] = l;
-      }
-    }
-    _outs.length = n;
-    if (n > OUT_MAX) {
-      _outs.sort((a, b) => a.score - b.score);
-      _outs.length = OUT_MAX;
-    }
-    for (let k = 0; k < OUT_MAX; k++) {
-      const l = outNow[k];
-      if (!l || _outs.includes(l)) continue;
-      l.outIndex = -1;
-      outNow[k] = null;
-      outPos[k].w = 0;
-      outCol[k].set(0, 0, 0);
-    }
-    for (const l of _outs) {
-      if (l.outIndex >= 0) continue;
-      const k = outNow.indexOf(null);
-      outNow[k] = l;
-      l.outIndex = k;
-      outPos[k].set(l.pos.x, l.pos.y, l.pos.z, l.def.range);
-      writeRow(l);
     }
   }
   function moveSlots(dt) {
@@ -1717,12 +1691,21 @@ void main() {
       slow = 0.5;
       for (const H of houses) {
         if (!H.dark) schedule(H);
-        // a house whose fixtures are too far to be seen: no draw call, no work
+        // a house that is far away: only the glass of its lit lamps is drawn, and its fixtures have no work
         const near = away(H, cam.x, cam.z) < FAR;
         if (near !== H.near) {
           H.near = near;
-          for (const b of H.batches) b.visible = near;
-          if (!near) settle(H);
+          for (const b of H.batches) b.visible = near || b.userData.part === 'glowOn';
+          if (!near) {
+            settle(H);
+            for (const list of owners(H)) {
+              for (const o of list) {
+                if (o.tier === 1) continue;
+                o.tier = 1;
+                show(o);
+              }
+            }
+          }
         }
         if (!near) continue;
         // what is drawn: from inside the house only the fixtures of the near floors (the stair hall: 2 floors up and down)
@@ -1730,7 +1713,7 @@ void main() {
         for (const list of owners(H)) {
           for (const o of list) {
             const d2 = (o.p[0] - x) ** 2 + (o.p[1] - y) ** 2 + (o.p[2] - z) ** 2;
-            const tier = d2 > FAR * FAR || (inside && !o.out && Math.abs(o.li - camRow) > (o.stair ? 2 : 1)) ? 2 : d2 > MID * MID ? 1 : 0;
+            const tier = inside && !o.out && Math.abs(o.li - camRow) > (o.stair ? 2 : 1) ? 2 : d2 > MID * MID ? 1 : 0;
             if (tier === o.tier) continue;
             o.tier = tier;
             show(o);
@@ -1761,7 +1744,6 @@ void main() {
     if (fast <= 0) {
       fast = 0.25;
       assign();
-      pickOut();
     }
     moveSlots(dt);
     if (dataDirty) {
@@ -1790,11 +1772,11 @@ void main() {
       flashes: fxLights.length,
       open: panels.filter((p) => p.open).map((p) => p.i), off: meters.filter((m) => m.off).map((m) => m.i),
       deadMeters: meters.filter((m) => m.broken).map((m) => m.i),
-      yard: outNow.filter(Boolean).map((l) => l.i),
+      yard: outLamps.filter((l) => l.lit).map((l) => l.i),
       houses: houses.map((H) => ({
         lamps: H.lamps.length, lit: H.lamps.reduce((n, l) => n + l.lit, 0), switches: H.switches.length, panels: H.panels.length,
         meters: H.meters.length, first: H.lamps[0]?.i ?? -1, near: H.near, mode: H.mode, dark: H.dark,
-        draws: H.near ? H.batches.length : 0,
+        draws: H.batches.reduce((n, b) => n + b.visible, 0),
       })),
     }),
   };
