@@ -4,6 +4,7 @@
 const PROD_URL = 'wss://k16.70-34-221-126.sslip.io/ws';
 const DEV_URL = 'ws://127.0.0.1:8787/ws';
 const TWO_PI = 2 * Math.PI;
+export const PROTO = 2;         // number of the wire format (PROTO of the server): `join` sends it
 
 export function createNet({ onOpen, onClose, onEvent, onSnapshot }) {
   const url = new URLSearchParams(location.search).get('server') ?? (import.meta.env.DEV ? DEV_URL : PROD_URL);

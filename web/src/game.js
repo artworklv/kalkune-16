@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createNet } from './net.js';
+import { createNet, PROTO } from './net.js';
 import {
   BULLETS, MAX_FLIGHT, ZERO, stepBullet,
   MAX_RICOCHETS, RICOCHET_DRAG, MIN_RICOCHET_SPEED, ROCKET_GLANCE, bulletRicochet, rocketGlance,
@@ -32,6 +32,8 @@ const ARMOR_KIND = 5;
 const COLLAPSE_W = 5;                  // kill cause "under the ruins"
 const RESTORE_NAME = 'SuperEdgar';     // the player who can restore the map (RESTORE_NAME of the server)
 const NO_WEAPON = 255;
+// the numbered kinds of a house in `meta.houses`, in the order of KINDS of the server (`n` of `join`)
+const KIND_KEYS = ['doors', 'panes', 'lamps', 'switches', 'panels', 'meters', 'curtains'];
 const FUSES = [0, 5, 10, 20, 30];      // C4 fuse choices in seconds; 0 = radio
 const DEFUSE_REACH = 2.2;
 const SEND_DT = 0.066;                 // state rate = server tick
@@ -1136,6 +1138,14 @@ export function setupGame(ctx) {
     showOnline();
   }
 
+  /** The server refused this page: back to the menu with `text`. */
+  function refused(text) {
+    net.close();
+    clearWorld();
+    mode = 'menu';
+    ctx.onMode('menu', text);
+  }
+
   function onClose() {
     clearWorld();
     if (mode === 'play') {
@@ -1187,14 +1197,13 @@ export function setupGame(ctx) {
         showOnline();
         break;
       }
-      case 'full': {
-        const text = mode === 'spec' ? 'Сервер заполнен: мест для наблюдателей нет.' : 'Сервер заполнен: 100 игроков. Доступен режим наблюдателя.';
-        net.close();
-        clearWorld();
-        mode = 'menu';
-        ctx.onMode('menu', text);
+      case 'full':
+        refused(mode === 'spec' ? 'Сервер заполнен: мест для наблюдателей нет.' : 'Сервер заполнен: 100 игроков. Доступен режим наблюдателя.');
         break;
-      }
+      case 'stale':
+        console.warn('stale', ev.v, PROTO);
+        refused('Версия игры устарела. Обновите страницу (Ctrl+Shift+R).');
+        break;
       case 'joined':
         addPlayer(ev.id, ev.name, ev.look ?? 0);
         showOnline();
@@ -1523,7 +1532,10 @@ export function setupGame(ctx) {
   const _casters = [];
 
   const net = createNet({
-    onOpen: () => net.send({ t: 'join', name: myName, spec: mode === 'spec', look: myLook }),
+    onOpen: () => net.send({
+      t: 'join', name: myName, spec: mode === 'spec', look: myLook, v: PROTO,
+      n: ctx.meta.houses.flatMap((h) => KIND_KEYS.map((k) => h[k] ?? 0)),
+    }),
     onClose,
     onEvent,
     onSnapshot,
