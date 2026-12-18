@@ -228,6 +228,7 @@ uniform vec4 k16LFxPos[${FX_MAX}];      // place, range
 uniform vec4 k16LFxCol[${FX_MAX}];      // light; w: 1 = it is in the open air, 2 = in a part of a house without lamps
 uniform vec4 k16LFxZone[${FX_MAX}];     // the lamps (id of the grid) of the rooms that it is in
 uniform int k16LFxN;
+uniform int k16LOutN;                  // the lamps of the yard: the slots from this one on are off
 uniform vec4 k16LHouse;                 // 1 = the house stands: x = house 16, y = house 18, z = house 20, w = house 14
 ${k.grids.map((G) => vec4s(`k16LBody${G.key}`, G.body)).join('\n')}
 const vec3 k16LBodyMin = vec3(${BODY16.slice(0, 3).map(gl).join(', ')});
@@ -277,55 +278,59 @@ bool k16LampLight(float id, vec3 p, out IncidentLight light, out vec3 bounce) {
   vec2 k16AB = k16LCell(k16wp, k16Out);
   float k16A = k16AB.x, k16B = k16AB.y;
   bool k16Any = k16A + k16B > 0.5;
-  vec3 k16Irr = vec3(0.0), k16Bounce;
-  if (k16LampLight(k16A, geometryPosition, directLight, k16Bounce)) {
-    RE_Direct(directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
-    k16Irr += k16Bounce;
-  }
-  if (k16LampLight(k16B, geometryPosition, directLight, k16Bounce)) {
-    RE_Direct(directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
-    k16Irr += k16Bounce;
-  }
-  // the lamps of the yard: all that is outside the rooms (the yard, the facades with their reveals, the balconies)
-  if (!k16Any && k16Out) {
-    for (int i = 0; i < ${k.outs}; i++) {
-      // the reach in the game frame first: most lamps are too far from this point
-      vec3 l = k16LOutPos[i].xyz - k16wp;
-      float d = length(l);
-      if (d < k16LOutPos[i].w && !k16Behind(k16LOutPos[i].xyz, k16wp)) {
-        directLight.direction = normalize((viewMatrix * vec4(l, 0.0)).xyz);
-        directLight.color = k16LOutCol[i] * getDistanceAttenuation(d, k16LOutPos[i].w, 2.0);
+  vec3 k16Irr = vec3(0.0);
+  // One loop: the 2 lamps of the room, the lit lamps of the yard (all that is outside the rooms), the cap of the
+  // lamp light, the short lights. RE_Direct and k16Behind MUST have one call each: with a second call of one of
+  // them in a loop, the whole shader is 2 times slower on Metal (ANGLE), also when the loop does not run.
+  int k16Cap = 2 + (!k16Any && k16Out ? k16LOutN : 0);
+  int k16End = k16Cap + 1 + k16LFxN;
+  for (int i = 0; i < ${3 + k.outs + FX_MAX}; i++) {
+    if (i >= k16End) break;
+    bool k16On = false;
+    if (i < 2) {
+      vec3 k16Bounce;
+      k16On = k16LampLight(i == 0 ? k16A : k16B, geometryPosition, directLight, k16Bounce);
+      if (k16On) k16Irr += k16Bounce;
+    } else if (i == k16Cap) {
+      // A surface near a lamp does not burn out: above half of K16L_CAP the light rises more and more slowly to it.
+      float k16Top = max(max(reflectedLight.directDiffuse.r, reflectedLight.directDiffuse.g), reflectedLight.directDiffuse.b);
+      float k16Knee = 0.5 * K16L_CAP;
+      if (k16Top > k16Knee) reflectedLight.directDiffuse *= (k16Knee + k16Knee * (1.0 - exp((k16Knee - k16Top) / k16Knee))) / k16Top;
+      #ifdef K16L_FIXTURE
+      reflectedLight.directSpecular = min(reflectedLight.directSpecular, vec3(K16L_CAP));
+      #endif
+    } else {
+      // a lamp of the yard (before the cap) or a short light of a shot, a rocket, a blast (after it)
+      bool k16Fx = i > k16Cap;
+      int k16j = k16Fx ? i - k16Cap - 1 : i - 2;
+      vec4 k16s;
+      if (k16Fx) k16s = k16LFxPos[k16j]; else k16s = k16LOutPos[k16j];
+      vec3 k16l = k16s.xyz - k16wp;
+      float k16d2 = dot(k16l, k16l), k16r2 = k16s.w * k16s.w;
+      if (k16d2 < k16r2) {
+        bool k16Air = false;      // the light must not come through the body of a house
+        vec3 k16c;
+        if (k16Fx) {
+          // A short light shines only in its own rooms: not through a wall.
+          vec4 k16z = k16LFxZone[k16j];
+          float k16o = k16LFxCol[k16j].w;
+          if (k16Any) k16On = (k16A > 0.5 && any(equal(k16z, vec4(k16A)))) || (k16B > 0.5 && any(equal(k16z, vec4(k16B))));
+          else if (k16Out) k16Air = mod(k16o, 2.0) > 0.5;
+          else k16On = k16o > 1.5;
+          float k16w = 1.0 - k16d2 * k16d2 / (k16r2 * k16r2);
+          k16c = k16LFxCol[k16j].rgb * (k16w * k16w / max(k16d2, 0.04));
+          k16c /= 1.0 + max(k16c.r, max(k16c.g, k16c.b)) / ${FX_CAP.toFixed(1)};
+        } else {
+          k16Air = true;
+          k16c = k16LOutCol[k16j] * getDistanceAttenuation(sqrt(k16d2), k16s.w, 2.0);
+        }
+        if (k16Air) k16On = !k16Behind(k16s.xyz, k16wp);
+        directLight.direction = normalize((viewMatrix * vec4(k16l, 0.0)).xyz);
+        directLight.color = k16c;
         directLight.visible = true;
-        RE_Direct(directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
       }
     }
-  }
-  // A surface near a lamp does not burn out: above half of K16L_CAP the light rises more and more slowly to it.
-  float k16Top = max(max(reflectedLight.directDiffuse.r, reflectedLight.directDiffuse.g), reflectedLight.directDiffuse.b);
-  float k16Knee = 0.5 * K16L_CAP;
-  if (k16Top > k16Knee) reflectedLight.directDiffuse *= (k16Knee + k16Knee * (1.0 - exp((k16Knee - k16Top) / k16Knee))) / k16Top;
-  #ifdef K16L_FIXTURE
-  reflectedLight.directSpecular = min(reflectedLight.directSpecular, vec3(K16L_CAP));
-  #endif
-  // The short lights of shots, rockets and blasts. A light shines only in its own rooms: not through a wall.
-  for (int i = 0; i < ${FX_MAX}; i++) {
-    if (i >= k16LFxN) break;
-    vec3 k16l = k16LFxPos[i].xyz - k16wp;
-    float k16d2 = dot(k16l, k16l), k16r2 = k16LFxPos[i].w * k16LFxPos[i].w;
-    if (k16d2 >= k16r2) continue;
-    vec4 k16z = k16LFxZone[i];
-    float k16o = k16LFxCol[i].w;
-    bool k16See = k16Any
-      ? (k16A > 0.5 && any(equal(k16z, vec4(k16A)))) || (k16B > 0.5 && any(equal(k16z, vec4(k16B))))
-      : (k16Out ? mod(k16o, 2.0) > 0.5 && !k16Behind(k16LFxPos[i].xyz, k16wp) : k16o > 1.5);
-    if (!k16See) continue;
-    float k16w = 1.0 - k16d2 * k16d2 / (k16r2 * k16r2);
-    vec3 k16e = k16LFxCol[i].rgb * (k16w * k16w / max(k16d2, 0.04));
-    k16e /= 1.0 + max(k16e.r, max(k16e.g, k16e.b)) / ${FX_CAP.toFixed(1)};
-    directLight.direction = normalize((viewMatrix * vec4(k16l, 0.0)).xyz);
-    directLight.color = k16e;
-    directLight.visible = true;
-    RE_Direct(directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
+    if (k16On) RE_Direct(directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
   }
   #if defined( RE_IndirectDiffuse )
   irradiance += k16Irr;
@@ -845,16 +850,20 @@ void main() {
     if (l.outIndex >= 0) {
       outCol[l.outIndex].set(l.color.r, l.color.g, l.color.b).multiplyScalar(direct);
       outPos[l.outIndex].w = direct > 0 ? l.def.range : 0;
+      let n = 0;
+      for (let k = 0; k < outPos.length; k++) if (outPos[k].w > 0) n = k + 1;
+      outCount.value = n;
     }
   }
   const fxPos = Array.from({ length: FX_MAX }, () => new THREE.Vector4(0, -100, 0, 0));
   const fxCol = Array.from({ length: FX_MAX }, () => new THREE.Vector4());
   const fxZone = Array.from({ length: FX_MAX }, () => new THREE.Vector4());
   const fxCount = { value: 0 };
+  const outCount = { value: 0 };
   const stands = { value: new THREE.Vector4(1, 1, 1, 1) };      // 1 = the house stands (x, y, z, w = houses 16, 18, 20, 14)
   const uniforms = {
     k16LGrid: { value: gridTex }, k16LData: { value: dataTex }, k16LOutPos: { value: outPos }, k16LOutCol: { value: outCol },
-    k16LFxPos: { value: fxPos }, k16LFxCol: { value: fxCol }, k16LFxZone: { value: fxZone }, k16LFxN: fxCount, k16LHouse: stands,
+    k16LFxPos: { value: fxPos }, k16LFxCol: { value: fxCol }, k16LFxZone: { value: fxZone }, k16LFxN: fxCount, k16LOutN: outCount, k16LHouse: stands,
   };
   const { pars: PARS_GLSL, main: MAIN_GLSL, cell: CELL_GLSL } = shaders({ outs: outPos.length, k20: houses[2], off20, grids });
 
