@@ -1,9 +1,11 @@
 // The plan of a house for the wall holes and the collapse (destruction.js), in the frame of the house (houses.js).
-// Houses 16 and 20 have the plan '16', house 18 has the plan '18'. A plan gives:
+// Houses 16 and 20 have the plan '16', house 18 has the plan '18', house 14 has the plan '14'. A plan gives:
 //
 // - `out`: the rectangles [x0, z0, x1, z1] of the outer wall faces (the footprint is their union);
 // - `stairs`: the stair halls inside their walls (nothing is cut there), `keeps`: the same a little wider (the
-//   horizontal faces there are cut as slabs), `planes`: the heights of the slab faces (floors and ceilings);
+//   horizontal faces there are cut as slabs), `planes`: the heights of the slab faces (floors and ceilings). A
+//   rectangle of `stairs` or `keeps` with a 5th number ends below that height (the flight to the basement of
+//   house 14: the flats above it are cut as each other room);
 // - `ground`: the street level of the house (the yard round it is level there), `footing`: the lower end of its
 //   basement walls. All heights of a plan are heights in the frame of the house (game height - `houses[h].y`);
 // - `yFloor`: below it the horizontal faces in the house lie on the ground (never cut), `yOut`: the horizontal faces
@@ -23,6 +25,11 @@
 
 const inRects = (rects, x, z, pad = 0) => {
   for (const r of rects) if (x > r[0] - pad && x < r[2] + pad && z > r[1] - pad && z < r[3] + pad) return true;
+  return false;
+};
+// in a rectangle [x0, z0, x1, z1] or, with a top, [x0, z0, x1, z1, y1] below that height
+const inHalls = (rects, x, y, z) => {
+  for (const r of rects) if (x > r[0] && x < r[2] && z > r[1] && z < r[3] && (r.length < 5 || y < r[4])) return true;
   return false;
 };
 const boundsOf = (rects) => [Math.min(...rects.map((r) => r[0])), Math.min(...rects.map((r) => r[1])), Math.max(...rects.map((r) => r[2])), Math.max(...rects.map((r) => r[3]))];
@@ -45,10 +52,10 @@ function finish(p) {
   p.keepHorizontal = (x, y, z) => {
     if (!inRects(p.out, x, z, 0.01) || y < p.yFloor) return true;
     for (const c of p.planes) if (Math.abs(y - c) < 0.03) return true;
-    return inRects(p.keeps, x, z);
+    return inHalls(p.keeps, x, y, z);
   };
   /** Inside the walls of a stair hall (flights, landings, rails): nothing is cut. GLSL: k16dStair. */
-  p.inStair = (x, z) => inRects(p.stairs, x, z);
+  p.inStair = (x, y, z) => inHalls(p.stairs, x, y, z);
   /** The slab-like faces that a deep hole cuts. GLSL: k16dSlab. */
   p.slabCuttable = (x, y, z) => (inRects(p.out, x, z, 0.01) ? y > p.yFloor : y > p.yOut);
   p.storeyAt = (y) => {
@@ -178,32 +185,109 @@ export function plan18(k) {
   });
 }
 
+/**
+ * The plan of house 14 (`k` = `k14` of k16_meta.json, build_k14.py `meta`). Its frame is the game frame. The house
+ * has 3 sections in a row along z (blocks S1..S3, cells J1..J3), each with a stair tower in front of the entrance
+ * facade (to -x), a basement, 5 floors and a cold attic under a flat roof. It has no balconies.
+ */
+export function plan14(k) {
+  const LEVELS = k.cells.levels;                            // B1 F1 F2 F3 F4 F5 AT
+  const rows = k.cells.rows, cellY = k.cells.y;             // level boundaries of the cells: B1 | F1 | ... | F5 | AT
+  const blockAt = (x, z) => (z < rows[0] ? 0 : z < rows[1] ? 1 : 2);
+  const [body, ...towers] = k.boxes;
+  const tops = [...cellY.slice(1), k.top];                  // the top of each storey above the basement
+  const walls = [];
+  // the walls of the body are concrete panels: no brick in a hole
+  for (const [li, lvl] of LEVELS.entries()) {
+    for (const w of k.levels[lvl].walls) {
+      const wall = wallOf(w, k.floors[lvl], k.ceil[lvl], blockAt((w[0] + w[2]) / 2, (w[1] + w[3]) / 2) * LEVELS.length + li);
+      if (wall) walls.push({ ...wall, brick: false });
+    }
+  }
+  // The brick walls of each tower (they are not in `levels`): the front and the 2 sides, between the outer faces of
+  // the tower and the stair hall in it. One part for each level of the cells; the walls start 0.5 m below the ground
+  // (build_k14.py `build_stair`).
+  towers.forEach(([x0, z0, x1, z1], i) => {
+    const [sx0, sz0, , sz1] = k.stairs[i];
+    const lines = [[(x0 + sx0) / 2, z0, (x0 + sx0) / 2, z1, sx0 - x0], [sx0, (z0 + sz0) / 2, x1, (z0 + sz0) / 2, sz0 - z0], [sx0, (sz1 + z1) / 2, x1, (sz1 + z1) / 2, z1 - sz1]];
+    for (const li of LEVELS.keys()) {
+      for (const w of lines) walls.push({ ...wallOf(w, li ? cellY[li - 1] : k.ground - 0.5, li ? tops[li - 1] : cellY[0], i * LEVELS.length + li), brick: true });
+    }
+  });
+  // The slabs of the body: under each floor, from the ceiling below to the floor; under the attic; the roof slab on
+  // the attic walls. A tower has no slab outside its stair hall.
+  const slabs = [];
+  LEVELS.forEach((lvl, i) => {
+    const [x0, z0, x1, z1] = body;
+    slabs.push({ x0, x1, z0, z1, yt: i < LEVELS.length - 1 ? k.floors[LEVELS[i + 1]] : k.roof, yb: k.ceil[lvl], stair: true });
+  });
+  const b = boundsOf(k.boxes);
+  const min = [Math.floor(b[0]) - 3, Math.floor((k.floors.B1 - 1.1) * 4) / 4, Math.floor(b[1]) - 3];
+  // The stair halls, and the flights from the 1st floor down to the basement: these end at the ceiling of the 1st
+  // floor (above them are rooms of the middle flats).
+  const halls = [...k.stairs.map((r) => [...r]), ...k.wells.map((r) => [...r, k.ceil.F1])];
+  const blocks = Object.values(k.blocks).map(([x0, z0, x1, z1], i) => ({ x0, z0, x1, z1, cx: (x0 + x1) / 2, cz: (z0 + z1) / 2, long: 'z', pos: i }));
+  return finish({
+    key: '14',
+    out: k.boxes,
+    stairs: halls.map(([x0, z0, x1, z1, ...top]) => [x0 + 0.02, z0 + 0.02, x1 - 0.02, z1 - 0.02, ...top]),
+    keeps: halls.map(([x0, z0, x1, z1, ...top]) => [x0 - 0.3, z0 - 0.3, x1 + 0.3, z1 + 0.3, ...top]),
+    planes: [...LEVELS.slice(1).map((l) => k.floors[l]), k.roof, ...LEVELS.map((l) => k.ceil[l])],
+    yFloor: k.floors.B1 + 0.05,
+    yOut: k.ground + 0.3,
+    levels: LEVELS,
+    blockAt,
+    levelAt: (y) => {
+      let l = 0;
+      for (const c of cellY) if (y >= c - 0.07) l++;
+      return l;
+    },
+    blocks,
+    storeys: { y0: [...cellY], h: cellY.map((y, i) => tops[i] - y), crushed: [0.46, 0.44, 0.44, 0.42, 0.42, 0.4] },
+    walls,
+    slabs,
+    balconies: [],
+    field: { min, n: [Math.ceil((b[2] + 3 - min[0]) / 0.25), Math.ceil((k.top + 1.5 - min[1]) / 0.25), Math.ceil((b[3] + 3 - min[2]) / 0.25)] },
+    ground: k.ground,
+    footing: k.floors.B1 - 0.25,
+    heap: [min[0] - 3, min[2] - 4, Math.ceil(b[2] - min[0]) + 9, Math.ceil(b[3] - min[2]) + 11],
+    scatter: [b[0] - 4, b[1] - 4.5, b[2] - b[0] + 8, b[3] - b[1] + 9, 800],
+    brick: 'k16_k14_brick',
+    drive: k.road,
+    ride: (x, z) => inRects(k.boxes, x, z, 0.3),
+    // the street doors look to -x
+    street: (x, z) => {
+      const i = blockAt(x, z), [, z0, , z1] = k.stairs[i];
+      return [blocks[i].x0 - 9, (z0 + z1) / 2, -Math.PI / 2];
+    },
+  });
+}
+
 const f = (v) => v.toFixed(4);
-const rectsGlsl = (rects, pad) => rects.map(([x0, z0, x1, z1]) => (pad
-  ? `(q.x > ${f(x0)} - pad && q.x < ${f(x1)} + pad && q.y > ${f(z0)} - pad && q.y < ${f(z1)} + pad)`
-  : `(q.x > ${f(x0)} && q.x < ${f(x1)} && q.y > ${f(z0)} && q.y < ${f(z1)})`)).join('\n    || ');
+// the twin of `inHalls`: `p` = the point
+const hallsGlsl = (rects) => rects.map(([x0, z0, x1, z1, y1]) => `(p.x > ${f(x0)} && p.x < ${f(x1)} && p.z > ${f(z0)} && p.z < ${f(z1)}${y1 === undefined ? '' : ` && p.y < ${f(y1)}`})`).join('\n    || ');
+const rectsGlsl = (rects) => rects.map(([x0, z0, x1, z1]) => `(q.x > ${f(x0)} - pad && q.x < ${f(x1)} + pad && q.y > ${f(z0)} - pad && q.y < ${f(z1)} + pad)`).join('\n    || ');
 
 /** The rules of a plan in GLSL: the twins of `inside`, `keepHorizontal`, `inStair`, `slabCuttable`. */
 export function planGlsl(p) {
   return /* glsl */ `
 // inside the outer wall faces of the house, 'pad' m wider
 bool k16dIn(vec2 q, float pad) {
-  return ${rectsGlsl(p.out, true)};
+  return ${rectsGlsl(p.out)};
 }
-bool k16dKeepZone(vec2 q) {
-  return ${rectsGlsl(p.keeps, false)};
+bool k16dKeepZone(vec3 p) {
+  return ${hallsGlsl(p.keeps)};
 }
 // Horizontal surfaces cut like slabs (only deep in a hole): floors and ceilings (slab planes), the stair halls,
 // everything outside the walls of the house. Sills, wall tops and lintels inside the house are cut like walls.
 bool k16dKeep(vec3 p) {
   if (!k16dIn(p.xz, 0.01) || p.y < ${f(p.yFloor)}) return true;
   if (${p.planes.map((c) => `abs(p.y - ${f(c)}) < 0.03`).join(' || ')}) return true;
-  return k16dKeepZone(p.xz);
+  return k16dKeepZone(p);
 }
 // Inside the walls of a stair hall nothing is cut: the flights, landings and rails stay usable.
 bool k16dStair(vec3 p) {
-  vec2 q = p.xz;
-  return ${rectsGlsl(p.stairs, false)};
+  return ${hallsGlsl(p.stairs)};
 }
 // Slab-like faces that a deep hole cuts: not the basement floor on the ground, not the porches and pads outside.
 bool k16dSlab(vec3 p) {

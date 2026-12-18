@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { setCell } from './destruction.js';
 import { asset } from './assets.js';
 
-// Curtains at the windows of the three houses, as in Soviet flats of the 1970s and 1980s.
+// Curtains at the windows of the four houses, as in Soviet flats of the 1970s and 1980s.
 //
 // A room window has a cornice above it, a white tulle (lace) next to the glass and 2 heavy drapes on the room side.
 // A kitchen window has 2 short cotton curtains on a string over its lower half. The places come from
@@ -10,7 +10,7 @@ import { asset } from './assets.js';
 // places of house 16 below its group. The fabrics are drawn by blender/build_curtains.py (public/curtains/).
 //
 // A curtain is one tulle, one pair of drapes or one pair of kitchen curtains. Its number is its identity for the
-// server: house 16 first, then house 18, then house 20; in a house the order of the meta; a room window has 2 numbers
+// server: house 16 first, then house 18, house 20, house 14; in a house the order of the meta; a room window has 2 numbers
 // (the tulle, then the drapes). State 0 = closed (it covers the window), 1 = open (pushed aside).
 //
 // Draw cost: all the fabric of a house is in 2 batches (BatchedMesh). The heavy fabrics and the cornices use one
@@ -253,7 +253,7 @@ export function setupCurtains({ renderer, meta, houses, destruction, world, ligh
   // same floor with a common wall (their rooms are not more than 0.4 m apart), and for the drapes also the flats
   // above and below (their rooms overlap by 1 m).
   function chooseFabrics(house, list) {
-    const levels = house.plan === '16' ? meta.levels : meta.k18.levels;
+    const levels = { 16: meta.levels, 18: meta.k18.levels, 14: meta.k14.levels }[house.plan];
     const flats = new Map();
     for (const p of list) {
       if (flats.has(p.apt)) continue;
