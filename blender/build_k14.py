@@ -12,7 +12,7 @@ The flats are the flats of the plans: each wall, door and window comes from the 
 no room and moves one door only (`plan_doors`: the plan puts the door from the hall to the front room across the end
 of the wall of the toilet).
 
-Place (AGENTS.md, section 2e): game x = package Y + AX, game z = package X + BZ, game height = Z + DZ. The house is
+Place (AGENTS.md, section 2f): game x = package Y + AX, game z = package X + BZ, game height = Z + DZ. The house is
 at a right angle to house 16 (the laser scan gives 90.7°; the model uses 90°). Blender X = game x, Blender Y = -game z.
 build_k18.py gives the cell grid tools (`K`): the two houses are made in the same way.
 
