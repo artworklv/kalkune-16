@@ -1,5 +1,5 @@
 // WebSocket link to the game server (repo kalkune-16-server).
-// Text frames carry JSON events. Binary frames carry the own state (out) and the snapshot of all players (in).
+// Text frames carry JSON events. Binary frames carry the own state (out) and the snapshot of the players that moved (in).
 
 const PROD_URL = 'wss://k16.70-34-221-126.sslip.io/ws';
 const DEV_URL = 'ws://127.0.0.1:8787/ws';
@@ -10,6 +10,8 @@ export function createNet({ onOpen, onClose, onEvent, onSnapshot }) {
   const url = new URLSearchParams(location.search).get('server') ?? (import.meta.env.DEV ? DEV_URL : PROD_URL);
   const state = new DataView(new ArrayBuffer(12));
   state.setUint8(0, 1);
+  const bytes = new Uint8Array(state.buffer), sent = new Uint8Array(12);
+  let fresh = true;       // the server has no state of this connection yet
   let ws = null;
   let ping = null;        // round trip of the link in ms (smoothed), null = no answer yet
   const isOpen = () => ws !== null && ws.readyState === WebSocket.OPEN;
@@ -31,6 +33,7 @@ export function createNet({ onOpen, onClose, onEvent, onSnapshot }) {
       const s = new WebSocket(url);
       s.binaryType = 'arraybuffer';
       ping = null;
+      fresh = true;
       s.onopen = () => {
         if (ws !== s) return;
         onOpen();
@@ -45,7 +48,7 @@ export function createNet({ onOpen, onClose, onEvent, onSnapshot }) {
             const rtt = performance.now() - ev.c;
             ping = ping === null ? rtt : ping + (rtt - ping) * 0.3;
           } else onEvent(ev);
-        } else if (e.data.byteLength >= 2) {
+        } else if (e.data.byteLength >= 10) {
           const view = new DataView(e.data);
           if (view.getUint8(0) === 2) onSnapshot(view);
         }
@@ -54,7 +57,10 @@ export function createNet({ onOpen, onClose, onEvent, onSnapshot }) {
     },
     close,
     send(obj) { if (isOpen()) ws.send(JSON.stringify(obj)); },
-    /** Feet position in metres, yaw and pitch in radians, flags bit0 = crouched, weapon 0..3 or 255. */
+    /**
+     * Feet position in metres, yaw and pitch in radians, flags bit0 = crouched, weapon 0..3 or 255. A state that is
+     * equal to the last one is not sent: the server sends a player to the others only when its state changed.
+     */
     sendState(x, y, z, yaw, pitch, flags, weapon) {
       if (!isOpen()) return;
       state.setInt16(1, Math.round(x * 100), true);
@@ -64,6 +70,11 @@ export function createNet({ onOpen, onClose, onEvent, onSnapshot }) {
       state.setInt8(9, Math.round(pitch * 80));
       state.setUint8(10, flags);
       state.setUint8(11, weapon);
+      let same = !fresh;
+      for (let i = 1; same && i < 12; i++) same = bytes[i] === sent[i];
+      if (same) return;
+      sent.set(bytes);
+      fresh = false;
       ws.send(state.buffer);
     },
     get connected() { return isOpen(); },

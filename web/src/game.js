@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createNet, PROTO } from './net.js';
+import { Track, createPlayout } from './remote.js';
 import {
   BULLETS, MAX_FLIGHT, ZERO, stepBullet,
   MAX_RICOCHETS, RICOCHET_DRAG, MIN_RICOCHET_SPEED, ROCKET_GLANCE, bulletRicochet, rocketGlance,
@@ -36,8 +37,7 @@ const NO_WEAPON = 255;
 const KIND_KEYS = ['doors', 'panes', 'lamps', 'switches', 'panels', 'meters', 'curtains'];
 const FUSES = [0, 5, 10, 20, 30];      // C4 fuse choices in seconds; 0 = radio
 const DEFUSE_REACH = 2.2;
-const SEND_DT = 0.066;                 // state rate = server tick
-const SNAP_DT = 0.0667;
+const SEND_DT = 1 / 30;                // state rate = server tick
 const RESPAWN = 5;                     // seconds, as on the server
 const TWO_PI = 2 * Math.PI;
 const STREAK = 2.5;                    // m: length of the visible streak of a bullet
@@ -287,10 +287,17 @@ export function setupGame(ctx) {
     const tag = nameSprite(name);
     scene.add(tag);
     players.set(id, {
-      id, name, look, actor: actors.create(look), tag, alive: false, crouched: false, weapon: NO_WEAPON, armored: false, fresh: true,
-      from: new THREE.Vector3(), to: new THREE.Vector3(), pos: new THREE.Vector3(), vel: new THREE.Vector3(),
-      yawFrom: 0, yawTo: 0, yaw: 0, pitch: 0, t0: 0, walk: audio.walker(false),
+      id, name, look, actor: actors.create(look), tag, alive: false, crouched: false, weapon: NO_WEAPON, armored: false,
+      track: new Track(), pos: new THREE.Vector3(), vel: new THREE.Vector3(), yaw: 0, pitch: 0, walk: audio.walker(false),
     });
+  }
+
+  /** The player stands at this place (a spawn, a dummy): no walk from the last place. */
+  function putPlayer(pl, x, y, z, yaw, vx = 0, vz = 0) {
+    pl.track.reset(x, y, z, yaw, vx, 0, vz);
+    pl.pos.set(x, y, z);
+    pl.vel.set(vx, 0, vz);
+    pl.yaw = yaw;
   }
 
   function removePlayer(pl) {
@@ -321,27 +328,22 @@ export function setupGame(ctx) {
     }
   }
 
+  // The time line of the other players (remote.js): a snapshot has the server time `t` of its tick and the players
+  // whose pose changed; `age` of an entry = how long before the tick the server got this pose (ms).
+  const playout = createPlayout();
   function onSnapshot(view) {
-    const count = view.getUint8(1);
-    if (view.byteLength < 2 + 13 * count) return;
-    const now = clock();
-    for (let i = 0, at = 2; i < count; i++, at += 13) {
+    const t = view.getFloat64(1, true), count = view.getUint8(9);
+    if (view.byteLength < 10 + 14 * count) return;
+    playout.arrive(t, clock());
+    for (let i = 0, at = 10; i < count; i++, at += 14) {
       const pl = players.get(view.getUint16(at, true));
       if (!pl) continue;                      // the own id
-      pl.from.copy(pl.pos);                   // the pose on screen now
-      pl.yawFrom = pl.yaw;
-      _c.copy(pl.to);
-      pl.to.set(view.getInt16(at + 2, true) / 100, view.getInt16(at + 4, true) / 100, view.getInt16(at + 6, true) / 100);
-      pl.yawTo = view.getInt16(at + 8, true) / 10000;
+      pl.track.push(
+        t - view.getUint8(at + 13) / 1000,
+        view.getInt16(at + 2, true) / 100, view.getInt16(at + 4, true) / 100, view.getInt16(at + 6, true) / 100,
+        view.getInt16(at + 8, true) / 10000,
+      );
       pl.pitch = view.getInt8(at + 10) / 80;
-      if (pl.fresh || pl.from.distanceToSquared(pl.to) > 25) {
-        pl.from.copy(pl.to);
-        pl.pos.copy(pl.to);
-        pl.yawFrom = pl.yawTo;
-        pl.vel.set(0, 0, 0);
-        pl.fresh = false;
-      } else pl.vel.lerp(_c.subVectors(pl.to, _c).divideScalar(SNAP_DT), 0.5);
-      pl.t0 = now;
       const flags = view.getUint8(at + 11);
       setPose(pl, (flags & 1) !== 0, (flags & 2) !== 0, view.getUint8(at + 12), (flags & 4) !== 0);
     }
@@ -351,17 +353,19 @@ export function setupGame(ctx) {
   function movePlayers(now, dt) {
     if (!players.size) return;
     actors.beginFrame(camera);
+    const rt = playout.time(now, dt);
     for (const pl of players.values()) {
       if (!pl.alive) {
         // a ragdoll
         if (!pl.actor.alive) pl.actor.update(dt, null);
         continue;
       }
-      // `now` is the frame time: it can be a little before the time of a snapshot that came in this frame
-      const a = THREE.MathUtils.clamp((now - pl.t0) / SNAP_DT, 0, 1);
-      const turn = pl.yawTo - pl.yawFrom;
-      pl.pos.lerpVectors(pl.from, pl.to, a);
-      pl.yaw = pl.yawFrom + (turn - TWO_PI * Math.round(turn / TWO_PI)) * a;
+      if (pl.track.s.length) {
+        pl.yaw = pl.track.sample(rt, pl.pos, _c);
+        // one pose: the velocity that came with it (a dummy); else the velocity of the way, smoothed
+        if (pl.track.s.length < 2) pl.vel.copy(_c);
+        else pl.vel.lerp(_c, 1 - Math.exp(-12 * dt));
+      }
       _st.pos = pl.pos;
       _st.yaw = pl.yaw;
       _st.pitch = pl.pitch;
@@ -1121,6 +1125,7 @@ export function setupGame(ctx) {
     for (const rid of [...rockets.keys()]) removeRocket(rid);
     for (const id of [...charges.keys()]) removeCharge(id);
     for (const b of [...bullets]) dropBullet(b);
+    playout.reset();
     setCheat(false);
     welcomed = false;
     alive = false;
@@ -1229,13 +1234,7 @@ export function setupGame(ctx) {
         pl.actor.respawn();
         pl.weapon = NO_WEAPON;
         pl.armored = false;
-        pl.to.fromArray(ev.p);
-        pl.from.copy(pl.to);
-        pl.pos.copy(pl.to);
-        pl.vel.set(0, 0, 0);
-        pl.yawFrom = pl.yawTo = pl.yaw = ev.yaw;
-        pl.t0 = clock();
-        pl.fresh = false;
+        putPlayer(pl, ev.p[0], ev.p[1], ev.p[2], ev.yaw);
         setPose(pl, false, true, NO_WEAPON, false);
         break;
       }
@@ -1599,10 +1598,7 @@ export function setupGame(ctx) {
       const id = WARM_ID - l;
       addPlayer(id, '', l);
       const pl = players.get(id);
-      pl.to.set(x - 4 + l, feet, z + 5);
-      pl.from.copy(pl.to);
-      pl.pos.copy(pl.to);
-      pl.fresh = false;
+      putPlayer(pl, x - 4 + l, feet, z + 5, 0);
       setPose(pl, false, true, l % C4, l % 2 === 0);
       warm.dummies.push(id);
     }
@@ -1644,22 +1640,15 @@ export function setupGame(ctx) {
       const id = nextDummy++;
       addPlayer(id, `Манекен ${id - DUMMY_ID + 1}`, look);
       const pl = players.get(id);
-      pl.to.set(x, feet, z);
-      pl.from.copy(pl.to);
-      pl.pos.copy(pl.to);
-      pl.yawFrom = pl.yawTo = pl.yaw = yaw;
+      putPlayer(pl, x, feet, z, yaw);
       pl.pitch = pitch;
-      pl.fresh = false;
       setPose(pl, false, true, weapon, armored);
       return id;
     },
     /** Moves a dummy (feet) with a velocity, for walk animations. */
     move(id, x, feet, z, yaw, vx = 0, vz = 0, crouched = false) {
       const pl = players.get(id);
-      pl.to.set(x, feet, z);
-      pl.from.copy(pl.to);
-      pl.yawFrom = pl.yawTo = yaw;
-      pl.vel.set(vx, 0, vz);
+      putPlayer(pl, x, feet, z, yaw, vx, vz);
       pl.crouched = crouched;
     },
     remove(id) {
@@ -1960,7 +1949,8 @@ export function setupGame(ctx) {
         pickNear(now);
         if (firing && cur >= 0 && rules[cur].auto) tryFire(now);
         if (now - lastSend >= SEND_DT) {
-          lastSend = now;
+          // a steady 30 Hz also when the frames do not divide it (60 FPS: each 2nd frame)
+          lastSend = now - lastSend > 2 * SEND_DT ? now : lastSend + SEND_DT;
           const f = ctx.feet(), v = ctx.view();
           net.sendState(f.x, f.y, f.z, v.yaw, v.pitch, v.crouched ? 1 : 0, cur < 0 ? NO_WEAPON : cur);
         }
