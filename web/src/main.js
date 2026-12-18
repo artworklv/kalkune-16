@@ -14,6 +14,7 @@ import { createFx, surfaceOf } from './fx.js';
 import { createGlass } from './glass.js';
 import { loadActors } from './actors.js';
 import { setupCurtains } from './curtains.js';
+import { asset } from './assets.js';
 
 // World: three x = along the building (0..64 m, sections A..D), y = up, z = plan depth
 // (0 = entrance facade axis, 9.8 = rear facade axis), as exported by blender/build_k16.py.
@@ -154,7 +155,7 @@ function startPlay() {
 }
 // the 8 looks of the characters (blender/build_chars.py): body and clothes, sent to the server on `join`
 const lookSelect = $('look');
-fetch('chars_meta.json').then((r) => r.json()).then((m) => {
+fetch(asset('chars_meta.json')).then((r) => r.json()).then((m) => {
   m.looks.forEach((l, i) => lookSelect.add(new Option(l.name, String(i))));
   lookSelect.value = localStorage.getItem('k16.look') ?? '0';
   if (lookSelect.selectedIndex < 0) lookSelect.value = '0';
@@ -278,13 +279,14 @@ function progress(p, text) {
 
 async function load() {
   audio.load();           // the game does not wait for the sounds
-  meta = await (await fetch('k16_meta.json')).json();
+  meta = await (await fetch(asset('k16_meta.json'))).json();
   k20 = house20(meta.k20);
   // the ladders of house 16 and of house 20: the middle of each hatch (game point) and the turn of its house
   ladders = [null, k20].flatMap((house) => meta.ladders.map((l) => {
     const mx = (l.X0 + l.X1) / 2, mz = (l.Y0 + l.Y1) / 2;
     const [cx, cz] = house ? house.world(mx, mz) : [mx, mz];
-    return { ...l, house, cx, cz, yaw: house ? house.yaw : 0 };
+    const dy = house ? house.y : 0;
+    return { ...l, Z0: l.Z0 + dy, Z1: l.Z1 + dy, house, cx, cz, yaw: house ? house.yaw : 0 };
   }));
   // houses 18 and 20: no rain and no wet surfaces under their roofs, the sound of a room inside their walls
   rects18 = [...meta.k18.boxes, ...meta.k18.loggias];
@@ -293,9 +295,9 @@ async function load() {
   audio.shelter(meta.k18, k20);
   lights ??= setupLights({ renderer, scene, camera, meta, fpLayer: FP_LAYER, autumn });
   const loader = new GLTFLoader();
-  const c4 = loader.loadAsync('c4.glb');
-  const fixtures = loader.loadAsync('lights.glb');
-  const gltf = await loader.loadAsync('k16.glb', (e) => {
+  const c4 = loader.loadAsync(asset('c4.glb'));
+  const fixtures = loader.loadAsync(asset('lights.glb'));
+  const gltf = await loader.loadAsync(asset('k16.glb'), (e) => {
     if (e.total) progress(0.9 * e.loaded / e.total, `Загрузка модели… ${(e.loaded / 1048576).toFixed(1)} МБ`);
   });
   const c4Scene = (await c4).scene;
@@ -315,7 +317,8 @@ async function load() {
     // the tag of the collision triangles (destruction.js): the index of the house, + 4 for the yard (the ground of the
     // site and the `_site` cells of each house: never cut, they stay when the house is a ruin)
     const tag = (house ? house.id : 0) + (!house || /_site$/.test(name) ? 4 : 0);
-    // breakable panes (pane__<i>, also inside door nodes) collide through glass.js and cast no shadow
+    // breakable panes (pane__<i>, also inside door nodes) collide through glass.js and cast no shadow. They receive
+    // shadows: else a lamp behind a wall makes a highlight on the glass.
     node.traverse((o) => {
       if (!o.isMesh) return;
       if (collide) {
@@ -328,7 +331,7 @@ async function load() {
       if (mat.transparent) { mat.depthWrite = false; o.renderOrder = 2; }
       const pane = base === 'pane' || paneIndex(o) >= 0;
       o.castShadow = !pane && !helper;
-      o.receiveShadow = !pane;
+      o.receiveShadow = true;
     });
     if (helper) node.visible = false;
     // a node of house 20 goes below the group of its house: there it has the place of the node of house 16
@@ -386,20 +389,17 @@ function buildOctree(root) {
   root.updateWorldMatrix(true, true);
   root.traverse((obj) => {
     if (!obj.isMesh || !octree.layers.test(obj.layers)) return;
-    const geometry = obj.geometry.index !== null ? obj.geometry.toNonIndexed() : obj.geometry;
-    const pos = geometry.getAttribute('position');
+    // the positions through the index: no non-indexed copy of all attributes
+    const pos = obj.geometry.getAttribute('position'), index = obj.geometry.index;
+    const corner = (k) => new THREE.Vector3().fromBufferAttribute(pos, index ? index.getX(k) : k).applyMatrix4(obj.matrixWorld);
     const surface = surfaceOf(obj.material.name);
-    for (let i = 0; i < pos.count; i += 3) {
-      const tri = new THREE.Triangle(
-        new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(obj.matrixWorld),
-        new THREE.Vector3().fromBufferAttribute(pos, i + 1).applyMatrix4(obj.matrixWorld),
-        new THREE.Vector3().fromBufferAttribute(pos, i + 2).applyMatrix4(obj.matrixWorld),
-      );
+    const n = index ? index.count : pos.count;
+    for (let i = 0; i < n; i += 3) {
+      const tri = new THREE.Triangle(corner(i), corner(i + 1), corner(i + 2));
       tri.surface = surface;
       tri.k16h = obj.userData.k16h ?? 4;
       octree.addTriangle(tri);
     }
-    if (geometry !== obj.geometry) geometry.dispose();
   });
   octree.build();
 }
@@ -804,7 +804,7 @@ const rectDist = (x0, z0, x1, z1, x, z) => Math.hypot(Math.max(x0 - x, 0, x - x1
 let rects18 = null, bounds18 = null;     // all rectangles of house 18 (inside and loggias) and their bounds
 function levelAt18(feet) {
   const f = meta.k18.floors;
-  if (feet < -1.3) return 'B1';
+  if (feet < f.B1 + 1.09) return 'B1';
   if (feet < f.F1 - 0.4) return 'entry';
   if (feet > meta.k18.roof - 0.3) return 'RF';
   return feet < f.F2 - 0.6 ? 'F1' : feet < f.F3 - 0.6 ? 'F2' : 'F3';
@@ -882,7 +882,7 @@ function updateHud() {
   // house 18, house 20 and the yards near them have their own text
   const [x20, z20] = k20.local(x, z);
   let html = locK18(x, z, feet);
-  if (html === null && inRect(YARD20, x20, z20)) html = locK16(x20, z20, feet, 'Дом 20', k20.name);
+  if (html === null && inRect(YARD20, x20, z20)) html = locK16(x20, z20, feet - k20.y, 'Дом 20', k20.name);
   html ??= x > 70 ? `<b>Двор</b> · ${meta.k18.name}, Kalkūni` : locK16(x, z, feet, '', 'Kalkūnes iela 16');
   if (onLadder) html += ' · лестница к люку';
   if (html !== lastLoc) { locEl.innerHTML = html; lastLoc = html; }
@@ -970,18 +970,18 @@ function drawPlan(ctx, plans, z, cx, cz, scale, w, h, light, turn = 0) {
 
 function updateMaps() {
   const x = player.start.x, z = player.start.z, feet = player.start.y - RADIUS;
-  const level = levelAt(feet), level18 = levelAt18(feet);
-  const lv = meta.levels[level === 'entry' ? 'F1' : level], lv18 = meta.k18.levels[PLAN18[level18]];
   // in house 18 or 20 or within 3 m of it: its level for the players and the items, and its plan under key M
   const at18 = rects18.some((b) => inRect(b, x, z, 3));
   const [x20, z20] = k20.local(x, z);
   const at20 = inRect(BOX16, x20, z20, 3);
+  const level = levelAt(at20 ? feet - k20.y : feet), level18 = levelAt18(feet);
+  const lv = meta.levels[level === 'entry' ? 'F1' : level], lv18 = meta.k18.levels[PLAN18[level18]];
   // the minimap shows 11 m to each side: a house only when it is in reach
   const plans = [];
   if (inRect(BOX16, x, z, 12)) plans.push([lv, null]);
   if (inRect(bounds18, x, z, 12)) plans.push([lv18, null]);
   if (inRect(BOX16, x20, z20, 12)) plans.push([lv, k20]);
-  drawPlan(mini, plans, (at18 ? lv18 : lv).z, x, z, 11, 240, 240, false);
+  drawPlan(mini, plans, at18 ? lv18.z : at20 ? lv.z + k20.y : lv.z, x, z, 11, 240, 240, false);
   if (mapOpen) {
     const h = at18 ? 520 : 260;
     if (bigCanvas.height !== h) bigCanvas.height = h;
@@ -997,7 +997,7 @@ function updateMaps() {
       // house 16, or house 20 alone in its own frame: the same plan
       const s = (bigCanvas.width - 40) / 64;
       const [cx, cz] = at20 ? k20.world(32, 4.9) : [32, 4.9];
-      drawPlan(big, [[lv, at20 ? k20 : null]], lv.z, cx, cz, s, bigCanvas.width, h, true, at20 ? k20.yaw : 0);
+      drawPlan(big, [[lv, at20 ? k20 : null]], at20 ? lv.z + k20.y : lv.z, cx, cz, s, bigCanvas.width, h, true, at20 ? k20.yaw : 0);
       caption = `${at20 ? 'Дом 20 · ' : ''}${LEVEL_NAMES[level]} — сверху входной фасад`;
     }
     big.fillStyle = '#16303f';

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { asset } from './assets.js';
 
 // Sound effects. tools/fetch_sounds.py makes the files in public/sfx/ and the list of them (index.json).
 // A sound with a position is heard from that place (PannerNode). A sound without a position is a sound of the
@@ -72,10 +73,10 @@ export function setupAudio({ camera, doors }) {
     const limiter = new DynamicsCompressorNode(ctx, { threshold: -10, knee: 6, ratio: 8, attack: 0.002, release: 0.15 });
     master = new GainNode(ctx, { gain: 0.8 });
     master.connect(limiter).connect(ctx.destination);
-    const index = await (await fetch('sfx/index.json')).json();      // name -> number of takes
+    const index = await (await fetch(asset('sfx/index.json'))).json();      // name -> number of takes
     await Promise.all(Object.entries(index).map(async ([name, count]) => {
       buffers.set(name, await Promise.all(Array.from({ length: count }, async (_, i) => {
-        const file = await fetch(`sfx/${name}${count > 1 ? `_${i + 1}` : ''}.ogg`);
+        const file = await fetch(asset(`sfx/${name}${count > 1 ? `_${i + 1}` : ''}.ogg`));
         return ctx.decodeAudioData(await file.arrayBuffer());
       })));
     }));

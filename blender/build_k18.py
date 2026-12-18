@@ -25,7 +25,10 @@ BLOCKS = PLAN['blocks']
 LONG = ('B1', 'B2', 'B3', 'B4')
 
 AX, BZ = 83.0, -2.2          # place of the sheet origin (OpenStreetMap footprints of the houses 16 and 18)
-DZ = -0.21                   # the ground of sheet AR-6 (-0.75) is the ground of house 16 (-0.96)
+# Game height of the level 0.00 of sheet AR-6. build_k16.py sets it from the ground of the laser scan
+# (build_site.py `levels`): the ground at the pads of the 5 porches is the ground of sheet AR-6 (-0.75). This value is
+# for a check build without house 16 only.
+DZ = -0.21
 
 # levels of sheet AR-6
 GROUND, BASE, ENTRY = -0.75, -2.18, -0.45
@@ -1131,7 +1134,6 @@ def build_stair(k, name):
         sf.box(gs, 0.0, W, d_face, D_WALL0, GROUND - 0.05, ENTRY, porch)
     sf.box(gs, pa0, pa1, -3.40, -3.10, GROUND - 0.05, ENTRY - 0.15, porch)
     sf.box(gs, pa0 - 0.08, pa1 + 0.08, -2.90, d_face, 1.82, 1.92, lambda kk, c, n: 'galvanized' if abs(n[2]) < 0.5 else 'concrete')
-    STATE['pads'].append(st.rect(pa0, pa1, -3.40, -3.10))
 
 
 def build_loggias(k, fr):
@@ -1375,18 +1377,37 @@ DRIVE = (5.75, 11.75)        # Blender Y of the drive in front of house 16 (buil
 ROAD = (72.0, 78.0)          # Blender X of the road between the two houses (OpenStreetMap: way 716932375)
 
 
+def pads():
+    """Blender rectangles (X0, X1, Y0, Y1) of the pads from each porch to its road: the road between the houses (ROAD)
+    or the drive along the wing (DRIVE). A pad starts at the front step of the porch (build_stair)."""
+    out = []
+    for st in STAIRS.values():
+        pa0, pa1 = (-SIDE, st.W + SIDE) if st.long else (0.0, st.W + 0.38)
+        x0, y0, x1, y1 = st.rect(pa0, pa1, -3.40, -3.10)
+        X0, X1, Y0, Y1 = y0 + AX, y1 + AX, -(x1 + BZ), -(x0 + BZ)
+        if X0 > 79 and Y1 < 2.0:          # a long block: to the road between the houses
+            out.append((ROAD[1], X0, Y0, Y1))
+        else:                              # the wing: to the drive
+            out.append((X0, X1, Y1, DRIVE[0]))
+    return out
+
+
 def build_site(k):
-    """A pad from each porch to its road: the road between the houses (ROAD) or the drive along the wing (DRIVE).
-    The roads are a part of the ground (build_site.py)."""
+    """The pads from the porches to the roads. The roads are a part of the ground (build_site.py)."""
     gd = k.GEO['deco']
     G = GROUND + DZ
     asphalt = lambda kk, c, n: 'asphalt' if kk == '+z' else None
-    for x0, y0, x1, y1 in STATE['pads']:
-        X0, X1, Y0, Y1 = y0 + AX, y1 + AX, -(x1 + BZ), -(x0 + BZ)
-        if X0 > 79 and Y1 < 2.0:          # a long block: to the road between the houses
-            k.box(gd, ROAD[1], X0, Y0, Y1, G, G + 0.012, asphalt)
-        else:                              # the wing: to the drive
-            k.box(gd, X0, X1, Y1, DRIVE[0], G, G + 0.012, asphalt)
+    for X0, X1, Y0, Y1 in pads():
+        k.box(gd, X0, X1, Y0, Y1, G, G + 0.012, asphalt)
+
+
+def platform():
+    """Game rectangles [x0, z0, x1, z1] where the ground is the ground of the house (GROUND + DZ): the walls, the
+    porches and the loggias with 1.5 m round them, and the pads (build_site.py `levels`)."""
+    rects = [world(r) for r in list(FOOTPRINT) + [STAIRS[n].rect(-SIDE, STAIRS[n].W + SIDE, -3.4, 0.0) for n in BLOCKS]]
+    rects += [world(lrect(lg, lg['lo'], lg['hi'], 0.0, lg['depth'])) for lg in LOGGIAS]
+    out = [[x0 - 1.5, z0 - 1.5, x1 + 1.5, z1 + 1.5] for x0, z0, x1, z1 in rects]
+    return out + [[X0 - 0.3, -Y1 - 0.3, X1 + 0.3, -Y0 + 0.3] for X0, X1, Y0, Y1 in pads()]
 
 
 def ground_holes():
@@ -1399,7 +1420,7 @@ def build(k):
     the geometry of house 16; the doors, the window panes and the materials go to the lists of build_k16.py."""
     saved = dict(k.GEO)
     k.GEO.clear()
-    STATE.update(levels={}, apartments={}, pads=[], plan={})
+    STATE.update(levels={}, apartments={}, plan={})
     fr = Frame(k)
     for lvl in LEVELS:
         build_level(k, fr, lvl)
@@ -1447,10 +1468,14 @@ def objects(k):
     return out
 
 
+def world(r):
+    """Sheet rectangle (x0, y0, x1, y1) -> game rectangle [x0, z0, x1, z1]."""
+    return [round(r[1] + AX, 3), round(r[0] + BZ, 3), round(r[3] + AX, 3), round(r[2] + BZ, 3)]
+
+
 def meta():
     """Data of the house for the game (k16_meta.json, key `k18`). The rectangles are [x0, z0, x1, z1] in game
     coordinates."""
-    world = lambda r: [round(r[1] + AX, 3), round(r[0] + BZ, 3), round(r[3] + AX, 3), round(r[2] + BZ, 3)]
     inside = list(FOOTPRINT) + [STAIRS[n].rect(-SIDE, STAIRS[n].W + SIDE, -1.2, 0.0) for n in LONG]
     blocks = {}
     for name in BLOCKS:

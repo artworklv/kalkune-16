@@ -230,7 +230,7 @@ export function createGlass({ scene, meta, root, doors, physics, fx, destruction
   for (const p of panes) {
     if (!p.mesh) continue;
     p.mesh.castShadow = false;
-    p.mesh.receiveShadow = false;
+    p.mesh.receiveShadow = true;      // no highlight from a lamp behind a wall
     if (p.door) continue;
     setCell(p.mesh, p.cell);
     if (!byMaterial.has(p.mesh.material)) byMaterial.set(p.mesh.material, { batch: null, shardMat: null, panes: [] });
@@ -254,7 +254,7 @@ export function createGlass({ scene, meta, root, doors, physics, fx, destruction
       node.removeFromParent();
     }
     batch.castShadow = false;
-    batch.receiveShadow = false;
+    batch.receiveShadow = true;
     batch.renderOrder = e.panes[0].mesh.renderOrder;
     destruction.patch(material);
     batch.customDepthMaterial = H.depthMaterial;

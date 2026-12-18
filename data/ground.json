@@ -1,0 +1,25 @@
+{
+ "source": "LĢIA airborne laser scan 2013–2019 (CC BY 4.0), ground points (class 2); tiles 2443-42-21, 2443-42-31",
+ "heights": "normal heights LAS-2000.5 (m) = base + value / 1000",
+ "file": "ground.bin",
+ "x0": -244.0,
+ "z0": -244.0,
+ "cell": 1.0,
+ "nx": 553,
+ "nz": 489,
+ "base": 107,
+ "frame": {
+  "E": 655583.091,
+  "N": 191748.115,
+  "x": 32.0,
+  "z": 4.9,
+  "ex": [
+   0.30237,
+   -0.953191
+  ],
+  "ez": [
+   -0.953191,
+   -0.30237
+  ]
+ }
+}

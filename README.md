@@ -155,13 +155,26 @@ stays free of curtains. In house 18 the curtains of a room go across the loggia 
 goes to the side away from the door), then open the door. Bullets and players go through a curtain. A wall hole cuts
 it; when a house falls, its curtains fall with it, and the new house has them as on a new day.
 
+## The ground
+
+The ground of the site has the heights of the airborne laser scan of Latvia (LĢIA, 2013–2019, CC BY 4.0).
+`tools/extract_ground.py` downloads the two tiles under the site, takes the ground points and writes a grid of 1 m in
+the game frame (`data/ground.json`, `data/ground.bin`). Each house stands at the height of the scan at the pads in front
+of its porches: the 1st floor of house 16 is at 114.49 m (LAS-2000.5), house 20 is 0.98 m higher, house 18 0.52 m
+higher than its sheets with house 16. Round each house the ground is level with its street doors; 8 m further it is the
+ground of the scan. The yard falls about 1.5 m from house 16 to the east and rises 0.3–0.5 m behind it.
+`AGENTS.md`, section 2d, has the decisions.
+
 ## Rebuild the model
 
 1. `python3 tools/extract_plan.py` — reads the vector plans (sheets 02–08), the entrance facade (sheet 10) and the 6 texture pairs (sheet 12) from the PDF into `data/plan.json` and `data/tex/`. Needs poppler (`pdftocairo`, `pdftotext`, `pdfimages`).
+   `python3 tools/extract_ground.py` — the ground of the site from the laser scan (`data/ground.json`, `data/ground.bin`;
+   the tiles go to `data/lidar/`, 360 MB, not in git). The output is in git: run it only to change the grid.
 2. `python3 tools/fetch_assets.py` — downloads the photo textures and the models of the entrance and the site from Poly Haven (CC0) into `data/polyhaven/`, and the soil layers of the craters into `web/public/soil/`.
 3. In Blender 5.3 with the Blender MCP add-on, run `blender/build_k16.py`
    (`exec(open(p).read(), {'__file__': p, '__name__': '__main__'})`), or headless: `blender -b -P blender/build_k16.py`.
    It writes `web/public/k16.glb` and `web/public/k16_meta.json`. `blender/Kalkuni16.blend` is the saved scene.
+   After a change of the ground, copy it to the server: `jq -c .ground web/public/k16_meta.json > ../kalkune-16-server/data/ground.json`.
 4. `/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup --python tools/make_c4.py` — writes
    `web/public/c4.glb` (the C4 charge and the radio detonator).
 5. `/Applications/Blender.app/Contents/MacOS/Blender -b -P blender/build_props.py` — writes `web/public/weapons.glb` and

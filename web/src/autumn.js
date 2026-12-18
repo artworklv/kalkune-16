@@ -56,13 +56,14 @@ const SUN_LOW = new THREE.Color(0xff9a5a), SUN_HIGH = new THREE.Color(0xf1dfc2),
 // Dry places: under the roof of a house no rain falls and no surface is wet. A place is a rectangle (x0, z0, x1, z1)
 // and the height of its roof. The first place is house 16; `addDry` adds the rectangles of house 18 (k16_meta.json).
 // House 20 is the first place in the frame of house 20: `uK20Dry` = its game point (x, z) and the cosine and the sine
-// of its turn (house20.js). Before the model is loaded this point is far away.
+// of its turn (house20.js), `uK20DryUp` = the height of its 1st floor. Before the model is loaded this point is far away.
 const DRY_MAX = 24;
 const DRY = {
   uK16Dry: { value: Array.from({ length: DRY_MAX }, () => new THREE.Vector4()) },
   uK16DryTop: { value: new Array(DRY_MAX).fill(0) },
   uK16DryCount: { value: 1 },
   uK20Dry: { value: new THREE.Vector4(1e6, 1e6, 1, 0) },
+  uK20DryUp: { value: 0 },
 };
 DRY.uK16Dry.value[0].set(-0.1, -0.1, 64.1, 9.9);
 DRY.uK16DryTop.value[0] = 15.25;
@@ -72,6 +73,7 @@ uniform vec4 uK16Dry[${DRY_MAX}];
 uniform float uK16DryTop[${DRY_MAX}];
 uniform int uK16DryCount;
 uniform vec4 uK20Dry;
+uniform float uK20DryUp;
 bool k16Dry(vec3 p, float pad, float up) {
   for (int i = 0; i < ${DRY_MAX}; i++) {
     if (i >= uK16DryCount) break;
@@ -81,7 +83,7 @@ bool k16Dry(vec3 p, float pad, float up) {
   vec2 d = p.xz - uK20Dry.xy;
   vec2 q = vec2(d.x * uK20Dry.z - d.y * uK20Dry.w, d.x * uK20Dry.w + d.y * uK20Dry.z);
   vec4 b = uK16Dry[0];
-  return q.x > b.x - pad && q.x < b.z + pad && q.y > b.y - pad && q.y < b.w + pad && p.y < uK16DryTop[0] + up;
+  return q.x > b.x - pad && q.x < b.z + pad && q.y > b.y - pad && q.y < b.w + pad && p.y < uK16DryTop[0] + uK20DryUp + up;
 }
 `;
 // `rects` = [x0, z0, x1, z1] each, with the outer wall faces on their edges; `roof` = the height of the roof surface.
@@ -89,6 +91,7 @@ bool k16Dry(vec3 p, float pad, float up) {
 // instead: no wet strip between the two. `frame20` = the frame of house 20 (house20.js).
 function addDry(rects, roof, frame20) {
   DRY.uK20Dry.value.set(frame20.x, frame20.z, frame20.cos, frame20.sin);
+  DRY.uK20DryUp.value = frame20.y;
   const M = 0.06, EPS = 0.01;
   const covered = (self, x0, z0, x1, z1) => rects.some((r) => r !== self && r[0] <= x0 + EPS && r[2] >= x1 - EPS && r[1] <= z0 + EPS && r[3] >= z1 - EPS);
   let n = 1;
@@ -524,12 +527,13 @@ export function setupAutumn(renderer, scene, camera, fpCamera, fpLayer) {
   // get smaller texels. A region goes off again at SHADOW_OFF, so that a player at the limit sees no flicker.
   // `dir` = the direction to the light; the axes of the shadow camera are x = up × dir and y = dir × x.
   const SHADOW_ON = 80, SHADOW_OFF = 95;
-  // `corner(a, b)` = the game point (x, z) of the corner a, b (0 or 1); `dist(p)` = from a point to the box on the ground
-  const shadowRegion = (corner, dist) => {
+  // `corner(a, b)` = the game point (x, z) of the corner a, b (0 or 1); `dist(p)` = from a point to the box on the ground;
+  // `dy` lifts the box (house 20)
+  const shadowRegion = (corner, dist, dy = 0) => {
     const pts = [];
     for (let i = 0; i < 8; i++) {
       const [x, z] = corner(i & 1, i >> 2);
-      pts.push(new THREE.Vector3(x, i & 2 ? 17 : -3, z).sub(center));
+      pts.push(new THREE.Vector3(x, (i & 2 ? 17 : -3) + dy, z).sub(center));
     }
     return { pts, dist, on: true };
   };
@@ -732,7 +736,7 @@ export function setupAutumn(renderer, scene, camera, fpCamera, fpLayer) {
         const dx = p.x - frame20.x, dz = p.z - frame20.z;
         const x = dx * frame20.cos - dz * frame20.sin, z = dx * frame20.sin + dz * frame20.cos;
         return Math.hypot(Math.max(X0 - x, 0, x - X1), Math.max(Z0 - z, 0, z - Z1));
-      }));
+      }, frame20.y));
     },
     /** Weather layers on the exterior materials of the loaded building. */
     patch(root) {
