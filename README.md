@@ -146,8 +146,9 @@ cotton curtains with a lace edge on a string over the lower half of the window: 
 Bathrooms, toilets, stair halls and basements have none. A flat has one drape, one tulle and one kitchen fabric; the
 flats beside, above and below it have other fabrics.
 
-Walk up to a curtain, aim at it and press E: the drapes go to the 2 sides or close, the tulle goes to one side or
-closes, the kitchen curtains open or close. An open curtain stays a narrow bundle at the side of the window: aim at the
+Walk up to a curtain in its room, aim at it and press E (a curtain cannot be used from the street or from a balcony):
+the drapes go to the 2 sides or close, the tulle goes to one side or closes, the kitchen curtains open or close.
+An open curtain stays a narrow bundle at the side of the window: aim at the
 bundle to close it. By day the tulle is closed, the drapes are open and the kitchen curtains are closed; about 15% of
 the windows differ. All players see the same curtains (the server keeps them). Closed drapes keep the sun out of the
 room. The tulle lets the light through: a lit room shows in the street at night. A balcony door of houses 16 and 20

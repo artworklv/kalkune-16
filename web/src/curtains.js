@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { setCell } from './destruction.js';
+import { asset } from './assets.js';
 
 // Curtains at the windows of the three houses, as in Soviet flats of the 1970s and 1980s.
 //
@@ -160,7 +161,7 @@ async function loadLayers(texture, files) {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = SIZE;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  const images = await Promise.all(files.map(async (name) => createImageBitmap(await (await fetch(`curtains/${name}`)).blob())));
+  const images = await Promise.all(files.map(async (name) => createImageBitmap(await (await fetch(asset(`curtains/${name}`))).blob())));
   const data = texture.image.data, row = SIZE * 4;
   images.forEach((image, layer) => {
     ctx.clearRect(0, 0, SIZE, SIZE);
@@ -428,8 +429,9 @@ export function setupCurtains({ renderer, meta, houses, destruction, world, ligh
   const _o = new THREE.Vector3(), _d = new THREE.Vector3(), _p = new THREE.Vector3();
   const _aim = { i: -1, dist: 0, kind: '', open: false, hint: '' };
   /**
-   * The curtain on the ray, not farther than `reach`: { i, dist, kind, open, hint } (reused) or null. A curtain in a
-   * wall hole, in a house that falls or behind a whole pane is not found.
+   * The curtain on the ray, not farther than `reach`: { i, dist, kind, open, hint } (reused) or null. The ray must
+   * come from the room side of the curtain: the frame of a window has no collision, a ray from the street goes
+   * through it. A curtain in a wall hole, in a house that falls or behind a whole pane is not found.
    */
   function aim(ray, reach) {
     if (ray.origin.distanceToSquared(nearAt) > 1) {
@@ -440,7 +442,7 @@ export function setupCurtains({ renderer, meta, houses, destruction, world, ligh
     for (const c of near) {
       const w = c.win;
       _d.copy(ray.direction).transformDirection(w.inv);
-      if (Math.abs(_d.z) < 1e-4) continue;
+      if (_d.z > -1e-4) continue;
       _o.copy(ray.origin).applyMatrix4(w.inv);
       const t = (c.z - _o.z) / _d.z;
       if (t <= 0 || t >= dist) continue;
@@ -507,9 +509,11 @@ export function setupCurtains({ renderer, meta, houses, destruction, world, ligh
       const c = curtains[i], p = c.win.place;
       const at = target(c, new THREE.Vector3());
       const n = new THREE.Vector3(0, 0, 1).transformDirection(c.win.game);
+      // the floor of the room as a game height: `floor` is a height in the frame of the house (house 20 stands higher)
+      const feet = new THREE.Vector3(0, c.win.floor, 0).applyMatrix4(c.win.game).y;
       return {
         i, h: c.h, kind: c.kind, apt: p.apt, room: p.room, lvl: p.lvl, fabric: c.fabric, a: c.a, def: c.def, t: c.t, width: c.panels.map((q) => +q.now.toFixed(3)),
-        at: at.toArray(), stand: [at.x + n.x * 1.2, c.win.floor, at.z + n.z * 1.2], yaw: Math.atan2(n.x, n.z), pitch: Math.atan2(at.y - c.win.floor - 1.65, 1.2),
+        at: at.toArray(), stand: [at.x + n.x * 1.2, feet, at.z + n.z * 1.2], yaw: Math.atan2(n.x, n.z), pitch: Math.atan2(at.y - feet - 1.65, 1.2),
       };
     },
     /** Counts for each house, the open curtains, the curtains that move now. */
