@@ -383,6 +383,7 @@ async function load() {
       o.customDistanceMaterial = house.distanceMaterial;
     });
   }
+  batchDoors();
   fx = createFx({ scene, octree, world, light: lights, ambient: autumn.light });
   lights.attach({ world, destruction, audio, fx });
   glass = createGlass({ scene, meta, root: gltf.scene, doors, physics, fx, destruction, world, light: lights });
@@ -465,6 +466,64 @@ function batchCells(cells) {
   }
 }
 const _toParent = new THREE.Matrix4(), _cellMatrix = new THREE.Matrix4();
+
+// The door leaves are drawn in batches too: one `BatchedMesh` for each material of each house, not one draw call for
+// each part of each of the 1237 doors. The node of a door stays in the scene with its meshes (not visible): the aim
+// ray, the bullets, the glass of the leaf and the bullet holes use it. `placeDoor` puts the parts of a door in the
+// batches at the turn of its node. A batch is a child of the group of its house; at a collapse the shader moves each
+// part with the cell of its door (the cell of each vertex, `setCell`), as it moves the walls: the transform that
+// destruction.js gives to the node of a falling door is not in the batch.
+const doorBatches = [];
+function batchDoors() {
+  const groups = new Map();       // house, material and vertex data -> the parts
+  const inv = new THREE.Matrix4();
+  for (const door of doors) {
+    door.parts = [];
+    door.node.updateWorldMatrix(true, true);
+    inv.copy(door.node.matrixWorld).invert();
+    door.node.traverse((o) => {
+      if (!o.isMesh || o.userData.pane !== undefined) return;      // the glass of a leaf breaks: glass.js draws it
+      const key = `${door.house}|${o.material.uuid}|${Object.keys(o.geometry.attributes).sort()}`;
+      if (!groups.has(key)) groups.set(key, { house: door.house, parent: door.node.parent, material: o.material, parts: [] });
+      const part = { mesh: o, rel: new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld), batch: null, id: -1 };
+      groups.get(key).parts.push(part);
+      door.parts.push(part);
+    });
+  }
+  for (const { house, parent, material, parts } of groups.values()) {
+    let vertices = 0, indices = 0;
+    for (const { mesh } of parts) {
+      vertices += mesh.geometry.attributes.position.count;
+      indices += mesh.geometry.index.count;
+    }
+    const batch = new THREE.BatchedMesh(parts.length, vertices, indices, material);
+    batch.name = `doors__${houses[house].key}_${material.name}`;
+    for (const part of parts) {
+      part.batch = batch;
+      part.id = batch.addInstance(batch.addGeometry(part.mesh.geometry));
+      part.mesh.visible = false;
+    }
+    const first = parts[0].mesh;
+    batch.castShadow = first.castShadow;
+    batch.receiveShadow = first.receiveShadow;
+    batch.renderOrder = first.renderOrder;
+    batch.sortObjects = false;         // small parts: the order of the draw does not matter
+    batch.userData.k16static = true;
+    batch.customDepthMaterial = first.customDepthMaterial;
+    batch.customDistanceMaterial = first.customDistanceMaterial;
+    batches.push(batch);
+    doorBatches.push({ batch, house });
+    parent.add(batch);
+  }
+  for (const door of doors) placeDoor(door);
+}
+// The parts of a door in their batches: at the place and the turn of the node of the door in the group of its house.
+const _doorMatrix = new THREE.Matrix4();
+function placeDoor(door) {
+  const n = door.node;
+  _doorMatrix.compose(n.position, n.quaternion, n.scale);
+  for (const p of door.parts) p.batch.setMatrixAt(p.id, _cellMatrix.multiplyMatrices(_doorMatrix, p.rel));
+}
 // During a collapse the cells of the house `h` leave their rest bounds: the renderer must not cull them by those
 // bounds. (The ground of the site is in the batches of house 16.)
 const batches = [];
@@ -543,6 +602,7 @@ function onRebuild(h, ruins = true) {
     if (d.house !== h) continue;
     d.target = d.angle = 0;
     d.node.rotation.y = d.yaw;
+    placeDoor(d);
   }
   if (game.mode !== 'play' || !game.alive) return;
   const site = houses[h], plan = destruction.house(h).plan;
@@ -795,6 +855,7 @@ function animateDoors(dt) {
     const s = Math.sign(d.target - d.angle) * dt * 2.6;
     d.angle = Math.abs(d.target - d.angle) <= Math.abs(s) ? d.target : d.angle + s;
     d.node.rotation.y = d.yaw + d.angle;
+    placeDoor(d);
     renderer.shadowMap.needsUpdate = true;
   }
 }
@@ -1103,9 +1164,12 @@ function frame(now = performance.now()) {
     }
     hudTimer -= dt;
     if (hudTimer <= 0) { updateHud(); updateMaps(); hudTimer = 0.1; }
+    // the leaves of a house that is a ruin are gone with its walls
+    for (const { batch, house } of doorBatches) batch.visible = !destruction.house(house).ruined;
     cullTimer -= dt;
     if (cullTimer <= 0) {
-      // facade doors stay visible: hiding them would open holes in the facade seen from the yard
+      // The node of a door far away is not visible: its glass is not drawn (the leaf is in a batch), and a bullet
+      // does not stop at it. Facade doors stay.
       for (const d of doors) d.node.visible = !destruction.house(d.house).ruined && (d.kind === 'entrance' || d.kind === 'basement' || d.kind === 'balcony' || d.at.distanceToSquared(camera.position) < 45 * 45);
       cullTimer = 0.5;
     }
