@@ -15,6 +15,7 @@ import { createGlass } from './glass.js';
 import { loadActors } from './actors.js';
 import { setupCurtains } from './curtains.js';
 import { asset } from './assets.js';
+import { setupShadows } from './shadows.js';
 
 // World: three x = along the building (0..64 m, sections A..D), y = up, z = plan depth
 // (0 = entrance facade axis, 9.8 = rear facade axis), as exported by blender/build_k16.py.
@@ -51,8 +52,10 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
-// The sun and the building do not move: the shadow map is drawn after loading and again only while a door moves.
+// The sun and the building do not move: their part of a shadow map is drawn after loading and again only while a door
+// moves. The bodies that move are drawn on a copy of it (shadows.js).
 renderer.shadowMap.autoUpdate = false;
+const shadows = setupShadows(renderer);
 renderer.domElement.className = 'gl';
 document.body.prepend(renderer.domElement);
 
@@ -306,7 +309,7 @@ async function load() {
   bounds18 = [Math.min(...rects18.map((b) => b[0])), Math.min(...rects18.map((b) => b[1])), Math.max(...rects18.map((b) => b[2])), Math.max(...rects18.map((b) => b[3]))];
   autumn.setDry(rects18, meta.k18.roof, k20);
   audio.shelter(meta.k18, k20);
-  lights ??= setupLights({ renderer, scene, camera, meta, fpLayer: FP_LAYER, autumn });
+  lights ??= setupLights({ renderer, scene, camera, meta, fpLayer: FP_LAYER, autumn, shadows });
   const loader = new GLTFLoader();
   const c4 = loader.loadAsync(asset('c4.glb'));
   const fixtures = loader.loadAsync(asset('lights.glb'));
@@ -324,6 +327,7 @@ async function load() {
   for (const node of [...gltf.scene.children]) {
     const name = node.name;
     const house = houses.find((h) => h.owns(name));
+    node.userData.k16static = true;        // shadows.js: a part of the building; `shadowMap.needsUpdate` when it moves
     const base = name.split('__')[0];      // static cells are exported as solid__B_F2, deco__A_site, ...
     const helper = base === 'col';         // invisible collision helpers: col (house 16), col__K18, col__K20
     const collide = base === 'solid' || helper;
@@ -451,6 +455,7 @@ function batchCells(cells) {
     batch.castShadow = meshes[0].castShadow;
     batch.receiveShadow = meshes[0].receiveShadow;
     batch.renderOrder = meshes[0].renderOrder;
+    batch.userData.k16static = true;
     destruction.patch(material);
     const house = destruction.house(material.userData.house ?? 0);
     batch.customDepthMaterial = house.depthMaterial;
@@ -1148,7 +1153,7 @@ const loadWorld = () => loading ??= load().then(() => {
     // scripted play for automated checks: k16.place(x, feetY, z, yaw), k16.keys.KeyW = true, k16.state()
     window.k16 = {
       keys, doors, octree, world, destruction, player, THREE, velocity, collide, collideDoors, step, controls, renderer, scene, camera,
-      fx, glass, physics, houses, curtains,
+      fx, glass, physics, houses, curtains, shadows,
       place: placePlayer,
       look: (y, p = 0) => { yaw = y; pitch = p; },
       interact: () => { updateAim(); interact(); },
