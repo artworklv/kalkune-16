@@ -1159,9 +1159,25 @@ export function setupGame(ctx) {
     } else if (mode === 'spec') retryTimer = setTimeout(() => { if (mode === 'spec') net.connect(); }, 3000);
   }
 
+  // The parts of the houses that a player sets and that all players see in the same state (`TABLES` in tables.rs of
+  // the server): the event `set {k, i, v, at?}` and the rows `[i, v, at?]` of `welcome.tables[k]`. A new part of this
+  // sort needs a row here and a row in the table of the server.
+  const TABLES = {
+    door: (i, v) => { if (ctx.doors[i]) ctx.doors[i].target = v; },      // v = the angle of the leaf, 0 = closed
+    sw: (i, v, at) => ctx.lights.setOverride(i, v !== 0, at),            // 1 = on; at = the game hour of the change
+    panel: (i, v) => ctx.lights.setPanel(i, v !== 0),                    // 1 = open
+    meter: (i, v) => ctx.lights.setMeter(i, v !== 0),                    // 1 = off
+    curtain: (i, v) => ctx.curtains.set(i, v),                           // 1 = open
+  };
+  const sendSet = (k, i, v) => net.send({ t: 'set', k, i, v });
+
   function onEvent(ev) {
     switch (ev.t) {
       case 'welcome': {
+        if (!ev.tables) {       // a server before protocol 2 that does not check the version
+          refused('Сервер обновляется. Попробуйте через минуту.');
+          break;
+        }
         clearWorld();
         myId = ev.id;
         rules = ev.weapons;
@@ -1175,8 +1191,9 @@ export function setupGame(ctx) {
         }
         glass.setBroken(ev.glass ?? []);
         for (const it of ev.items) addItem(it);
+        const tb = ev.tables;
         for (const d of ctx.doors) d.target = 0;
-        for (const [i, a] of ev.doors) if (ctx.doors[i]) ctx.doors[i].target = a;
+        for (const [i, v] of tb.door) TABLES.door(i, v);
         // the houses as the server has them: holes, charges, maybe a collapse in progress
         for (const house of destruction.houses) {
           if (!house.collapsing) continue;
@@ -1188,8 +1205,11 @@ export function setupGame(ctx) {
         // the clock, the weather, the used switches and the broken lamps (a server without them sends nothing)
         serverLights = !!ev.env;
         if (ev.env) ctx.autumn.setEnv(ev.env);
-        ctx.lights.setServer({ sw: ev.sw ?? [], lamps: ev.lamps ?? [], panels: ev.panels ?? [], off: ev.off ?? [], meters: ev.meters ?? [] });
-        ctx.curtains.setServer(ev.curtains ?? []);
+        ctx.lights.setServer({
+          sw: tb.sw.map(([i, v, at]) => [i, v !== 0, at]), lamps: ev.lamps ?? [],
+          panels: tb.panel.map(([i]) => i), off: tb.meter.map(([i]) => i), meters: ev.meters ?? [],
+        });
+        ctx.curtains.setServer(tb.curtain);
         const now = clock();
         for (const c of ev.charges) addCharge(c, now);
         collapseAt.fill(0);
@@ -1359,18 +1379,12 @@ export function setupGame(ctx) {
         }
         break;
       }
-      case 'sw':
-        ctx.lights.setOverride(ev.i, ev.on, ev.at);
+      case 'set':
+        TABLES[ev.k]?.(ev.i, ev.v, ev.at);
         break;
       case 'relamp':
         ctx.lights.mend(ev.i ?? []);
         ctx.lights.mendMeters(ev.m ?? []);
-        break;
-      case 'panel':
-        ctx.lights.setPanel(ev.i, ev.open);
-        break;
-      case 'meter':
-        ctx.lights.setMeter(ev.i, ev.off);
         break;
       case 'defused': {
         const c = charges.get(ev.id);
@@ -1481,12 +1495,6 @@ export function setupGame(ctx) {
         removeItem(ev.id);
         break;
       }
-      case 'door':
-        if (ctx.doors[ev.i]) ctx.doors[ev.i].target = ev.a;
-        break;
-      case 'curtain':
-        ctx.curtains.set(ev.i, ev.a);
-        break;
     }
   }
 
@@ -1865,11 +1873,11 @@ export function setupGame(ctx) {
       }
     },
     onDoor(i, a) {
-      if (mode === 'play') net.send({ t: 'door', i, a });
+      if (mode === 'play') sendSet('door', i, a);
     },
     /** The own player opened or closed curtain `i` (`a` = 1 open, 0 closed). */
     onCurtain(i, a) {
-      if (mode === 'play') net.send({ t: 'curtain', i, a });
+      if (mode === 'play') sendSet('curtain', i, a);
     },
     warmStart,
     warmFrame,
@@ -1895,15 +1903,15 @@ export function setupGame(ctx) {
     },
     /** The own player used wall switch `i`. */
     onSwitch(i, on) {
-      if (mode === 'play' && serverLights) net.send({ t: 'sw', i, on });
+      if (mode === 'play' && serverLights) sendSet('sw', i, on ? 1 : 0);
     },
     /** The own player opened or closed stair panel `i`. */
     onPanel(i, open) {
-      if (mode === 'play' && serverLights) net.send({ t: 'panel', i, open });
+      if (mode === 'play' && serverLights) sendSet('panel', i, open ? 1 : 0);
     },
     /** The own player switched meter `i` off or on. */
     onMeter(i, off) {
-      if (mode === 'play' && serverLights) net.send({ t: 'meter', i, off });
+      if (mode === 'play' && serverLights) sendSet('meter', i, off ? 1 : 0);
     },
     /** The places of all that moves and casts a shadow: the own player, the other players, the bodies that fall. */
     casters() {
