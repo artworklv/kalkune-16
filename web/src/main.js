@@ -469,11 +469,14 @@ function batchCells(cells) {
 const _toParent = new THREE.Matrix4(), _cellMatrix = new THREE.Matrix4();
 
 // The door leaves are drawn in batches too: one `BatchedMesh` for each material of each house, not one draw call for
-// each part of each of the 1237 doors. The node of a door stays in the scene with its meshes (not visible): the aim
-// ray, the bullets, the glass of the leaf and the bullet holes use it. `placeDoor` puts the parts of a door in the
+// each part of each of the 1237 doors. The node of a door stays in the scene with its meshes: the aim ray, the
+// bullets, the glass of the leaf and the bullet holes use it. Its meshes are on the layer LEAF_LAYER only: no camera
+// draws them, the rays of main.js and game.js see them. (A node can be a mesh itself, with the glass as its child:
+// `visible` of the mesh is `visible` of the door.) `placeDoor` puts the parts of a door in the
 // batches at the turn of its node. A batch is a child of the group of its house; at a collapse the shader moves each
 // part with the cell of its door (the cell of each vertex, `setCell`), as it moves the walls: the transform that
 // destruction.js gives to the node of a falling door is not in the batch.
+const LEAF_LAYER = 28;
 const doorBatches = [];
 function batchDoors() {
   const groups = new Map();       // house, material and vertex data -> the parts
@@ -502,12 +505,12 @@ function batchDoors() {
     for (const part of parts) {
       part.batch = batch;
       part.id = batch.addInstance(batch.addGeometry(part.mesh.geometry));
-      part.mesh.visible = false;
     }
     const first = parts[0].mesh;
     batch.castShadow = first.castShadow;
     batch.receiveShadow = first.receiveShadow;
     batch.renderOrder = first.renderOrder;
+    for (const part of parts) part.mesh.layers.set(LEAF_LAYER);
     batch.sortObjects = false;         // small parts: the order of the draw does not matter
     batch.userData.k16static = true;
     batch.customDepthMaterial = first.customDepthMaterial;
@@ -779,6 +782,7 @@ function fly(dt) {
 
 // ---------------------------------------------------------------- doors
 const ray = new THREE.Raycaster();
+ray.layers.enable(LEAF_LAYER);
 ray.far = 2.4;
 let aimed = null, aimedSwitch = null, aimedPanel = null, aimedCurtain = null;
 function updateAim() {
@@ -1250,7 +1254,7 @@ const loadWorld = () => loading ??= load().then(async () => {
   placePlayer(meta.spawn.x, meta.spawn.y, meta.spawn.z, Math.PI);
   game = setupGame({
     scene, camera, world, destruction, c4Models, doors, doorMeshes, audio, place: placePlayer, onMode, onCollapse, onRebuild,
-    actors, fx, glass, physics, fpLayer: FP_LAYER, fpCamera, autumn, lights, curtains, velocity,
+    actors, fx, glass, physics, fpLayer: FP_LAYER, leafLayer: LEAF_LAYER, fpCamera, autumn, lights, curtains, velocity,
     // recoil turns the view (rad)
     turn: (dYaw, dPitch) => {
       yaw += dYaw;
