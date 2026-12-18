@@ -79,6 +79,17 @@ FREESOUND = {
     521377: ('Jarusca', 10847299, 'Rocket Launch'),
     235968: ('tommccann', 4265427, 'Explosion_01.wav'),
     396470: ('kev_durr', 5415774, 'Electric Sparks.wav'),
+    855248: ('qubodup', 71257, 'Real Bullet Flyby Sound'),
+    386854: ('morganpurkis', 5937039, 'Bullet Crack.wav'),
+    730351: ('GO_s0unds123', 15855556, 'Bullet Fly By'),
+    505238: ('Daleonfire', 150886, 'Whizzby'),
+    138680: ('haydensayshi123', 2536305, 'Bullet Fly Bys'),
+    148840: ('cedarstudios', 2676248, 'ricochet.mp3'),
+    886465: ('harrisonlace', 9839964, 'BLLTBy_Bullet Fly By with Ricochet x 4'),
+    201094: ('BlenderDiplom', 2780645, 'Deep metal clang'),
+    530486: ('Rickplayer', 2532248, 'Metal Impact'),
+    54850: ('qubodup', 71257, 'Rubber Metal Wood Impact Collision Bang'),
+    321488: ('dslrguide', 5485024, 'Scraping Stone'),
 }
 
 GUNS = 'Prepared SFX Library/'
@@ -113,8 +124,13 @@ SOUNDS = {
     'glass_shards': [(778608,), ('breaking', 'bfh1_glass_falling_02.ogg'), ('breaking', 'bfh1_glass_falling_04.ogg')],
     'glass_crunch': [(778603,)],
     'hit_metal': [(351371,), (267893,), ('k-impact', 'Audio/impactMetal_medium_000.ogg')],
-    'ricochet': [(392975,), (345413,), (394187,)],
-    'bullet_whiz': [(789222,)],
+    'ricochet': [(392975,), (345413,), (394187,), (148840, None, 0.0, 0.42), (148840, None, 0.42, 0.45), (886465, None, 1.3, 0.5)],
+    # ---- a bullet that passes the ears: the whiz of the bullet and the crack of its shock wave
+    'bullet_whiz': [(789222,), (505238,), (138680, None, 1.88, 0.25), (138680, None, 3.81, 0.25)],
+    'bullet_crack': [(855248,), (386854,), (730351, None, 5.18, 0.4), (730351, None, 6.75, 0.4)],
+    # ---- a rocket that glances off a surface: a clang and a scrape
+    'rocket_glance': [(201094,), (530486,), (54850, None, 1.45, 1.0), (54850, None, 2.88, 1.0)],
+    'scrape': [(321488,)],
     # ---- the player
     'step_concrete': [('k-impact', f'Audio/footstep_concrete_00{i}.ogg') for i in range(5)],
     'step_wood': [('k-impact', f'Audio/footstep_wood_00{i}.ogg') for i in range(5)],

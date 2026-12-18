@@ -263,7 +263,8 @@ let curtains = null;        // curtains at the windows (curtains.js)
 
 // ---------------------------------------------------------------- graphics options (start panel), kept in localStorage
 const GFX_KEY = 'k16.gfx';
-const gfx = { ao: true, shadows: true, bump: true, bloom: true, rays: true, dof: true };
+// bloom is off by default (owner): in Firefox on Windows it shows a black square now and then
+const gfx = { ao: true, shadows: true, bump: true, bloom: false, rays: true, dof: true };
 try {
   Object.assign(gfx, JSON.parse(localStorage.getItem(GFX_KEY) || '{}'));
 } catch {

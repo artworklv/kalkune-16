@@ -96,6 +96,8 @@ export const FLASHES = {
   heat: { color: 0xfff2dc, power: 320, range: 24, life: 0.09, tail: { color: 0xff8a3a, power: 45, life: 0.5 } },
   c4: { color: 0xffe2b0, power: 900, range: 40, life: 0.14, tail: { color: 0xff7a2a, power: 160, life: 0.9 } },
   arc: { color: 0xc4d6ff, power: 8, range: 4, life: 0.07 },                     // an electric arc (`flare`): one crackle
+  rico: { color: 0xffd08a, power: 1.5, range: 2.5, life: 0.04 },                // sparks of a bullet ricochet
+  glance: { color: 0xffc070, power: 30, range: 8, life: 0.12 },                 // a rocket glancing off
 };
 const flashLife = (d) => Math.max(d.life ?? 0, d.tail?.life ?? 0);
 const flashRgb = new Map();      // colour number -> THREE.Color in the working colour space

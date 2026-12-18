@@ -647,7 +647,7 @@ export function setupAutumn(renderer, scene, camera, fpCamera, fpLayer) {
   refresh(base.t, 0);
 
   const scope = createScope();
-  const opts = { ao: true, shadows: true, bump: true, bloom: true, rays: true, dof: true };
+  const opts = { ao: true, shadows: true, bump: true, bloom: false, rays: true, dof: true };
 
   // each buffer of the composer has its own depth texture (the clone gets a copy)
   const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4, depthTexture: new THREE.DepthTexture(1, 1) });
