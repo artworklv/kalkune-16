@@ -10,7 +10,8 @@ bun install
 bunx vite            # http://localhost:5173
 ```
 
-WASD move, mouse look, Shift run, Space jump, C/Ctrl crouch, E door or light switch, M floor plan, W/S on the ladder at the 5th floor hatch.
+WASD move, mouse look, Shift run, Space jump, C/Ctrl crouch, E door, light switch, stair panel or meter, M floor plan,
+W/S on the ladder at the 5th floor hatch.
 P opens the time and weather menu in the pause panel: a slider and 6 buttons (dawn, morning, day, sunset, evening, night)
 for the time of day, and a list of the 7 kinds of weather. A living player sets them for all players.
 5 C4, T C4 fuse (radio or timer 5–30 s), F radio detonator, E on a charge defuses it.
@@ -180,11 +181,18 @@ Lamps (`web/src/lights.js`, models `blender/build_lights.py` from the owner's ph
 has a Soviet lamp with warm light — a brass chandelier with 5 tulip shades and crystal drops, two fluorescent ceiling
 lamps (amber with wooden ends; flat with a prismatic diffuser), a bare bulb in a black carbolite socket, a "tablet"
 plafond, a silk lampshade with a fringe — and a wall switch at the door (E). Each stair landing has an electrical panel
-with 4 meters, breakers and open leaves, and a bulb above it; each canopy has a lamp, and 2 street lamps stand across
+with 4 meters and breakers behind 2 leaves, and a bulb above it; each canopy has a lamp, and 2 street lamps stand across
 the drive. At night the lamps of the flats go on and off by a schedule that is the same for all players (rooms in the
 evening, kitchens in the evening and in the morning, about 1 flat in 4 dark); the stair halls and the yard are lit from
 16:40 to 07:20; the basement only by its switch at the stairs. A switch that a player used wins until the schedule changes
-that lamp. A bullet breaks a lamp; the server mends it after 5 minutes.
+that lamp. A bullet breaks a lamp; a lamp that shone gives sparks, small blue arcs and a flicker of light. A rocket or C4
+blast breaks the lamps of the rooms that its hole reaches and the lamps in sight of it. The server mends a lamp after
+5 minutes (the lamps of a C4 blast stay broken until the house is rebuilt).
+Stair panels: E opens and closes the leaves. With the leaves open, E on a meter switches off (or on) the power of one
+flat of that floor: seen from the landing, the upper left meter feeds the east flat (3 rooms), the upper right the west
+flat (2 rooms), the lower left the middle flat, the lower right the landing bulb. A bullet (also through closed leaves) or
+a blast breaks a meter: its glass falls out, it sparks and arcs for about 1.5 s, and its flat stays dark until the server
+mends the meter after 5 minutes.
 The light of a lamp stays in its room (a grid of 5 cm cells tells each surface which 2 lamps shine on it). The 3 lit
 lamps nearest to the camera on its floor are also real point lights: the walls, the doors, the players and the bodies
 cast shadows from them, and the own player has a shadow too.
