@@ -484,6 +484,10 @@ DOOR_HINGE = {}     # door name -> hinge (Blender world), filled in main()
 PROPS = []          # (Poly Haven model id, X, Y, Z, rotation about Z, scale) for place_props
 FACADE_OPEN = defaultdict(list)   # 'front' | 'rear' -> [(X0, X1, Z0, Z1)]
 LADDERS = []
+# Houses 16, 18 and 20 (the index of a house in the game and in the server): the number of doors, panes and other
+# numbered parts of each house, for k16_meta.json (`houses`). The numbers of a kind go on from house to house in this
+# order: house 16 has the first numbers, then house 18, then house 20.
+HOUSES = [dict(key='16'), dict(key='18'), dict(key='20')]
 # Balconies (game world: x, height y, z = plan y): the client breaks a balcony off when blasts destroy its slab
 BALCONIES = []
 WALL_KEYS = set()
@@ -1753,6 +1757,7 @@ def write_meta():
         panes=[pane_meta(p) for p in PANES],
         k18=K18.meta(),
         k20=SITE.meta(),
+        houses=HOUSES,
         lamps=LAMPS,
         switches=SWITCHES,
         panels=PANELS,
@@ -1807,6 +1812,9 @@ def main():
         else:
             make_object(f'pane__{i}', gp, coll, mats)
     props = place_props(coll)
+    HOUSES[0].update(doors=len(own_doors), panes=own_panes)
+    HOUSES[1].update(doors=len(DOORS) - len(own_doors), panes=len(PANES) - own_panes)
+    HOUSES[2].update(doors=len(own_doors), panes=own_panes)
     SITE.copy_house(k, coll, [c for c in cells if c] + [col], [door_obs[n] for n in own_doors], own_panes, props)
     apts = write_meta()
     out = os.path.join(PUB, 'k16.glb')

@@ -1182,6 +1182,7 @@ def meta():
         roof=round(ROOF + DZ, 3),
         top=round(RAIL + DZ, 3),
         floors={lvl: round(LEVEL_Z[lvl] + DZ, 3) for lvl in LEVELS},
+        ceil={lvl: round(CEIL[lvl] + DZ, 3) for lvl in LEVELS},
         entry=round(ENTRY + DZ, 3),
         levels=STATE['levels'],
         apartments=dict(sorted(STATE['apartments'].items())),

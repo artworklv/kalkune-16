@@ -328,6 +328,7 @@ async function load() {
     if (/^(solid|deco)__/.test(name)) cells.push(node);
     if (name.startsWith('door_')) addDoor(node);
   }
+  doors.sort((a, b) => a.house - b.house);      // stable: the order of k16.glb in each house
   autumn.patch(gltf.scene);
   // the light of the lamps: after the weather patch (it does not keep earlier patches)
   lights.patchTree(gltf.scene);
@@ -456,7 +457,9 @@ function addDoor(node) {
   // `yaw` = the turn of the closed leaf about the vertical axis in its group (0, if the build did not turn the leaf).
   // `at` = the game point of the hinge: `node.position` is this point only in houses 16 and 18.
   node.rotation.reorder('YXZ');
-  const door = { node, box, target: 0, angle: 0, yaw: node.rotation.y, at: node.getWorldPosition(new THREE.Vector3()), openAngle: node.userData.open ?? Math.PI / 2, kind: node.userData.kind ?? 'door', fixed: !!node.userData.fixed, k18: node.name.startsWith('door_K') };
+  // `house` = the index of the house (houses.js). The doors are in the order of the houses (`load`): the index of a
+  // door in `doors` is its number for the server.
+  const door = { node, box, house: houses.findIndex((h) => h.owns(node.name)), target: 0, angle: 0, yaw: node.rotation.y, at: node.getWorldPosition(new THREE.Vector3()), openAngle: node.userData.open ?? Math.PI / 2, kind: node.userData.kind ?? 'door', fixed: !!node.userData.fixed, k18: node.name.startsWith('door_K') };
   node.traverse((o) => {
     if (!o.isMesh) return;
     o.userData.door = door;
