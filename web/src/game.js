@@ -3,6 +3,7 @@ import { createNet } from './net.js';
 import {
   BULLETS, MAX_FLIGHT, ZERO, stepBullet,
   MAX_RICOCHETS, RICOCHET_DRAG, MIN_RICOCHET_SPEED, ROCKET_GLANCE, bulletRicochet, rocketGlance,
+  rocketStage, rocketDist, rocketSpeed, rocketTime,
 } from './ballistics.js';
 
 // Multiplayer layer: the other players, weapons, armor, items, rockets, C4 charges and the combat HUD.
@@ -818,6 +819,12 @@ export function setupGame(ctx) {
   // ---------------------------------------------------------------- rockets
   const FORWARD = new THREE.Vector3(0, 0, -1);
   const OWN_ROCKET_SHOW = 1.5;
+  // Power of the motor light for each stage (rocketStage): the grenade coasts out of the tube, the motor burns, the tracer.
+  const MOTOR_GAIN = [0.15, 1, 0.3];
+  // Distance flown on the current leg at `now`, and the time from the start of the leg to `s` m: the first leg follows
+  // the PG-7V (rocketDist), a leg after a glance keeps the speed of the glance.
+  const legDist = (r, now) => (r.turns ? (now - r.t1) * r.v : rocketDist(rocketRule, now - r.t0));
+  const legTime = (r, s) => (r.turns ? s / r.v : rocketTime(rocketRule, s));
   function addRocket(ev, now) {
     const o = new THREE.Vector3().fromArray(ev.o);
     const d = new THREE.Vector3().fromArray(ev.d).normalize();
@@ -834,10 +841,12 @@ export function setupGame(ctx) {
       fx.muzzle(fp?.muzzleWorld(new THREE.Vector3()) ?? o, d, 'rpg7', true);
     }
     ctx.lights.flash('rpg7', o);
+    const light = ctx.lights.flash('rocket', o);      // the flame of the motor
+    light.gain = MOTOR_GAIN[0];
     rockets.set(ev.rid, {
-      owner: ev.id, o, d, t0: now, t1: now, v: rocketRule.speed, turns: 0, spin: null, s: 0,
-      reach: reach(o, d, rocketRule.speed * rocketRule.life), mesh,
-      sound: audio.loop('rocket_fly_loop', o), light: ctx.lights.flash('rocket', o),      // the flame of the motor
+      owner: ev.id, o, d, t0: now, t1: now, v: 0, turns: 0, spin: null, s: 0, prev: o.clone(), stage: 0,
+      reach: reach(o, d, rocketDist(rocketRule, rocketRule.life)), mesh,
+      sound: audio.loop('rocket_fly_loop', o), light,
     });
   }
 
@@ -883,6 +892,7 @@ export function setupGame(ctx) {
   // meters break.
   function explode(rid, r, at) {
     _p.copy(r.o).addScaledVector(r.d, at);
+    fx.trail(r.prev, _p, r.d, rocketStage(rocketRule, clock() - r.t0), false);     // the last metres up to the blast
     _a.copy(_p).addScaledVector(r.d, -0.1);   // a step back out of the wall
     const v = [];
     for (const pl of players.values()) if (pl.alive && exposed(_a, _p, pl.pos, pl.crouched)) v.push(pl.id);
@@ -917,10 +927,12 @@ export function setupGame(ctx) {
   // A rocket glanced off the surface `at` (reachInfo or surfaceAt) and flies on from `p` along `d`: a new leg, slower
   // and tumbling; scorch, sparks, light and sound.
   function turnRocket(r, p, d, at, now) {
+    fx.trail(r.prev, p, r.d, rocketStage(rocketRule, now - r.t0), false);         // the last metres up to the surface
+    r.prev.copy(p);
+    r.v = ROCKET_GLANCE.keep * (r.turns ? r.v : rocketSpeed(rocketRule, now - r.t0));
     r.o.copy(p);
     r.d.copy(d);
     r.t1 = now;
-    r.v *= ROCKET_GLANCE.keep;
     r.turns++;
     r.s = 0;
     r.reach = reach(p, d, r.v * Math.max(0, rocketRule.life - (now - r.t0)));
@@ -938,7 +950,7 @@ export function setupGame(ctx) {
         if (now - r.exploded > 2) removeRocket(rid);      // the server refused the blast
         continue;
       }
-      let s = (now - r.t1) * r.v;
+      let s = legDist(r, now);
       if (r.owner === myId) {
         let at = -1;
         const end = Math.min(s, r.reach);
@@ -953,7 +965,7 @@ export function setupGame(ctx) {
         }
         if (at >= 0) { explode(rid, r, at); continue; }
       } else {
-        if (now - r.t1 - r.reach / r.v > REMOTE_HOLD || now - r.t0 > rocketRule.life) { removeRocket(rid); continue; }
+        if (now - r.t1 - legTime(r, r.reach) > REMOTE_HOLD || now - r.t0 > rocketRule.life) { removeRocket(rid); continue; }
         s = Math.min(s, r.reach);
       }
       r.s = s;
@@ -962,7 +974,21 @@ export function setupGame(ctx) {
       if (s > OWN_ROCKET_SHOW) r.mesh.visible = true;
       r.light.pos.copy(r.mesh.position).addScaledVector(r.d, -0.5);
       r.sound?.move(r.mesh.position);
-      if (dt > 0) fx.trail(r.mesh.position, r.d);
+      // At 294 m/s a frame is 5 m or more: the trail covers the whole way of the frame (fx.trail), not a point.
+      const stage = rocketStage(rocketRule, now - r.t0);
+      r.light.gain = MOTOR_GAIN[stage];
+      if (dt > 0) {
+        const ign = rocketDist(rocketRule, rocketRule.ignite);
+        if (stage > 0 && r.stage === 0 && (r.turns || s >= ign)) {
+          // the sustainer starts 11 m from the tube (after an early glance: where the rocket is)
+          if (r.turns) _a.copy(r.mesh.position);
+          else _a.copy(r.o).addScaledVector(r.d, ign);
+          fx.ignite(_a, r.d);
+          fx.trail(_a, r.mesh.position, r.d, stage);
+        } else fx.trail(r.prev, r.mesh.position, r.d, stage);
+        r.prev.copy(r.mesh.position);
+        r.stage = stage;
+      }
     }
   }
 
