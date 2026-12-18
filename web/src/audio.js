@@ -168,8 +168,10 @@ export function setupAudio({ camera, doors }) {
   function scan(root, destruction) {
     house = destruction;
     root.updateWorldMatrix(true, true);
+    // the cell nodes, at the root or below the group of a house; not their meshes (a cell of several materials has
+    // meshes with the name of the cell and a number)
     root.traverse((node) => {
-      if (!node.name.startsWith('deco__')) return;
+      if (!node.name.startsWith('deco__') || node.parent.name.startsWith('deco__')) return;
       node.traverse((o) => {
         if (!o.isMesh) return;
         const pos = o.geometry.attributes.position, index = o.geometry.index;
