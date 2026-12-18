@@ -819,9 +819,9 @@ export function setupAutumn(renderer, scene, camera, fpCamera, fpLayer) {
     state: () => st,
     sun,
     light,
+    /** Dynamic shadows: the bodies that move have a shadow of the sun or the moon now (lights.js asks for it). */
+    get movingShadows() { return opts.shadows && sun.intensity > 0; },
     render() {
-      // dynamic shadows: the first render of the frame (scope or main view) draws the shadow map; not at night
-      if (opts.shadows && sun.intensity > 0) redrawShadows();
       scope.render(renderer, scene, camera);
       composer.render();
     },

@@ -329,7 +329,7 @@ bool k16LampLight(float id, vec3 p, out IncidentLight light, out vec3 bounce) {
  * @param {number} o.fpLayer       layer of the first-person arms: the real lights shine on it
  * @param {object} o.autumn        autumn.js: `state()` (the clock), `sun`, `light`
  */
-export function setupLights({ renderer, scene, camera, meta, fpLayer, autumn }) {
+export function setupLights({ renderer, scene, camera, meta, fpLayer, autumn, shadows: shadowMaps }) {
   let world = null, destruction = null, audio = null, fx = null;      // `attach`
   let T = autumn.state().abs;        // game hours
 
@@ -1091,7 +1091,6 @@ void main() {
   renderer.shadowMap.needsUpdate = true;
   autumn.sun.shadow.camera.layers.enable(3);      // the own player has a shadow from the sun too
   const _cand = [];
-  let nextCaster = 0;
 
   // The 3 lamps that get a real light: the lamps of the room of the camera first, then the nearest. A floor slab
   // stops the light: only the lamps of the floor of the camera count, and in a stair hall (it is open from floor to
@@ -1173,6 +1172,9 @@ void main() {
     for (const s of slots) if (s.lamp < 0) s.light.position.set(0, -100, 0);
   }
   // Which shadow maps are drawn in this frame. `casters` = the places of the players and of the bodies that move.
+  // `shadow.needsUpdate` of a light = its map with the building is drawn again; `shadowMaps.moved` = only the bodies
+  // that move are drawn again, on a copy of that map (shadows.js).
+  let sunCast = NaN, sunAt = -Infinity, nextCaster = 0;
   function shadows(casters, pose) {
     if (warmAt) {
       for (const s of slots) {
@@ -1182,29 +1184,39 @@ void main() {
       }
     }
     const all = renderer.shadowMap.needsUpdate;      // a door moved, a wall broke, the model was loaded
+    renderer.shadowMap.needsUpdate = false;
     if (all) autumn.sun.shadow.needsUpdate = true;
-    let pick = -1, pickKey = 0;
+    let pick = null;
     for (let k = 0; k < POOL; k++) {
-      const j = (nextCaster + k) % POOL, s = slots[j];
+      const s = slots[(nextCaster + k) % POOL];
       if (s.lamp < 0) continue;
       if (all || s.moved) {
         s.light.shadow.needsUpdate = true;
         s.moved = false;
         s.cast = castKey(lamps[s.lamp], casters, pose);
-      } else if (pick < 0 && s.light.intensity > 0) {
+      } else if (!pick && s.light.intensity > 0) {
         const key = castKey(lamps[s.lamp], casters, pose);
         if (key !== s.cast) {
-          pick = j;
-          pickKey = key;
+          s.cast = key;
+          pick = s;
         }
       }
     }
-    if (pick >= 0) {      // one map for the moving bodies in each frame, in turn
-      slots[pick].light.shadow.needsUpdate = true;
-      slots[pick].cast = pickKey;
-      nextCaster = (pick + 1) % POOL;
+    if (pick) {      // one lamp for the bodies that move in each frame, in turn: a body is drawn in the 6 faces of a cube
+      shadowMaps.moved(pick.light);
+      nextCaster = (slots.indexOf(pick) + 1) % POOL;
     }
-    renderer.shadowMap.needsUpdate = autumn.sun.shadow.needsUpdate || slots.some((s) => s.light.shadow.needsUpdate);
+    // the sun or the moon: when a body moved; else 5 times in a second (an item, a shard: no place in `casters`)
+    if (autumn.movingShadows) {
+      let key = pose * 30;
+      for (const p of casters) key += 1e6 + Math.round(p.x * 50) + 3 * Math.round(p.y * 50) + 7 * Math.round(p.z * 50);
+      const now = performance.now();
+      if (key !== sunCast || now - sunAt > 200) {
+        sunCast = key;
+        sunAt = now;
+        shadowMaps.moved(autumn.sun);
+      }
+    }
   }
 
   // ---------------------------------------------------------------- queries

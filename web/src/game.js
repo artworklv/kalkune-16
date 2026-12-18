@@ -101,6 +101,7 @@ export function setupGame(ctx) {
   const UP = new THREE.Vector3(0, 1, 0);
 
   const rc = new THREE.Raycaster();
+  rc.layers.enable(ctx.leafLayer);       // the meshes of the door leaves: drawn in batches, on a layer of their own (main.js)
   const _ray = new THREE.Ray();
   const _o = new THREE.Vector3(), _d = new THREE.Vector3(), _p = new THREE.Vector3(), _a = new THREE.Vector3(), _c = new THREE.Vector3();
   const _n = new THREE.Vector3(), _q = new THREE.Quaternion();

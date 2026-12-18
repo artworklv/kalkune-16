@@ -370,6 +370,7 @@ export function setupCurtains({ renderer, meta, houses, destruction, world, ligh
       }
       const batch = new THREE.BatchedMesh(set.length, vertices, indices, material(h, thin));
       batch.name = `curtains__${house.key}_${thin ? 'thin' : 'thick'}`;
+      batch.userData.k16static = true;       // shadows.js: `shadowMap.needsUpdate` while a curtain moves
       for (const { geometry, panel } of set) {
         const id = batch.addInstance(batch.addGeometry(geometry));
         if (panel) Object.assign(panel, { batch, id });
