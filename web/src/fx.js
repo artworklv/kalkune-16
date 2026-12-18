@@ -181,19 +181,21 @@ export function createFx({ scene, octree, world, light, ambient }) {
       vec4 mvPosition = viewMatrix * vec4(iPos, 1.0);
       vec2 c = position.xy;
       float size = iMisc.x;
-      vec2 off;
+      vec2 off, q = uv;
       if (iAxis.w > 1.001) {
         vec2 a = (viewMatrix * vec4(iAxis.xyz, 0.0)).xy;
         float l = length(a);
         vec2 d = l > 1e-4 ? a / l : vec2(0.0, 1.0);
-        off = d * c.y * size * mix(1.0, iAxis.w, l) + vec2(-d.y, d.x) * c.x * size;
+        // (d.y, -d.x) keeps the front face to the camera: with (-d.y, d.x) the quad is mirrored and culled
+        off = d * c.y * size * mix(1.0, iAxis.w, l) + vec2(d.y, -d.x) * c.x * size;
+        q = uv.yx;      // the long side of a sprite (the u of the atlas) goes along the axis
       } else {
         float s = sin(iMisc.y), co = cos(iMisc.y);
         off = mat2(co, s, -s, co) * c * size;
       }
       mvPosition.xy += off;
       gl_Position = projectionMatrix * mvPosition;
-      vUv = (uv + vec2(mod(iMisc.z, 4.0), 1.0 - floor(iMisc.z / 4.0))) * vec2(0.25, 0.5);
+      vUv = (q + vec2(mod(iMisc.z, 4.0), 1.0 - floor(iMisc.z / 4.0))) * vec2(0.25, 0.5);
       vColor = iColor;
       #include <fog_vertex>
     }`;
@@ -473,12 +475,35 @@ export function createFx({ scene, octree, world, light, ambient }) {
     return hit;
   }
 
-  /** Rocket blast: scorch on the surface it hit and chips of that surface (fire and smoke: destruction.js). */
-  function blast(point, normal, surface) {
+  // A shaped charge: the jet of white-hot metal (a thin flame, at most JET m long) and the sparks of the copper liner
+  // and of the wall: a wide cone back from the wall, a thin one along the jet. The jet and its sparks stop at the next
+  // wall: through the fresh hole they reach the far wall of the room; a wall without a hole stops them at once.
+  // `p`, `back` and `jet` must not be the vectors of `particles`. An alpha above 1 makes an additive particle brighter.
+  const JET = 4.6, JET_DRAG = 6;
+  const _from = new THREE.Vector3();
+  function heatJet(p, back, jet) {
+    _ray.set(p, jet);
+    const free = Math.min(JET, world.rayDistance(_ray, JET)), len = Math.max(0.5, free);
+    particles({ n: 2, p: _from.copy(p).addScaledVector(jet, len / 2), tile: P.flashSide, color: 0xfff0c8, alpha: 4, size: [0.42, 0.3], axis: jet, axisLen: len / 0.42, life: 0.16, additive: true, sizeJitter: 0.1 });
+    _from.copy(p);
+    particles({ n: 44, p: _from, dir: back, cone: 1.25, speed: [6, 26], tile: P.spark, color: 0xffe2a8, alpha: 3, size: 0.035, life: [0.25, 0.7], gravity: 1, drag: 4, stretch: 0.08, additive: true });
+    if (free < 1) return;
+    _from.addScaledVector(jet, 0.35);
+    particles({ n: 36, p: _from, dir: jet, cone: 0.2, speed: [0.35 * free * JET_DRAG, free * JET_DRAG], tile: P.spark, color: 0xfff0c8, alpha: 3, size: 0.04, life: [0.3, 0.8], gravity: 1, drag: JET_DRAG, stretch: 0.1, additive: true });
+  }
+
+  /**
+   * A blast: scorch on the surface it hit and chips of that surface (fire and smoke: destruction.js). `jet` = the
+   * flight direction of a rocket with a shaped charge: sparks.
+   */
+  function blast(point, normal, surface, jet = null) {
     let p = point;
     if (!normal) {
       const s = nearestSurface(point, 1.5);
-      if (!s) return;
+      if (!s) {
+        if (jet) heatJet(point, _refl.copy(jet).negate(), jet);
+        return;
+      }
       p = s.point;
       normal = s.normal;
       surface ??= s.surface;
@@ -487,21 +512,33 @@ export function createFx({ scene, octree, world, light, ambient }) {
     decal(p, normal, TILE.scorch, 2.2);
     const q = _back.copy(p).addScaledVector(normal, 0.05);
     particles({ n: 30, p: q, dir: normal, cone: 1.2, speed: [3, 9], tile: P.chip, color: CHIP[surface] ?? CHIP.plaster, size: 0.03, life: 1.4, gravity: 1, drag: 0.3, spin: 12, hold: true, sizeJitter: 0.6 });
+    if (jet) heatJet(q, normal, jet);
   }
 
-  /** One step of a rocket trail: smoke puff and the motor flame. */
-  function trail(pos) {
+  /** One step of the trail of a rocket at `pos` that flies along `dir`: a smoke puff and the flame of the motor behind it. */
+  function trail(pos, dir) {
     particles({ n: 1, p: pos, spread: 0.3, tile: P.smoke, color: 0x8c8c88, alpha: 0.55, size: [0.1, 0.8], life: 1.5, drag: 1.2, spin: 0.6 });
-    particles({ n: 1, p: pos, tile: P.spark, color: 0xffb060, size: 0.22, life: 0.05, additive: true });
+    _n.copy(dir).negate();
+    particles({ n: 1, p: _from.copy(pos).addScaledVector(dir, -0.9), tile: P.flashSide, color: 0xffc070, alpha: 3, size: 0.3, axis: _n, axisLen: 3, life: 0.05, additive: true, sizeJitter: 0.2 });
+    particles({ n: 1, p: _from.copy(pos).addScaledVector(dir, -0.5), tile: P.spark, color: 0xffb060, alpha: 3, size: 0.3, life: 0.05, additive: true });
   }
 
-  /** Muzzle flash of a weapon at `pos` along `dir` (the RPG-7 also flashes backward). */
-  function muzzle(pos, dir, weapon = 'ak74m') {
+  /**
+   * Muzzle flash of a weapon at `pos` along `dir` (the RPG-7 also flashes backward and leaves the smoke of its
+   * backblast). `own` = a shot of the own player: actors.js draws its flames on the first-person layer; here only the smoke.
+   */
+  function muzzle(pos, dir, weapon = 'ak74m', own = false) {
     const L = FLASH[weapon] ?? 0.25;
     const side = (d, len) => particles({ n: 1, p: _v.copy(pos).addScaledVector(d, len / 2), tile: P.flashSide, color: 0xffe0a0, size: len * 0.5, axis: d, axisLen: 2, life: 0.05, additive: true, sizeJitter: 0.1 });
-    side(dir, L);
-    if (weapon === 'rpg7') side(_n.copy(dir).negate(), 0.8);
-    particles({ n: 1, p: _w.copy(pos).addScaledVector(dir, 0.02), tile: P.flashFront, color: 0xffe0a0, size: 0.15, life: 0.05, additive: true });
+    if (!own) side(dir, L);
+    if (weapon === 'rpg7') {
+      _n.copy(dir).negate();
+      if (!own) side(_n, 1.5);
+      // the backblast: grey smoke in a cone behind the tube, a puff in front of it
+      particles({ n: 8, p: _from.copy(pos).addScaledVector(dir, -0.9), dir: _n, cone: 0.3, speed: [5, 16], tile: P.smoke, color: 0xb8b4ac, alpha: 0.5, size: [0.3, 1.7], life: [0.9, 1.8], drag: 3, spin: 0.8 });
+      particles({ n: 3, p: _from.copy(pos).addScaledVector(dir, 1.3), dir, cone: 0.4, speed: [2, 5], tile: P.smoke, color: 0x9a968e, alpha: 0.35, size: [0.2, 0.9], life: [0.6, 1.1], drag: 3, spin: 0.8 });
+    }
+    if (!own) particles({ n: 1, p: _w.copy(pos).addScaledVector(dir, 0.02), tile: P.flashFront, color: 0xffe0a0, size: 0.15, life: 0.05, additive: true });
   }
 
   return {

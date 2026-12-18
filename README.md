@@ -63,6 +63,17 @@ and the body flinches; a hit on the vest leaves a scuff. A killed player falls a
 the weapon. A shot breaks window and door glass from the impact point: radial cracks, shards that fall and bounce, jagged
 remains in the frame (`web/src/glass.js`). The server keeps the broken panes and mends them after 5 minutes.
 
+A shot gives light (`FLASHES` in `web/src/lights.js`). The muzzle flash of each weapon lights the room or the yard round
+the shooter for a few frames. The launch of the RPG-7 lights more and leaves the smoke of the backblast behind the tube;
+the motor of the rocket lights the ground and the walls along its flight; a blast lights the facade and the yard, C4
+the most. These short lights have no shadows. A light stays in the rooms that it is in (the grid of the lamps), and a
+blast lights also the room behind the wall that it hits. By day the short lights show less.
+
+The PG-7V grenade is a shaped charge (HEAT), so its blast is not a ball of fire: a short white flash, a thin jet of
+white-hot metal that goes on through the new hole to the far wall of the room (at most 4.6 m) with a cone of sparks,
+more sparks back from the wall, a flat ring of dark smoke round the hit and a puff back along the flight. C4 keeps the
+ball of fire.
+
 ## Destruction and collapse
 
 A rocket blast makes a hole of 1.5 m radius in the walls, a C4 blast one of 4.5 m (`web/src/destruction.js`). The holes

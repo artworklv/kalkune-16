@@ -10,6 +10,9 @@ import * as THREE from 'three';
 // shader has a light count. This light has no shadows. The 3 lamps nearest to the camera are also real point lights
 // with cube shadow maps; their part of the texture light fades out while the real light fades in.
 //
+// Short lights (`flash`): the flash of a shot, the motor of a rocket and a blast. Up to 6 of them shine in the same
+// shader, without shadows. The same grid keeps a short light in the rooms that it is in.
+//
 // Schedule: at night the lamps of the flats go on and off by a hash of the flat, the switch and the day, the same
 // on all clients. A switch that a player used wins until the next edge of the schedule.
 
@@ -23,6 +26,8 @@ const CAST_NEAR = 4;                                  // a body nearer than this
 const FAR = 60, MID = 22;                             // fixtures: nothing farther than FAR, only the lit glass farther than MID
 const BOUNCE = 0.35;                                  // part of the light that the room reflects
 const OUT_MAX = 6;
+const FX_MAX = 6;                                     // short lights in the shaders: the strongest at the camera
+const FX_CAP = 24;                                    // a surface at a flash does not burn out: its light rises to this
 
 /**
  * `at` = the light source in the axes of the fixture (x, y up, z out of the wall); `hit` = radius and `half` = half
@@ -41,6 +46,25 @@ export const LAMP_KINDS = {
   bulkhead: { color: 0xffc98a, power: 2.4, range: 8, glow: 2.5, at: [0, -0.06, 0], hit: 0.11, half: 0 },
   street: { color: 0xffb057, power: 30, range: 26, glow: 4, at: [0, 7.15, 1.45], hit: 0.30, half: 0, warm: 8, real: false },
 };
+
+/**
+ * Short lights. `power` and `range` as a lamp; `life` = seconds to dark (the light falls with the square of the rest
+ * of its life); `tail` = a second, slower part (the fire after the flash); `flicker` = the part of the power that
+ * changes at random; `hold` = the light stays until `end()`.
+ */
+export const FLASHES = {
+  pm: { color: 0xffc98a, power: 5, range: 7, life: 0.06 },
+  ak74m: { color: 0xffc27a, power: 8, range: 9, life: 0.06 },
+  svd: { color: 0xffc27a, power: 11, range: 10, life: 0.07 },
+  rpg7: { color: 0xffb060, power: 70, range: 16, life: 0.16 },                    // the launch: flame at both ends of the tube
+  rocket: { color: 0xffa050, power: 60, range: 14, flicker: 0.3, hold: true },    // the motor of the PG-7V in flight
+  // a shaped charge: a short white flash and little fire
+  heat: { color: 0xfff2dc, power: 320, range: 24, life: 0.09, tail: { color: 0xff8a3a, power: 45, life: 0.5 } },
+  c4: { color: 0xffe2b0, power: 900, range: 40, life: 0.14, tail: { color: 0xff7a2a, power: 160, life: 0.9 } },
+};
+const flashLife = (d) => Math.max(d.life ?? 0, d.tail?.life ?? 0);
+const flashRgb = new Map();      // colour number -> THREE.Color in the working colour space
+const rgbOf = (hex) => flashRgb.get(hex) ?? flashRgb.set(hex, new THREE.Color(hex)).get(hex);
 
 // Integer hash of 3 numbers -> [0, 1): the same on all clients.
 function hash(a, b = 0, c = 0) {
@@ -65,6 +89,10 @@ uniform highp sampler2D k16LGrid;
 uniform highp sampler2D k16LData;
 uniform vec4 k16LOutPos[${OUT_MAX}];
 uniform vec3 k16LOutCol[${OUT_MAX}];
+uniform vec4 k16LFxPos[${FX_MAX}];      // place, range
+uniform vec4 k16LFxCol[${FX_MAX}];      // light; w: 1 = it is in the open air, 2 = in a part of the house without lamps
+uniform vec4 k16LFxZone[${FX_MAX}];     // the lamps (id of the grid) of the rooms that it is in
+uniform int k16LFxN;
 // The light of lamp id - 1 at the view-space point p; false for id 0 (no lamp).
 bool k16LampLight(float id, vec3 p, out IncidentLight light, out vec3 bounce) {
   if (id < 0.5) return false;
@@ -86,6 +114,7 @@ const MAIN_GLSL = /* glsl */ `
   vec2 k16g = (k16wp.xz - ${GRID_MIN.toFixed(1)}) * ${(1 / CELL).toFixed(1)};
   bool k16In = k16g.x >= 0.0 && k16g.x < ${GRID_W.toFixed(1)} && k16g.y >= 0.0 && k16g.y < ${GRID_H.toFixed(1)};
   bool k16Any = false;
+  float k16A = 0.0, k16B = 0.0;
   vec3 k16Irr = vec3(0.0), k16Bounce;
   if (k16In && k16wp.y < ${ATTIC.toFixed(1)}) {
     float k16xw = mod(k16wp.x, 16.0);
@@ -93,7 +122,8 @@ const MAIN_GLSL = /* glsl */ `
     float k16Row = k16Stair ? clamp(floor((k16wp.y + 0.6) / ${FH.toFixed(1)}) + 1.0, 0.0, 6.0)
       : (k16wp.y < -0.11 ? 0.0 : min(6.0, floor((k16wp.y + 0.11) / ${FH.toFixed(1)}) + 1.0));
     vec4 k16c = floor(texelFetch(k16LGrid, ivec2(int(k16g.x), int(k16g.y) + int(k16Row) * ${GRID_H}), 0) * 255.0 + 0.5);
-    float k16A = k16c.r + k16c.g * 256.0, k16B = k16c.b + k16c.a * 256.0;
+    k16A = k16c.r + k16c.g * 256.0;
+    k16B = k16c.b + k16c.a * 256.0;
     k16Any = k16A + k16B > 0.5;
     if (k16LampLight(k16A, geometryPosition, directLight, k16Bounce)) {
       RE_Direct(directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
@@ -105,7 +135,8 @@ const MAIN_GLSL = /* glsl */ `
     }
   }
   // the lamps of the yard: all that is outside the rooms (the yard, the facades with their reveals, the balconies)
-  if (!k16Any && (!k16In || k16wp.z < 0.16 || k16wp.z > 9.64 || k16wp.x < 0.16 || k16wp.x > 63.84)) {
+  bool k16Out = !k16In || k16wp.z < 0.16 || k16wp.z > 9.64 || k16wp.x < 0.16 || k16wp.x > 63.84;
+  if (!k16Any && k16Out) {
     for (int i = 0; i < ${OUT_MAX}; i++) {
       vec3 l = (viewMatrix * vec4(k16LOutPos[i].xyz, 1.0)).xyz - geometryPosition;
       float d = length(l);
@@ -124,6 +155,26 @@ const MAIN_GLSL = /* glsl */ `
   #ifdef K16L_FIXTURE
   reflectedLight.directSpecular = min(reflectedLight.directSpecular, vec3(K16L_CAP));
   #endif
+  // The short lights of shots, rockets and blasts. A light shines only in its own rooms: not through a wall.
+  for (int i = 0; i < ${FX_MAX}; i++) {
+    if (i >= k16LFxN) break;
+    vec3 k16l = k16LFxPos[i].xyz - k16wp;
+    float k16d2 = dot(k16l, k16l), k16r2 = k16LFxPos[i].w * k16LFxPos[i].w;
+    if (k16d2 >= k16r2) continue;
+    vec4 k16z = k16LFxZone[i];
+    float k16o = k16LFxCol[i].w;
+    bool k16See = k16Any
+      ? (k16A > 0.5 && any(equal(k16z, vec4(k16A)))) || (k16B > 0.5 && any(equal(k16z, vec4(k16B))))
+      : (k16Out ? mod(k16o, 2.0) > 0.5 : k16o > 1.5);
+    if (!k16See) continue;
+    float k16w = 1.0 - k16d2 * k16d2 / (k16r2 * k16r2);
+    vec3 k16e = k16LFxCol[i].rgb * (k16w * k16w / max(k16d2, 0.04));
+    k16e /= 1.0 + max(k16e.r, max(k16e.g, k16e.b)) / ${FX_CAP.toFixed(1)};
+    directLight.direction = normalize((viewMatrix * vec4(k16l, 0.0)).xyz);
+    directLight.color = k16e;
+    directLight.visible = true;
+    RE_Direct(directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
+  }
   #if defined( RE_IndirectDiffuse )
   irradiance += k16Irr;
   #endif
@@ -252,7 +303,14 @@ export function setupLights({ renderer, scene, camera, meta, fpLayer, autumn }) 
     dataDirty = true;
     if (l.outIndex >= 0) outCol[l.outIndex].set(l.color.r, l.color.g, l.color.b).multiplyScalar(direct);
   }
-  const uniforms = { k16LGrid: { value: gridTex }, k16LData: { value: dataTex }, k16LOutPos: { value: outPos }, k16LOutCol: { value: outCol } };
+  const fxPos = Array.from({ length: FX_MAX }, () => new THREE.Vector4(0, -100, 0, 0));
+  const fxCol = Array.from({ length: FX_MAX }, () => new THREE.Vector4());
+  const fxZone = Array.from({ length: FX_MAX }, () => new THREE.Vector4());
+  const fxCount = { value: 0 };
+  const uniforms = {
+    k16LGrid: { value: gridTex }, k16LData: { value: dataTex }, k16LOutPos: { value: outPos }, k16LOutCol: { value: outCol },
+    k16LFxPos: { value: fxPos }, k16LFxCol: { value: fxCol }, k16LFxZone: { value: fxZone }, k16LFxN: fxCount,
+  };
 
   // ---------------------------------------------------------------- materials
   const patched = new WeakSet();
@@ -600,6 +658,82 @@ export function setupLights({ renderer, scene, camera, meta, fpLayer, autumn }) 
     return _at;
   }
 
+  // ---------------------------------------------------------------- short lights: shots, rockets, blasts
+  const fxLights = [];
+  let fxGlow = 0;      // the short lights at the camera: they light the smoke
+  // The rooms that a short light is in, as the shader reads them: the lamps of the room of `pos` and of each point
+  // of `also`; `open` 1 = a point is in the open air, 2 = in a part of the house without lamps (a cellar, the attic).
+  function setZone(f) {
+    const z = f.zone.set(0, 0, 0, 0);
+    let n = 0, open = 0;
+    for (let k = -1; k < (f.also?.length ?? 0); k++) {
+      const p = k < 0 ? f.pos : f.also[k];
+      const ids = lampAt(p.x, p.y, p.z);
+      if (!ids.length) open |= p.z < 0.16 || p.z > 9.64 || p.x < 0.16 || p.x > 63.84 ? 1 : 2;
+      for (const i of ids) {
+        let has = false;
+        for (let j = 0; j < n; j++) has ||= z.getComponent(j) === i + 1;
+        if (!has && n < 4) z.setComponent(n++, i + 1);
+      }
+    }
+    f.open = open;
+  }
+  /**
+   * A short light of kind `kind` (FLASHES) at `pos`. It shines in the room of `pos` and in the rooms of the points
+   * `also` (the eye of the shooter; the room behind a wall that a blast breaks), not through the other walls.
+   * Returns the light: a held light follows its `pos` and goes out with `end()`.
+   */
+  function flash(kind, pos, also = null) {
+    const def = FLASHES[kind];
+    if (!def) return null;
+    const f = {
+      def, pos: pos.clone(), also: also && also.map((p) => p.clone()), zone: new THREE.Vector4(), open: 0,
+      t: 0, fresh: true, dead: false, level: 0, score: 0, r: 0, g: 0, b: 0,
+      end() { this.dead = true; },
+    };
+    setZone(f);
+    fxLights.push(f);
+    return f;
+  }
+  function shortLights(dt) {
+    const cam = camera.position, day = autumn.state().day;
+    fxGlow = 0;
+    for (let i = fxLights.length - 1; i >= 0; i--) {
+      const f = fxLights[i], d = f.def;
+      if (f.fresh) f.fresh = false;      // the first frame shows the full light
+      else f.t += dt;
+      if (f.dead || (!d.hold && f.t >= flashLife(d))) {
+        fxLights[i] = fxLights[fxLights.length - 1];
+        fxLights.pop();
+        continue;
+      }
+      if (d.hold) setZone(f);
+      const dim = 1 - (f.open & 1 ? 0.75 : 0.35) * day;      // by day a flash shows less, least of all in the open air
+      let a = d.hold ? 1 : Math.max(0, 1 - f.t / d.life) ** 2;
+      if (d.flicker) a *= 1 - d.flicker * Math.random();
+      a *= d.power * dim;
+      const c = rgbOf(d.color);
+      f.r = c.r * a; f.g = c.g * a; f.b = c.b * a;
+      f.level = a;
+      if (d.tail) {
+        const b = d.tail.power * dim * Math.max(0, 1 - f.t / d.tail.life) ** 2, t = rgbOf(d.tail.color);
+        f.r += t.r * b; f.g += t.g * b; f.b += t.b * b;
+        f.level += b;
+      }
+      const d2 = f.pos.distanceToSquared(cam);
+      f.score = f.level / (4 + d2);
+      if (d2 < d.range * d.range) fxGlow += f.level / (1 + d2);
+    }
+    if (fxLights.length > FX_MAX) fxLights.sort((p, q) => q.score - p.score);
+    const n = fxCount.value = Math.min(FX_MAX, fxLights.length);
+    for (let i = 0; i < n; i++) {
+      const f = fxLights[i];
+      fxPos[i].set(f.pos.x, f.pos.y, f.pos.z, f.def.range);
+      fxCol[i].set(f.r, f.g, f.b, f.open);
+      fxZone[i].copy(f.zone);
+    }
+  }
+
   const _v = new THREE.Vector3(), _w = new THREE.Vector3(), DOWN = new THREE.Vector3(0, -1, 0);
   /** The whole lamps on a ray (origin `o`, unit direction `d`, length `max`): up to 4 of { i, dist, point }, nearest first. */
   function rayLamps(o, d, max) {
@@ -790,11 +924,12 @@ export function setupLights({ renderer, scene, camera, meta, fpLayer, autumn }) 
       dataTex.needsUpdate = true;
       dataDirty = false;
     }
-    // smoke and dust are lit by the lamps of the room of the camera
+    shortLights(dt);
+    // smoke and dust are lit by the lamps of the room of the camera and by a flash near it
     let near = 0;
     for (const i of lampAt(camera.position.x, camera.position.y, camera.position.z)) near += lamps[i].level;
     const amb = autumn.light.value;
-    amb.setScalar(Math.min(1, amb.r + 0.6 * Math.min(1, near)));
+    amb.setScalar(Math.min(1, amb.r + 0.6 * Math.min(1, near) + Math.min(0.5, 0.05 * fxGlow)));
     shadows(casters, pose);
   }
 
@@ -803,10 +938,11 @@ export function setupLights({ renderer, scene, camera, meta, fpLayer, autumn }) 
     patch, patchTree, unpatched, addFixtures,
     /** `world` and `destruction` of destruction.js, audio.js, fx.js. */
     attach(o) { ({ world, destruction, audio, fx } = o); },
-    update, lampAt, rayLamps, breakLamp, mend, setServer, setOverride, aimSwitch, toggle, collapse, rebuild,
+    update, lampAt, rayLamps, breakLamp, mend, setServer, setOverride, aimSwitch, toggle, collapse, rebuild, flash,
     state: () => ({
       lamps: lamps.length, lit: lamps.reduce((n, l) => n + l.lit, 0), broken: lamps.reduce((n, l) => n + l.broken, 0),
       gone: lamps.reduce((n, l) => n + l.gone, 0), switches: switches.length, real: slots.filter((s) => s.lamp >= 0).map((s) => s.lamp),
+      flashes: fxLights.length,
     }),
   };
 }
