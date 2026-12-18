@@ -193,7 +193,7 @@ export function setupAudio({ camera, doors }) {
 
   // Surface class of the floor below the feet: the floor finish, else the collision model (the rubble has no class).
   function floorAt(feet) {
-    if (!house.collapsing) {
+    if (!house.houseAt(feet.x, feet.z, 1)?.collapsing) {
       for (const f of floors) {
         if (feet.x < f.x0 || feet.x > f.x1 || feet.z < f.z0 || feet.z > f.z1 || Math.abs(feet.y - f.y) > 0.25) continue;
         if (f.tri.containsPoint(_v.set(feet.x, f.y, feet.z))) return f.surface;

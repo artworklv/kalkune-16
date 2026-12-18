@@ -6,6 +6,9 @@ import { setCell } from './destruction.js';
 // to the door hinge node) and the `pane__<i>` objects of k16.glb. A break fractures the pane radially from the impact
 // point (deterministic from the pane and the impact point), leaves jagged remains in the frame, throws shards as Rapier
 // bodies and small pieces as glitter particles (fx). The server stores broken panes and mends them after 300 s.
+// A pane has a house (houses.js: one number range over the houses, a door pane has the house of its door). It has the
+// cell of its place in the frame of that house: the holes of that house cut it, its collapse moves it, and it is gone
+// while that house is a ruin. The batches and the remains of the window panes are children of the group of the house.
 
 const SHARD_T = { glass: 0.004, stair_glass: 0.005 };
 const MAX_BODIES_BREAK = 48;
@@ -193,11 +196,13 @@ export function createGlass({ scene, meta, root, doors, physics, fx, destruction
     let mesh = null;
     const obj = (door ? door.node : root).getObjectByName(`pane__${i}`);
     obj?.traverse((c) => { if (c.isMesh && !mesh) mesh = c; });
-    // `own` = a pane of house 16: it has a cell, and it is gone when house 16 is a ruin. The panes of houses 18 and 20
-    // stay: no cell (-1).
-    const own = door ? !door.k18 : destruction.inHouse(o.x + (u.x + v.x) / 2, o.z + (u.z + v.z) / 2);
+    // `H` = the house of the pane (its instance in destruction.js); `cell` = the cell code of its vertices
+    const H = door ? destruction.house(door.house) : destruction.houses.find((x) => i >= x.site.panes[0] && i < x.site.panes[1]) ?? destruction.house(0);
+    const at = door ? door.node.position : H.toLocal(o.clone().addScaledVector(u, 0.5).addScaledVector(v, 0.5));
+    // the pane frame in the frame of the house (window panes: the remains are children of the group of the house)
+    const local = new THREE.Matrix4().copy(H.site.group.matrixWorld).invert().multiply(basis);
     return {
-      i, w, h, basis, door, own, mesh, material: mesh?.material ?? null, mat: m.m, uv: m.uv ?? [0, 1], broken: false, batchId: -1, batch: null,
+      i, w, h, basis, local, door, H, cell: 1000 + H.cellAt(at.x, at.y, at.z), mesh, material: mesh?.material ?? null, mat: m.m, uv: m.uv ?? [0, 1], broken: false, batchId: -1, batch: null,
       // world frame, refreshed for door panes at test time
       wBasis: basis.clone(), wo: o.clone(), weu: eu.clone(), wev: ev.clone(), wn: n.clone(),
       c: o.clone().addScaledVector(u, 0.5).addScaledVector(v, 0.5), r: Math.hypot(w, h) / 2,
@@ -209,7 +214,7 @@ export function createGlass({ scene, meta, root, doors, physics, fx, destruction
     if (!e) byMaterial.set(material, e = { batch: null, shardMat: null, panes: [] });
     if (!e.shardMat) {
       const m = material.clone();
-      m.userData = {};
+      m.userData = { house: material.userData.house ?? 0 };
       m.vertexColors = true;
       m.side = THREE.DoubleSide;
       destruction.patch(m);
@@ -219,13 +224,15 @@ export function createGlass({ scene, meta, root, doors, physics, fx, destruction
     return e.shardMat;
   }
 
-  // window panes: one BatchedMesh per material, cut by holes and moved by the collapse like the building cells
+  // window panes: one BatchedMesh per material (each house has its own materials), cut by holes and moved by the
+  // collapse like the building cells
+  const _toHouse = new THREE.Matrix4(), _inHouse = new THREE.Matrix4();
   for (const p of panes) {
     if (!p.mesh) continue;
     p.mesh.castShadow = false;
     p.mesh.receiveShadow = false;
     if (p.door) continue;
-    setCell(p.mesh, p.own ? 1000 + destruction.cellAt(p.c.x, p.c.y) : -1);
+    setCell(p.mesh, p.cell);
     if (!byMaterial.has(p.mesh.material)) byMaterial.set(p.mesh.material, { batch: null, shardMat: null, panes: [] });
     byMaterial.get(p.mesh.material).panes.push(p);
   }
@@ -237,21 +244,23 @@ export function createGlass({ scene, meta, root, doors, physics, fx, destruction
       indices += p.mesh.geometry.index.count;
     }
     const batch = new THREE.BatchedMesh(e.panes.length, vertices, indices, material);
+    const H = e.panes[0].H, group = H.site.group;
+    _toHouse.copy(group.matrixWorld).invert();
     for (const p of e.panes) {
       p.batchId = batch.addInstance(batch.addGeometry(p.mesh.geometry));
-      batch.setMatrixAt(p.batchId, p.mesh.matrixWorld);
+      batch.setMatrixAt(p.batchId, _inHouse.multiplyMatrices(_toHouse, p.mesh.matrixWorld));
       p.batch = batch;
-      const node = p.mesh.parent === root ? p.mesh : p.mesh.parent;
+      const node = /^pane__/.test(p.mesh.name) ? p.mesh : p.mesh.parent;
       node.removeFromParent();
     }
     batch.castShadow = false;
     batch.receiveShadow = false;
     batch.renderOrder = e.panes[0].mesh.renderOrder;
     destruction.patch(material);
-    batch.customDepthMaterial = destruction.depthMaterial;
+    batch.customDepthMaterial = H.depthMaterial;
     batch.name = `panes__${material.name}`;
     batches.push(batch);
-    root.add(batch);
+    group.add(batch);
     e.batch = batch;
   }
 
@@ -269,9 +278,8 @@ export function createGlass({ scene, meta, root, doors, physics, fx, destruction
   /** Unbroken panes on the ray o + t·d (d unit), t <= max: [{ i, t, point }] sorted by t. */
   function rayPanes(o, d, max) {
     const out = [];
-    const ruined = destruction.ruined;
     for (const p of panes) {
-      if (p.broken || (ruined && p.own)) continue;
+      if (p.broken || p.H.ruined) continue;
       refresh(p);
       _d.subVectors(p.c, o);
       const tc = _d.dot(d);
@@ -291,16 +299,17 @@ export function createGlass({ scene, meta, root, doors, physics, fx, destruction
   }
 
   // ---------------------------------------------------------------- player collision (window panes)
-  let glassOctree = null, dirty = true, treeRuined = false;      // `treeRuined`: the tree is without the panes of house 16
+  let glassOctree = null, dirty = true, treeRuined = 0;      // `treeRuined`: the tree is without the panes of these houses (bits)
+  const ruinBits = () => destruction.houses.reduce((bits, H) => bits | (H.ruined ? 1 << H.id : 0), 0);
   function rebuildOctree() {
     dirty = false;
     glassOctree = null;
     const oct = new Octree();
     let n = 0;
     const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), d = new THREE.Vector3();
-    treeRuined = destruction.ruined;
+    treeRuined = ruinBits();
     for (const p of panes) {
-      if (p.broken || p.door || (treeRuined && p.own)) continue;
+      if (p.broken || p.door || p.H.ruined) continue;
       a.copy(p.wo);
       b.copy(a).addScaledVector(p.weu, p.w);
       d.copy(a).addScaledVector(p.wev, p.h);
@@ -403,7 +412,7 @@ export function createGlass({ scene, meta, root, doors, physics, fx, destruction
     const side = _w.copy(p.wn).multiplyScalar(Math.sign(dir.dot(p.wn)) || 1).clone();
     if (!p.material) return;
     const shardMat = shardMaterial(p.material);
-    const cell = p.own ? 1000 + destruction.cellAt(p.c.x, p.c.y) : -1;
+    const cell = p.cell;
 
     const stuck = buffers();
     const loose = [];       // { poly, c, area, dist, delay, big }
@@ -427,18 +436,19 @@ export function createGlass({ scene, meta, root, doors, physics, fx, destruction
     const b = { pane: p, remains: null, loose: null, shards: [], age: 0, bodies: 0, glitter: 0, floor: -1e9 };
     if (stuck.idx.length) {
       const g = toGeometry(stuck);
-      g.applyMatrix4(p.basis);
       if (p.door) {
+        g.applyMatrix4(p.basis);
         b.remains = new THREE.Mesh(g, shardMat);
         p.door.node.add(b.remains);
       } else {
+        g.applyMatrix4(p.local);
         const bm = new THREE.BatchedMesh(1, g.attributes.position.count, g.index.count, shardMat);
         bm.addInstance(bm.addGeometry(g));
         bm.perObjectFrustumCulled = false;      // the collapse moves it away from its rest bounds
         bm.frustumCulled = false;
         g.dispose();
         b.remains = bm;
-        root.add(bm);
+        p.H.site.group.add(bm);
       }
       b.remains.renderOrder = 2;
       b.remains.name = `pane_remains__${i}`;
@@ -548,12 +558,11 @@ export function createGlass({ scene, meta, root, doors, physics, fx, destruction
 
   // ---------------------------------------------------------------- per frame
   function update(dt) {
-    if (dirty || treeRuined !== destruction.ruined) rebuildOctree();
-    const hideLoose = destruction.ruined || destruction.collapsing;
+    if (dirty || treeRuined !== ruinBits()) rebuildOctree();
     for (const b of breaks) {
       b.age += dt;
       if (!b.loose) continue;
-      b.loose.visible = !(hideLoose && b.pane.own);
+      b.loose.visible = !b.pane.H.collapsing;      // the house falls or is a ruin
       for (const s of b.shards) {
         if (s.delay > 0) {
           s.delay -= dt;
@@ -595,10 +604,9 @@ export function createGlass({ scene, meta, root, doors, physics, fx, destruction
     /** Unbroken panes whose closest point lies within `radius` of `p` and in sight of `p` (blasts). */
     panesNear(p, radius) {
       const out = [];
-      const ruined = destruction.ruined;
       const q = new THREE.Vector3(), ray = new THREE.Ray();
       for (const pane of panes) {
-        if (pane.broken || (ruined && pane.own) || pane.c.distanceTo(p) > radius + pane.r + 3) continue;
+        if (pane.broken || pane.H.ruined || pane.c.distanceTo(p) > radius + pane.r + 3) continue;
         refresh(pane);
         closestPoint(pane, p, q);
         const d = q.distanceTo(p);
@@ -628,6 +636,8 @@ export function createGlass({ scene, meta, root, doors, physics, fx, destruction
     },
     mend: mendList,
     mendAll: () => mendList(panes.filter((p) => p.broken).map((p) => p.i)),
+    /** Mends the panes of house `h` (its rebuild). */
+    mendHouse: (h) => mendList(panes.filter((p) => p.broken && p.H.id === h).map((p) => p.i)),
     collide,
     update,
     brokenCount: () => panes.reduce((n, p) => n + p.broken, 0),
