@@ -1781,6 +1781,8 @@ def main():
         build_stairs(sec)
     build_envelope()
     place_lights()
+    # house 20 has the lamps, switches and panels of house 16 (the game makes them: they are not in the meta twice)
+    own_lights = dict(lamps=len(LAMPS), switches=len(SWITCHES), panels=len(PANELS), meters=4 * len(PANELS))
     k = types.SimpleNamespace(**globals())
     cells = []
     for name in ('solid', 'deco', 'glass'):
@@ -1812,9 +1814,11 @@ def main():
         else:
             make_object(f'pane__{i}', gp, coll, mats)
     props = place_props(coll)
-    HOUSES[0].update(doors=len(own_doors), panes=own_panes)
-    HOUSES[1].update(doors=len(DOORS) - len(own_doors), panes=len(PANES) - own_panes)
-    HOUSES[2].update(doors=len(own_doors), panes=own_panes)
+    HOUSES[0].update(doors=len(own_doors), panes=own_panes, **own_lights)
+    HOUSES[1].update(doors=len(DOORS) - len(own_doors), panes=len(PANES) - own_panes, lamps=len(LAMPS) - own_lights['lamps'],
+                     switches=len(SWITCHES) - own_lights['switches'], panels=len(PANELS) - own_lights['panels'],
+                     meters=4 * (len(PANELS) - own_lights['panels']))
+    HOUSES[2].update(doors=len(own_doors), panes=own_panes, **own_lights)
     SITE.copy_house(k, coll, [c for c in cells if c] + [col], [door_obs[n] for n in own_doors], own_panes, props)
     apts = write_meta()
     out = os.path.join(PUB, 'k16.glb')

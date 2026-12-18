@@ -124,7 +124,7 @@ House 20 has the project of house 16: 5 floors, 4 entrances, the same flats. It 
 41° to house 16; its entrance facade looks north-east to its parking place. The place and the angle come from the
 satellite image (the 4 entrance canopies) and agree with the footprint of OpenStreetMap.
 `blender/build_site.py` makes house 20 as linked copies of the objects of house 16, so `k16.glb` has each mesh once.
-House 20 is only in the client: it has no wall holes, no collapse, no items and no lamps. Its doors and its glass work.
+House 20 is only in the client: it has no wall holes, no collapse and no items. Its doors and its glass work.
 
 The same file builds the ground of the site with the roads: the drive in front of house 16 on to the junction and to
 Kalkūnes iela, the road between houses 16 and 18, the path past the end of house 18, the parking place and the drive in
@@ -196,6 +196,14 @@ mends the meter after 5 minutes.
 The light of a lamp stays in its room (a grid of 5 cm cells tells each surface which 2 lamps shine on it). The 3 lit
 lamps nearest to the camera on its floor are also real point lights: the walls, the doors, the players and the bodies
 cast shadows from them, and the own player has a shadow too.
+The 3 houses have lamps. House 20 has the lamps, switches, panels and street lamps of house 16 at its own place, with
+its own evenings (the schedule is different for each house). House 18 has a lamp in each room of each flat and a switch
+at the door of the room, on the latch side (the switch of a bathroom or a toilet is outside, in the hall); a bulb and
+a panel on each landing (seen from the landing, the upper left meter feeds flat L with 3 rooms, the upper right flat R
+with 2 rooms, the lower left the middle flat, the lower right the landing bulb); a bulb at the foot of the basement
+stairs and in the store rooms that lead to other store rooms, all on one switch at the foot of the stairs; a lamp under
+each of its 5 canopies. `blender/build_k18.py` (`place_lights`) finds these places from the walls and doors of the
+sheets. The grid of house 18 has cells of 10 cm.
 
 Sections A and B come from the detail plans; C and D are their mirrors (sheet notes "C и D зеркальны B и A").
 The PDF takes the room split from the standard project (sheet 01). The model follows the real building instead
