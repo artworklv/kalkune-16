@@ -16,6 +16,8 @@ import { loadActors } from './actors.js';
 import { setupCurtains } from './curtains.js';
 import { asset } from './assets.js';
 import { setupShadows } from './shadows.js';
+import { setupProps } from './props.js';
+import { setupOcclusion } from './occlusion.js';
 
 // World: three x = along the building (0..64 m, sections A..D), y = up, z = plan depth
 // (0 = entrance facade axis, 9.8 = rear facade axis), as exported by blender/build_k16.py.
@@ -30,6 +32,7 @@ const COLLIDE_LAYER = 1;
 const LEVEL_NAMES = { B1: 'Подвал', F1: '1-й этаж', F2: '2-й этаж', F3: '3-й этаж', F4: '4-й этаж', F5: '5-й этаж', AT: 'Технический чердак', entry: 'Входная площадка', RF: 'Крыша' };
 
 const DEBUG = new URLSearchParams(location.search).has('debug');
+const NOCULL = new URLSearchParams(location.search).has('nocull');      // no occlusion culling (to compare)
 const $ = (id) => document.getElementById(id);
 const overlay = $('overlay');
 const playBtn = $('play');
@@ -263,6 +266,8 @@ let fx = null;              // bullet holes, dust, sparks, blood (fx.js)
 let glass = null;           // breakable panes (glass.js)
 let actors = null;          // characters and weapons (actors.js)
 let curtains = null;        // curtains at the windows (curtains.js)
+let props = null;           // the plants and manholes at the entrances, with levels of detail (props.js)
+let occlusion = null;       // the main view does not draw the cells that walls hide (occlusion.js)
 
 // ---------------------------------------------------------------- graphics options (start panel), kept in localStorage
 const GFX_KEY = 'k16.gfx';
@@ -328,6 +333,7 @@ async function load() {
   houses = createHouses(meta, gltf.scene);
   gltf.scene.updateMatrixWorld(true);
   const cells = [];                        // the static cells, for batchCells
+  const propNodes = [];                    // the Poly Haven models, for props.js
   for (const node of [...gltf.scene.children]) {
     const name = node.name;
     const house = houses.find((h) => h.owns(name));
@@ -358,6 +364,7 @@ async function load() {
     // a node of house 20 goes below the group of its house: there it has the place of the node of house 16
     if (house && house.group !== gltf.scene) house.group.attach(node);
     if (/^(solid|deco)__/.test(name)) cells.push(node);
+    if (name.startsWith('prop_')) propNodes.push(node);
     if (name.startsWith('door_')) addDoor(node);
   }
   doors.sort((a, b) => a.house - b.house);      // stable: the order of k16.glb in each house
@@ -380,6 +387,7 @@ async function load() {
   for (const door of doors) {
     const house = destruction.house(door.house), hinge = door.node.position;
     const code = 1000 + house.cellAt(hinge.x, hinge.y, hinge.z);
+    door.cell = code - 1000;
     door.node.traverse((o) => {
       if (!o.isMesh) return;
       setCell(o, code);
@@ -389,12 +397,15 @@ async function load() {
     });
   }
   batchDoors();
+  props = await setupProps({ nodes: propNodes, houses, camera, renderer, cellBase: (h) => destruction.house(h).plan.cells, zoom: () => (autumn.scope.active ? 4 : 1) });
+  batches.push(...props.batches);
   fx = createFx({ scene, octree, world, light: lights, ambient: autumn.light });
   lights.attach({ world, destruction, audio, fx });
   glass = createGlass({ scene, meta, root: gltf.scene, doors, physics, fx, destruction, world, light: lights });
   batches.push(...glass.batches);
   curtains = setupCurtains({ renderer, meta, houses, destruction, world, lights, glass, audio });
   batches.push(...curtains.batches);
+  occlusion = setupOcclusion({ renderer, camera, houses, destruction, lights, batches: batches.filter((b) => b.userData.cells) });
   progress(0.95, 'Загрузка персонажей…');
   actors = await loadActors({ scene, camera, physics, fx, fpLayer: FP_LAYER, scope: autumn.scope, light: lights, onProgress: (p) => progress(0.95 + 0.05 * p) });
   renderer.shadowMap.needsUpdate = true;
@@ -442,6 +453,7 @@ function batchCells(cells) {
       if (!o.isMesh) return;
       // the cell of each vertex: its collapse transform and whether holes cut it (destruction.js)
       setCell(o, code);
+      o.userData.cell = code < 0 ? -1 : code % 1000;      // occlusion.js: its occluder; the ground and the yard have none
       if (!groups.has(o.material)) groups.set(o.material, []);
       groups.get(o.material).push(o);
       parents.set(o.material, parent);
@@ -457,7 +469,13 @@ function batchCells(cells) {
     const batch = new THREE.BatchedMesh(meshes.length, vertices, indices, material);
     const parent = parents.get(material);
     _toParent.copy(parent.matrixWorld).invert();
-    for (const m of meshes) batch.setMatrixAt(batch.addInstance(batch.addGeometry(m.geometry)), _cellMatrix.multiplyMatrices(_toParent, m.matrixWorld));
+    const cells = new Int16Array(meshes.length);
+    for (const m of meshes) {
+      const id = batch.addInstance(batch.addGeometry(m.geometry));
+      batch.setMatrixAt(id, _cellMatrix.multiplyMatrices(_toParent, m.matrixWorld));
+      cells[id] = m.userData.cell;
+    }
+    batch.userData.cells = cells;
     batch.castShadow = meshes[0].castShadow;
     batch.receiveShadow = meshes[0].receiveShadow;
     batch.renderOrder = meshes[0].renderOrder;
@@ -493,7 +511,9 @@ function batchDoors() {
       if (!o.isMesh || o.userData.pane !== undefined) return;      // the glass of a leaf breaks: glass.js draws it
       const key = `${door.house}|${o.material.uuid}|${Object.keys(o.geometry.attributes).sort()}`;
       if (!groups.has(key)) groups.set(key, { house: door.house, parent: door.node.parent, material: o.material, parts: [] });
-      const part = { mesh: o, rel: new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld), batch: null, id: -1 };
+      // a facade leaf swings out of the box of its cell: occlusion.js never hides it
+      const cell = door.kind === 'entrance' || door.kind === 'basement' || door.kind === 'balcony' ? -1 : door.cell;
+      const part = { mesh: o, rel: new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld), batch: null, id: -1, cell };
       groups.get(key).parts.push(part);
       door.parts.push(part);
     });
@@ -506,9 +526,11 @@ function batchDoors() {
     }
     const batch = new THREE.BatchedMesh(parts.length, vertices, indices, material);
     batch.name = `doors__${houses[house].key}_${material.name}`;
+    const cells = batch.userData.cells = new Int16Array(parts.length);
     for (const part of parts) {
       part.batch = batch;
       part.id = batch.addInstance(batch.addGeometry(part.mesh.geometry));
+      cells[part.id] = part.cell;
     }
     const first = parts[0].mesh;
     batch.castShadow = first.castShadow;
@@ -588,6 +610,7 @@ function placePlayer(x, feetY, z, yawRad) {
 // House `h` starts to fall (`age` > 0: it fell before this player came).
 function onCollapse(h, age) {
   setCulling(false, h);
+  occlusion.reset();
   lights.collapse(h);
   const house = destruction.house(h), plan = house.plan;
   // the feet in the frame of the house (its heights are game heights - `y` of the house)
@@ -601,6 +624,7 @@ function onCollapse(h, age) {
 // holes (the map was restored).
 function onRebuild(h, ruins = true) {
   setCulling(true, h);
+  occlusion.reset();
   lights.rebuild(h);
   curtains.rebuild(h);
   if (ride?.house.id === h) ride = null;
@@ -865,6 +889,7 @@ function animateDoors(dt) {
     d.node.rotation.y = d.yaw + d.angle;
     placeDoor(d);
     renderer.shadowMap.needsUpdate = true;
+    if (d.at.distanceToSquared(camera.position) < 900) occlusion.hold();      // the door shows what was behind it
   }
 }
 
@@ -1195,6 +1220,9 @@ function frame(now = performance.now()) {
     // the steps below run also in the pause: doors, players and shots come from the network
     animateDoors(dt);
     curtains.update(dt);
+    // a drape that moves shows what was behind it, as a door
+    for (const c of curtains.moving) if (c.cast && c.pos.distanceToSquared(camera.position) < 900) occlusion.hold();
+    props.update(dt);
     physics.step(dt);
     glass.update(dt);
     fx.update(dt);
@@ -1226,6 +1254,8 @@ function frame(now = performance.now()) {
       for (const d of doors) d.node.visible = !destruction.house(d.house).ruined && (d.kind === 'entrance' || d.kind === 'basement' || d.kind === 'balcony' || d.at.distanceToSquared(camera.position) < 45 * 45);
       cullTimer = 0.5;
     }
+    // last: the camera, the wall holes and the field of view of this frame are final (game.update)
+    occlusion.update(dt);
   }
   if (!meta || !game) autumn.update(0);     // the clock of the sky runs also before the model is loaded
   autumn.setAim(game ? game.ads : 0, game ? game.scoped : false);
@@ -1256,6 +1286,8 @@ async function warmUp() {
     canvas.style.visibility = '';
     progress(1, 'Готово.');
     game.warmEnd();      // the houses as new, also after a fault in the warm-up
+    // off in the warm-up: a box whose program is not ready would answer "no sample"
+    occlusion.enabled = !NOCULL;
   }
 }
 async function warmEffects() {
@@ -1335,7 +1367,7 @@ const loadWorld = () => loading ??= load().then(async () => {
     // scripted play for automated checks: k16.place(x, feetY, z, yaw), k16.keys.KeyW = true, k16.state()
     window.k16 = {
       keys, doors, octree, world, destruction, player, THREE, velocity, collide, collideDoors, step, controls, renderer, scene, camera,
-      fx, glass, physics, houses, curtains, shadows,
+      fx, glass, physics, houses, curtains, shadows, props, occlusion,
       place: placePlayer,
       look: (y, p = 0) => { yaw = y; pitch = p; },
       interact: () => { updateAim(); interact(); },
@@ -1352,6 +1384,21 @@ const loadWorld = () => loading ??= load().then(async () => {
       // the camera matrix is otherwise updated only when a frame is drawn: aim (interact, fire) uses it at once
       tick: (dt = 0.066) => { syncCamera(); camera.updateMatrixWorld(); game.update(dt, performance.now() / 1000, true); },
       state: () => ({ x: player.start.x, feet: player.start.y - RADIUS, z: player.start.z, yaw, pitch, v: velocity.toArray().map((v) => +v.toFixed(2)), onFloor, onLadder, crouched, loc: locEl.textContent, aimed: aimedCurtain ? 'curtain' : aimedSwitch ? 'switch' : aimedPanel ? (aimedPanel.meter < 0 ? 'panel' : `meter ${aimedPanel.meter}`) : aimed?.kind ?? null, hint: hintEl.style.display === 'none' ? '' : hintEl.textContent }),
+      // calls and triangles of whole frames (all passes), and the frame time: medians of `n` frames. Keep the tab active.
+      perf: async (n = 30) => {
+        const info = renderer.info, calls = [], tris = [], ms = [];
+        info.autoReset = false;
+        for (let i = 0, t = performance.now(); i < n; i++) {
+          info.reset();
+          await new Promise(requestAnimationFrame);
+          const now = performance.now();
+          calls.push(info.render.calls); tris.push(info.render.triangles); ms.push(now - t);
+          t = now;
+        }
+        info.autoReset = true;
+        const mid = (a) => a.sort((x, y) => x - y)[a.length >> 1];
+        return { calls: mid(calls), triangles: mid(tris), ms: +mid(ms).toFixed(2) };
+      },
     };
   }
   camera.position.copy(player.end);
