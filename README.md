@@ -54,6 +54,28 @@ of the interior finishes from their colour maps, bloom, light shafts toward the 
 the sights. The bloom is off by default: in Firefox on Windows it shows a black square now and then. A saved choice
 stays as it is.
 
+## What a frame draws
+
+The static parts of each house are in batches: the renderer skips the cells outside the view. Two more rules lower the
+cost of a frame.
+
+- Occlusion culling (`web/src/occlusion.js`): the main view does not draw the cells, door leaves, curtains, plants and
+  lamps that walls, the ground or another house hide. A box round each cell (one section × one level) and round each
+  house is drawn in a WebGL query after the opaque world; a box without a visible sample is hidden. A box that was not
+  fully in the view stays hidden only while the camera shows no part of it that the query did not see: nothing is
+  missing at the edge of the picture after a turn. The shadow maps and the picture in the scope draw all. Nothing is
+  hidden for 0.3 s after a jump of the camera, after a new wall hole, and while a door or a drape moves near the
+  camera. The answer of a query is 1 or 2 frames old: a cell that comes out from behind a near wall edge can show 1
+  frame late. `?nocull` in the URL switches the culling off.
+- The plants and the manhole covers at the entrances (`web/src/props.js`) have 3 levels of detail: the mesh of the file,
+  30 % of its triangles from 10 m and about 10 % from 25 m. They were 63 % of the static triangles of a house.
+
+Draw calls / triangles of a frame (all passes, `k16.perf()`), before → after, with the 4 houses, at 13:00, with the
+camera at rest: yard of house 16 at entrance B 409 / 942 000 → 338 / 508 000; a landing of house 16 290 / 486 000 →
+218 / 117 000; in front of house 14 (the 3 other houses are behind it) 570 / 1 259 000 → 451 / 317 000; west of house
+16 with houses 18 and 20 behind it 523 / 1 112 000 → 567 / 517 000 (the boxes cost draw calls there). While the camera
+turns, fewer cells can be hidden.
+
 ## Loading
 
 After the model is loaded, the page warms up for some seconds (2.5 s at least, 15 s at most; `warmUp` in
@@ -351,6 +373,8 @@ cd web && bunx vite build
 
 `?debug` in the URL loads the model at once, does not connect to a server and gives the debug API `window.k16`
 (`k16.place`, `k16.interact`, `k16.state`, `k16.game`, `k16.destruction`, `k16.lights`, `k16.curtains`, `k16.env`).
+`await k16.perf()` gives the draw calls, the triangles and the time of a frame; `k16.occlusion.enabled = false` and
+`k16.props.lod = false` switch the occlusion culling and the levels of detail of the plants off, to compare.
 
 A push to `main` builds `web/` and publishes it on GitHub Pages (`.github/workflows/pages.yml`). The server has its own
 deploy workflow in its repository. A change of the client–server messages needs the two deployments at the same time.

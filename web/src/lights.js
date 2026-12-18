@@ -948,6 +948,7 @@ void main() {
 
   // `tier` of a fixture: 0 = all parts, 1 = only the glass that shines (far away), 2 = nothing (behind floors)
   function partVisible(o, part) {
+    if (o.hid) return false;      // occlusion.js: walls hide the cell of the fixture
     const mode = o.house.mode;
     if (o.gone || o.tier === 2 || (mode && (mode === 2 || o.k === 'bulkhead')) && o.k !== 'street') return false;
     if (o.tier === 1) return part === 'glowOn' && o.level > 0.3;
@@ -1699,6 +1700,21 @@ void main() {
       }
     }
   }
+  /** occlusion.js: `hidden(cell)` = the main view does not see this cell of house `h`: its fixtures are not drawn. */
+  function occlude(h, hidden) {
+    const H = houses[h], D = destruction && wreck(h);
+    if (!H || !D?.cellAt) return;
+    for (const list of owners(H)) {
+      for (const o of list) {
+        if (o.out) continue;
+        o.occ ??= D.cellAt(o.p[0], H.plan.floor(o.li) + 1, o.p[2]);      // as `setMode`
+        const hid = hidden(o.occ);
+        if (hid === !!o.hid) continue;
+        o.hid = hid;
+        show(o);
+      }
+    }
+  }
   // `D` = the state of the house in destruction.js. A falling house without cells for its fixtures: no fixtures.
   function setMode(H, next, D = null) {
     if (next === 1 && !(D?.cellAt && D.cellMatrix)) next = 2;
@@ -1845,7 +1861,7 @@ void main() {
     /** `world` and `destruction` of destruction.js, audio.js, fx.js. */
     attach(o) { ({ world, destruction, audio, fx } = o); },
     update, lampAt, checkCells, rayLamps, breakLamp, mend, setServer, setOverride, aimSwitch, toggle, collapse, rebuild, flash,
-    rayMeters, breakMeter, mendMeters, setMeter, setPanel, aimPanel, usePanel, useMeter, blastHits, flare, collide,
+    rayMeters, breakMeter, mendMeters, setMeter, setPanel, aimPanel, usePanel, useMeter, blastHits, flare, collide, occlude,
     /** The warm-up of the loading: [Vector3] = the free real lights draw their shadow maps there and at a lamp of each house; null = the end. */
     warm,
     state: () => ({

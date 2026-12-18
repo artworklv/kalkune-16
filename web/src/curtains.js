@@ -302,10 +302,10 @@ export function setupCurtains({ renderer, meta, houses, destruction, world, ligh
     const list = places.filter((p) => p.h === source);
     if (!list.length) return;
     const flats = chooseFabrics(house, list);
-    const items = { thick: [], thin: [] };      // { geometry, panel } of each instance
+    const items = { thick: [], thin: [] };      // { geometry, panel, cell } of each instance
     const add = (thin, geometry, cell, panel = null) => {
       setCell({ geometry }, cell);
-      items[thin ? 'thin' : 'thick'].push({ geometry, panel });
+      items[thin ? 'thin' : 'thick'].push({ geometry, panel, cell });
     };
     house.group.updateWorldMatrix(true, false);
     list.forEach((p, n) => {
@@ -371,8 +371,10 @@ export function setupCurtains({ renderer, meta, houses, destruction, world, ligh
       const batch = new THREE.BatchedMesh(set.length, vertices, indices, material(h, thin));
       batch.name = `curtains__${house.key}_${thin ? 'thin' : 'thick'}`;
       batch.userData.k16static = true;       // shadows.js: `shadowMap.needsUpdate` while a curtain moves
-      for (const { geometry, panel } of set) {
+      const cells = batch.userData.cells = new Int16Array(set.length);      // occlusion.js: the occluder of each instance
+      for (const { geometry, panel, cell } of set) {
         const id = batch.addInstance(batch.addGeometry(geometry));
+        cells[id] = cell < 0 ? -1 : cell % 1000;
         if (panel) Object.assign(panel, { batch, id });
         else batch.setMatrixAt(id, _m.identity());
         geometry.dispose();
@@ -480,6 +482,8 @@ export function setupCurtains({ renderer, meta, houses, destruction, world, ligh
   return {
     batches,
     count: curtains.length,
+    /** The curtains that move now (`pos` = a game point of the curtain, `cast` = a drape: light does not go through it). */
+    moving,
     aim,
     update,
     rebuild,
