@@ -1165,8 +1165,22 @@ void main() {
     }
     return key;
   }
+  // The warm-up of the loading (`warm`): the free real lights go in turn to these points (the warm-up site, a lamp of
+  // each house) and draw their shadow maps in each frame: the shadow programs of the lamps compile there.
+  let warmAt = null, warmTurn = 0;
+  function warm(points) {
+    warmAt = points && [...points, ...houses.map((H) => H.lamps[0]?.pos).filter(Boolean)];
+    for (const s of slots) if (s.lamp < 0) s.light.position.set(0, -100, 0);
+  }
   // Which shadow maps are drawn in this frame. `casters` = the places of the players and of the bodies that move.
   function shadows(casters, pose) {
+    if (warmAt) {
+      for (const s of slots) {
+        if (s.lamp >= 0) continue;
+        s.light.position.copy(warmAt[warmTurn++ % warmAt.length]);
+        s.light.shadow.needsUpdate = true;
+      }
+    }
     const all = renderer.shadowMap.needsUpdate;      // a door moved, a wall broke, the model was loaded
     if (all) autumn.sun.shadow.needsUpdate = true;
     let pick = -1, pickKey = 0;
@@ -1766,6 +1780,8 @@ void main() {
     attach(o) { ({ world, destruction, audio, fx } = o); },
     update, lampAt, checkCells, rayLamps, breakLamp, mend, setServer, setOverride, aimSwitch, toggle, collapse, rebuild, flash,
     rayMeters, breakMeter, mendMeters, setMeter, setPanel, aimPanel, usePanel, useMeter, blastHits, flare, collide,
+    /** The warm-up of the loading: [Vector3] = the free real lights draw their shadow maps there and at a lamp of each house; null = the end. */
+    warm,
     state: () => ({
       lamps: lamps.length, lit: lamps.reduce((n, l) => n + l.lit, 0), broken: lamps.reduce((n, l) => n + l.broken, 0),
       gone: lamps.reduce((n, l) => n + l.gone, 0), switches: switches.length, real: slots.filter((s) => s.lamp >= 0).map((s) => s.lamp),

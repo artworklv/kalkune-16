@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Octree } from 'three/addons/math/Octree.js';
+import { CubeOctree } from './octree.js';
 import { setCell } from './destruction.js';
 
 // Breakable window and door glass. Panes come from k16_meta.json `panes` (three.js coordinates; door panes relative
@@ -304,7 +304,7 @@ export function createGlass({ scene, meta, root, doors, physics, fx, destruction
   function rebuildOctree() {
     dirty = false;
     glassOctree = null;
-    const oct = new Octree();
+    const oct = new CubeOctree();      // the panes of all houses: a flat tree of the site would be slow to build (octree.js)
     let n = 0;
     const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), d = new THREE.Vector3();
     treeRuined = ruinBits();

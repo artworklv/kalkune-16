@@ -57,6 +57,7 @@ const RAIN_INDOORS = 0.3;   // part of the rain volume that comes through the wa
  */
 export function setupAudio({ camera, doors }) {
   let ctx = null, master = null, rainGain = null, rainFilter = null;
+  let quiet = false;      // the warm-up of the loading (game.warmStart): its blasts make no sound
   let rainLevel = 0, wetness = 0, rainMix = -1, rainInside = false;      // the weather of autumn.js: `weather(rain, wet)`
   const buffers = new Map();     // name -> AudioBuffer of each take
   const lastTake = new Map();
@@ -109,7 +110,7 @@ export function setupAudio({ camera, doors }) {
    */
   function play(name, at = null, volume = 1, delay = 0, to = null) {
     const takes = buffers.get(name);
-    if (!takes || ctx.state !== 'running') return;
+    if (!takes || quiet || ctx.state !== 'running') return;
     const [gain, ref, far] = MIX[name];
     if (at && at.distanceToSquared(camera.position) > far * far) return;
     let i = Math.floor(Math.random() * takes.length);
@@ -365,5 +366,7 @@ export function setupAudio({ camera, doors }) {
       wetness = wet;
     },
     state: () => ({ context: ctx?.state ?? 'none', sounds: buffers.size, floors: floors.length, raining: rainLevel > 0, played: { ...played } }),
+    /** `on` = `play` makes no sound (the warm-up of the loading). */
+    silent(on) { quiet = on; },
   };
 }
