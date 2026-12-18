@@ -203,8 +203,10 @@ export function setupAudio({ camera, doors }) {
   function scan(root, destruction) {
     house = destruction;
     root.updateWorldMatrix(true, true);
-    for (const node of root.children) {
-      if (!node.name.startsWith('deco__')) continue;
+    // the cell nodes, at the root or below the group of a house; not their meshes (a cell of several materials has
+    // meshes with the name of the cell and a number)
+    root.traverse((node) => {
+      if (!node.name.startsWith('deco__') || node.parent.name.startsWith('deco__')) return;
       node.traverse((o) => {
         if (!o.isMesh) return;
         const pos = o.geometry.attributes.position, index = o.geometry.index;
@@ -221,12 +223,12 @@ export function setupAudio({ camera, doors }) {
           });
         }
       });
-    }
+    });
   }
 
   // Surface class of the floor below the feet: the floor finish, else the collision model (the rubble has no class).
   function floorAt(feet) {
-    if (!house.collapsing) {
+    if (!house.houseAt(feet.x, feet.z, 1)?.collapsing) {
       for (const f of floors) {
         if (feet.x < f.x0 || feet.x > f.x1 || feet.z < f.z0 || feet.z > f.z1 || Math.abs(feet.y - f.y) > 0.25) continue;
         if (f.tri.containsPoint(_v.set(feet.x, f.y, feet.z))) return f.surface;
@@ -308,7 +310,7 @@ export function setupAudio({ camera, doors }) {
       // the latch at the start of the opening and at the end of the closing
       if (doorAngles[i] === 0 || d.angle === 0) {
         const heavy = d.kind === 'entrance' || d.kind === 'basement' ? 1 : 0.7;
-        _w.copy(d.node.position).y += 1;
+        _w.copy(d.at).y += 1;
         if (d.angle === 0) play('door_close', _w, heavy);
         else {
           play('door_open', _w, heavy);

@@ -10,7 +10,7 @@ bun install
 bunx vite            # http://localhost:5173
 ```
 
-WASD move, mouse look, Shift run, Space jump, C/Ctrl crouch, E door, light switch, stair panel or meter, M floor plan,
+WASD move, mouse look, Shift run, Space jump, C/Ctrl crouch, E door, curtain, light switch, stair panel or meter, M floor plan,
 W/S on the ladder at the 5th floor hatch.
 P opens the time and weather menu in the pause panel: a slider and 6 buttons (dawn, morning, day, sunset, evening, night)
 for the time of day, and a list of the 7 kinds of weather. A living player sets them for all players.
@@ -79,6 +79,9 @@ ball of fire.
 
 ## Destruction and collapse
 
+The three houses (16, 18 and 20) break in the same way: each house has its own holes, its own count of destroyed walls
+and its own collapse. House 18 has no balconies that break off: the slabs of its loggias break as floors.
+
 A rocket blast makes a hole of 1.5 m radius in the walls, a C4 blast one of 4.5 m (`web/src/destruction.js`). The holes
 cut walls, sills, windows and doors. Floor slabs, ceilings, balcony slabs and the roof are harder: a hole cuts them
 0.35 m inside its sphere (a rocket on the floor makes a hole of about 1.15 m radius; a rocket at chest height does not
@@ -96,12 +99,13 @@ and brown dust. A blast at the bottom of a crater makes it deeper (down to 6 m; 
 basement walls, 2.65 m). A hole in a basement wall shows the earth behind it, and the blast blows out a pit there. The
 crater walls show the layers: humus (0–0.3 m), brown loam (to 1.2 m), wet sand (to 2.5 m), red-brown moraine loam with
 stones below; under the drive 7 cm of asphalt on 30 cm of crushed stone. Players, bullets, rockets, debris and the
-rigid bodies move in the craters. The server keeps the list of craters (`welcome.craters`); the yard is level again
-when the house is rebuilt. The HUD shows the
-destroyed part of the wall area. At 60 % the house collapses: in each section the
+rigid bodies move in the craters. Craters are possible on the whole site, also next to houses 18 and 20. The server
+keeps the list of craters (`welcome.craters`); the yard next to a house is level again when that house is rebuilt. The
+HUD shows the destroyed part of the wall area of the house that the player is in or nearest to. At 60 % that house
+collapses: in each section (house 18: in each block) the
 storey with the most holes fails first, the storeys above it fall on the storeys below (progressive "pancake" collapse),
 the sections follow one another, and a cloud of dust spreads. All players in the house die. The ruins are a heap of
-rubble for 60 s; then the house stands again with new items.
+rubble for 60 s; then the house stands again (house 16 with new items). The other houses stay as they are.
 
 C4 (slot 5): the left mouse button plants a charge on the wall, floor or ceiling in front of the player (up to 2 m).
 T selects the fuse for the next charges: radio or a timer of 5, 10, 20 or 30 s. The timer charge shows the countdown on its
@@ -118,7 +122,7 @@ flat on the left has 3 rooms, the flat straight ahead 1 room and the flat on the
 on the side away from the entrances; the basement store rooms have the numbers of the inventory (1–62).
 The walls and doors come from the sheets AR-2, AR-3 and AR-4 of the owner's package (`data/k18/`):
 `tools/extract_k18.py` writes `data/k18/plan.json`, `blender/build_k18.py` builds the house inside `build_k16.py`.
-House 18 is only in the client: it has no wall holes, no collapse and no items. `AGENTS.md`, section 2b, has the decisions.
+House 18 has wall holes, a collapse and craters as house 16; it has no items. `AGENTS.md`, section 2b, has the decisions.
 
 ## The third house: Kalkūnes iela 20, and the roads
 
@@ -126,12 +130,33 @@ House 20 has the project of house 16: 5 floors, 4 entrances, the same flats. It 
 41° to house 16; its entrance facade looks north-east to its parking place. The place and the angle come from the
 satellite image (the 4 entrance canopies) and agree with the footprint of OpenStreetMap.
 `blender/build_site.py` makes house 20 as linked copies of the objects of house 16, so `k16.glb` has each mesh once.
-House 20 is only in the client: it has no wall holes, no collapse, no items and no lamps. Its doors and its glass work.
+House 20 has wall holes, balconies that break off, a collapse and craters as house 16; it has no items.
 
 The same file builds the ground of the site with the roads: the drive in front of house 16 on to the junction and to
 Kalkūnes iela, the road between houses 16 and 18, the path past the end of house 18, the parking place and the drive in
 front of house 20, the track from its north-west end, and the road from the parking place to the junction.
 `AGENTS.md`, section 2c, has the decisions.
+
+## Curtains
+
+Each window of a room and of a kitchen in the three houses has curtains, as in Soviet flats of the 1970s and 1980s
+(`web/src/curtains.js`; the places come from `curtains` of `k16_meta.json`, the fabrics from
+`blender/build_curtains.py`). A room has a cornice above the window, a white or cream tulle (cotton lace with flowers,
+leaves or an ornament) next to the glass and 2 heavy drapes on the room side: mustard, gold jacquard, olive with small
+flowers, dark red with a gold ornament, beige with dots, brown stripes, brown with leaves. A kitchen has 2 short white
+cotton curtains with a lace edge on a string over the lower half of the window: blue check, red dots or small flowers.
+Bathrooms, toilets, stair halls and basements have none. A flat has one drape, one tulle and one kitchen fabric; the
+flats beside, above and below it have other fabrics.
+
+Walk up to a curtain in its room, aim at it and press E (a curtain cannot be used from the street or from a balcony):
+the drapes go to the 2 sides or close, the tulle goes to one side or closes, the kitchen curtains open or close.
+An open curtain stays a narrow bundle at the side of the window: aim at the
+bundle to close it. By day the tulle is closed, the drapes are open and the kitchen curtains are closed; about 15% of
+the windows differ. All players see the same curtains (the server keeps them). Closed drapes keep the sun out of the
+room. The tulle lets the light through: a lit room shows in the street at night. A balcony door of houses 16 and 20
+stays free of curtains. In house 18 the curtains of a room go across the loggia door too: move the tulle aside (it
+goes to the side away from the door), then open the door. Bullets and players go through a curtain. A wall hole cuts
+it; when a house falls, its curtains fall with it, and the new house has them as on a new day.
 
 ## The ground
 
@@ -159,6 +184,8 @@ ground of the scan. The yard falls about 1.5 m from house 16 to the east and ris
    the effect atlases `web/public/fx/`.
    `/Applications/Blender.app/Contents/MacOS/Blender -b -P blender/build_lights.py` — writes `web/public/lights.glb` (the
    lamps, the wall switch and the electrical panel) and the previews `blender/previews/lights_*.png`.
+   `/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P blender/build_curtains.py` — draws the
+   fabrics of the curtains into `web/public/curtains/` (13 textures, 1.3 MB; no downloaded images).
 6. `tools/setup_mpfb.sh` (once: MPFB2 and the MakeHuman assets into the project Blender profile `.blender-user/`), then
    `BLENDER_USER_RESOURCES=$PWD/.blender-user /Applications/Blender.app/Contents/MacOS/Blender -b -P blender/build_chars.py` —
    writes `web/public/chars_m.glb`, `chars_f.glb` and `chars_meta.json`. It reads the grips from `weapons.glb`.
@@ -179,7 +206,7 @@ A sound of another player comes from its place. The page loads the sounds togeth
 - Rockets: a rocket that glances off a surface gives a clang and a scrape.
 - Players: steps on concrete, wood, grass, wet ground and the ladder (from the floor finish; faster and louder in a run,
   quiet in a crouch), a jump, a landing, a crouch, pain, death.
-- House: doors, wall switches, and the rain (louder in heavy rain, quiet and dull in the house, silent in dry weather).
+- House: doors, wall switches, curtains, and the rain (louder in heavy rain, quiet and dull in the house, silent in dry weather).
 
 `python3 tools/fetch_sounds.py` makes the files again from Kenney, OpenGameArt and Freesound. Needs `ffmpeg`.
 `web/public/sfx/LICENSE.txt` gives the source of each file. The files `glass_break`, `glass_shards`, `glass_crunch`
@@ -214,6 +241,14 @@ mends the meter after 5 minutes.
 The light of a lamp stays in its room (a grid of 5 cm cells tells each surface which 2 lamps shine on it). The 3 lit
 lamps nearest to the camera on its floor are also real point lights: the walls, the doors, the players and the bodies
 cast shadows from them, and the own player has a shadow too.
+The 3 houses have lamps. House 20 has the lamps, switches, panels and street lamps of house 16 at its own place, with
+its own evenings (the schedule is different for each house). House 18 has a lamp in each room of each flat and a switch
+at the door of the room, on the latch side (the switch of a bathroom or a toilet is outside, in the hall); a bulb and
+a panel on each landing (seen from the landing, the upper left meter feeds flat L with 3 rooms, the upper right flat R
+with 2 rooms, the lower left the middle flat, the lower right the landing bulb); a bulb at the foot of the basement
+stairs and in the store rooms that lead to other store rooms, all on one switch at the foot of the stairs; a lamp under
+each of its 5 canopies. `blender/build_k18.py` (`place_lights`) finds these places from the walls and doors of the
+sheets. The grid of house 18 has cells of 10 cm.
 
 Sections A and B come from the detail plans; C and D are their mirrors (sheet notes "C и D зеркальны B и A").
 The PDF takes the room split from the standard project (sheet 01). The model follows the real building instead

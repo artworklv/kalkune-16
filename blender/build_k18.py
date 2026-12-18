@@ -161,10 +161,14 @@ def boxes_of(name):
 FOOTPRINT = [q for n in BLOCKS for q in boxes_of(n)]
 
 
+WING = (13.2, 10.5)                 # the wing B5: sheet x below, sheet y above
+ROWS = (28.5, 45.1, 61.1)           # sheet x between the long blocks B1 | B2 | B3 | B4
+
+
 def block_at(x, y):
-    if x < 13.2 and y > 10.5:
+    if x < WING[0] and y > WING[1]:
         return 'B5'
-    return 'B1' if x < 28.5 else 'B2' if x < 45.1 else 'B3' if x < 61.1 else 'B4'
+    return 'B1' if x < ROWS[0] else 'B2' if x < ROWS[1] else 'B3' if x < ROWS[2] else 'B4'
 
 
 def stair_void(name, d0=-1.3):
@@ -840,6 +844,8 @@ def build_level(k, fr, lvl):
             n = (0, s) if along else (s, 0)
             mat = 'boards' if lvl == 'B1' else 'door_apartment' if h['kind'] == 'apt_door' else 'door_white'
             k.door_leaf(name, fr, along, line, u0 + 0.03, u1 - 0.03, h['z0'] + 0.01, h['z1'] - 0.04, line, 0.04, mat, n, h['kind'])
+    if lvl != 'B1':
+        curtain_places(k, L, names)
     # rooms: finish of the floors, data for the plan and the location text
     rooms, fills, apts = [], [], defaultdict(lambda: dict(rooms=0))
     floor_mat = {**k.FLOOR_MAT, **FLOOR_MAT}
@@ -870,6 +876,7 @@ def build_level(k, fr, lvl):
         else:
             lines.append([round(y0 + AX, 3), round((x0 + x1) / 2 + BZ, 3), round(y1 + AX, 3), round((x0 + x1) / 2 + BZ, 3), round(x1 - x0, 3)])
     STATE['levels'][lvl] = dict(z=round(L.zb + DZ, 3), rooms=rooms, fills=fills, walls=lines)
+    STATE['plan'][lvl] = (L, names)
     STATE['apartments'].update({a: dict(rooms=v['rooms']) for a, v in apts.items()})
     doors = defaultdict(int)
     for h in L.holes:
@@ -880,6 +887,67 @@ def build_level(k, fr, lvl):
 def h_block(h):
     x0, y0, x1, y1 = h['rect']
     return block_at((x0 + x1) / 2, (y0 + y1) / 2)[1]
+
+
+def curtain_places(k, L, names):
+    """The curtain places of one floor (`curtain_place` in build_k16.py): each window of a room or of a kitchen.
+    In a room, the loggia door beside the window is a part of one wide opening: the curtains hang on the room side of
+    the door, and the tulle goes to the other side when a player opens it. In a kitchen the door stays free."""
+    grid = L.grid
+    blocked = L.solid | ~L.inside
+    for h in L.holes:
+        if h['kind'] != 'window':
+            continue
+        sgn = 1 if h['in'][1] else -1
+        region = h['sides'][1 if sgn > 0 else 0]
+        info = names.get(region)
+        kind = k.CURTAIN_KIND.get(info['name']) if info and info['apt'] else None
+        if not kind:
+            continue
+        along = h['along_x']
+        at = (lambda u, c: (u, c)) if along else (lambda u, c: (c, u))      # (along, across) -> sheet (x, y)
+        ul, cl = (grid.xs, grid.ys) if along else (grid.ys, grid.xs)        # the grid lines along and across the wall
+        x0, y0, x1, y1 = h['rect']
+        u0, t0, u1, t1 = at(x0, y0) + at(x1, y1)
+        # the inner wall face at the middle of the window: a wall across at an edge of the opening makes the
+        # rectangle of the hole deeper than the wall
+        q = grid.cell(*at((u0 + u1) / 2, (t0 if sgn > 0 else t1) + sgn * 0.02))
+        while L.solid[q]:
+            q = at(q[0], q[1] + sgn) if along else at(q[1], q[0] + sgn)
+        face = cl[at(*q)[1] + (sgn < 0)]
+        # the loggia door of the same room, in the same wall, beside the window
+        door = None
+        for o in L.holes:
+            v0, w0, v1, w1 = at(*o['rect'][:2]) + at(*o['rect'][2:])
+            if o['kind'] == 'balcony' and o['along_x'] == along and region in o['sides'] and w0 < t1 and w1 > t0 and min(abs(v1 - u0), abs(v0 - u1)) < 0.3:
+                door = (v0, v1)
+        a, b = (min(u0, door[0]), max(u1, door[1])) if door and kind == 'room' else (u0, u1)
+        # the free wall face: to the walls in the strip of the curtains
+        lo, hi = a - k.CURTAIN_SIDE, b + k.CURTAIN_SIDE
+        ca, cb = sorted((face + sgn * 0.03, face + sgn * k.CURTAIN_DEPTH))
+        (i0, j0), (i1, j1) = (grid.cell(*at(lo - k.CURTAIN_GAP, ca)), grid.cell(*at(hi + k.CURTAIN_GAP, cb)))
+        for i in range(i0, i1 + 1):
+            for j in range(j0, j1 + 1):
+                if blocked[i, j]:
+                    n = at(i, j)[0]
+                    if ul[n] + ul[n + 1] < u0 + u1:
+                        lo = max(lo, ul[n + 1] + k.CURTAIN_GAP)
+                    else:
+                        hi = min(hi, ul[n] - k.CURTAIN_GAP)
+        if door and kind != 'room':
+            if door[1] <= u0 + 0.3:
+                lo = max(lo, min(u0, door[1] + k.CURTAIN_GAP))
+            else:
+                hi = min(hi, max(u1, door[0] - k.CURTAIN_GAP))
+            door = None
+        levels = (L.zb + DZ, h['z0'] + DZ, h['z1'] + DZ, L.zt + DZ)
+        # sheet -> game: x = sheet Y + AX, z = sheet X + BZ
+        if along:
+            k.curtain_place(1, kind, info['apt'], info['name'], L.lvl, 1, face + AX, sgn, a + BZ, b + BZ, lo + BZ, hi + BZ, levels,
+                            door and (door[0] + BZ, door[1] + BZ))
+        else:
+            k.curtain_place(1, kind, info['apt'], info['name'], L.lvl, 0, face + BZ, sgn, a + AX, b + AX, lo + AX, hi + AX, levels,
+                            door and (door[0] + AX, door[1] + AX))
 
 
 def build_slabs(k, fr):
@@ -1092,6 +1160,219 @@ def build_loggias(k, fr):
         fr.box(gs, x0, x1, y0, y1, z0, z1, pier)
 
 
+# ----------------------------------------------------------------------------- lamps, switches, panels
+
+BULB_H, PANEL_H = 2.20, 1.40          # the landing bulb and the centre of the panel above the floor, as in house 16
+PANEL_W, PANEL_D = 0.74, 0.11         # the body of the panel
+SWITCH_HALF = 0.041                   # half of the plate of a switch
+BATHS = ('Санузел', 'Туалет', 'Ванная')      # their switch is outside, beside the door
+
+
+def wall_faces(k, L):
+    """Room number -> [(axis, sign, line, lo, hi)]: the wall faces of the room without the door and window openings.
+    axis 0: the face is on sheet x = line and goes from y = lo to y = hi; `sign` is its normal (into the room)."""
+    acc = defaultdict(list)
+    boundary(k.np, L.solid & (L.hid < 0), L.lab, acc, 0)
+    g, out = L.grid, defaultdict(list)
+    for axis, sign, line, a, b, tag in acc:
+        if tag > 0:
+            across, along = (g.xs, g.ys) if axis == 0 else (g.ys, g.xs)
+            out[tag].append((axis, sign, across[line], along[a], along[b]))
+    return out
+
+
+def open_leaves(L):
+    """Room number -> [(x0, y0, x1, y1)]: the open leaf of each door of the room, a line from the hinge into the room.
+    `door_leaf` puts the hinge at the end of the opening with the smaller coordinate; the game opens a leaf away
+    from the player, so it can stand on each side."""
+    out = defaultdict(list)
+    for h in L.holes:
+        if h['kind'] in ('door', 'apt_door', 'balcony'):
+            x0, y0, x1, y1 = h['rect']
+            for side, r in enumerate(h['sides']):
+                s = 1 if side else -1
+                if r and h['along_x']:
+                    f = y1 if side else y0
+                    out[r].append((x0, f, x0, f + s * (x1 - x0)))
+                elif r:
+                    f = x1 if side else x0
+                    out[r].append((f, y0, f + s * (y1 - y0), y0))
+    return out
+
+
+def seg_dist(p, s):
+    ax, ay, bx, by = s
+    dx, dy = bx - ax, by - ay
+    t = min(1.0, max(0.0, ((p[0] - ax) * dx + (p[1] - ay) * dy) / ((dx * dx + dy * dy) or 1.0)))
+    return math.hypot(p[0] - ax - t * dx, p[1] - ay - t * dy)
+
+
+def wall_spot(faces, target, half, want=None, ok=None, leaves=(), taken=(), penalty=None):
+    """The place on the wall faces `faces` for a fixture of the half width `half`, nearest to the sheet point
+    `target`: (cost, (x, y), (nx, ny)) or None. The fixture is whole on one face (not on an opening, not across a
+    corner), not behind an open leaf and not on another fixture (`taken`). `want`: the normal that is better;
+    `ok(x, y)`: a test of the centre and of the two ends; `penalty((x, y))`: more cost."""
+    best, m = None, half + 0.03
+    for axis, sign, line, lo, hi in faces:
+        if hi - lo < 2 * m:
+            continue
+        n = (sign, 0) if axis == 0 else (0, sign)
+        t = min(max(target[1 - axis], lo + m), hi - m)
+        us = {lo + m + i * 0.02 for i in range(int((hi - lo - 2 * m) / 0.02) + 1)} | {t, hi - m}
+        for u in sorted(us):
+            p = (line, u) if axis == 0 else (u, line)
+            cost = math.hypot(p[0] - target[0], p[1] - target[1]) + (0.35 if want and n != want else 0.0) + (penalty(p) if penalty else 0.0)
+            if best and cost >= best[0]:
+                continue
+            ends = [(line, u - half), (line, u + half)] if axis == 0 else [(u - half, line), (u + half, line)]
+            if ok and not all(ok(*q) for q in [p] + ends):
+                continue
+            if any(seg_dist(p, s) < half + 0.11 for s in leaves) or any(math.hypot(p[0] - q[0], p[1] - q[1]) < 2 * half + 0.08 for q in taken):
+                continue
+            best = (cost, p, n)
+    return best
+
+
+def room_ways(L, roots):
+    """Room number -> (door, room before it, number of doors from a stair hall): the way from the stair halls."""
+    links = defaultdict(list)
+    for h in L.holes:
+        a, b = h['sides']
+        if h['kind'] in ('door', 'open', 'apt_door') and a and b and a != b:
+            links[a].append((h, b))
+            links[b].append((h, a))
+    way, todo = {r: (None, 0, 0) for r in roots}, deque(roots)
+    while todo:
+        r = todo.popleft()
+        for h, o in links[r]:
+            if o not in way:
+                way[o] = (h, r, way[r][2] + 1)
+                todo.append(o)
+    return way, links
+
+
+def place_lights(k, fr):
+    """Lamps, wall switches and stair panels of house 18, after those of house 16 in the lists of build_k16.py (the
+    index of each is a number of the game server: the order here is a contract). Points are game points; `h` = 1 is
+    the house, `sec` the block.
+    - each room of a flat: one lamp at the ceiling, in the middle of the largest rectangle of the room, with the kinds
+      of house 16 (`lamp_kind`); one switch at the door on the way from the landing, on the latch side, in the room
+      (bathrooms: outside, as in house 16);
+    - each landing: a bulb on the wall and the panel below it; the basement: a bulb at the foot of the stairs and in
+      each store room that is a way to other rooms, all on one switch at the foot of the stairs;
+    - a lamp under each canopy."""
+    LAMPS, SWITCHES, PANELS = k.LAMPS, k.SWITCHES, k.PANELS
+    n0 = (len(LAMPS), len(SWITCHES), len(PANELS))
+    gc = k.GEO['col']
+    gp = lambda x, y, z: [round(y + AX, 3), round(z + DZ, 3), round(x + BZ, 3)]
+    turn = lambda n: round(math.atan2(n[1], n[0]), 3)           # sheet normal -> turn of the model about the vertical
+    grect = lambda q: [round(q[1] + AX, 3), round(q[3] + AX, 3), round(q[0] + BZ, 3), round(q[2] + BZ, 3)]
+    out = lambda p, n, d=0.001: (p[0] + n[0] * d, p[1] + n[1] * d)
+    crc = lambda s: k.zlib.crc32(s.encode()) / 2**32
+
+    def lamp(kind, p, r, lvl, sec, apt, name, rooms, sw, **flags):
+        LAMPS.append(dict(k=kind, p=p, r=r, lvl=lvl, apt=apt, name=name, rooms=rooms, sw=sw, h=1, sec=sec, **flags))
+        return len(LAMPS) - 1
+
+    def switch(p, n, lamps):
+        SWITCHES.append(dict(p=p, r=turn(n), lamps=lamps, h=1))
+
+    plan, misses, moved = {}, [], []     # `moved`: the switches that are not within 0.3 m of the latch on the wall of the door
+    for lvl in LEVELS:
+        L, names = STATE['plan'][lvl]
+        halls = {n: int(L.lab[L.grid.cell(*st.pl(st.W / 2, st.land - 0.3))]) for n, st in STAIRS.items()}
+        way, links = room_ways(L, list(halls.values()))
+        plan[lvl] = dict(L=L, names=names, halls=halls, way=way, links=links, faces=wall_faces(k, L), leaves=open_leaves(L), taken=[])
+
+    def spot(q, r, target, half, what, **kw):
+        s = wall_spot(q['faces'][r], target, half, leaves=q['leaves'][r], taken=q['taken'], **kw)
+        if s is None:
+            misses.append(f'{what} room {r}')
+            return None
+        q['taken'].append(s[1])
+        return s
+
+    def door_switch(q, h, r, what):
+        """The place of a switch in room `r` at its door `h`: on the wall of the door, 0.15 m from the latch."""
+        x0, y0, x1, y1 = h['rect']
+        s = 1 if h['sides'][1] == r else -1
+        if h['along_x']:
+            target, want, hinge, u = (x1 + 0.15, y1 if s > 0 else y0), (0, s), x0, 0
+        else:
+            target, want, hinge, u = (x1 if s > 0 else x0, y1 + 0.15), (s, 0), y0, 1
+        behind = (lambda p: 1.0 if p[u] < hinge else 0.0) if h['kind'] != 'open' else None
+        s = spot(q, r, target, SWITCH_HALF, what, want=want, penalty=behind)
+        if s and s[0] > 0.3:
+            moved.append((what, round(s[0], 2)))
+        return s
+
+    for name, st in STAIRS.items():
+        local = (lambda x, y, st=st: (x - st.left, y - st.front) if st.long else (st.left - y, x - st.front))      # sheet -> (a, d)
+        into = (0, -1) if st.long else (-1, 0)       # the normal of the wall at the end of the landing
+        hall = [grect(st.rect(0.0, st.W, D_WALL1, st.land))]
+        for col, lvl in enumerate(LEVELS):
+            q = plan[lvl]
+            L, names, rs = q['L'], q['names'], q['halls'][name]
+            if lvl == 'B1':
+                # the foot of the stairs: the flight comes down at d = 3.0 along the left wall
+                at_foot = lambda x, y: local(x, y)[1] >= 3.1
+                sw = len(SWITCHES)
+                s = spot(q, rs, st.pl(0.5, st.land), 0.08, f'{name} basement bulb', want=into, ok=at_foot)
+                ids = [lamp('bulb_wall', gp(*out(s[1], s[2]), BASE + 1.85), turn(s[2]), lvl, name, None, 'Спуск', hall, sw, stair=True, column=0)]
+                # the store rooms on the way to other rooms, nearest to this stair hall
+                for r in sorted(q['way'], key=lambda r: (q['way'][r][2], r)):
+                    door, before, steps = q['way'][r]
+                    root = r
+                    while q['way'][root][0] is not None:
+                        root = q['way'][root][1]
+                    if root != rs or not steps or (steps > 1 and len(q['links'][r]) < 2):
+                        continue
+                    rects = L.region_rects(r)
+                    c = ((rects[0][0] + rects[0][2]) / 2, (rects[0][1] + rects[0][3]) / 2)
+                    s = spot(q, r, c, 0.08, f'{name} basement bulb')
+                    if s:
+                        ids.append(lamp('bulb_wall', gp(*out(s[1], s[2]), BASE + 1.85), turn(s[2]), lvl, name, None, names[r]['name'],
+                                        [grect(v) for v in rects], sw))
+                s = spot(q, rs, st.pl(0.0, 3.4), SWITCH_HALF, f'{name} basement switch', want=(1, 0) if st.long else (0, -1), ok=at_foot)
+                switch(gp(*out(s[1], s[2]), BASE + k.SW_H), s[2], ids)
+                continue
+            flats = sorted(((info['apt'], info['name'], r) for r, info in names.items() if info['apt'] and info['apt'].startswith(f'{name}-{lvl}-')),
+                           key=lambda t: ('LMR'.index(t[0][-1]), t[1], t[2]))
+            for apt, room, r in flats:
+                rects = L.region_rects(r)
+                x0, y0, x1, y1 = rects[0]
+                kind = k.lamp_kind(apt, 'Душ' if room == 'Ванная' else room)
+                if kind.startswith('fluor') and max(x1 - x0, y1 - y0) < 1.6:
+                    kind = 'plafond'
+                # a tube lies along the long side of the room; a chandelier has a turn of its own, as in house 16
+                turn_ = crc(f'{apt}:{room}') * 2 * math.pi / 5 if kind == 'chandelier' else math.pi / 2 if kind.startswith('fluor') and x1 - x0 > y1 - y0 else 0.0
+                door, before, _ = q['way'].get(r, (None, 0, 0))
+                where = before if room in BATHS else r
+                s = door_switch(q, door, where, f'{apt} {room} switch') if door else None
+                if s is None:       # no door from the landing reaches the room, or its walls have no free place
+                    misses.append(f'{apt} {room}: switch not at the door')
+                    s = spot(q, r, ((x0 + x1) / 2, (y0 + y1) / 2), SWITCH_HALF, f'{apt} {room} switch')
+                i = lamp(kind, gp((x0 + x1) / 2, (y0 + y1) / 2, CEIL[lvl]), round(turn_, 3), lvl, name, apt, room, [grect(v) for v in rects], len(SWITCHES))
+                switch(gp(*out(s[1], s[2]), FLOOR[lvl] + k.SW_H), s[2], [i])
+            # the landing: the panel on the wall at its end, beside the door straight ahead; the bulb above the panel
+            on_landing = lambda x, y: local(x, y)[1] >= D_MAIN + 0.05
+            s = spot(q, rs, st.pl(0.752 * st.W - 0.9, st.land), PANEL_W / 2 + 0.04, f'{name} {lvl} panel', want=into, ok=on_landing)
+            (px, py), n = s[1], s[2]
+            dead = dict(dead=True) if k.zlib.crc32(f'dead:K18:{name}:{lvl}'.encode()) % 100 < 12 else {}
+            lamp('bulb_wall', gp(*out(s[1], n), FLOOR[lvl] + BULB_H), turn(n), lvl, name, None, 'Площадка', hall, -1, stair=True, column=col, **dead)
+            PANELS.append(dict(p=gp(*out(s[1], n), FLOOR[lvl] + PANEL_H), r=turn(n), h=1, sec=name, lvl=lvl))
+            # collision of the body, 5 mm clear of the wall; the leaves open and close in the game (lights.js)
+            w = PANEL_W / 2
+            xs = sorted((px - n[1] * w + n[0] * 0.005, px + n[1] * w + n[0] * (0.005 + PANEL_D)))
+            ys = sorted((py - n[0] * w + n[1] * 0.005, py + n[0] * w + n[1] * (0.005 + PANEL_D)))
+            fr.box(gc, xs[0], xs[1], ys[0], ys[1], FLOOR[lvl] + PANEL_H - 0.46, FLOOR[lvl] + PANEL_H + 0.46, 'metal_dark')
+    for name, st in STAIRS.items():      # under the canopy of each entrance; the long side of the lamp along the facade
+        x, y = st.pl(st.W / 2, -2.0)
+        lamp('bulkhead', gp(x, y, 1.82), round(math.pi / 2, 3) if st.long else 0.0, 'F1', name, None, 'Подъезд', [], -1, out=True)
+    print('K18 lamps', len(LAMPS) - n0[0], 'switches', len(SWITCHES) - n0[1], 'panels', len(PANELS) - n0[2], 'without a place', misses)
+    print('K18 switches away from the latch', len(moved), sorted(set(c for _, c in moved)), sorted({w.split(' ', 1)[1] for w, _ in moved}))
+
+
 DRIVE = (5.75, 11.75)        # Blender Y of the drive in front of house 16 (build_k16.py)
 ROAD = (72.0, 78.0)          # Blender X of the road between the two houses (OpenStreetMap: way 716932375)
 
@@ -1139,7 +1420,7 @@ def build(k):
     the geometry of house 16; the doors, the window panes and the materials go to the lists of build_k16.py."""
     saved = dict(k.GEO)
     k.GEO.clear()
-    STATE.update(levels={}, apartments={})
+    STATE.update(levels={}, apartments={}, plan={})
     fr = Frame(k)
     for lvl in LEVELS:
         build_level(k, fr, lvl)
@@ -1148,6 +1429,7 @@ def build(k):
         build_stair(k, name)
     build_loggias(k, fr)
     build_site(k)
+    place_lights(k, fr)
     STATE['geo'] = dict(k.GEO)
     k.GEO.clear()
     k.GEO.update(saved)
@@ -1207,7 +1489,13 @@ def meta():
         roof=round(ROOF + DZ, 3),
         top=round(RAIL + DZ, 3),
         floors={lvl: round(LEVEL_Z[lvl] + DZ, 3) for lvl in LEVELS},
+        ceil={lvl: round(CEIL[lvl] + DZ, 3) for lvl in LEVELS},
         entry=round(ENTRY + DZ, 3),
+        # for the wall holes and the collapse (destruction.js): the stair halls behind the wall of the street doors,
+        # and the rule of `objects` for the cell of a face (levels B1 | F1 | F2 | F3 | RF by height, blocks by place)
+        stairs=[world(STAIRS[n].rect(0.0, STAIRS[n].W, D_WALL1, STAIRS[n].land)) for n in BLOCKS],
+        cells=dict(y=[round(c + DZ, 3) for c in CELL_Z], rows=[round(v + BZ, 3) for v in ROWS],
+                   wing=[round(WING[0] + BZ, 3), round(WING[1] + AX, 3)]),
         levels=STATE['levels'],
         apartments=dict(sorted(STATE['apartments'].items())),
     )
