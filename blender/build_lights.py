@@ -19,7 +19,8 @@ Each root empty l_<kind> has the mesh children
                      "on" map, Emission Strength 1, double sided (the two bulbs also have alpha, see glow_bulb)
     l_<kind>_glass   clear glass, shared material k16l_glass
     l_switch_key     (switch only) the rocker, material l_switch, origin on the rocking axis (local X)
-    l_panel_door     (panel only) the two leaves, closed, material l_panel, origin on the hinge axis (local Z)
+    l_panel_door     (panel only) the two leaves, closed, material l_panel, origin on the hinge axis (local Z); baked
+                     open (the closed leaves would shade the meters, the breakers and their own inner face)
     l_panel_mglass<n> (panel only) the glass of meter n (0..3), material k16l_glass
 
 Outputs:
@@ -201,8 +202,8 @@ def paint_vents(g, col):
 
 
 def paint_schema(g, col):
-    """panel: ruled circuit table of the sticker (the leaves are built closed: the sticker is in the XZ plane)."""
-    m = g.f('MAXIMUM', g.lt(g.f('FRACT', g.div(g.z, 24.0)), 0.08), g.lt(g.f('FRACT', g.div(g.x, 37.0)), 0.06))
+    """panel: ruled circuit table of the sticker (the leaves are baked open: the sticker lies close to the YZ plane)."""
+    m = g.f('MAXIMUM', g.lt(g.f('FRACT', g.div(g.z, 24.0)), 0.08), g.lt(g.f('FRACT', g.div(g.y, 37.0)), 0.06))
     return g.mix(g.mul(m, 0.8), col, C('#26262c'))
 
 
@@ -331,6 +332,11 @@ def xf(obs, mat):
     m.translation = m.translation * MM
     for ob in obs:
         ob.data.transform(m)
+
+
+def spin_z(obs, pivot, deg):
+    p = Vector(pivot)
+    xf(obs, Matrix.Translation(p) @ Matrix.Rotation(math.radians(deg), 4, 'Z') @ Matrix.Translation(-p))
 
 
 def cut(ob, n):
@@ -763,8 +769,8 @@ def build_switch():
 
 def build_panel():
     """Stair landing distribution panel 740 x 920 x 110 (ref panel.png): left part with breakers above and four
-    meters below behind two leaves on the left edge (built closed; the game swings them open), closed right door,
-    cable upward."""
+    meters below behind two leaves on the left edge (baked open 100 degrees, exported closed; the game swings them),
+    closed right door, cable upward."""
     PP, PIN, DW = 'paint_panel', 'paint_panel_in', 'dial_white'
     W, H, D = 370, 460, 110
     box('top', -W, W, -D, 0, H - 3, H, PP, bev=0)
@@ -839,15 +845,20 @@ def build_panel():
     for n, (cx, zt) in enumerate(((-255, 52), (-110, 52), (-255, -178), (-110, -178))):
         meter(n, cx, zt)
 
-    # two leaves on the hinge line x = -370, closed (the knuckles of the hinges stay with the body)
+    # two leaves on the hinge line x = -370, built closed and swung 100 degrees out for the bake (the knuckles of the
+    # hinges stay with the body)
+    leaves = []
     for nm, z0, z1, holes in (('leaf_up', 93, 428, []),                                 # 440 x 335
                               ('leaf_low', -428, 87, [rect(-160, -70, -52, 8), rect(-160, -70, -282, -222)])):
+        n0 = len(PARTS)
         prism(nm + '_out', rect(-W, -W + 440, z0, z1), -D - 3, -D - 1.5, 'paint_leaf', holes=holes)
         prism(nm + '_in', rect(-W, -W + 440, z0, z1), -D - 1.5, -D, 'paint_leaf_in', holes=holes)
         if not holes:
             box('sticker', -270, -100, -D, -D + 0.6, 190, 400, 'paper_white', bev=0)
+        leaves += PARTS[n0:]
         for z in (z0 + 60, z1 - 60):
             tube(nm + '_hinge', [(-W - 2, -D - 3, z - 22), (-W - 2, -D - 3, z + 22)], 5, PP, sides=6, caps=True)
+    spin_z(leaves, (-W, -D - 1.5, 0), -100)
 
     # feed cable 8 mm up the wall with two clips
     tube('cable', [(-200, -5, H - 2), (-200, -5, 800)], 4, 'rubber', sides=6, caps=True)
@@ -858,7 +869,7 @@ def build_panel():
     for i, org in enumerate(meters):           # one object for each meter: a shot breaks one glass
         rev(f'm{i}_glass', [(53, 51.5), (57, 38), (58.5, 0)], TMP, org, OUT, seg=16)
         glasses[f'mglass{i}'] = take()
-    return dict(body=body, door_slots=LEAF_SLOTS, door_pivot=(-W, -D - 1.5, 0), glasses=glasses)
+    return dict(body=body, door_slots=LEAF_SLOTS, door_pivot=(-W, -D - 1.5, 0), door_open=-100, glasses=glasses)
 
 
 #            kind            builder             bake px  triangle budget
@@ -1035,7 +1046,7 @@ def make_fixture(root, fn, res):
     if 'door_slots' in spec:         # the leaves of the panel share the texture of the body; origin on the hinge axis
         door = split_faces(body, spec['door_slots'], root + '_door')
         piv = Vector(spec['door_pivot']) * MM
-        door.data.transform(Matrix.Translation(-piv))
+        door.data.transform(Matrix.Rotation(math.radians(-spec['door_open']), 4, 'Z') @ Matrix.Translation(-piv))
         door.location = piv
         set_material(door, mat)
         obs['door'] = door
