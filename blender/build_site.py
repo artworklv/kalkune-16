@@ -2,33 +2,65 @@
 
 Coordinates: the game frame of AGENTS.md (x along house 16, z = plan depth). Blender X = x, Blender Y = -z.
 
-Sources: OpenStreetMap (data/k18/osm_buildings.json, osm_site.json) and the Esri World Imagery tiles of zoom 20
-(the satellite image). The numbers of the roads are read from the satellite image, in metres.
+Sources: OpenStreetMap (data/k18/osm_buildings.json, osm_site.json), the Esri World Imagery tiles of zoom 20
+(the satellite image) and the laser scan of LĢIA (data/ground.json, tools/extract_ground.py). The numbers of the
+roads are read from the satellite image, in metres.
+
+The ground (`levels`, `ground`). The laser scan gives the height of the ground at each metre of the site. Each house
+stands at the height of the scan at the pads in front of its porches: the street level of house 16 is the mean
+height of the scan at its 4 pads, and game y 0 (the 1st floor of house 16) is 0.96 m above it. Near a house (its
+`platform`) the ground is the street level of the house, as its build script makes it (porches, pads, aprons, light
+wells, benches). Within BLEND metres round a platform the ground goes over to the scan.
 
 House 20 has the project of house 16 (owner). The build makes no new mesh for it: each object of house 16 gets a
 linked copy (the same mesh, thus no more data in k16.glb) with the transform of house 20 (`matrix`). The static cells
 of the copy have the block names K6..K9 for the sections A..D (solid__K6_F2, ...): the game handles them as the cells
 of house 18 (no holes, no collapse).
 """
+import json
 import math
+import os
 import re
 
 import bpy
+import numpy as np
 from mathutils import Matrix, Vector
 from mathutils.geometry import delaunay_2d_cdt
 
-# House 20. A point of house 16 (x_w along the house from the end of section A, plan y from the entrance facade) is
-# at the game point (K20_X, K20_Z) + the same vector turned by K20_YAW about the vertical axis (three.js rotation.y,
-# Blender rotation about Z).
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+# House 20. A point of house 16 (x_w along the house from the end of section A, plan y from the entrance facade, height)
+# is at the game point (K20_X, K20_Y, K20_Z) + the same vector turned by K20_YAW about the vertical axis (three.js
+# rotation.y, Blender rotation about Z).
 # The satellite image shows the 4 entrance canopies of house 20 on its north-east side, 16 m apart. Their centres
 # (x_w 8, 24, 40, 56; 1.3 m in front of the facade) give the place and the angle. The footprint of OpenStreetMap has
 # the same angle (41.1°), 2 to 3 m from this place: it follows the roof, and the image shows a roof displaced.
+# K20_Y comes from the laser scan (`levels`).
 K20_X, K20_Z = 100.6, 115.5
+K20_Y = 0.0
 K20_YAW = math.radians(41.0)
 K20_BLOCK = {'A': 'K6', 'B': 'K7', 'C': 'K8', 'D': 'K9'}
 
 GROUND = (-240.0, -240.0, 304.0, 240.0)      # game x0, z0, x1, z1
 HOUSE = (-0.3, -0.3, 64.3, 10.1)             # the ground is open over the basement of house 16 (and of house 20)
+
+# The ground of the laser scan (tools/extract_ground.py): absolute heights on a grid of the game frame.
+SCAN = json.load(open(os.path.join(ROOT, 'data', 'ground.json'), encoding='utf-8'))
+STREET16 = -0.96            # the street level of house 16 (EL['ground'])
+# The platform of house 16 and of house 20, in the frame of the house: the apron, the porches, the pads, the drive
+# and the street lamps behind it (plan y -12.6).
+PLATFORM16 = (-1.5, -13.3, 65.5, 11.3)
+BLEND = 8.0                 # metres from a platform to the ground of the scan
+# The grid nodes that the game gets (k16_meta.json `ground`): the crater map of terrain.js (X0, Z0, NX × CELL,
+# NZ × CELL). The server has a copy (data/ground.json of the server).
+CRATER_MAP = (-32, -36, 96, 44)
+# Distance between the vertices of the ground mesh: 1 m on the crater map (the crater mesh of the game meets the
+# ground there), 2 m in NEAR, 8 m beyond.
+NEAR = (-70.0, -70.0, 200.0, 170.0)
+TILE = 64.0                 # the ground goes to the game in tiles of this size (frustum culling)
+
+H = None                    # the ground of the game: game heights on the nodes of the scan grid (`levels`)
+LEVELS = {}
 
 # The parking place in front of house 20 and the track from its north-west end, in the frame of house 20
 # (x along the house, plan depth z; z < 0 is in front of the entrance facade).
@@ -39,7 +71,7 @@ TRACK = [(-37.0, -13.0), (-24.0, -13.0), (-24.0, -10.75), (0.0, -10.75), (0.0, -
 
 def matrix():
     """House 16 -> house 20, in Blender coordinates."""
-    return Matrix.Translation((K20_X, -K20_Z, 0.0)) @ Matrix.Rotation(K20_YAW, 4, 'Z')
+    return Matrix.Translation((K20_X, -K20_Z, K20_Y)) @ Matrix.Rotation(K20_YAW, 4, 'Z')
 
 
 def at20(x, z):
@@ -48,9 +80,105 @@ def at20(x, z):
     return (K20_X + x * c + z * s, K20_Z - x * s + z * c)
 
 
+def local20(x, z):
+    """Game (x, z) -> the frame of house 20 (numpy arrays or numbers)."""
+    c, s = math.cos(K20_YAW), math.sin(K20_YAW)
+    dx, dz = x - K20_X, z - K20_Z
+    return dx * c - dz * s, dx * s + dz * c
+
+
 def rect(x0, z0, x1, z1):
     return [(x0, z0), (x1, z0), (x1, z1), (x0, z1)]
 
+
+# ----------------------------------------------------------------------------- ground heights
+
+def bilinear(grid, x, z):
+    """The grid (heights on the nodes of the scan grid) at game points (x, z): bilinear, clamped at the edges. The game
+    (terrain.js `baseY`) and the server (`ground_y`) sample k16_meta.json `ground` in the same way."""
+    fx = np.clip((np.asarray(x, np.float64) - SCAN['x0']) / SCAN['cell'], 0, SCAN['nx'] - 1.000001)
+    fz = np.clip((np.asarray(z, np.float64) - SCAN['z0']) / SCAN['cell'], 0, SCAN['nz'] - 1.000001)
+    i, k = np.floor(fx).astype(int), np.floor(fz).astype(int)
+    tx, tz = fx - i, fz - k
+    return (grid[k, i] * (1 - tx) + grid[k, i + 1] * tx) * (1 - tz) + (grid[k + 1, i] * (1 - tx) + grid[k + 1, i + 1] * tx) * tz
+
+
+def height(x, z):
+    """The ground of the game at a game point (x, z), after `levels`."""
+    return float(bilinear(H, x, z))
+
+
+def _rect_dist(rects, x, z):
+    d = np.full(np.shape(x), np.inf)
+    for x0, z0, x1, z1 in rects:
+        d = np.minimum(d, np.hypot(np.maximum(np.maximum(x0 - x, 0), x - x1), np.maximum(np.maximum(z0 - z, 0), z - z1)))
+    return d
+
+
+def _weight(d):
+    t = np.clip(d / BLEND, 0, 1)
+    return 1 - t * t * (3 - 2 * t)
+
+
+def levels(k, k18):
+    """Puts the 3 houses on the ground of the laser scan and makes the ground of the game (H). Sets K20_Y (the game
+    height of the 1st floor of house 20) and k18.DZ (the game height of the level 0.00 of house 18)."""
+    global H, K20_Y
+    raw = np.fromfile(os.path.join(ROOT, 'data', SCAN['file']), '<i2').reshape(SCAN['nz'], SCAN['nx']) / 1000.0 + SCAN['base']
+
+    def ground_at(rects, to_world=None):
+        """Median height of the scan on each rectangle (game, or the frame of `to_world`)."""
+        out = []
+        for x0, z0, x1, z1 in rects:
+            xs, zs = np.meshgrid(np.arange(x0 + 0.1, x1, 0.25), np.arange(z0 + 0.1, z1, 0.25))
+            if to_world:
+                xs, zs = to_world(xs, zs)
+            out.append(float(np.median(bilinear(raw, xs, zs))))
+        return out
+
+    pads16 = []
+    for sec in k.SECTIONS:
+        X0, X1, Y0, Y1 = k.entrance_pad(sec)
+        pads16.append((X0, -Y1, X1, -Y0))
+    c, s = math.cos(K20_YAW), math.sin(K20_YAW)
+    on16 = ground_at(pads16)
+    on20 = ground_at(pads16, lambda x, z: (K20_X + x * c + z * s, K20_Z - x * s + z * c))
+    on18 = ground_at([(X0, -Y1, X1, -Y0) for X0, X1, Y0, Y1 in k18.pads()])
+    street16, street20, street18 = (sum(v) / len(v) for v in (on16, on20, on18))
+    f1 = street16 - STREET16                    # the absolute height of game y 0
+    K20_Y = round(street20 - street16, 3)
+    k18.DZ = round(street18 - f1 - k18.GROUND, 3)
+    LEVELS.update(f1=round(f1, 3), k20=K20_Y, k18=k18.DZ)
+    fmt = lambda v: ' '.join(f'{x:.2f}' for x in v)
+    print(f'ground: house 16 pads {fmt(on16)}; 1st floor of house 16 at {f1:.2f} m (LAS-2000.5)')
+    print(f'ground: house 20 pads {fmt(on20)}; its 1st floor at game y {K20_Y:+.2f}')
+    print(f'ground: house 18 pads {fmt(on18)}; its level 0.00 at game y {k18.DZ:+.2f} (1st floor {k18.FLOOR["F1"] + k18.DZ:+.2f})')
+
+    xs = SCAN['x0'] + np.arange(SCAN['nx']) * SCAN['cell']
+    zs = SCAN['z0'] + np.arange(SCAN['nz']) * SCAN['cell']
+    X, Z = np.meshgrid(xs, zs)
+    T = raw - f1
+    lx, lz = local20(X, Z)
+    houses = [(_weight(_rect_dist([PLATFORM16], X, Z)), STREET16),
+              (_weight(_rect_dist([PLATFORM16], lx, lz)), K20_Y + STREET16),
+              (_weight(_rect_dist(k18.platform(), X, Z)), k18.GROUND + k18.DZ)]
+    W = sum(w for w, _ in houses)
+    grid = T + sum(w * (p - T) for w, p in houses) / np.maximum(1.0, W)
+    H = np.round(grid * 1000) / 1000           # mm, as in k16_meta.json
+
+
+def ground_meta():
+    """The ground of the game on the crater map (k16_meta.json `ground`): `h` = heights in mm, one row of nx values
+    for each z; `f1` = the absolute height (LAS-2000.5) of game y 0."""
+    x0, z0, x1, z1 = CRATER_MAP
+    i0, k0 = round((x0 - SCAN['x0']) / SCAN['cell']), round((z0 - SCAN['z0']) / SCAN['cell'])
+    nx, nz = round((x1 - x0) / SCAN['cell']) + 1, round((z1 - z0) / SCAN['cell']) + 1
+    sub = H[k0:k0 + nz, i0:i0 + nx]
+    return dict(x0=x0, z0=z0, cell=SCAN['cell'], nx=nx, nz=nz, f1=LEVELS['f1'],
+                h=[int(v) for v in np.round(sub * 1000).ravel()])
+
+
+# ----------------------------------------------------------------------------- roads and ground mesh
 
 def strip(points, width):
     """A road of this width along a line: one quad for each part of the line and a 12-sided disc at each bend."""
@@ -87,17 +215,58 @@ def roads(k18):
 
 
 def _inside(poly, x, y):
-    hit = False
+    """Points (numpy arrays x, y) inside the polygon."""
+    hit = np.zeros(np.shape(x), bool)
     for (ax, ay), (bx, by) in zip(poly, poly[1:] + poly[:1]):
-        if (ay > y) != (by > y) and x < ax + (y - ay) / (by - ay) * (bx - ax):
-            hit = not hit
+        if ay == by:
+            continue
+        cross = ((ay > y) != (by > y)) & (x < ax + (y - ay) / (by - ay) * (bx - ax))
+        hit ^= cross
     return hit
 
 
+def _in_any(polys, x, y):
+    out = np.zeros(np.shape(x), bool)
+    for p in polys:
+        px, py = [q[0] for q in p], [q[1] for q in p]
+        near = (x >= min(px)) & (x <= max(px)) & (y >= min(py)) & (y <= max(py))
+        if near.any():
+            out[near] |= _inside(p, x[near], y[near])
+    return out
+
+
+def _mesh_points(holes):
+    """Blender (X, Y) of the grid nodes that become vertices of the ground mesh."""
+    xs = SCAN['x0'] + np.arange(SCAN['nx']) * SCAN['cell']
+    zs = SCAN['z0'] + np.arange(SCAN['nz']) * SCAN['cell']
+    X, Z = np.meshgrid(xs, zs)
+    within = lambda r: (X >= r[0]) & (X <= r[2]) & (Z >= r[1]) & (Z <= r[3])
+    xi, zi = np.round(X).astype(int), np.round(Z).astype(int)
+    step = np.where(within(CRATER_MAP), 1, np.where(within(NEAR), 2, 8))
+    keep = (xi % step == 0) & (zi % step == 0)
+    keep &= (X > GROUND[0]) & (X < GROUND[2]) & (Z > GROUND[1]) & (Z < GROUND[3])
+    bx, by = X[keep], -Z[keep]
+    keep2 = ~_in_any(holes, bx, by)
+    return [Vector((x, y)) for x, y in zip(bx[keep2], by[keep2])]
+
+
+def _curb(k, g, X0, X1, Y0, Y1, step=1.0):
+    """A curb along Blender X that follows the ground: 5 cm above it, 5 cm into it."""
+    Ym = (Y0 + Y1) / 2
+    xs = list(np.arange(X0, X1, step)) + [X1]
+    hs = [height(x, -Ym) for x in xs]
+    for a, b, ha, hb in zip(xs, xs[1:], hs, hs[1:]):
+        g.poly([(a, Y0, ha + 0.05), (b, Y0, hb + 0.05), (b, Y1, hb + 0.05), (a, Y1, ha + 0.05)], 'curb', (0, 0, 1))
+        g.poly([(a, Y0, ha - 0.05), (b, Y0, hb - 0.05), (b, Y0, hb + 0.05), (a, Y0, ha + 0.05)], 'curb', (0, -1, 0))
+        g.poly([(a, Y1, ha - 0.05), (b, Y1, hb - 0.05), (b, Y1, hb + 0.05), (a, Y1, ha + 0.05)], 'curb', (0, 1, 0))
+    for x, h, n in ((xs[0], hs[0], -1), (xs[-1], hs[-1], 1)):
+        g.poly([(x, Y0, h - 0.05), (x, Y1, h - 0.05), (x, Y1, h + 0.05), (x, Y0, h + 0.05)], 'curb', (n, 0, 0))
+
+
 def ground(k, k18):
-    """The ground of the site as one object: grass and asphalt in one plane, without overlaps (two faces in one plane
-    flicker), open over the basements of the 3 houses. The curbs of the two drives stand on it."""
-    G = k.EL['ground']
+    """The ground of the site: grass and asphalt in one surface on the heights of `levels`, without overlaps (two
+    faces in one plane flicker), open over the basements of the 3 houses, in tiles of TILE metres (solid__K0_<i>_<j>).
+    The curbs of the two drives stand on it (in the last tile object)."""
     blender = lambda poly: [(x, -z) for x, z in poly]
     holes = [rect(*HOUSE)] + [rect(X0, -Y1, X1, -Y0) for X0, X1, Y0, Y1 in k18.ground_holes()] + [[at20(*p) for p in rect(*HOUSE)]]
     holes = [blender(p) for p in holes]
@@ -110,22 +279,48 @@ def ground(k, k18):
             pts.reverse()
         faces.append(list(range(len(verts), len(verts) + len(pts))))
         verts += pts
-    out_verts, _, out_faces, *_ = delaunay_2d_cdt(verts, [], faces, 0, 1e-4)
-    g = k.Geo()
-    for f in out_faces:
-        x = sum(out_verts[i].x for i in f) / len(f)
-        y = sum(out_verts[i].y for i in f) / len(f)
-        if not _inside(outer, x, y) or any(_inside(h, x, y) for h in holes):
-            continue
-        mat = 'asphalt' if any(_inside(p, x, y) for p in paved) else 'grass'
-        g.poly([(out_verts[i].x, out_verts[i].y, G) for i in f], mat, (0, 0, 1))
+    verts += _mesh_points(holes)
+    out_verts, _, out_faces, *_ = delaunay_2d_cdt(verts, [], faces, 1, 1e-4)
+    V = np.array([(v.x, v.y) for v in out_verts])
+    Hv = bilinear(H, V[:, 0], -V[:, 1])
+    cx = np.array([V[f, 0].mean() for f in out_faces])
+    cy = np.array([V[f, 1].mean() for f in out_faces])
+    keep = _inside(outer, cx, cy) & ~_in_any(holes, cx, cy)
+    asphalt = _in_any(paved, cx, cy)
+    tiles = {}
+    for fi in np.nonzero(keep)[0]:
+        f = list(out_faces[fi])
+        if (V[f[1], 0] - V[f[0], 0]) * (V[f[2], 1] - V[f[0], 1]) - (V[f[2], 0] - V[f[0], 0]) * (V[f[1], 1] - V[f[0], 1]) < 0:
+            f.reverse()
+        key = (int((cx[fi] - GROUND[0]) // TILE), int((-cy[fi] - GROUND[1]) // TILE))
+        if key not in tiles:
+            g = k.Geo()
+            g.smooth = True
+            tiles[key] = (g, {})
+        g, index = tiles[key]
+        mat = 'asphalt' if asphalt[fi] else 'grass'
+        pts = [(V[i, 0], V[i, 1], Hv[i]) for i in f]
+        for i, p in zip(f, pts):
+            if i not in index:
+                index[i] = len(g.V)
+                g.V.append(p)
+        g.F.append(tuple(index[i] for i in f))
+        g.UV.extend(k.auto_uv(pts, (0, 0, 1), mat))
+        g.M.append(mat)
+    out = [(f'solid__K0_{i}_{j}', g) for (i, j), (g, _) in sorted(tiles.items())]
     # the curbs between the pads of the entrances and the drives
+    curbs = k.Geo()
     d = k18.DRIVE[0]
-    k.box(g, -12.0, k18.ROAD[0], d - 0.15, d, G, G + 0.05, 'curb')
+    _curb(k, curbs, -12.0, k18.ROAD[0], d - 0.15, d)
     M = matrix()
-    k.hexa(g, [tuple(M @ Vector((x, y, z))) for z in (G, G + 0.05) for x, y in ((-1.0, d - 0.15), (65.5, d - 0.15), (65.5, d), (-1.0, d))], 'curb')
-    return [('solid__K0_site', g)]
+    G = STREET16
+    k.hexa(curbs, [tuple(M @ Vector((x, y, z))) for z in (G - 0.05, G + 0.05) for x, y in ((-1.0, d - 0.15), (65.5, d - 0.15), (65.5, d), (-1.0, d))], 'curb')
+    out.append(('solid__K0_curbs', curbs))
+    print('ground', len(out) - 1, 'tiles,', sum(len(g.F) for _, g in out), 'faces')
+    return out
 
+
+# ----------------------------------------------------------------------------- house 20
 
 def copy_house(k, coll, cells, doors, panes, props):
     """House 20: a linked copy of each object of house 16. `cells` = its static objects, `doors` = its door objects,
@@ -165,6 +360,6 @@ def copy_house(k, coll, cells, doors, panes, props):
 
 
 def meta():
-    """Data of house 20 for the game (k16_meta.json, key `k20`): the game point of the corner (x_w 0, plan y 0) of
-    section A and the turn about the vertical axis. All other data of the house are the data of house 16."""
-    return dict(name='Kalkūnes iela 20', x=K20_X, z=K20_Z, yaw=round(K20_YAW, 5))
+    """Data of house 20 for the game (k16_meta.json, key `k20`): the game point of the corner (x_w 0, plan y 0, 1st
+    floor) of section A and the turn about the vertical axis. All other data of the house are the data of house 16."""
+    return dict(name='Kalkūnes iela 20', x=K20_X, y=K20_Y, z=K20_Z, yaw=round(K20_YAW, 5))

@@ -1492,6 +1492,14 @@ def build_envelope():
 DRIVE = (5.75, 11.75)   # Blender Y of the drive in front of the house (plan y -5.75 .. -11.75)
 
 
+def entrance_pad(sec):
+    """Blender rectangle (X0, X1, Y0, Y1) of the pad from the porch of one entrance to the curb."""
+    off, sign, src = SECTIONS[sec]
+    t = Tr(off, sign)
+    cX0, cX1 = sorted((t.X(PLAN['facade'][src]['canopy'][0]), t.X(PLAN['facade'][src]['canopy'][2])))
+    return cX0 - 0.35, cX1 + 0.35, 2.65, DRIVE[0] - 0.15
+
+
 def entrance_yard(sec):
     """In front of one entrance, as in the owner's photo: a pad from the porch to the curb, a bench of three red-brown
     boards on concrete blocks on the left, a manhole on the right of the pad, a light well with a grating at the
@@ -1501,7 +1509,7 @@ def entrance_yard(sec):
     gs, gd = GEO['solid'], GEO['deco']
     G = EL['ground']
     cX0, cX1 = sorted((t.X(PLAN['facade'][src]['canopy'][0]), t.X(PLAN['facade'][src]['canopy'][2])))
-    box(gd, cX0 - 0.35, cX1 + 0.35, 2.65, DRIVE[0] - 0.15, G, G + 0.012, 'asphalt')
+    box(gd, *entrance_pad(sec), G, G + 0.012, 'asphalt')
     # bench (east, on the left from the street), along the pad
     bx = cX1 + 0.95
     for y0, y1 in ((2.95, 3.3), (4.25, 4.6)):
@@ -1708,7 +1716,7 @@ def make_object(name, g, coll, mats, loc=(0, 0, 0), props=None):
     uv = me.uv_layers.new(name='UVMap')
     uv.data.foreach_set('uv', np.array(g.UV, np.float32).ravel())
     me.polygons.foreach_set('material_index', np.array([idx[m] for m in g.M], np.int32))
-    me.polygons.foreach_set('use_smooth', np.zeros(len(g.F), bool))
+    me.polygons.foreach_set('use_smooth', np.full(len(g.F), getattr(g, 'smooth', False)))
     for m in names:
         me.materials.append(mats[m])
     me.update()
@@ -1753,6 +1761,7 @@ def write_meta():
         panes=[pane_meta(p) for p in PANES],
         k18=K18.meta(),
         k20=SITE.meta(),
+        ground=SITE.ground_meta(),
         lamps=LAMPS,
         switches=SWITCHES,
         panels=PANELS,
@@ -1785,6 +1794,8 @@ def main():
     col.hide_render = True
     # house 20 is a copy of house 16: the doors and the panes that are in the lists now
     own_doors, own_panes = [d[0] for d in DOORS], len(PANES)
+    # the ground of the laser scan: the heights of houses 18 and 20 (K18.DZ, SITE.K20_Y) before they are built
+    SITE.levels(k, K18)
     for name, g in SITE.ground(k, K18):
         make_object(name, g, coll, mats)
     # house 18: its own cells (solid__K1_F2, ...) and collision helper; its doors and panes are in DOORS and PANES

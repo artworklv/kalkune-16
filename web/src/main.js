@@ -280,7 +280,8 @@ async function load() {
   ladders = [null, k20].flatMap((house) => meta.ladders.map((l) => {
     const mx = (l.X0 + l.X1) / 2, mz = (l.Y0 + l.Y1) / 2;
     const [cx, cz] = house ? house.world(mx, mz) : [mx, mz];
-    return { ...l, house, cx, cz, yaw: house ? house.yaw : 0 };
+    const dy = house ? house.y : 0;
+    return { ...l, Z0: l.Z0 + dy, Z1: l.Z1 + dy, house, cx, cz, yaw: house ? house.yaw : 0 };
   }));
   // houses 18 and 20: no rain and no wet surfaces under their roofs, the sound of a room inside their walls
   rects18 = [...meta.k18.boxes, ...meta.k18.loggias];
@@ -488,9 +489,10 @@ function onRebuild() {
   const x = player.start.x, z = player.start.z, feet = player.start.y - RADIUS;
   if (game.mode === 'play' && game.alive && x > -0.3 && x < 64.3 && z > -1.4 && z < 11.2 && feet > -0.9) {
     placePlayer(8 + 16 * Math.min(3, Math.max(0, Math.floor(x / 16))), -0.96, -9, Math.PI);
-  } else if (game.mode === 'play' && game.alive && !(x > -0.3 && x < 64.3 && z > -0.3 && z < 10.1) && feet < -1.0) {
-    // in a crater: the yard is level again, the player stands on it
-    placePlayer(x, -0.96, z, yaw);
+  } else if (game.mode === 'play' && game.alive && !(x > -0.3 && x < 64.3 && z > -0.3 && z < 10.1)) {
+    // in a crater: the yard is whole again, the player stands on it
+    const ground = destruction.terrain.baseY(x, z);
+    if (feet < ground - 0.04) placePlayer(x, ground, z, yaw);
   }
 }
 
@@ -749,7 +751,7 @@ const rectDist = (x0, z0, x1, z1, x, z) => Math.hypot(Math.max(x0 - x, 0, x - x1
 let rects18 = null, bounds18 = null;     // all rectangles of house 18 (inside and loggias) and their bounds
 function levelAt18(feet) {
   const f = meta.k18.floors;
-  if (feet < -1.3) return 'B1';
+  if (feet < f.B1 + 1.09) return 'B1';
   if (feet < f.F1 - 0.4) return 'entry';
   if (feet > meta.k18.roof - 0.3) return 'RF';
   return feet < f.F2 - 0.6 ? 'F1' : feet < f.F3 - 0.6 ? 'F2' : 'F3';
@@ -827,7 +829,7 @@ function updateHud() {
   // house 18, house 20 and the yards near them have their own text
   const [x20, z20] = k20.local(x, z);
   let html = locK18(x, z, feet);
-  if (html === null && inRect(YARD20, x20, z20)) html = locK16(x20, z20, feet, 'Дом 20', k20.name);
+  if (html === null && inRect(YARD20, x20, z20)) html = locK16(x20, z20, feet - k20.y, 'Дом 20', k20.name);
   html ??= x > 70 ? `<b>Двор</b> · ${meta.k18.name}, Kalkūni` : locK16(x, z, feet, '', 'Kalkūnes iela 16');
   if (onLadder) html += ' · лестница к люку';
   if (html !== lastLoc) { locEl.innerHTML = html; lastLoc = html; }
@@ -915,18 +917,18 @@ function drawPlan(ctx, plans, z, cx, cz, scale, w, h, light, turn = 0) {
 
 function updateMaps() {
   const x = player.start.x, z = player.start.z, feet = player.start.y - RADIUS;
-  const level = levelAt(feet), level18 = levelAt18(feet);
-  const lv = meta.levels[level === 'entry' ? 'F1' : level], lv18 = meta.k18.levels[PLAN18[level18]];
   // in house 18 or 20 or within 3 m of it: its level for the players and the items, and its plan under key M
   const at18 = rects18.some((b) => inRect(b, x, z, 3));
   const [x20, z20] = k20.local(x, z);
   const at20 = inRect(BOX16, x20, z20, 3);
+  const level = levelAt(at20 ? feet - k20.y : feet), level18 = levelAt18(feet);
+  const lv = meta.levels[level === 'entry' ? 'F1' : level], lv18 = meta.k18.levels[PLAN18[level18]];
   // the minimap shows 11 m to each side: a house only when it is in reach
   const plans = [];
   if (inRect(BOX16, x, z, 12)) plans.push([lv, null]);
   if (inRect(bounds18, x, z, 12)) plans.push([lv18, null]);
   if (inRect(BOX16, x20, z20, 12)) plans.push([lv, k20]);
-  drawPlan(mini, plans, (at18 ? lv18 : lv).z, x, z, 11, 240, 240, false);
+  drawPlan(mini, plans, at18 ? lv18.z : at20 ? lv.z + k20.y : lv.z, x, z, 11, 240, 240, false);
   if (mapOpen) {
     const h = at18 ? 520 : 260;
     if (bigCanvas.height !== h) bigCanvas.height = h;
@@ -942,7 +944,7 @@ function updateMaps() {
       // house 16, or house 20 alone in its own frame: the same plan
       const s = (bigCanvas.width - 40) / 64;
       const [cx, cz] = at20 ? k20.world(32, 4.9) : [32, 4.9];
-      drawPlan(big, [[lv, at20 ? k20 : null]], lv.z, cx, cz, s, bigCanvas.width, h, true, at20 ? k20.yaw : 0);
+      drawPlan(big, [[lv, at20 ? k20 : null]], at20 ? lv.z + k20.y : lv.z, cx, cz, s, bigCanvas.width, h, true, at20 ? k20.yaw : 0);
       caption = `${at20 ? 'Дом 20 · ' : ''}${LEVEL_NAMES[level]} — сверху входной фасад`;
     }
     big.fillStyle = '#16303f';

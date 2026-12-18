@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { CubeOctree } from './octree.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { NOISE_GLSL, valueNoise, jag, rng } from './noise.js';
-import { createTerrain, TERRAIN_GLSL, LOW, HOUSE, GROUND } from './terrain.js';
+import { createTerrain, TERRAIN_GLSL, LOW_UP, HOUSE, GROUND } from './terrain.js';
 
 // Destructible walls and the collapse of the house.
 //
@@ -149,6 +149,7 @@ varying float vK16dNy;
 varying float vK16dCut;
 ${NOISE_GLSL}
 ${TERRAIN_GLSL}
+uniform float k16tTop;      // terrain.js: the highest base ground of the map + LOW_UP (no low site face above it)
 // red: holes, green: broken-off balconies (metres). Outside the box of the field there are none (house 18):
 // without this test the edge texels reach to infinity.
 vec2 k16dField2(vec3 p) {
@@ -213,10 +214,12 @@ const FRAGMENT_CUT = /* glsl */ `
 float k16dBurn = 1.0;
 // the low site faces (grass, asphalt, curbs, porches, benches) go where the ground changed; thrown soil on the rest
 float k16tCover = 0.0;
-if (vK16dRest.y < ${LOW.toFixed(3)} && k16tOutside(vK16dRest)) {
+if (vK16dRest.y < k16tTop && k16tOutside(vK16dRest)) {
   vec4 k16tT = k16tAt(vK16dRest.xz);
-  if (k16tT.g > 0.5) discard;
-  if (vK16dNy > 0.5) k16tCover = k16tClods(vK16dRest, k16tT.b);
+  if (vK16dRest.y < k16tT.a + ${LOW_UP.toFixed(3)}) {
+    if (k16tT.g > 0.5) discard;
+    if (vK16dNy > 0.5) k16tCover = k16tClods(vK16dRest, k16tT.b);
+  }
 }
 {
   vec2 k16dF = k16dField2(vK16dRest);
@@ -287,6 +290,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     k16dInv: { value: new THREE.Vector3(1 / (NX * F_CELL), 1 / (NY * F_CELL), 1 / (NZ * F_CELL)) },
     k16dCells: { value: cellTex },
     k16tMap: { value: null },          // terrain.js: the changed ground
+    k16tTop: { value: 0 },
   };
 
   /** Adds the hole cut, the soot and the cell transform to a building material (keeps earlier patches). */
@@ -377,7 +381,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
   function lowSite(t) {
     if (t.k16low === undefined) {
       const x = (t.a.x + t.b.x + t.c.x) / 3, y = (t.a.y + t.b.y + t.c.y) / 3, z = (t.a.z + t.b.z + t.c.z) / 3;
-      t.k16low = y < LOW && (x < HOUSE.x0 - 0.03 || x > HOUSE.x1 + 0.03 || z < HOUSE.z0 - 0.03 || z > HOUSE.z1 + 0.03);
+      t.k16low = (x < HOUSE.x0 - 0.03 || x > HOUSE.x1 + 0.03 || z < HOUSE.z0 - 0.03 || z > HOUSE.z1 + 0.03) && y < terrain.baseY(x, z) + LOW_UP;
     }
     return t.k16low;
   }
@@ -571,8 +575,9 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
   const concreteMat = mats.k16_concrete ?? mats.k16_plaster ?? fallback;
 
   // ---------------------------------------------------------------- craters and soil (terrain.js)
-  const terrain = createTerrain({ scene, light, blocked: meta.k18?.boxes ?? [] });
+  const terrain = createTerrain({ scene, light, blocked: meta.k18?.boxes ?? [], ground: meta.ground });
   uniforms.k16tMap.value = terrain.texture;
+  uniforms.k16tTop.value = terrain.top + LOW_UP;
   // the Poly Haven props on the ground (manholes, plants): a crater under them blows them away
   const props = [];
   root.traverse((o) => {
@@ -1298,10 +1303,10 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
       const d = world.rayDistance(_fray, 40);
       const py = y - d;
       const below = balconies.find((o) => !o.broken && x > o.lo[0] && x < o.hi[0] && z > o.lo[2] - 0.3 && z < o.hi[2] + 0.3 && py > o.lo[1] - 0.05 && py < o.hi[1]);
-      if (!below) return d >= 40 ? -0.96 : py;
+      if (!below) return d >= 40 ? terrain.baseY(x, z) : py;
       breakBalcony(below, !effects, Math.sqrt(Math.max(0, 2 * (y - py) / 9.81)));
     }
-    return -0.96;
+    return terrain.baseY(x, z);
   }
 
   function removeGroup(f) {
@@ -1917,7 +1922,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     const p = geo.attributes.position;
     const uv = geo.attributes.uv;
     const col = new Float32Array(p.count * 3);
-    const ground = -0.96;
+    const ground = GROUND;      // the heap grows from here
     const grey = new THREE.Color(0xb3aea5), brick = new THREE.Color(0xa05a42), dark = new THREE.Color(0x4a4643), c = new THREE.Color();
     for (let i = 0; i < p.count; i++) {
       const x = p.getX(i), z = p.getZ(i);
@@ -1926,7 +1931,8 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
       const top = RUBBLE_TOP * 0.62 + (valueNoise(x * 0.3, 0, z * 0.3) - 0.5) * 1.4;
       const k = 1 - THREE.MathUtils.smoothstep(out, 0, 4.5);
       const lumps = (valueNoise(x * 1.7, 5, z * 1.7) - 0.5) * 0.45 + (valueNoise(x * 4.1, 2, z * 4.1) - 0.5) * 0.18;
-      p.setY(i, ground + Math.max(0, (top - ground) * k + lumps * k) - (k === 0 ? 0.05 : 0));
+      const g0 = terrain.baseY(x, z);
+      p.setY(i, g0 + Math.max(0, (top - g0) * k + lumps * k) - (k === 0 ? 0.05 : 0));
       uv.setXY(i, x * 0.45, z * 0.45);
       // concrete dust, broken brick, soot
       const b = THREE.MathUtils.smoothstep(valueNoise(x * 0.9, 3, z * 0.9), 0.55, 0.75);
