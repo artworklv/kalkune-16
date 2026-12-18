@@ -40,14 +40,15 @@ export const SOIL_LAYERS = [
   ['red_mud_stones', Infinity, 0x6e3a24],
 ];
 
-const f = (v) => v.toFixed(4);
+const f = (v) => v.toFixed(6);
 /**
  * GLSL for every shader that reads the map (game coordinates): changed ground, thrown soil. Needs NOISE_GLSL
  * (k16dVal) before it.
  */
 export const TERRAIN_GLSL = /* glsl */ `
 uniform sampler2D k16tMap;   // r: surface - ground (m), g: changed (0/1), b: thrown soil (0..1)
-vec4 k16tAt(vec2 xz) { return texture(k16tMap, (xz - vec2(${f(X0)}, ${f(Z0)})) * vec2(${f(1 / (NX * CELL))}, ${f(1 / (NZ * CELL))})); }
+// (a division by the size of the map: a rounded factor moves the map by 0.5 m at the far end of the site)
+vec4 k16tAt(vec2 xz) { return texture(k16tMap, (xz - vec2(${f(X0)}, ${f(Z0)})) / vec2(${f(NX * CELL)}, ${f(NZ * CELL)})); }
 // clods of thrown soil: coverage 0..1 for the amount 'a'
 float k16tClods(vec3 p, float a) {
   if (a <= 0.0) return 0.0;
