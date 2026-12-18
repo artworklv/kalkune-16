@@ -14,6 +14,8 @@ WASD move, mouse look, Shift run, Space jump, C/Ctrl crouch, E door, curtain, li
 W/S on the ladder at the 5th floor hatch.
 P opens the time and weather menu in the pause panel: a slider and 6 buttons (dawn, morning, day, sunset, evening, night)
 for the time of day, and a list of the 7 kinds of weather. A living player sets them for all players.
+The player with the name `SuperEdgar` has the block `Карта` in the pause panel: `Восстановить карту` rebuilds the house
+and the yard for all players at once (no holes, craters, broken glass and lamps; new items).
 5 C4, T C4 fuse (radio or timer 5–30 s), F radio detonator, E on a charge defuses it.
 Shift+G cheat menu: a number key gives a weapon with full ammo (1–5), full armor (6) or everything (7); 8 moves the
 clock of all players 3 hours on, 9 selects the next weather. The kill feed shows each use to all players.

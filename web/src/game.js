@@ -26,6 +26,7 @@ const BAZOOKA = 3;
 const C4 = 4;
 const ARMOR_KIND = 5;
 const COLLAPSE_W = 5;                  // kill cause "under the ruins"
+const RESTORE_NAME = 'SuperEdgar';     // the player who can restore the map (RESTORE_NAME of the server)
 const NO_WEAPON = 255;
 const FUSES = [0, 5, 10, 20, 30];      // C4 fuse choices in seconds; 0 = radio
 const DEFUSE_REACH = 2.2;
@@ -1226,13 +1227,16 @@ export function setupGame(ctx) {
         break;
       }
       case 'rebuild': {
-        // house `h` stands again: `holes` and `craters` are the lists that stay (the other houses)
-        const h = ev.h ?? 0;
+        // house `h` stands again: `holes` and `craters` are the lists that stay (the other houses). With `by`, a
+        // player restored the map: the server sends one `rebuild` for each house (also for a house that stands), and
+        // no charge is left.
+        const h = ev.h ?? 0, house = destruction.house(h);
+        const ruins = house.collapsing || house.ruined;
         destruction.rebuild(h, ev.craters ?? null);
         let holes = 0;
         destruction.eachHole(() => { holes++; });
         if (ev.holes && ev.holes.length !== holes) destruction.setHoles(ev.holes, ev.craters ?? []);
-        ctx.onRebuild(h);
+        ctx.onRebuild(h, ruins);
         collapseAt[h] = 0;
         ruin[h] = 0;
         if (h === 0) {
@@ -1240,7 +1244,15 @@ export function setupGame(ctx) {
           for (const it of ev.items ?? []) addItem(it);
         }
         glass.mendHouse(h);
-        toast(`Дом ${destruction.house(h).site.key} отстроен заново`);
+        if (ev.by == null) toast(`Дом ${house.site.key} отстроен заново`);
+        else {
+          for (const id of [...charges.keys()]) removeCharge(id);
+          if (h === 0) {
+            feed(`${nameOf(ev.by)} восстановил карту`);
+            toast('Карта восстановлена');
+          }
+        }
+        showStats();
         break;
       }
       case 'hurt':
@@ -1607,9 +1619,15 @@ export function setupGame(ctx) {
     onDoor(i, a) {
       if (mode === 'play') net.send({ t: 'door', i, a });
     },
-    /** The own player opened (`a` 1) or closed (0) curtain `i`. */
+    /** The own player opened or closed curtain `i` (`a` = 1 open, 0 closed). */
     onCurtain(i, a) {
       if (mode === 'play') net.send({ t: 'curtain', i, a });
+    },
+    /** The own player can restore the map: the server knows the player under the name RESTORE_NAME. */
+    get canRestore() { return mode !== 'menu' && welcomed && myName === RESTORE_NAME; },
+    /** "Восстановить карту": the server rebuilds the houses and the yard and sends `rebuild` to all players. */
+    restore() {
+      if (this.canRestore) net.send({ t: 'restore' });
     },
     /** The own player can use the time and weather menu: not a spectator; alive, when the server has the clock. */
     get canSetEnv() { return mode === 'menu' || (mode === 'play' && (alive || !serverLights)); },
