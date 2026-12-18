@@ -206,9 +206,8 @@ round in all four entrances: seen from the street, the right door opens on the f
 the flight down to the basement; a partition separates them.
 Facade, plinth, inter-window inserts, balcony screens and stair windows use the PDF textures
 (colour map as is, height map converted to a normal map). Interior finishes are procedural.
-The windows follow the owner's photos: old wooden double windows with a dark brown frame and white inner sashes
-(3 sashes from 1.4 m width, else 2); the window beside each balcony door is white with 2 sashes. About half of the
-balconies have terracotta boxes of petunias on the rail.
+The windows follow the owner's photos: white wooden double windows (3 sashes from 1.4 m width, else 2); the window
+beside each balcony door has 2 sashes. About half of the balconies have terracotta boxes of petunias on the rail.
 
 The entrances follow the owner's photo of an entrance: the two street doors are beige board doors in a panel of
 orange brick, the stair door with a wide casing, a house-number plate and a mat; the thin canopy has moss on top and a

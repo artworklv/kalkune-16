@@ -114,7 +114,6 @@ const WEATHER = {
   k16_roof: { wet: 1, puddles: 1 },
   k16_flashing: { wet: 1 },
   k16_metal_dark: { wet: 1 },
-  k16_frame_brown: { wet: 0.6 },
   k16_planter: { wet: 1 },
   k16_leaf: { wet: 0.8 },
   k16_drip: { wet: 1 },

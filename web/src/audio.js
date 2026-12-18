@@ -6,7 +6,7 @@ import * as THREE from 'three';
 
 // Surface class of each building material that does not sound like a wall.
 const SURFACES = {
-  wood: ['door_planks', 'bench_wood', 'parquet', 'boards', 'door_white', 'door_apartment', 'handrail', 'frame', 'frame_brown', 'frame_door', 'k18_door'],
+  wood: ['door_planks', 'bench_wood', 'parquet', 'boards', 'door_white', 'door_apartment', 'handrail', 'frame', 'frame_door', 'k18_door'],
   metal: ['galvanized', 'grate', 'drip', 'metal_dark', 'flashing', 'vent', 'sign', 'k18_gutter'],
   soft: ['linoleum', 'mat'],
   glass: ['glass', 'stair_glass', 'basement_glass'],

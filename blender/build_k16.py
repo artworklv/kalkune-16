@@ -243,7 +243,6 @@ MATDEF = {
     'glass': ('#7c95a0', None, 0.05, 0, None, 0.32),
     'seam': ('#e3ded2', None, 0.8, 0, None, None),
     'frame': ('#eeeeea', None, 0.5, 0, None, None),
-    'frame_brown': ('#4e2621', None, 0.55, 0, None, None),   # outer frame and sashes of the old windows (owner's photo)
     'planter': ('#a9532f', None, 0.8, 0, None, None),         # terracotta flower boxes on the balcony rails
     'soil': ('#2d231b', None, 1.0, 0, None, None),
     'leaf': ('#46622f', None, 0.7, 0, None, None),
@@ -873,26 +872,22 @@ def lpt(along_x, u, d, z):
     return (u, d, z) if along_x else (d, u, z)
 
 
-def window_unit(t, along_x, line, sgn, u0, u1, zs, zh, glass='glass', style='brown'):
-    """Window in an opening u0..u1, zs..zh; sgn points into the building.
-    style 'brown': the old wooden double windows of the owner's photo: dark brown frame and outer sashes, white inner
-    sashes; 3 sashes (narrow, wide, narrow) from 1.4 m, else 2. 'white': the white window beside a balcony door
-    (owner's photo), 2 equal sashes. Stair windows (stair_glass) keep a white frame with one centre mullion."""
+def window_unit(t, along_x, line, sgn, u0, u1, zs, zh, glass='glass', style='room'):
+    """White window in an opening u0..u1, zs..zh; sgn points into the building (houses 16 and 20 have white windows).
+    style 'room': the wooden double window of the owner's photo, an outer and an inner sash in each light;
+    3 sashes (narrow, wide, narrow) from 1.4 m, else 2. 'balcony': the window beside a balcony door (owner's photo),
+    2 equal sashes. Stair windows (stair_glass) have one centre mullion and no sashes."""
     g = GEO['deco']
     dc, fd, fw = line + sgn * 0.04, 0.035, 0.06
     stair = glass == 'stair_glass'
-    ow = t.V(lpt(along_x, 0, -sgn, 0))       # outward normal (world)
-    out_mat = 'frame_brown' if style == 'brown' and not stair else 'frame'
-
-    def fmat(k, c, n):
-        return 'frame' if n[0] * ow[0] + n[1] * ow[1] + n[2] * ow[2] < -0.5 else out_mat
+    fmat = 'frame'
 
     w = u1 - u0
     if stair:
         ratios, mw = (1, 1), fw
     elif w < 0.9:
         ratios, mw = (1,), 0.08
-    elif style == 'brown' and w >= 1.4:
+    elif style == 'room' and w >= 1.4:
         ratios, mw = (0.3, 0.4, 0.3), 0.08
     else:
         ratios, mw = (1, 1), 0.08
@@ -913,8 +908,8 @@ def window_unit(t, along_x, line, sgn, u0, u1, zs, zh, glass='glass', style='bro
             lbox(t, g, along_x, b, b + mw, dc - fd, dc + fd, zs + fw, zh - fw, fmat, skip=('+z', '-z'))
             a = b + mw
     if not stair:
-        # a sash in each light: the outer one 12 mm proud of the frame, the inner one (white) 12 mm into the room;
-        # the glass is between them. The inner sash is wider, so that a white edge shows inside each brown sash
+        # a sash in each light: the outer one 12 mm proud of the frame, the inner one 12 mm into the room;
+        # the glass is between them. The inner sash is wider, so that its edge shows inside the outer sash
         # (owner's photo). A 6 mm gap to the frame keeps the faces apart. The faces toward the glass and into the
         # 6 mm gap are left out.
         gap = 0.006
@@ -1089,7 +1084,7 @@ def build_level(lvl):
             add_wall(gs, lvl, t, along_x, u0, u1, line, th, hole[1], ztop)
             name = f'door_{lvl}_{sec}_{i}'
             if kind == 'window':
-                style = 'white' if any(beside(o['box'], bd) for bd in balcony_doors) else 'brown'
+                style = 'balcony' if any(beside(o['box'], bd) for bd in balcony_doors) else 'room'
                 window_unit(t, along_x, line, sgn, u0, u1, *hole, style=style)
                 register_open(t, along_x, line, u0, u1, *hole)
             elif kind == 'ext_door' and lvl == 'B1':
