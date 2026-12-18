@@ -29,6 +29,9 @@ const REAL_REACH = 14, KEEP = 1.5, FADE_S = 0.3;
 const CAST_NEAR = 4;                                  // a body nearer than this to a lamp casts a shadow also from another room (a doorway)
 const FAR = 60, MID = 22;                             // fixtures: nothing farther than FAR, only the lit glass farther than MID
 const BOUNCE = 0.35;                                  // part of the light that the room reflects
+// The body of house 16 (x0, y0, z0, x1, y1, z1), 0.3 m inside the facades: it hides the yard lamps and the flashes in
+// the open air from the yard behind it. The facades, their reveals and the balconies stay outside it.
+const HOUSE = [0.3, -2.4, 0.3, 63.7, 13.7, 9.5];
 const OUT_MAX = 6;
 const FX_MAX = 6;                                     // short lights in the shaders: the strongest at the camera
 const FX_CAP = 24;                                    // a surface at a flash does not burn out: its light rises to this
@@ -107,6 +110,19 @@ uniform vec4 k16LFxPos[${FX_MAX}];      // place, range
 uniform vec4 k16LFxCol[${FX_MAX}];      // light; w: 1 = it is in the open air, 2 = in a part of the house without lamps
 uniform vec4 k16LFxZone[${FX_MAX}];     // the lamps (id of the grid) of the rooms that it is in
 uniform int k16LFxN;
+uniform float k16LHouse;                // 1 = house 16 stands
+const vec3 k16HouseMin = vec3(${HOUSE.slice(0, 3).map((v) => v.toFixed(2)).join(', ')});
+const vec3 k16HouseMax = vec3(${HOUSE.slice(3).map((v) => v.toFixed(2)).join(', ')});
+// The segment from the light a to the surface b (world) goes into the standing house 16. A light in the house hides nothing.
+bool k16Behind(vec3 a, vec3 b) {
+  if (k16LHouse < 0.5) return false;
+  vec3 d = b - a;
+  d = mix(d, vec3(1e-4), lessThan(abs(d), vec3(1e-4)));
+  vec3 t0 = (k16HouseMin - a) / d, t1 = (k16HouseMax - a) / d;
+  vec3 tn = min(t0, t1), tf = max(t0, t1);
+  float n = max(max(tn.x, tn.y), tn.z), f = min(min(tf.x, tf.y), tf.z);
+  return n < f && n > 0.0 && n < 1.0;
+}
 // The light of lamp id - 1 at the view-space point p; false for id 0 (no lamp).
 bool k16LampLight(float id, vec3 p, out IncidentLight light, out vec3 bounce) {
   if (id < 0.5) return false;
@@ -154,7 +170,7 @@ const MAIN_GLSL = /* glsl */ `
     for (int i = 0; i < ${OUT_MAX}; i++) {
       vec3 l = (viewMatrix * vec4(k16LOutPos[i].xyz, 1.0)).xyz - geometryPosition;
       float d = length(l);
-      if (d < k16LOutPos[i].w) {
+      if (d < k16LOutPos[i].w && !k16Behind(k16LOutPos[i].xyz, k16wp)) {
         directLight.direction = l / max(d, 1e-4);
         directLight.color = k16LOutCol[i] * getDistanceAttenuation(d, k16LOutPos[i].w, 2.0);
         directLight.visible = true;
@@ -179,7 +195,7 @@ const MAIN_GLSL = /* glsl */ `
     float k16o = k16LFxCol[i].w;
     bool k16See = k16Any
       ? (k16A > 0.5 && any(equal(k16z, vec4(k16A)))) || (k16B > 0.5 && any(equal(k16z, vec4(k16B))))
-      : (k16Out ? mod(k16o, 2.0) > 0.5 : k16o > 1.5);
+      : (k16Out ? mod(k16o, 2.0) > 0.5 && !k16Behind(k16LFxPos[i].xyz, k16wp) : k16o > 1.5);
     if (!k16See) continue;
     float k16w = 1.0 - k16d2 * k16d2 / (k16r2 * k16r2);
     vec3 k16e = k16LFxCol[i].rgb * (k16w * k16w / max(k16d2, 0.04));
@@ -336,9 +352,10 @@ export function setupLights({ renderer, scene, camera, meta, fpLayer, autumn }) 
   const fxCol = Array.from({ length: FX_MAX }, () => new THREE.Vector4());
   const fxZone = Array.from({ length: FX_MAX }, () => new THREE.Vector4());
   const fxCount = { value: 0 };
+  const house = { value: 1 };
   const uniforms = {
     k16LGrid: { value: gridTex }, k16LData: { value: dataTex }, k16LOutPos: { value: outPos }, k16LOutCol: { value: outCol },
-    k16LFxPos: { value: fxPos }, k16LFxCol: { value: fxCol }, k16LFxZone: { value: fxZone }, k16LFxN: fxCount,
+    k16LFxPos: { value: fxPos }, k16LFxCol: { value: fxCol }, k16LFxZone: { value: fxZone }, k16LFxN: fxCount, k16LHouse: house,
   };
 
   // ---------------------------------------------------------------- materials
@@ -1098,6 +1115,7 @@ export function setupLights({ renderer, scene, camera, meta, fpLayer, autumn }) 
   }
   function setMode(next) {
     mode = next;
+    house.value = next === 0 ? 1 : 0;      // a falling house and its ruins hide no light
     for (const b of batches) b.frustumCulled = next === 0;      // the bounds of a batch are those of the standing house
     for (const list of owners()) for (const o of list) show(o);
   }
