@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Octree } from 'three/addons/math/Octree.js';
+import { CubeOctree } from './octree.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { NOISE_GLSL, valueNoise, jag, rng } from './noise.js';
 import { createTerrain, TERRAIN_GLSL, LOW, HOUSE, GROUND } from './terrain.js';
@@ -233,6 +233,25 @@ if (vK16dRest.y < ${LOW.toFixed(3)} && k16tOutside(vK16dRest)) {
   }
 }
 `;
+/**
+ * Gives a mesh the cell code of its vertices (attribute `k16cell`: see `cellCode`). House 20 uses the meshes of
+ * house 16 (k16.glb has each mesh once). A geometry that has a code already is such a mesh: this mesh then gets its
+ * own geometry with the same vertex data.
+ */
+export function setCell(mesh, code) {
+  let g = mesh.geometry;
+  if (g.hasAttribute('k16cell')) {
+    const own = new THREE.BufferGeometry();
+    own.index = g.index;
+    for (const name in g.attributes) own.setAttribute(name, g.attributes[name]);
+    for (const group of g.groups) own.addGroup(group.start, group.count, group.materialIndex);
+    own.boundingBox = g.boundingBox;
+    own.boundingSphere = g.boundingSphere;
+    mesh.geometry = g = own;
+  }
+  g.setAttribute('k16cell', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count).fill(code), 1));
+}
+
 
 /**
  * @param {object} o
@@ -1941,7 +1960,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     const heapCol = new THREE.Mesh(geo);
     heapCol.layers.enable(1);
     group.add(heapCol);
-    rubbleOctree = new Octree();
+    rubbleOctree = new CubeOctree();
     rubbleOctree.layers.set(1);
     rubbleOctree.fromGraphNode(group);
     rubble = { heap, geo };
@@ -1967,8 +1986,8 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
   }
 
   // the site cells stay with the batches (no collision mesh of their own): keep their geometry for the heap octree.
-  // House 18 does not fall: all its cells and its collision helper stay too.
-  const siteNodes = root.children.filter((o) => /^(solid__[A-D]_site|solid__K\d_\w+|col__K18)$/.test(o.name));
+  // Houses 18 and 20 do not fall: all their cells (K1..K9; K0 is the ground) and their collision helpers stay too.
+  const siteNodes = root.children.filter((o) => /^(solid__[A-D]_site|solid__K\d_\w+|col__K\d+)$/.test(o.name));
 
   return {
     world,
@@ -1981,7 +2000,10 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     /** Balconies of the meta with their `broken` flag; the number of rebar rods now shown. */
     balconies,
     get rods() { return rods.length; },
-    /** Cell code of a static node: section x level, with `DECO` added for decoration and glass, -1 for the site. */
+    /**
+     * Cell code of a static node: section x level, with `DECO` added for decoration and glass; -1 for the site and
+     * for houses 18 and 20 (nothing cuts or moves these vertices).
+     */
     cellCode(name) {
       const m = /^(solid|deco|glass)__([A-D])_(\w+)$/.exec(name);
       if (!m || m[3] === 'site') return -1;
@@ -1994,6 +2016,8 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
       return sec * LEVELS.length + lvl;
     },
     cellMatrix: (i) => cellMats[i],
+    /** A point in house 16 or on its balconies: its glass has a cell. */
+    inHouse: (x, z) => x > HOUSE.x0 - 1.5 && x < HOUSE.x1 + 1.5 && z > HOUSE.z0 - 1.5 && z < HOUSE.z1 + 1.5,
     /**
      * A blast: effects for everyone; a hole and a crater when the server reports them (their radius). `jet` = the
      * flight direction (Vector3) of a rocket with a shaped charge.

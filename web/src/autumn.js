@@ -55,11 +55,14 @@ const SUN_LOW = new THREE.Color(0xff9a5a), SUN_HIGH = new THREE.Color(0xf1dfc2),
 
 // Dry places: under the roof of a house no rain falls and no surface is wet. A place is a rectangle (x0, z0, x1, z1)
 // and the height of its roof. The first place is house 16; `addDry` adds the rectangles of house 18 (k16_meta.json).
+// House 20 is the first place in the frame of house 20: `uK20Dry` = its game point (x, z) and the cosine and the sine
+// of its turn (house20.js). Before the model is loaded this point is far away.
 const DRY_MAX = 24;
 const DRY = {
   uK16Dry: { value: Array.from({ length: DRY_MAX }, () => new THREE.Vector4()) },
   uK16DryTop: { value: new Array(DRY_MAX).fill(0) },
   uK16DryCount: { value: 1 },
+  uK20Dry: { value: new THREE.Vector4(1e6, 1e6, 1, 0) },
 };
 DRY.uK16Dry.value[0].set(-0.1, -0.1, 64.1, 9.9);
 DRY.uK16DryTop.value[0] = 15.25;
@@ -68,19 +71,24 @@ const DRY_GLSL = /* glsl */ `
 uniform vec4 uK16Dry[${DRY_MAX}];
 uniform float uK16DryTop[${DRY_MAX}];
 uniform int uK16DryCount;
+uniform vec4 uK20Dry;
 bool k16Dry(vec3 p, float pad, float up) {
   for (int i = 0; i < ${DRY_MAX}; i++) {
     if (i >= uK16DryCount) break;
     vec4 b = uK16Dry[i];
     if (p.x > b.x - pad && p.x < b.z + pad && p.z > b.y - pad && p.z < b.w + pad && p.y < uK16DryTop[i] + up) return true;
   }
-  return false;
+  vec2 d = p.xz - uK20Dry.xy;
+  vec2 q = vec2(d.x * uK20Dry.z - d.y * uK20Dry.w, d.x * uK20Dry.w + d.y * uK20Dry.z);
+  vec4 b = uK16Dry[0];
+  return q.x > b.x - pad && q.x < b.z + pad && q.y > b.y - pad && q.y < b.w + pad && p.y < uK16DryTop[0] + up;
 }
 `;
 // `rects` = [x0, z0, x1, z1] each, with the outer wall faces on their edges; `roof` = the height of the roof surface.
 // An edge moves in by 6 cm, so that the wall face on it is wet. An edge that one other rectangle covers moves out
-// instead: no wet strip between the two.
-function addDry(rects, roof) {
+// instead: no wet strip between the two. `frame20` = the frame of house 20 (house20.js).
+function addDry(rects, roof, frame20) {
+  DRY.uK20Dry.value.set(frame20.x, frame20.z, frame20.cos, frame20.sin);
   const M = 0.06, EPS = 0.01;
   const covered = (self, x0, z0, x1, z1) => rects.some((r) => r !== self && r[0] <= x0 + EPS && r[2] >= x1 - EPS && r[1] <= z0 + EPS && r[3] >= z1 - EPS);
   let n = 1;
@@ -491,13 +499,14 @@ export function setupAutumn(renderer, scene, camera, fpCamera, fpLayer) {
   // one directional light: the sun by day, the moon by night
   const sun = new THREE.DirectionalLight(0xf1dfc2, 1.1);
   for (const l of [hemi, ambient, sun]) l.layers.enable(fpLayer);
-  // the light looks at the middle of the two houses; its shadow camera covers the region of both (`fitShadow`)
-  const center = new THREE.Vector3(50, 0, 32);
+  // the light looks at the middle of the three houses; its shadow camera covers the region of all (`fitShadow`)
+  const center = new THREE.Vector3(75, 0, 62);
+  const SUN_DIST = 160;             // from `center` to the light: more than the way to the farthest corner + `near`
   sun.target.position.copy(center);
   sun.castShadow = true;
   sun.shadow.mapSize.set(4096, 4096);
-  Object.assign(sun.shadow.camera, { near: 20, far: 230 });
-  sun.shadow.bias = -0.0005;
+  Object.assign(sun.shadow.camera, { near: 20, far: 300 });
+  sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.04;
   sun.shadow.radius = 4;            // soft edges under thin cloud
   // The map is drawn again only when the light moved by 0.4° (here) or the scene changed (lights.js).
@@ -510,23 +519,52 @@ export function setupAutumn(renderer, scene, camera, fpCamera, fpLayer) {
   const dropU = drops.material.uniforms;
   scene.add(drops);
 
-  // Fits the shadow camera to the region x -14..114, y -3..17, z -14..78 (houses 16 and 18 with their yards), seen
-  // along the light. `dir` = the direction to the light; the axes of the camera are x = up × dir and y = dir × x.
-  const SHADOW_MIN = new THREE.Vector3(-14, -3, -14), SHADOW_MAX = new THREE.Vector3(114, 17, 78);
-  const _sx = new THREE.Vector3(), _sy = new THREE.Vector3(), _corner = new THREE.Vector3();
+  // Fits the shadow camera to the houses near the camera, seen along the light. Each house with its yard is a region:
+  // a box from the ground (y -3) to above the roof (y 17). The shadow map is drawn in each frame: a house farther
+  // than SHADOW_ON from the camera is not in it (0.4 million triangles for house 20), and the houses near the camera
+  // get smaller texels. A region goes off again at SHADOW_OFF, so that a player at the limit sees no flicker.
+  // `dir` = the direction to the light; the axes of the shadow camera are x = up × dir and y = dir × x.
+  const SHADOW_ON = 80, SHADOW_OFF = 95;
+  // `corner(a, b)` = the game point (x, z) of the corner a, b (0 or 1); `dist(p)` = from a point to the box on the ground
+  const shadowRegion = (corner, dist) => {
+    const pts = [];
+    for (let i = 0; i < 8; i++) {
+      const [x, z] = corner(i & 1, i >> 2);
+      pts.push(new THREE.Vector3(x, i & 2 ? 17 : -3, z).sub(center));
+    }
+    return { pts, dist, on: true };
+  };
+  const shadowBox = (x0, z0, x1, z1) => shadowRegion((a, b) => [a ? x1 : x0, b ? z1 : z0],
+    (p) => Math.hypot(Math.max(x0 - p.x, 0, p.x - x1), Math.max(z0 - p.z, 0, p.z - z1)));
+  const shadowRegions = [shadowBox(-14, -14, 78, 24), shadowBox(70, -14, 114, 78)];      // house 16, house 18
+  const _sx = new THREE.Vector3(), _sy = new THREE.Vector3();
   function fitShadow(dir) {
+    let nearest = null, least = Infinity, any = false;
+    for (const r of shadowRegions) {
+      const d = r.dist(camera.position), on = d < (r.on ? SHADOW_OFF : SHADOW_ON);
+      if (on !== r.on) sun.shadow.needsUpdate = true;      // other bounds: the map of the old bounds is wrong
+      r.on = on;
+      any ||= on;
+      if (d < least) {
+        least = d;
+        nearest = r;
+      }
+    }
+    if (!any) nearest.on = true;
     const cam = sun.shadow.camera;
     _sx.set(dir.z, 0, -dir.x).normalize();
     _sy.crossVectors(dir, _sx);
     cam.left = cam.bottom = Infinity;
     cam.right = cam.top = -Infinity;
-    for (let i = 0; i < 8; i++) {
-      _corner.set(i & 1 ? SHADOW_MAX.x : SHADOW_MIN.x, i & 2 ? SHADOW_MAX.y : SHADOW_MIN.y, i & 4 ? SHADOW_MAX.z : SHADOW_MIN.z).sub(center);
-      const x = _corner.dot(_sx), y = _corner.dot(_sy);
-      cam.left = Math.min(cam.left, x);
-      cam.right = Math.max(cam.right, x);
-      cam.bottom = Math.min(cam.bottom, y);
-      cam.top = Math.max(cam.top, y);
+    for (const r of shadowRegions) {
+      if (!r.on) continue;
+      for (const p of r.pts) {
+        const x = p.dot(_sx), y = p.dot(_sy);
+        cam.left = Math.min(cam.left, x);
+        cam.right = Math.max(cam.right, x);
+        cam.bottom = Math.min(cam.bottom, y);
+        cam.top = Math.max(cam.top, y);
+      }
     }
     cam.updateProjectionMatrix();
   }
@@ -551,7 +589,7 @@ export function setupAutumn(renderer, scene, camera, fpCamera, fpLayer) {
       sun.color.copy(MOON);
       sun.intensity = 0.09 * (1 - W.cover) * smoothstep(elMoon, 0, rad(10)) * smoothstep(-el, rad(4), rad(8));
     }
-    sun.position.copy(center).addScaledVector(dir, 110);
+    sun.position.copy(center).addScaledVector(dir, SUN_DIST);
     fitShadow(dir);
     if (sun.intensity > 0 && dir.angleTo(shadowDir) > rad(0.4)) {
       shadowDir.copy(dir);
@@ -686,8 +724,17 @@ export function setupAutumn(renderer, scene, camera, fpCamera, fpLayer) {
 
   return {
     scope,
-    /** The dry places of house 18: see `addDry`. */
-    setDry: addDry,
+    /** The dry places of houses 18 and 20: see `addDry`. House 20 becomes a region of the sun shadow (`fitShadow`). */
+    setDry(rects, roof, frame20) {
+      addDry(rects, roof, frame20);
+      shadowRegions.length = 2;
+      const X0 = -12, Z0 = -14, X1 = 76, Z1 = 22;      // house 20 with its yard, in its own frame
+      shadowRegions.push(shadowRegion((a, b) => frame20.world(a ? X1 : X0, b ? Z1 : Z0), (p) => {
+        const dx = p.x - frame20.x, dz = p.z - frame20.z;
+        const x = dx * frame20.cos - dz * frame20.sin, z = dx * frame20.sin + dz * frame20.cos;
+        return Math.hypot(Math.max(X0 - x, 0, x - X1), Math.max(Z0 - z, 0, z - Z1));
+      }));
+    },
     /** Weather layers on the exterior materials of the loaded building. */
     patch(root) {
       const done = new Set();

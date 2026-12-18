@@ -1095,13 +1095,11 @@ ROAD = (72.0, 78.0)          # Blender X of the road between the two houses (Ope
 
 
 def build_site(k):
-    """The road between the houses (it leaves the drive of house 16), the drive along the wing, a pad from each
-    porch to its road."""
+    """A pad from each porch to its road: the road between the houses (ROAD) or the drive along the wing (DRIVE).
+    The roads are a part of the ground (build_site.py)."""
     gd = k.GEO['deco']
     G = GROUND + DZ
     asphalt = lambda kk, c, n: 'asphalt' if kk == '+z' else None
-    k.box(gd, 76.0, 128.0, DRIVE[0], DRIVE[1], G, G + 0.01, asphalt)
-    k.box(gd, ROAD[0], ROAD[1], -86.0, DRIVE[0], G, G + 0.01, asphalt)
     for x0, y0, x1, y1 in STATE['pads']:
         X0, X1, Y0, Y1 = y0 + AX, y1 + AX, -(x1 + BZ), -(x0 + BZ)
         if X0 > 79 and Y1 < 2.0:          # a long block: to the road between the houses
@@ -1113,25 +1111,6 @@ def build_site(k):
 def ground_holes():
     """Blender rectangles (X0, X1, Y0, Y1) of the basement: the ground of the site is open there."""
     return [(y0 + AX, y1 + AX, -(x1 + BZ), -(x0 + BZ)) for x0, y0, x1, y1 in FOOTPRINT]
-
-
-def rects_minus(outer, holes):
-    """A rectangle (X0, X1, Y0, Y1) without the holes, as rectangles."""
-    xs = sorted({outer[0], outer[1], *[v for h in holes for v in h[:2] if outer[0] < v < outer[1]]})
-    ys = sorted({outer[2], outer[3], *[v for h in holes for v in h[2:] if outer[2] < v < outer[3]]})
-    out, started = [], {}
-    for j in range(len(ys)):
-        cur = set()
-        if j < len(ys) - 1:
-            ym = (ys[j] + ys[j + 1]) / 2
-            free = [i for i in range(len(xs) - 1)
-                    if not any(h[0] < (xs[i] + xs[i + 1]) / 2 < h[1] and h[2] < ym < h[3] for h in holes)]
-            cur = set(int_runs(free))
-        for r in [r for r in started if r not in cur]:
-            out.append((xs[r[0]], xs[r[1]], ys[started.pop(r)], ys[j]))
-        for r in cur:
-            started.setdefault(r, j)
-    return out
 
 
 def build(k):

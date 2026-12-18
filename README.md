@@ -117,6 +117,19 @@ The walls and doors come from the sheets AR-2, AR-3 and AR-4 of the owner's pack
 `tools/extract_k18.py` writes `data/k18/plan.json`, `blender/build_k18.py` builds the house inside `build_k16.py`.
 House 18 is only in the client: it has no wall holes, no collapse and no items. `AGENTS.md`, section 2b, has the decisions.
 
+## The third house: Kalkūnes iela 20, and the roads
+
+House 20 has the project of house 16: 5 floors, 4 entrances, the same flats. It stands south-west of house 18, turned by
+41° to house 16; its entrance facade looks north-east to its parking place. The place and the angle come from the
+satellite image (the 4 entrance canopies) and agree with the footprint of OpenStreetMap.
+`blender/build_site.py` makes house 20 as linked copies of the objects of house 16, so `k16.glb` has each mesh once.
+House 20 is only in the client: it has no wall holes, no collapse, no items and no lamps. Its doors and its glass work.
+
+The same file builds the ground of the site with the roads: the drive in front of house 16 on to the junction and to
+Kalkūnes iela, the road between houses 16 and 18, the path past the end of house 18, the parking place and the drive in
+front of house 20, the track from its north-west end, and the road from the parking place to the junction.
+`AGENTS.md`, section 2c, has the decisions.
+
 ## Rebuild the model
 
 1. `python3 tools/extract_plan.py` — reads the vector plans (sheets 02–08), the entrance facade (sheet 10) and the 6 texture pairs (sheet 12) from the PDF into `data/plan.json` and `data/tex/`. Needs poppler (`pdftocairo`, `pdftotext`, `pdfimages`).

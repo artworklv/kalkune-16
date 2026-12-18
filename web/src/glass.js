@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Octree } from 'three/addons/math/Octree.js';
+import { setCell } from './destruction.js';
 
 // Breakable window and door glass. Panes come from k16_meta.json `panes` (three.js coordinates; door panes relative
 // to the door hinge node) and the `pane__<i>` objects of k16.glb. A break fractures the pane radially from the impact
@@ -192,8 +193,11 @@ export function createGlass({ scene, meta, root, doors, physics, fx, destruction
     let mesh = null;
     const obj = (door ? door.node : root).getObjectByName(`pane__${i}`);
     obj?.traverse((c) => { if (c.isMesh && !mesh) mesh = c; });
+    // `own` = a pane of house 16: it has a cell, and it is gone when house 16 is a ruin. The panes of houses 18 and 20
+    // stay: no cell (-1).
+    const own = door ? !door.k18 : destruction.inHouse(o.x + (u.x + v.x) / 2, o.z + (u.z + v.z) / 2);
     return {
-      i, w, h, basis, door, mesh, material: mesh?.material ?? null, mat: m.m, uv: m.uv ?? [0, 1], broken: false, batchId: -1, batch: null,
+      i, w, h, basis, door, own, mesh, material: mesh?.material ?? null, mat: m.m, uv: m.uv ?? [0, 1], broken: false, batchId: -1, batch: null,
       // world frame, refreshed for door panes at test time
       wBasis: basis.clone(), wo: o.clone(), weu: eu.clone(), wev: ev.clone(), wn: n.clone(),
       c: o.clone().addScaledVector(u, 0.5).addScaledVector(v, 0.5), r: Math.hypot(w, h) / 2,
@@ -221,8 +225,7 @@ export function createGlass({ scene, meta, root, doors, physics, fx, destruction
     p.mesh.castShadow = false;
     p.mesh.receiveShadow = false;
     if (p.door) continue;
-    const code = 1000 + destruction.cellAt(p.c.x, p.c.y);
-    p.mesh.geometry.setAttribute('k16cell', new THREE.BufferAttribute(new Float32Array(p.mesh.geometry.attributes.position.count).fill(code), 1));
+    setCell(p.mesh, p.own ? 1000 + destruction.cellAt(p.c.x, p.c.y) : -1);
     if (!byMaterial.has(p.mesh.material)) byMaterial.set(p.mesh.material, { batch: null, shardMat: null, panes: [] });
     byMaterial.get(p.mesh.material).panes.push(p);
   }
@@ -266,9 +269,9 @@ export function createGlass({ scene, meta, root, doors, physics, fx, destruction
   /** Unbroken panes on the ray o + t·d (d unit), t <= max: [{ i, t, point }] sorted by t. */
   function rayPanes(o, d, max) {
     const out = [];
-    if (destruction.ruined) return out;
+    const ruined = destruction.ruined;
     for (const p of panes) {
-      if (p.broken) continue;
+      if (p.broken || (ruined && p.own)) continue;
       refresh(p);
       _d.subVectors(p.c, o);
       const tc = _d.dot(d);
@@ -288,15 +291,16 @@ export function createGlass({ scene, meta, root, doors, physics, fx, destruction
   }
 
   // ---------------------------------------------------------------- player collision (window panes)
-  let glassOctree = null, dirty = true;
+  let glassOctree = null, dirty = true, treeRuined = false;      // `treeRuined`: the tree is without the panes of house 16
   function rebuildOctree() {
     dirty = false;
     glassOctree = null;
     const oct = new Octree();
     let n = 0;
     const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), d = new THREE.Vector3();
+    treeRuined = destruction.ruined;
     for (const p of panes) {
-      if (p.broken || p.door) continue;
+      if (p.broken || p.door || (treeRuined && p.own)) continue;
       a.copy(p.wo);
       b.copy(a).addScaledVector(p.weu, p.w);
       d.copy(a).addScaledVector(p.wev, p.h);
@@ -311,7 +315,7 @@ export function createGlass({ scene, meta, root, doors, physics, fx, destruction
   const _tris = [], _c1 = new THREE.Vector3(), _c2 = new THREE.Vector3(), _q = new THREE.Vector3();
   /** Contact of a capsule with the whole window panes: { normal, depth } (as Octree.capsuleIntersect) or null. */
   function collide(capsule) {
-    if (!glassOctree || destruction.ruined) return null;
+    if (!glassOctree) return null;
     const cap = capsule.clone();
     _tris.length = 0;
     glassOctree.getCapsuleTriangles(cap, _tris);
@@ -399,7 +403,7 @@ export function createGlass({ scene, meta, root, doors, physics, fx, destruction
     const side = _w.copy(p.wn).multiplyScalar(Math.sign(dir.dot(p.wn)) || 1).clone();
     if (!p.material) return;
     const shardMat = shardMaterial(p.material);
-    const cell = 1000 + destruction.cellAt(p.c.x, p.c.y);
+    const cell = p.own ? 1000 + destruction.cellAt(p.c.x, p.c.y) : -1;
 
     const stuck = buffers();
     const loose = [];       // { poly, c, area, dist, delay, big }
@@ -544,12 +548,12 @@ export function createGlass({ scene, meta, root, doors, physics, fx, destruction
 
   // ---------------------------------------------------------------- per frame
   function update(dt) {
-    if (dirty) rebuildOctree();
+    if (dirty || treeRuined !== destruction.ruined) rebuildOctree();
     const hideLoose = destruction.ruined || destruction.collapsing;
     for (const b of breaks) {
       b.age += dt;
       if (!b.loose) continue;
-      b.loose.visible = !hideLoose;
+      b.loose.visible = !(hideLoose && b.pane.own);
       for (const s of b.shards) {
         if (s.delay > 0) {
           s.delay -= dt;
@@ -591,10 +595,10 @@ export function createGlass({ scene, meta, root, doors, physics, fx, destruction
     /** Unbroken panes whose closest point lies within `radius` of `p` and in sight of `p` (blasts). */
     panesNear(p, radius) {
       const out = [];
-      if (destruction.ruined) return out;
+      const ruined = destruction.ruined;
       const q = new THREE.Vector3(), ray = new THREE.Ray();
       for (const pane of panes) {
-        if (pane.broken || pane.c.distanceTo(p) > radius + pane.r + 3) continue;
+        if (pane.broken || (ruined && pane.own) || pane.c.distanceTo(p) > radius + pane.r + 3) continue;
         refresh(pane);
         closestPoint(pane, p, q);
         const d = q.distanceTo(p);
