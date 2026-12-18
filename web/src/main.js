@@ -7,6 +7,7 @@ import { setupLights } from './lights.js';
 import { setupGame } from './game.js';
 import { setupDestruction, setCell } from './destruction.js';
 import { house20, BOX16 } from './house20.js';
+import { createHouses } from './houses.js';
 import { setupAudio } from './audio.js';
 import { createPhysics } from './physics.js';
 import { createFx, surfaceOf } from './fx.js';
@@ -232,6 +233,7 @@ const doors = [];
 const doorMeshes = [];
 let meta = null;
 let k20 = null;             // the frame of house 20 (house20.js)
+let houses = [];            // houses 16, 18 and 20 with their nodes and materials (houses.js)
 let ladders = [];
 let destruction = null;     // holes, collapse, effects (destruction.js)
 let world = null;           // collision with holes and ruins: capsuleIntersect, sphereIntersect, rayDistance
@@ -299,8 +301,12 @@ async function load() {
   progress(0.92, 'Сборка коллизий…');
   await new Promise((r) => setTimeout(r, 30));
   const maxAniso = renderer.capabilities.getMaxAnisotropy();
+  houses = createHouses(meta, gltf.scene);
+  gltf.scene.updateMatrixWorld(true);
+  const cells = [];                        // the static cells, for batchCells
   for (const node of [...gltf.scene.children]) {
     const name = node.name;
+    const house = houses.find((h) => h.owns(name));
     const base = name.split('__')[0];      // static cells are exported as solid__B_F2, deco__A_site, ...
     const helper = base === 'col';         // invisible collision helpers: col (house 16), col__K18, col__K20
     const collide = base === 'solid' || helper;
@@ -308,6 +314,7 @@ async function load() {
     node.traverse((o) => {
       if (!o.isMesh) return;
       if (collide) o.layers.enable(COLLIDE_LAYER);
+      if (house) o.material = house.material(o.material);
       const mat = o.material;
       if (mat.map) mat.map.anisotropy = maxAniso;
       if (mat.transparent) { mat.depthWrite = false; o.renderOrder = 2; }
@@ -316,6 +323,9 @@ async function load() {
       o.receiveShadow = !pane;
     });
     if (helper) node.visible = false;
+    // a node of house 20 goes below the group of its house: there it has the place of the node of house 16
+    if (house && house.group !== gltf.scene) house.group.attach(node);
+    if (/^(solid|deco)__/.test(name)) cells.push(node);
     if (name.startsWith('door_')) addDoor(node);
   }
   autumn.patch(gltf.scene);
@@ -330,7 +340,7 @@ async function load() {
   physics.setFilter(world.staticParts, world.soilParts);
   lights.addFixtures((await fixtures).scene);
   audio.scan(gltf.scene, destruction);
-  batchCells(gltf.scene);
+  batchCells(cells);
   // door leaves: cut by holes like decoration (every face), moved by their node at a collapse.
   // The doors of houses 18 and 20 have no cell (-1): nothing cuts or moves them.
   for (const door of doors) {
@@ -385,18 +395,20 @@ function buildOctree(root) {
 // (blender/build_k16.py, split_cells). Here all cells with one material become one BatchedMesh: each cell keeps its
 // own bounds in the batch, the renderer skips the cells outside the view of each camera (also the shadow camera),
 // and the visible cells of one material are drawn in one call. Collision uses the octree built before this step.
-function batchCells(root) {
-  root.updateMatrixWorld(true);
-  const groups = new Map();
-  for (const node of [...root.children]) {
-    if (!/^(solid|deco)__/.test(node.name)) continue;
+// Each house has its own materials (houses.js), thus its own batches: a batch is a child of the group of its house.
+function batchCells(cells) {
+  scene.updateMatrixWorld(true);
+  const groups = new Map(), parents = new Map();
+  for (const node of cells) {
     const code = destruction.cellCode(node.name);
+    const parent = node.parent;
     node.traverse((o) => {
       if (!o.isMesh) return;
       // the cell of each vertex: its collapse transform and whether holes cut it (destruction.js)
       setCell(o, code);
       if (!groups.has(o.material)) groups.set(o.material, []);
       groups.get(o.material).push(o);
+      parents.set(o.material, parent);
     });
     node.removeFromParent();
   }
@@ -407,7 +419,9 @@ function batchCells(root) {
       indices += m.geometry.index.count;
     }
     const batch = new THREE.BatchedMesh(meshes.length, vertices, indices, material);
-    for (const m of meshes) batch.setMatrixAt(batch.addInstance(batch.addGeometry(m.geometry)), m.matrixWorld);
+    const parent = parents.get(material);
+    _toParent.copy(parent.matrixWorld).invert();
+    for (const m of meshes) batch.setMatrixAt(batch.addInstance(batch.addGeometry(m.geometry)), _cellMatrix.multiplyMatrices(_toParent, m.matrixWorld));
     batch.castShadow = meshes[0].castShadow;
     batch.receiveShadow = meshes[0].receiveShadow;
     batch.renderOrder = meshes[0].renderOrder;
@@ -415,9 +429,10 @@ function batchCells(root) {
     batch.customDepthMaterial = destruction.depthMaterial;
     batch.customDistanceMaterial = destruction.distanceMaterial;      // the shadows of the lamps (cube maps)
     batches.push(batch);
-    root.add(batch);
+    parent.add(batch);
   }
 }
+const _toParent = new THREE.Matrix4(), _cellMatrix = new THREE.Matrix4();
 // During a collapse the cells leave their rest bounds: the renderer must not cull them by those bounds.
 const batches = [];
 function setCulling(on) {
@@ -438,9 +453,10 @@ function addDoor(node) {
     box.union(b);
   });
   // `k18` = a door of house 18 or 20 (door_K1_entrance, door_K20_F1_A_9, ...): it stays when house 16 falls.
-  // `yaw` = the turn of the closed leaf about the vertical axis: 0 in houses 16 and 18, the turn of house 20 there.
+  // `yaw` = the turn of the closed leaf about the vertical axis in its group (0, if the build did not turn the leaf).
+  // `at` = the game point of the hinge: `node.position` is this point only in houses 16 and 18.
   node.rotation.reorder('YXZ');
-  const door = { node, box, target: 0, angle: 0, yaw: node.rotation.y, openAngle: node.userData.open ?? Math.PI / 2, kind: node.userData.kind ?? 'door', fixed: !!node.userData.fixed, k18: node.name.startsWith('door_K') };
+  const door = { node, box, target: 0, angle: 0, yaw: node.rotation.y, at: node.getWorldPosition(new THREE.Vector3()), openAngle: node.userData.open ?? Math.PI / 2, kind: node.userData.kind ?? 'door', fixed: !!node.userData.fixed, k18: node.name.startsWith('door_K') };
   node.traverse((o) => {
     if (!o.isMesh) return;
     o.userData.door = door;
@@ -536,7 +552,7 @@ function collideDoors() {
   for (const door of doors) {
     const n = door.node;
     if (!n.visible) continue;
-    if (Math.abs(n.position.x - player.start.x) > 3 || Math.abs(n.position.z - player.start.z) > 3 || Math.abs(n.position.y - player.start.y) > 3) continue;
+    if (Math.abs(door.at.x - player.start.x) > 3 || Math.abs(door.at.z - player.start.z) > 3 || Math.abs(door.at.y - player.start.y) > 3) continue;
     for (const t of [0, 0.5, 1]) {
       _p.lerpVectors(player.start, player.end, t);
       n.worldToLocal(_p);
@@ -1014,7 +1030,7 @@ function frame(now = performance.now()) {
     cullTimer -= dt;
     if (cullTimer <= 0) {
       // facade doors stay visible: hiding them would open holes in the facade seen from the yard
-      for (const d of doors) d.node.visible = (d.k18 || !destruction.ruined) && (d.kind === 'entrance' || d.kind === 'basement' || d.kind === 'balcony' || d.node.position.distanceToSquared(camera.position) < 45 * 45);
+      for (const d of doors) d.node.visible = (d.k18 || !destruction.ruined) && (d.kind === 'entrance' || d.kind === 'basement' || d.kind === 'balcony' || d.at.distanceToSquared(camera.position) < 45 * 45);
       cullTimer = 0.5;
     }
   }
@@ -1061,7 +1077,7 @@ const loadWorld = () => loading ??= load().then(() => {
     // scripted play for automated checks: k16.place(x, feetY, z, yaw), k16.keys.KeyW = true, k16.state()
     window.k16 = {
       keys, doors, octree, world, destruction, player, THREE, velocity, collide, collideDoors, step, controls, renderer, scene, camera,
-      fx, glass, physics,
+      fx, glass, physics, houses,
       place: placePlayer,
       look: (y, p = 0) => { yaw = y; pitch = p; },
       interact: () => { updateAim(); interact(); },

@@ -1987,7 +1987,8 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
 
   // the site cells stay with the batches (no collision mesh of their own): keep their geometry for the heap octree.
   // Houses 18 and 20 do not fall: all their cells (K1..K9; K0 is the ground) and their collision helpers stay too.
-  const siteNodes = root.children.filter((o) => /^(solid__[A-D]_site|solid__K\d_\w+|col__K\d+)$/.test(o.name));
+  const siteNodes = [];
+  root.traverse((o) => { if (/^(solid__[A-D]_site|solid__K\d_\w+|col__K\d+)$/.test(o.name)) siteNodes.push(o); });
 
   return {
     world,

@@ -1,0 +1,62 @@
+import * as THREE from 'three';
+import { house20, BOX16 } from './house20.js';
+
+// The houses of the site. Index 0 = house 16, 1 = house 18, 2 = house 20: the server uses the same numbers.
+//
+// Each house has a frame: the game point of its own origin and its turn about the vertical axis. The frame of houses
+// 16 and 18 is the game frame. House 20 has the project of house 16 (`plan`): in its frame, each point of it has the
+// coordinates of the same point of house 16. The nodes of a house are the children of its `group`, which has the
+// transform of the frame. Thus the geometry of house 20 below its group is the geometry of house 16, and a rule in the
+// numbers of house 16 (sections of 16 m, storeys of 2.8 m, the stair halls) works for house 20 without a change.
+//
+// Each house has its own materials (`material`): copies of the materials of k16.glb, with `userData.house` = the
+// index of the house. A patch of a shader (weather, lamps, wall holes) can so give each house its own uniforms.
+
+/**
+ * @param {object} meta             k16_meta.json
+ * @param {THREE.Object3D} root     the loaded model (gltf.scene)
+ * @returns {object[]} `{ id, key, name, plan, group, x, z, yaw, cos, sin, local, world, inside, owns, material }`
+ */
+export function createHouses(meta, root) {
+  const same = { x: 0, z: 0, yaw: 0, cos: 1, sin: 0, local: (x, z) => [x, z], world: (x, z) => [x, z] };
+  const inRects = (rects, x, z, pad) => rects.some(([x0, z0, x1, z1]) => x > x0 - pad && x < x1 + pad && z > z0 - pad && z < z1 + pad);
+  const defs = [
+    { key: '16', name: 'Kalkūnes iela 16', plan: '16', frame: same, nodes: /^((solid|deco|glass)__[A-D]_|col$|door_(?!K)|prop_(?!K20_))/,
+      inside: (x, z, pad = 0) => inRects([BOX16], x, z, pad) },
+    { key: '18', name: meta.k18.name, plan: '18', frame: same, nodes: /^((solid|deco|glass)__K[1-5]_|col__K18$|door_K[1-5]_)/,
+      inside: (x, z, pad = 0) => inRects(meta.k18.boxes, x, z, pad) },
+    { key: '20', name: meta.k20.name, plan: '16', frame: house20(meta.k20), nodes: /^((solid|deco|glass)__K[6-9]_|col__K20$|door_K20_|prop_K20_)/ },
+  ];
+  return defs.map((d, id) => {
+    const f = d.frame;
+    let group = root;
+    if (f !== same) {
+      group = new THREE.Group();
+      group.name = `house${d.key}`;
+      group.position.set(f.x, 0, f.z);
+      group.rotation.y = f.yaw;
+      root.add(group);
+      group.updateMatrixWorld(true);
+    }
+    const copies = new Map();
+    return {
+      id, key: d.key, name: d.name, plan: d.plan, group,
+      x: f.x, z: f.z, yaw: f.yaw, cos: f.cos, sin: f.sin, local: f.local, world: f.world,
+      /** A game point inside the outer walls of the house (`pad` m wider). */
+      inside: d.inside ?? f.inside,
+      /** A top node of k16.glb that belongs to this house (by its name). */
+      owns: (name) => d.nodes.test(name),
+      /** The material of this house for a material of k16.glb. House 16 has the materials of the file. */
+      material(m) {
+        if (id === 0) return m;
+        let c = copies.get(m);
+        if (!c) {
+          c = m.clone();
+          c.userData.house = id;
+          copies.set(m, c);
+        }
+        return c;
+      },
+    };
+  });
+}
