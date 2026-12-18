@@ -12,6 +12,7 @@ import { createPhysics } from './physics.js';
 import { createFx, surfaceOf } from './fx.js';
 import { createGlass } from './glass.js';
 import { loadActors } from './actors.js';
+import { asset } from './assets.js';
 
 // World: three x = along the building (0..64 m, sections A..D), y = up, z = plan depth
 // (0 = entrance facade axis, 9.8 = rear facade axis), as exported by blender/build_k16.py.
@@ -152,7 +153,7 @@ function startPlay() {
 }
 // the 8 looks of the characters (blender/build_chars.py): body and clothes, sent to the server on `join`
 const lookSelect = $('look');
-fetch('chars_meta.json').then((r) => r.json()).then((m) => {
+fetch(asset('chars_meta.json')).then((r) => r.json()).then((m) => {
   m.looks.forEach((l, i) => lookSelect.add(new Option(l.name, String(i))));
   lookSelect.value = localStorage.getItem('k16.look') ?? '0';
   if (lookSelect.selectedIndex < 0) lookSelect.value = '0';
@@ -274,7 +275,7 @@ function progress(p, text) {
 
 async function load() {
   audio.load();           // the game does not wait for the sounds
-  meta = await (await fetch('k16_meta.json')).json();
+  meta = await (await fetch(asset('k16_meta.json'))).json();
   k20 = house20(meta.k20);
   // the ladders of house 16 and of house 20: the middle of each hatch (game point) and the turn of its house
   ladders = [null, k20].flatMap((house) => meta.ladders.map((l) => {
@@ -290,9 +291,9 @@ async function load() {
   audio.shelter(meta.k18, k20);
   lights ??= setupLights({ renderer, scene, camera, meta, fpLayer: FP_LAYER, autumn });
   const loader = new GLTFLoader();
-  const c4 = loader.loadAsync('c4.glb');
-  const fixtures = loader.loadAsync('lights.glb');
-  const gltf = await loader.loadAsync('k16.glb', (e) => {
+  const c4 = loader.loadAsync(asset('c4.glb'));
+  const fixtures = loader.loadAsync(asset('lights.glb'));
+  const gltf = await loader.loadAsync(asset('k16.glb'), (e) => {
     if (e.total) progress(0.9 * e.loaded / e.total, `Загрузка модели… ${(e.loaded / 1048576).toFixed(1)} МБ`);
   });
   const c4Scene = (await c4).scene;

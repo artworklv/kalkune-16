@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { NOISE_GLSL, valueNoise } from './noise.js';
+import { asset } from './assets.js';
 
 // Craters and the soil under the yard.
 //
@@ -347,7 +348,7 @@ vec3 k16sTriNrm(int l, vec3 p, vec3 n, vec3 w) {
       for (const kind of ['diff', 'nor_gl']) {
         const buf = new Uint8Array(SIZE * SIZE * 4 * SOIL_LAYERS.length);
         for (const [i, [name]] of SOIL_LAYERS.entries()) {
-          const img = await loader.loadAsync(`soil/${name}_${kind}_1k.jpg`);
+          const img = await loader.loadAsync(asset(`soil/${name}_${kind}_1k.jpg`));
           ctx.drawImage(img, 0, 0, SIZE, SIZE);
           buf.set(ctx.getImageData(0, 0, SIZE, SIZE).data, i * SIZE * SIZE * 4);
         }

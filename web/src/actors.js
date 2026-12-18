@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+import { asset } from './assets.js';
 
 // Characters: MPFB2 humans (CC0) in 8 looks, animated by retargeted Quaternius mocap (CC0), built by
 // blender/build_chars.py (chars_m.glb, chars_f.glb, chars_meta.json). Weapons come from weapons.glb
@@ -144,9 +145,9 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
     onProgress?.(done.reduce((a, b) => a + b, 0) / total.reduce((a, b) => a + b, 0));
   };
   const [m, f, wf, meta, decals] = await Promise.all([
-    ...files.map((n, i) => loader.loadAsync(n, step(i))),
-    fetch('chars_meta.json').then((r) => r.json()),
-    new THREE.ImageLoader().loadAsync('fx/decals.png'),
+    ...files.map((n, i) => loader.loadAsync(asset(n), step(i))),
+    fetch(asset('chars_meta.json')).then((r) => r.json()),
+    new THREE.ImageLoader().loadAsync(asset('fx/decals.png')),
   ]);
 
   // ---- body files: shared clips (full, lower body, additive hits) and the rest pose data
@@ -193,7 +194,7 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
   if (vest) light.patchTree(vest);
 
   // first-person muzzle flash: side flame (particles tile 6) along the barrel and the front star (tile 7)
-  const particleTex = new THREE.TextureLoader().load('fx/particles.png');
+  const particleTex = new THREE.TextureLoader().load(asset('fx/particles.png'));
   particleTex.colorSpace = THREE.SRGBColorSpace;
   const flashMats = [6, 7].map((tile) => {
     const map = particleTex.clone();

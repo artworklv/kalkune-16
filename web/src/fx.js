@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { asset } from './assets.js';
 
 // Shot effects: bullet holes and stains (decals), dust, chips, sparks, blood, muzzle flashes, rocket trails,
 // electric arcs.
@@ -67,10 +68,10 @@ function coneDir(axis, ang, out) {
 export function createFx({ scene, octree, world, light, ambient }) {
   const loader = new THREE.TextureLoader();
   const srgb = (t) => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; };
-  const decalTex = srgb(loader.load('fx/decals.png'));
-  const decalNor = loader.load('fx/decals_n.png');
+  const decalTex = srgb(loader.load(asset('fx/decals.png')));
+  const decalNor = loader.load(asset('fx/decals_n.png'));
   decalNor.anisotropy = 4;
-  const partTex = srgb(loader.load('fx/particles.png'));
+  const partTex = srgb(loader.load(asset('fx/particles.png')));
 
   // ---------------------------------------------------------------- decals
   const decalMat = new THREE.MeshStandardMaterial({
