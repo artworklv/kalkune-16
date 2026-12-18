@@ -1117,13 +1117,27 @@ const _motion = { speed: 0, onFloor: true, crouched: false, breath: false, dx: 0
 let loading = null;
 // Loading: the effects of the destruction once, with the canvas hidden (game.warmStart). The frames compile their
 // shader programs and upload their textures; then the first rocket does not stop the game. The frames go on until no
-// program is new for WARM_QUIET frames, at least WARM_MIN s (the balcony falls and breaks), at most WARM_MAX s. A
-// hidden tab draws no frames: then each step waits WARM_STEP s at most, and the warm-up ends without them.
+// program is new for WARM_QUIET frames, at least WARM_MIN s of frames (the balcony falls and breaks), at most WARM_MAX
+// s. A hidden tab draws no frames: the warm-up waits for the player to come back (the time away does not count). Only
+// the scripted checks of ?debug, also in a hidden tab, take a step after WARM_STEP s without a frame.
 const WARM_MIN = 2.5, WARM_QUIET = 20, WARM_MAX = 15, WARM_STEP = 0.2;
 async function warmUp() {
   progress(1, 'Подготовка эффектов…');
   const canvas = renderer.domElement;
   canvas.style.visibility = 'hidden';
+  try {
+    await warmEffects();
+  } finally {
+    lights.warm(null);
+    audio.silent(false);
+    placePlayer(meta.spawn.x, meta.spawn.y, meta.spawn.z, Math.PI);
+    pitch = 0;
+    canvas.style.visibility = '';
+    progress(1, 'Готово.');
+    game.warmEnd();      // the houses as new, also after a fault in the warm-up
+  }
+}
+async function warmEffects() {
   const at = await game.warmStart(lookSelect.options.length || 8);
   placePlayer(at.x, at.feet, at.z, at.yaw);
   pitch = at.pitch;
@@ -1146,25 +1160,21 @@ async function warmUp() {
   for (const o of hidden) o.visible = false;
   await compiled;
   target.dispose();
-  let quiet = 0, programs = renderer.info.programs.length;
-  const t0 = performance.now(), age = () => (performance.now() - t0) / 1000;
-  while (age() < WARM_MAX && (age() < WARM_MIN || quiet < WARM_QUIET)) {
+  let quiet = 0, programs = renderer.info.programs.length, age = 0, last = performance.now();
+  while (age < WARM_MAX && (age < WARM_MIN || quiet < WARM_QUIET)) {
     game.warmFrame();
     renderer.shadowMap.needsUpdate = true;        // the shadow programs of the new casters too
     await new Promise((done) => {
       requestAnimationFrame(done);
-      setTimeout(done, WARM_STEP * 1000);
+      if (DEBUG) setTimeout(done, WARM_STEP * 1000);
     });
-    const now = renderer.info.programs.length;
-    quiet = now === programs ? quiet + 1 : 0;
-    programs = now;
+    const now = performance.now();
+    age += Math.min(0.25, (now - last) / 1000);
+    last = now;
+    const n = renderer.info.programs.length;
+    quiet = n === programs ? quiet + 1 : 0;
+    programs = n;
   }
-  lights.warm(null);
-  game.warmEnd();
-  placePlayer(meta.spawn.x, meta.spawn.y, meta.spawn.z, Math.PI);
-  pitch = 0;
-  canvas.style.visibility = '';
-  progress(1, 'Готово.');
 }
 
 const loadWorld = () => loading ??= load().then(async () => {
@@ -1197,7 +1207,8 @@ const loadWorld = () => loading ??= load().then(async () => {
     },
   });
   applyGraphics();
-  await warmUp();
+  // the game runs without the warm-up (with the stops of the first uses): a fault in it must not stop the loading
+  await warmUp().catch((e) => console.error('warm-up', e));
   if (DEBUG) {
     overlay.classList.add('hidden');
     // scripted play for automated checks: k16.place(x, feetY, z, yaw), k16.keys.KeyW = true, k16.state()

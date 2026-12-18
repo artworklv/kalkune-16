@@ -1549,6 +1549,7 @@ export function setupGame(ctx) {
   let warm = null;
   /** Starts the warm-up; returns the place of its camera { x, feet, z, yaw, pitch }. `looks` = number of looks. */
   async function warmStart(looks) {
+    warm = { shell: null, dummies: [], frame: 0 };     // `warmEnd` removes what is there, also after a fault
     audio.silent(true);
     await destruction.terrain.loadTextures();
     const b = destruction.balconies[0];       // section A, F2, entrance facade (house 16 = game frame)
@@ -1575,13 +1576,12 @@ export function setupGame(ctx) {
     for (const i of wreck.lamps) ctx.lights.breakLamp(i, null);
     for (const i of wreck.meters) ctx.lights.breakMeter(i, null);
     // a rocket, the two C4 modules, an item of each kind and a player of each look, in front of the camera
-    const shell = actors.pg7v();
+    const shell = warm.shell = actors.pg7v();
     shell.position.set(x - 1, feet + 1.5, z + 3);
     scene.add(shell);
     addCharge({ id: WARM_ID, by: 0, p: [x + 0.5, feet + 1.2, z + 2], n: [0, 0, -1], fuse: 10 }, clock());
     addCharge({ id: WARM_ID - 1, by: 0, p: [x + 0.8, feet + 1.2, z + 2], n: [0, 0, -1], fuse: 0 }, clock());
     KINDS.forEach((_, k) => addItem({ id: WARM_ID - k, k, p: [x - 2 + k * 0.6, feet, z + 3] }));
-    const dummies = [];
     for (let l = 0; l < looks; l++) {
       const id = WARM_ID - l;
       addPlayer(id, '', l);
@@ -1591,15 +1591,13 @@ export function setupGame(ctx) {
       pl.pos.copy(pl.to);
       pl.fresh = false;
       setPose(pl, false, true, l % C4, l % 2 === 0);
-      dummies.push(id);
+      warm.dummies.push(id);
     }
     if (!fp) setLook(myLook);
-    warm = { shell, dummies, frame: 0 };
     return { x, feet, z, yaw: Math.PI, pitch: Math.atan2(b.Y + 0.3 - feet - 1.6, -z) };
   }
   /** One frame of the warm-up: the first-person weapons in turn, with the muzzle flash, and the C4 in the hand. */
   function warmFrame() {
-    if (!warm) return;
     testWeapon = Math.floor(warm.frame++ / 4) % C4;
     showWeapon();
     c4Hand.visible = detonator.visible = true;
@@ -1607,7 +1605,7 @@ export function setupGame(ctx) {
   }
   function warmEnd() {
     if (!warm) return;
-    scene.remove(warm.shell);
+    if (warm.shell) scene.remove(warm.shell);
     removeCharge(WARM_ID);
     removeCharge(WARM_ID - 1);
     KINDS.forEach((_, k) => removeItem(WARM_ID - k));
@@ -1618,7 +1616,7 @@ export function setupGame(ctx) {
     }
     glass.mendAll();
     destruction.clearEffects();
-    fp.flashT = 0;
+    if (fp) fp.flashT = 0;
     testWeapon = -1;
     showWeapon();
     audio.silent(false);
