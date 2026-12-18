@@ -1,10 +1,41 @@
 // WebSocket link to the game server (repo kalkune-16-server).
-// Text frames carry JSON events. Binary frames carry the own state (out) and the snapshot of the players that moved (in).
+// Text frames carry JSON events. Binary frames (little endian, byte 0 = type): 1 = the own state (out), 2 = the
+// snapshot of the players that moved (in), 3 / 4 / 5 = `shot`, `land`, `rico` of the bullets of the other players (in).
 
 const PROD_URL = 'wss://k16.70-34-221-126.sslip.io/ws';
 const DEV_URL = 'ws://127.0.0.1:8787/ws';
 const TWO_PI = 2 * Math.PI;
 export const PROTO = 2;         // number of the wire format (PROTO of the server): `join` sends it
+
+const v3 = (view, at) => [view.getFloat32(at, true), view.getFloat32(at + 4, true), view.getFloat32(at + 8, true)];
+function list(view, at, n) {
+  const out = [];
+  for (let i = 0; i < n; i++) out.push(view.getUint16(at + 2 * i, true));
+  return out;
+}
+
+/** A binary bullet frame as the event object for `onEvent` (`encode_shot`, `encode_land`, `encode_rico` of the server). */
+function bulletEvent(view) {
+  const size = view.byteLength, type = view.getUint8(0);
+  if (type === 3 && size >= 32) {
+    return { t: 'shot', id: view.getUint16(1, true), w: view.getUint8(3), s: view.getUint32(4, true), o: v3(view, 8), d: v3(view, 20) };
+  }
+  if (type === 4 && size >= 37) {
+    const ng = view.getUint8(34), nl = view.getUint8(35), nm = view.getUint8(36);
+    if (size < 37 + 2 * (ng + nl + nm)) return null;
+    const ev = {
+      t: 'land', id: view.getUint16(1, true), w: view.getUint8(3), s: view.getUint32(4, true), o: v3(view, 8), p: v3(view, 20),
+      g: list(view, 37, ng), l: list(view, 37 + 2 * ng, nl), m: list(view, 37 + 2 * (ng + nl), nm),
+    };
+    const hit = view.getUint16(32, true);
+    if (hit) ev.hit = hit;
+    return ev;
+  }
+  if (type === 5 && size >= 47) {
+    return { t: 'rico', id: view.getUint16(1, true), s: view.getUint32(3, true), p: v3(view, 7), d: v3(view, 19), n: v3(view, 31), v: view.getFloat32(43, true) };
+  }
+  return null;
+}
 
 export function createNet({ onOpen, onClose, onEvent, onSnapshot }) {
   const url = new URLSearchParams(location.search).get('server') ?? (import.meta.env.DEV ? DEV_URL : PROD_URL);
@@ -48,9 +79,14 @@ export function createNet({ onOpen, onClose, onEvent, onSnapshot }) {
             const rtt = performance.now() - ev.c;
             ping = ping === null ? rtt : ping + (rtt - ping) * 0.3;
           } else onEvent(ev);
-        } else if (e.data.byteLength >= 10) {
+        } else if (e.data.byteLength) {
           const view = new DataView(e.data);
-          if (view.getUint8(0) === 2) onSnapshot(view);
+          if (view.getUint8(0) === 2) {
+            if (view.byteLength >= 10) onSnapshot(view);
+          } else {
+            const ev = bulletEvent(view);
+            if (ev) onEvent(ev);
+          }
         }
       };
       ws = s;
