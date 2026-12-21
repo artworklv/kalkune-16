@@ -10,10 +10,12 @@ import { RAW, CAPS, capLevels, withIndex, setLevel, positionsOf, valuesOf, decod
 // One clone of a body file per remote player (`Actor`): the look selects the visible clothes, a vertex attribute
 // (`_FEATURE_ID_0`, bit = look) hides the skin under them. Hits paint wounds into a per-actor canvas that the materials blend
 // over their colour map, springs on the bones make the body flinch, and a kill turns the body into a Rapier ragdoll.
-// The local player sees the arms of its own look (`createFirstPerson`), drawn by a second camera on its own layer.
+// The local player sees the first-person arms of its body file (`createFirstPerson`: the meshes FP_MESHES, hands and
+// jacket sleeves skinned to the same bones), drawn by a second camera on its own layer.
 
 export const WEAPON_IDS = ['pm', 'ak74m', 'svd', 'rpg7'];
 const FP_BIT = 1 << 15;
+const FP_MESHES = new Set(['fp_skin', 'fp_sleeve']);      // only the first-person view shows them
 const LOOPS = ['Idle', 'Walk', 'Jog', 'Sprint', 'CrouchIdle', 'CrouchWalk', 'Jump'];
 const LOWER_BONES = /^(pelvis|thigh_[lr]|calf_[lr]|foot_[lr]|ball_[lr]|Root)$/;
 const SPINE = ['spine_01', 'spine_02', 'spine_03'];
@@ -490,14 +492,17 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
     const meshes = [];
     const vestMeshes = [];
     const used = [];        // the meshes that this look can show
+    const drop = [];        // the first-person arms of a body seen from outside
     root.traverse((o) => {
       if (!o.isMesh) return;
       const name = o.name.replace(/_\d+$/, '');
       const isVest = name === 'vest';
-      o.visible = firstPerson ? name === 'body' || name === L.meshes[0] : keep.has(name) || isVest;
+      if (!firstPerson && FP_MESHES.has(name)) { drop.push(o); return; }
+      const shown = firstPerson ? FP_MESHES.has(name) : keep.has(name) || isVest;
+      o.visible = shown;
       if (isVest) { vestMeshes.push(o); o.visible = false; }
       o.material = actorMaterial(o.material, hide);
-      if (firstPerson ? name === 'body' || name === L.meshes[0] : keep.has(name) || isVest) used.push({ o, name });
+      if (shown) used.push({ o, name });
       light.patch(o.material);
       if (o.material.transparent) o.renderOrder = 1;
       o.castShadow = !firstPerson && castShadows;
@@ -509,6 +514,7 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
       o.userData.kind = isVest ? 'vest' : name === 'body' ? 'skin' : HAIR.test(name) ? 'hair' : 'cloth';
       meshes.push(o);
     });
+    for (const o of drop) o.removeFromParent();
     // One skeleton for all skinned meshes of this clone: three.js updates and uploads each skeleton in each render. The
     // meshes of a body file share the bind matrix and the joints (build_chars.py); a mesh that does not keeps its own.
     let shared = null;

@@ -17,6 +17,15 @@
   "url": "https://sketchfab.com/3d-models/ak74m-assault-rifle-8eea0d04d81b4476bb36bf7e6cfc389c",
   "file": "data/sketchfab/ak_creation/model.glb"
  },
+ "arms_ovelar": {
+  "uid": "2ab66220c48b465e9501067667965569",
+  "name": "AK74U | FREE ANIMATION.",
+  "author": "Alexander_Ovelar",
+  "username": "Alexander_Ovelar",
+  "license": "CC Attribution",
+  "url": "https://sketchfab.com/3d-models/ak74u-free-animation-2ab66220c48b465e9501067667965569",
+  "file": "data/sketchfab/arms_ovelar/model.glb"
+ },
  "pistol_anim_martinez": {
   "uid": "93e5143258aa48b4a20c836177969f34",
   "name": "Pistol Animations (BLENDER)",

@@ -16,3 +16,6 @@ SVD with PSO-1: "SVD_FULL" by binh6675
   https://sketchfab.com/3d-models/svd-full-306d7c8a716f411cb73e28dfaaa16581
 RPG-7, PG-7V and their clips: "RPG-7 Animations" by TheParaziT
   https://sketchfab.com/3d-models/rpg-7-animations-f2bef085e0164a34a4b090c73dcdc3f5
+First-person arms (hands and jacket sleeves of the Mixamo character Ch08): "AK74U | FREE ANIMATION." by
+  Alexander_Ovelar, https://sketchfab.com/3d-models/ak74u-free-animation-2ab66220c48b465e9501067667965569
+  (fitted onto the bones of the game characters)
