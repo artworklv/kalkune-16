@@ -90,26 +90,76 @@ FREESOUND = {
     530486: ('Rickplayer', 2532248, 'Metal Impact'),
     54850: ('qubodup', 71257, 'Rubber Metal Wood Impact Collision Bang'),
     321488: ('dslrguide', 5485024, 'Scraping Stone'),
+    # ---- shots heard from far away, explosions, the rocket motor
+    855841: ('serøutōnin--deprivəd', 7157894, 'An AK-47 being shot // has distinctive metallic kalashnikov-esque report'),
+    855842: ('serøutōnin--deprivəd', 7157894, 'An AK-47 being shot // has distinctive metallic kalashnikov-esque report // punchy sounding'),
+    384714: ('morganpurkis', 5937039, 'Distant Gunshot 4 (Mono).wav'),
+    384715: ('morganpurkis', 5937039, 'Distant Gunshot 3.wav'),
+    384716: ('morganpurkis', 5937039, 'Distant Gunshot 2 (Mono).wav'),
+    384717: ('morganpurkis', 5937039, 'Distant Gunshot 1.wav'),
+    876004: ('SignatureSoundsOrg', 19205925, 'Gun_Shot_85'),
+    876006: ('SignatureSoundsOrg', 19205925, 'Gun_Shot_87'),
+    372086: ('Mr_KeybOred', 6417448, 'Distant Explosion'),
+    255527: ('Opticreep', 4731953, 'verydistantexplosion.wav'),
+    517747: ('danlucaz', 9996727, 'Distant Explosion'),
+    132861: ('ecfike', 2337290, 'Distant Explosion.wav'),
+    324277: ('Kostrava', 1134415, 'distant explosion'),
+    516914: ('Kinoton', 2247456, 'Explosion, Medium Blast'),
+    563010: ('florianreichelt', 6253486, 'Explosion.mp3'),
+    840511: ('qubodup', 71257, 'Rocket Launch'),
+    774245: ('TheLittleCrow', 5672786, 'Rocket Launch Boost and Burning (Version A)'),
+    365956: ('dbdarby', 3131006, 'Ear Ringing (After explosion)'),
+    # ---- the magazines and the actions of the weapons
+    693124: ('serøutōnin--deprivəd', 7157894, 'Makarov 9mm Handgun being reloaded while empty. Full sequence'),
+    871580: ('Russian_Man', 18608169, 'PM (Makarov pistol) magazine'),
+    719243: ('serøutōnin--deprivəd', 7157894, "A small pistol's magazine being removed"),
+    854486: ('serøutōnin--deprivəd', 7157894, "A small pistol's slide being released \\\\ bright sounding"),
+    674742: ('serøutōnin--deprivəd', 7157894, 'AK-47 Assault Rifle being unloaded and reloaded'),
+    675008: ('serøutōnin--deprivəd', 7157894, 'AK-47 assault rifle being cocked 3x'),
+    719244: ('serøutōnin--deprivəd', 7157894, "A gun's magazine being hit once"),
+    725401: ('serøutōnin--deprivəd', 7157894, 'Inserting a rocket into an RPG-7 rocket launcher; full sequence'),
+    210102: ('GrayJoy', 3278936, 'Brass bullet shell casing drop onto concrete, multiple takes'),
 }
 
 GUNS = 'Prepared SFX Library/'
 
 # Output name -> the takes of that sound. A take is (source, file in the archive, start, longest length): the
 # source is a key of PACKS or a Freesound id, the times are in seconds. The output files are <name>_<n>.ogg; a
-# name with one take has no number.
+# name with one take has no number. A `_loop` name with a length crossfades its end into its start (LOOP_FADE s).
 SOUNDS = {
-    # ---- weapons: one shot each, recorded near the shooter
-    'pistol': [('firearm', GUNS + 'Walther PPQ/X_39P.wav', t, 1.2) for t in (1.39, 6.42, 10.64)],
-    'ak': [('firearm', GUNS + 'AK-47/C_28P.wav', t, 1.0) for t in (0.59, 3.24, 6.00, 9.14)],
-    'rifle': [('firearm', GUNS + 'Mosin Nagant/M_21P.wav', t, 2.0) for t in (1.01, 5.00, 9.14)],
-    'rocket_launch': [(521377,)],
-    'rocket_fly_loop': [('k-scifi', 'Audio/thrusterFire_000.ogg')],
-    'explosion': [('chunky', None, 0, 3.5), (235968, None, 0, 4.0), ('bang', 'cannon_02.ogg')],
+    # ---- weapons: one shot each. Three layers that web/src/audio.js blends by the distance to the shooter: the shot
+    # recorded near the shooter (also the own shot), the shot recorded in front of the shooter at mid distance
+    # (`_mid`), and shots recorded far away (`shot_far`). PM: a 9 mm and a .380 blowback pistol (the 9x18 is between);
+    # AK-74M: AK-47 and SKS (the same action); SVD: Mosin Nagant (the same 7.62x54R round).
+    'pistol': [('firearm', GUNS + 'Walther PPQ/X_39P.wav', t, 1.2) for t in (1.39, 6.42, 10.64)]
+              + [('firearm', GUNS + 'Bersa/F_47P.wav', t, 1.2) for t in (0.28, 4.35)],
+    'ak': [('firearm', GUNS + 'AK-47/C_28P.wav', t, 1.0) for t in (0.59, 3.24, 6.00, 9.14)] + [(855841,), (855842,)],
+    'rifle': [('firearm', GUNS + 'Mosin Nagant/M_21P.wav', t, 2.0) for t in (1.01, 5.00, 9.14, 14.08)],
+    'pistol_mid': [('firearm', GUNS + 'Walther PPQ/X_31P.wav', t, 2.5) for t in (1.03, 5.19)]
+                  + [('firearm', GUNS + 'Bersa/F_41P.wav', t, 2.5) for t in (0.38, 4.75)],
+    'ak_mid': [('firearm', GUNS + 'AK-47/C_31P.wav', t, 2.5) for t in (0.28, 4.35)]
+              + [('firearm', GUNS + 'SKS/U_19P.wav', t, 3.0) for t in (2.56, 7.96, 12.73)],
+    'rifle_mid': [('firearm', GUNS + 'Mosin Nagant/M_26P.wav', t, 3.5) for t in (1.08, 6.05, 10.69)],
+    'shot_far': [(384714,), (384715,), (384716,), (384717,), (876004,), (876006, None, 0, 4.5)],
+    'rocket_launch': [(521377,), (840511,)],
+    'rocket_fly_loop': [(774245, None, 6.0, 3.0)],
+    'explosion': [('chunky', None, 0, 3.5), (235968, None, 0, 4.0), ('bang', 'cannon_02.ogg'), (516914,), (563010,)],
+    'explosion_far': [(372086,), (255527,), (517747,), (132861,), (324277,)],
+    'ear_ring': [(365956, None, 4.5, 4.0)],
+    # ---- the magazines and the actions (the events of the first-person clips)
+    'pm_mag_out': [(693124, None, 0.0, 0.5), (719243,)],
+    'pm_mag_in': [(693124, None, 0.75, 0.55), (871580,)],
+    'pm_slide': [(693124, None, 1.4, 0.65), (854486,)],
+    'ak_mag_out': [(674742, None, 0.1, 0.55)],
+    'ak_mag_in': [(674742, None, 0.95, 0.6), (719244,)],
+    'ak_bolt': [(675008, None, t, 0.75) for t in (0.12, 2.2, 4.36)],
+    'rpg_round_in': [(725401, None, t, 0.45) for t in (3.7, 4.08)],
+    'rpg_seat': [(725401, None, 6.45, 0.5), (725401, None, 7.4, 0.6)],
     'c4_blast': [('k-scifi', f'Audio/lowFrequency_explosion_00{i}.ogg') for i in range(2)],
     'c4_beep': [('k-ui', 'Audio/select_001.ogg')],
     'collapse': [('k-scifi', f'Audio/explosionCrunch_00{i}.ogg') for i in range(5)],
     'dry_fire': [(674568, None, 0.04, None), (725402,)],
-    'shell': [(347603,)],
+    'shell': [(347603,)] + [(210102, None, t, 0.6) for t in (2.25, 4.0, 7.5, 10.1)],
     'weapon_pickup': [(464529,)],
     'weapon_switch': [(405538,)],
     'armor_pickup': [('k-rpg', 'Audio/clothBelt.ogg')],
@@ -214,7 +264,24 @@ def ffmpeg(*args):
     return subprocess.run(['ffmpeg', '-hide_banner', '-nostats', '-y', *args], check=True, capture_output=True, text=True).stderr
 
 
+LOOP_FADE = 0.5     # s: a loop with a length fades the sound after its end in over its start
+
+
+def seamless(src, start, length, tmp):
+    """`length` s of `src` from `start` that loop without a click: the LOOP_FADE s after the end fade in over the
+    start while the start fades in (equal power)."""
+    x = LOOP_FADE
+    ffmpeg('-ss', str(start), '-t', str(length + x), '-i', src, '-filter_complex',
+           '[0:a]aformat=sample_fmts=flt:channel_layouts=mono,asplit=2[a][b];'
+           f'[a]atrim=0:{length},asetpts=PTS-STARTPTS,afade=t=in:d={x}:curve=qsin[m];'
+           f'[b]atrim={length}:{length + x},asetpts=PTS-STARTPTS,afade=t=out:d={x}:curve=qsin[t];'
+           '[m][t]amix=inputs=2:duration=first:normalize=0', '-c:a', 'pcm_f32le', tmp)
+    return tmp
+
+
 def convert(src, dst, start, length, loop):
+    if loop and length:
+        src, start, length = seamless(src, start, length, dst + '.wav'), 0, None
     cut = ['-ss', str(start)] + (['-t', str(length)] if length else []) + ['-i', src]
     # Float samples in both runs: the mix to mono of integer samples has another level.
     mono = 'aformat=sample_fmts=flt:channel_layouts=mono'
@@ -230,6 +297,8 @@ def convert(src, dst, start, length, loop):
                   *(['afade=d=0.03'] if length else []), 'areverse']
     ffmpeg(*cut, '-af', ','.join(chain), '-ar', '44100', '-c:a', 'libvorbis', '-q:a', '4',
            '-map_metadata', '-1', '-fflags', '+bitexact', '-flags:a', '+bitexact', dst)
+    if src == dst + '.wav':
+        os.remove(src)
 
 
 def main():
