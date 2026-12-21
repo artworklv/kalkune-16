@@ -502,6 +502,18 @@ export function setupCurtains({ renderer, meta, houses, destruction, world, ligh
     /** The game point to aim at for curtain `i`. */
     at: (i) => target(curtains[i], new THREE.Vector3()),
     /**
+     * The windows of the rooms and the kitchens (one for each drape or pair of kitchen curtains): `at` = the game
+     * point of the middle of the opening, `n` = the unit normal into the room, `kitchen`, `h` = the house.
+     */
+    windows: () => curtains.filter((c) => c && c.kind !== 'tulle').map((c) => {
+      const p = c.win.place;
+      return {
+        h: c.h, kitchen: c.kind === 'kitchen',
+        at: new THREE.Vector3((p.c[1] - p.c[0]) / 2, (p.y[1] + p.y[2]) / 2, 0).applyMatrix4(c.win.game),
+        n: new THREE.Vector3(0, 0, 1).transformDirection(c.win.game),
+      };
+    }),
+    /**
      * Curtain `i` for a test: its house, kind, flat, room, fabric (the number of its texture, from 0) and state (`a`,
      * `def` = its state on a new day, `t` = the open part now, `width` = the widths of its panels now), the point
      * `at`, a place `stand` 1.2 m in front of it (x, feet, z) with the `yaw` and `pitch` of a player who looks at
