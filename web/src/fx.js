@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { asset } from './assets.js';
+import { FX_LAYER, SOFT, FOG } from './autumn.js';
 
 // Shot effects: bullet holes and stains (decals), dust, chips, sparks, blood, muzzle flashes, rocket trails,
 // electric arcs.
@@ -8,12 +9,12 @@ import { asset } from './assets.js';
 const SURFACES = {
   plaster: ['plaster', 'whitewash', 'ceiling', 'wallpaper', 'wallpaper_hall', 'kitchen_paint', 'stairpaint', 'insert', 'screen', 'stone', 'plinth', 'concrete', 'porch', 'moss', 'curb', 'terrazzo', 'roof', 'insulation', 'seam', 'k18_panel', 'k18_infill', 'k18_shield', 'k14_panel', 'k14_infill', 'k14_side', 'k14_base', 'wt_concrete', 'wt_radome', 'k22_stone', 'k22_cast', 'k22_foundation', 'k22_closure', 'k22_bitumen'],
   brick: ['brick', 'k18_brick', 'k14_brick', 'k22_silicate', 'k22_rainbrick'],
-  wood: ['door_planks', 'bench_wood', 'parquet', 'boards', 'door_white', 'door_apartment', 'handrail', 'frame', 'frame_door', 'k18_door', 'k14_door'],
-  metal: ['galvanized', 'grate', 'drip', 'metal_dark', 'flashing', 'vent', 'sign', 'k18_gutter', 'wt_tank', 'wt_tank_low', 'wt_rust', 'wt_booth', 'wt_roof', 'wt_door', 'wt_mesh', 'wt_red', 'wt_white', 'wt_rru', 'wt_dish', 'wt_louvre', 'wt_rack', 'wt_beacon'],
-  tile: ['tile_floor', 'tile_wall', 'kitchen_floor'],
-  soft: ['linoleum', 'mat'],
+  wood: ['door_planks', 'bench_wood', 'parquet', 'boards', 'door_white', 'door_apartment', 'handrail', 'frame', 'sash', 'k18_door', 'k14_door', 'furn_veneer', 'furn_laminate'],
+  metal: ['galvanized', 'grate', 'drip', 'metal_dark', 'flashing', 'vent', 'sign', 'k18_gutter', 'wt_tank', 'wt_tank_low', 'wt_rust', 'wt_booth', 'wt_roof', 'wt_door', 'wt_mesh', 'wt_red', 'wt_white', 'wt_rru', 'wt_dish', 'wt_louvre', 'wt_rack', 'wt_beacon', 'furn_enamel', 'furn_metal', 'door_brass'],
+  tile: ['tile_floor', 'tile_wall', 'kitchen_floor', 'furn_dark'],
+  soft: ['linoleum', 'mat', 'furn_fabric', 'furn_bedding', 'furn_carpet', 'door_leather'],
   asphalt: ['asphalt'],
-  grass: ['grass', 'dirt', 'soil', 'leaf', 'petal_purple', 'petal_violet', 'petal_magenta', 'petal_pink', 'petal_white'],
+  grass: ['grass', 'dirt', 'soil', 'leaf', 'petal'],
 };
 const SURFACE_OF = new Map();
 for (const [s, names] of Object.entries(SURFACES)) for (const n of names) SURFACE_OF.set(n, s);
@@ -107,7 +108,7 @@ export function createFx({ scene, octree, world, light, ambient }) {
   scene.add(decals);
   const decalPos = new Float32Array(DECALS * 3);
   const decalLive = new Uint8Array(DECALS);
-  let decalNext = 0, decalCount = 0, holeCheck = 0;
+  let decalNext = 0, decalCount = 0, holeCheck = 0, sweepGen = -1, sweepLeft = 0;
 
   // world matrix of a decal at `p` on the plane with normal `n`: 3 mm off the surface. Without `along` the roll is
   // random; with `along` the local x axis lies along the projection of `along` on the plane, `stretch` times longer.
@@ -190,6 +191,7 @@ export function createFx({ scene, octree, world, light, ambient }) {
     attribute vec3 iMisc;     // size, rotation, tile
     varying vec2 vUv;
     varying vec4 vColor;
+    varying float vK16Z;
     #include <fog_pars_vertex>
     void main() {
       vec4 mvPosition = viewMatrix * vec4(iPos, 1.0);
@@ -208,12 +210,18 @@ export function createFx({ scene, octree, world, light, ambient }) {
         off = mat2(co, s, -s, co) * c * size;
       }
       mvPosition.xy += off;
+      vK16Z = -mvPosition.z;
       gl_Position = projectionMatrix * mvPosition;
       vUv = (q + vec2(mod(iMisc.z, 4.0), 1.0 - floor(iMisc.z / 4.0))) * vec2(0.25, 0.5);
       vColor = iColor;
       #include <fog_vertex>
     }`;
   const FRAG = /* glsl */ `
+    #include <packing>
+    uniform highp sampler2D k16Depth;
+    uniform vec3 k16Soft;
+    uniform float uSoft;
+    varying float vK16Z;
     uniform sampler2D map;
     uniform float gain;
     uniform vec3 k16Amb;
@@ -223,6 +231,11 @@ export function createFx({ scene, octree, world, light, ambient }) {
     void main() {
       vec4 t = texture2D(map, vUv);
       float a = t.a * vColor.a;
+      // soft particles: fade where the world is near behind (the depth test is off then: this also hides them)
+      if (k16Soft.x > 0.5) {
+        float sz = -perspectiveDepthToViewZ(texelFetch(k16Depth, ivec2(gl_FragCoord.xy), 0).r, k16Soft.y, k16Soft.z);
+        a *= clamp((sz - vK16Z) / uSoft, 0.0, 1.0);
+      }
       if (a < 0.004) discard;
       gl_FragColor = vec4(t.rgb * vColor.rgb * gain, a);
       #ifdef ADDITIVE
@@ -270,8 +283,11 @@ export function createFx({ scene, octree, world, light, ambient }) {
       }
       mat.uniforms.map.value = partTex;
       mat.uniforms.k16Amb = ambient;      // shared with autumn.js (a merge would copy it)
+      Object.assign(mat.uniforms, FOG, { k16Depth: SOFT.k16Depth, k16Soft: SOFT.k16Soft, uSoft: { value: additive ? 0.05 : 0.15 } });
       this.mesh = new THREE.Mesh(g, mat);
       this.mesh.frustumCulled = false;
+      this.mesh.layers.set(FX_LAYER);
+      this.mesh.onBeforeRender = (r, s, cam, geo, m) => { m.depthTest = SOFT.k16Soft.value.x < 0.5; };
       this.mesh.renderOrder = 3;
       // state, one record of S floats per particle
       this.s = new Float32Array(cap * Particles.S);
@@ -726,8 +742,9 @@ export function createFx({ scene, octree, world, light, ambient }) {
       updateZaps(dt);
       normal.update(dt);
       additive.update(dt);
-      // a blast hole takes the decals on its wall with it: 128 decals per frame
-      for (let k = 0; k < 128 && decalCount; k++) {
+      // a blast hole takes the decals on its wall with it: 128 decals per frame, one sweep after each change of holes
+      if (world.holeGen !== sweepGen) { sweepGen = world.holeGen; sweepLeft = decals.count; }
+      for (let k = 0; k < 128 && sweepLeft > 0 && decalCount; k++, sweepLeft--) {
         holeCheck = (holeCheck + 1) % Math.max(1, decals.count);
         const i = holeCheck;
         if (decalLive[i] && world.sdf(decalPos[i * 3], decalPos[i * 3 + 1], decalPos[i * 3 + 2]) < -0.02) killDecal(i);

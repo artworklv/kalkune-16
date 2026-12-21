@@ -416,7 +416,7 @@ export function setupGame(ctx) {
     rc.set(o, d);
     rc.far = info.dist;
     // the wire mesh of a gate does not stop a shot; the leaves of the water tower are steel
-    const door = rc.intersectObjects(ctx.doorMeshes, false).find((h) => h.object.userData.pane === undefined && !h.object.material.userData.seeThrough && doorStands(h));
+    const door = rc.intersectObjects(ctx.doorsOn(o, d, info.dist), false).find((h) => h.object.userData.pane === undefined && !h.object.material.userData.seeThrough && doorStands(h));
     if (door) {
       info.dist = door.distance;
       info.door = door.object.userData.door;
@@ -489,7 +489,7 @@ export function setupGame(ctx) {
 
   function addBullet(own, s, id, w, o, d, from) {
     const b = {
-      own, s, id, w, o: o.clone(), p: o.clone(), v: d.clone().normalize().multiplyScalar(BULLETS[w].v0), k: BULLETS[w].k,
+      own, s, id, w, o: o.clone(), p: o.clone(), prev: new THREE.Vector3(), v: d.clone().normalize().multiplyScalar(BULLETS[w].v0), k: BULLETS[w].k,
       t: 0, flown: 0, rico: 0, leg: 0, g: [], l: [], m: [],
       line: streak(), whizzed: false, from, stopped: false,
     };
@@ -530,8 +530,9 @@ export function setupGame(ctx) {
    * hits a player, a wall or a door on this step (`at`, `d` = start and direction of the step), { tr: null, at, d } at
    * the end of the range or of the flight time, else null. Remote bullets return null.
    */
+  const _scratch = [];      // the bullets of a frame (the list changes while they fly)
   function advance(b, dt) {
-    const prev = b.p.clone();
+    const prev = b.prev.copy(b.p);
     stepBullet(b.p, b.v, b.k, dt);
     b.t += dt;
     const d = _seg.subVectors(b.p, prev);
@@ -645,7 +646,9 @@ export function setupGame(ctx) {
       }
     }
     if (dt <= 0) return;
-    for (const b of [...bullets]) {
+    _scratch.length = 0;
+    for (const b of bullets) _scratch.push(b);
+    for (const b of _scratch) {
       if (b.own) {
         const res = advance(b, dt);
         if (res) landOwn(b, res);
@@ -1017,7 +1020,7 @@ export function setupGame(ctx) {
     const dist = world.rayDistance(_ray, max + 0.01, _n);
     rc.set(_o, _d);
     rc.far = dist;
-    if (dist > max || rc.intersectObjects(ctx.doorMeshes, false).some(doorStands)) {
+    if (dist > max || rc.intersectObjects(ctx.doorsOn(_o, _d, dist), false).some(doorStands)) {
       toast('Поднесите заряд к стене, полу или потолку');
       return;
     }

@@ -20,4 +20,5 @@ function hashes(dir, out = {}) {
 
 export default defineConfig({
   define: { __ASSET_HASH__: JSON.stringify(hashes(PUBLIC)) },
+  worker: { format: 'es' },      // lodWorker.js is a module (it imports meshoptimizer)
 });

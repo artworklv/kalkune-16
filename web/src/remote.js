@@ -14,11 +14,19 @@ const TWO_PI = 2 * Math.PI;
 export class Track {
   s = [];                        // { t, x, y, z, yaw }, t rising
   rest = new THREE.Vector3();    // the velocity of a track with one pose (a test dummy that walks on the spot)
+  free = [];                     // pose records to reuse (no garbage per snapshot)
+
+  take(t, x, y, z, yaw) {
+    const e = this.free.pop() ?? {};
+    e.t = t; e.x = x; e.y = y; e.z = z; e.yaw = yaw;
+    return e;
+  }
 
   /** One pose that holds at each time: a spawn, a jump, a dummy. */
   reset(x, y, z, yaw, vx = 0, vy = 0, vz = 0) {
-    this.s.length = 0;
-    this.s.push({ t: -Infinity, x, y, z, yaw });
+    const s = this.s;
+    while (s.length) this.free.push(s.pop());
+    s.push(this.take(-Infinity, x, y, z, yaw));
     this.rest.set(vx, vy, vz);
   }
 
@@ -26,7 +34,7 @@ export class Track {
   push(t, x, y, z, yaw) {
     const s = this.s, last = s[s.length - 1];
     if (!last) {
-      s.push({ t, x, y, z, yaw });
+      s.push(this.take(t, x, y, z, yaw));
       return;
     }
     if ((x - last.x) ** 2 + (y - last.y) ** 2 + (z - last.z) ** 2 > 25) {
@@ -41,15 +49,15 @@ export class Track {
       return;
     }
     // no pose for some time = the player stood: the move starts one tick before the new pose
-    if (t - last.t > HOLD_GAP) s.push({ t: t - STEP, x: last.x, y: last.y, z: last.z, yaw: last.yaw });
-    s.push({ t, x, y, z, yaw });
-    if (s.length > MAX) s.splice(0, s.length - MAX);
+    if (t - last.t > HOLD_GAP) s.push(this.take(t - STEP, last.x, last.y, last.z, last.yaw));
+    s.push(this.take(t, x, y, z, yaw));
+    while (s.length > MAX) this.free.push(s.shift());
   }
 
   /** Writes the place at the server time `rt` to `pos` and the velocity to `vel`. Returns the yaw. */
   sample(rt, pos, vel) {
     const s = this.s;
-    while (s.length > 2 && s[1].t <= rt) s.shift();
+    while (s.length > 2 && s[1].t <= rt) this.free.push(s.shift());
     const a = s[0], b = s[1];
     // after the last pose the player stands: no guess of the way ahead
     const hold = !b || rt <= a.t ? a : rt >= b.t ? b : a.t === -Infinity ? a : null;

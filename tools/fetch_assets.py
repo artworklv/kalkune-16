@@ -6,12 +6,18 @@ web/public/soil/: Poly Haven soil layers (1k JPG colour and OpenGL normal maps);
 data/ual/: Quaternius Universal Animation Library (glTF), the character animations.
 data/mpfb/: the MPFB2 Blender extension and the MakeHuman system assets (characters, clothes); not in git.
 The build scripts read them from there. Files that exist are kept.
+tools/assets.lock.json (in git) pins the URL and the sha256 of each file: a file that exists must match its lock, a
+missing file is downloaded from the URL of the lock. Delete an entry to take the newest file of the API.
 """
+import functools
+import hashlib
 import json
 import os
 import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+LOCK = os.path.join(ROOT, 'tools', 'assets.lock.json')
+lock = {}
 OUT = os.path.join(ROOT, 'data', 'polyhaven')
 API = 'https://api.polyhaven.com/files/'
 UA = {'User-Agent': 'k16-build (Kalkunes iela 16 game)'}
@@ -69,38 +75,66 @@ def get(url):
     return urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=600).read()
 
 
+@functools.lru_cache(None)
+def api(tid):
+    """The file list of a Poly Haven asset (asked only for a file that is not in the lock)."""
+    return json.loads(get(API + tid))
+
+
 def save(url, path):
-    if os.path.exists(path):
-        return
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    data = get(url)
-    with open(path, 'wb') as fh:
-        fh.write(data)
-    print(f'{len(data) // 1024:6d} KiB  {os.path.relpath(path, ROOT)}')
+    """`url`: a string or a function without arguments (asked only when the lock has no URL for `path`)."""
+    rel = os.path.relpath(path, ROOT)
+    entry = lock.get(rel)
+    src = entry['url'] if entry else (url() if callable(url) else url)
+    if not os.path.exists(path):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        data = get(src)
+        with open(path, 'wb') as fh:
+            fh.write(data)
+        print(f'{len(data) // 1024:6d} KiB  {rel}')
+    with open(path, 'rb') as fh:
+        digest = hashlib.sha256(fh.read()).hexdigest()
+    if entry and entry['sha256'] != digest:
+        raise SystemExit(f'{rel}: sha256 {digest}, lock {entry["sha256"]}')
+    lock[rel] = dict(url=src, sha256=digest)
 
 
 def main():
+    if os.path.exists(LOCK):
+        with open(LOCK, encoding='utf-8') as fh:
+            lock.update(json.load(fh))
+    try:
+        fetch()
+    finally:
+        with open(LOCK, 'w', encoding='utf-8') as fh:
+            json.dump(dict(sorted(lock.items())), fh, indent=1)
+            fh.write('\n')
+
+
+def fetch():
     for tid in TEXTURES:
-        files = json.loads(get(API + tid))
-        for key, suffix in (('Diffuse', 'diff'), ('nor_gl', 'nor_gl')):
-            save(files[key]['1k']['jpg']['url'], os.path.join(OUT, 'textures', f'{tid}_{suffix}_1k.jpg'))
+        for key, suffix in (('Diffuse', 'diff'), ('nor_gl', 'nor_gl'), ('Rough', 'rough')):
+            save(lambda tid=tid, key=key: api(tid)[key]['1k']['jpg']['url'], os.path.join(OUT, 'textures', f'{tid}_{suffix}_1k.jpg'))
     for mid in MODELS:
-        g = json.loads(get(API + mid))['gltf']['1k']['gltf']
-        base = g['url'].rsplit('/', 1)[0]
+        pre = os.path.relpath(os.path.join(OUT, 'models', mid), ROOT) + os.sep
+        locked = [rel for rel in lock if rel.startswith(pre)]
+        if locked:          # the files of the lock: no API call
+            for rel in locked:
+                save(None, os.path.join(ROOT, rel))
+            continue
+        g = api(mid)['gltf']['1k']['gltf']
         save(g['url'], os.path.join(OUT, 'models', mid, os.path.basename(g['url'])))
         for rel, info in g['include'].items():
             save(info['url'], os.path.join(OUT, 'models', mid, rel))
     for tid in PROP_TEXTURES:
-        files = json.loads(get(API + tid))
         for key, suffix in (('Diffuse', 'diff'), ('nor_gl', 'nor_gl'), ('arm', 'arm')):
-            save(files[key]['2k']['jpg']['url'], os.path.join(OUT, 'textures', f'{tid}_{suffix}_2k.jpg'))
+            save(lambda tid=tid, key=key: api(tid)[key]['2k']['jpg']['url'], os.path.join(OUT, 'textures', f'{tid}_{suffix}_2k.jpg'))
     with open(os.path.join(OUT, 'LICENSE.txt'), 'w', encoding='utf-8') as fh:
         fh.write('All files in this folder come from https://polyhaven.com and are CC0 (public domain).\n')
     soil = os.path.join(ROOT, 'web', 'public', 'soil')
     for tid in SOIL_TEXTURES:
-        files = json.loads(get(API + tid))
         for key, suffix in (('Diffuse', 'diff'), ('nor_gl', 'nor_gl')):
-            save(files[key]['1k']['jpg']['url'], os.path.join(soil, f'{tid}_{suffix}_1k.jpg'))
+            save(lambda tid=tid, key=key: api(tid)[key]['1k']['jpg']['url'], os.path.join(soil, f'{tid}_{suffix}_1k.jpg'))
     with open(os.path.join(soil, 'LICENSE.txt'), 'w', encoding='utf-8') as fh:
         fh.write('All files in this folder come from https://polyhaven.com and are CC0 (public domain).\n')
 

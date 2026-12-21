@@ -23,6 +23,7 @@ SRC_TEX = os.path.join(ROOT, 'data', 'tex')
 PH = os.path.join(ROOT, 'data', 'polyhaven')     # Poly Haven assets (CC0), from tools/fetch_assets.py
 TEX_OUT = os.path.join(ROOT, 'blender', 'tex')
 PUB = os.path.join(ROOT, 'web', 'public')
+RAW = os.path.join(ROOT, 'data', 'glb')          # raw GLBs (not in git); tools/pack_glb.sh writes the game GLBs
 os.makedirs(TEX_OUT, exist_ok=True)
 os.makedirs(PUB, exist_ok=True)
 
@@ -44,12 +45,17 @@ APT_RE = re.compile(r'^([A-D])-(F\d)-([LMR])$')
 
 # ----------------------------------------------------------------------------- textures
 
-RNG = np.random.default_rng(1616)
+RNG = np.random.default_rng(1616)      # the turns of the Poly Haven models at the entrances (entrance_yard) only
 
 
-def noise(h, w, gh, gw):
+def rng_for(seed):
+    """The random numbers of one texture: the same for each build, whatever other textures are made before it."""
+    return np.random.default_rng(zlib.crc32(seed.encode()))
+
+
+def noise(h, w, gh, gw, rng):
     """Tileable value noise, gh x gw lattice."""
-    g = RNG.random((gh, gw))
+    g = rng.random((gh, gw))
     ys, xs = np.arange(h) * gh / h, np.arange(w) * gw / w
     y0, x0 = ys.astype(int), xs.astype(int)
     fy, fx = ys - y0, xs - x0
@@ -59,11 +65,13 @@ def noise(h, w, gh, gw):
     return (a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy
 
 
-def fbm(h, w, base=4, octaves=5, aniso=(1, 1)):
+def fbm(h, w, base=4, octaves=5, aniso=(1, 1), *, seed):
+    """Fractal value noise. seed: '<texture name>:<n>', n = the order of the call in the block of that texture."""
+    rng = rng_for(seed)
     out, amp, tot = np.zeros((h, w)), 1.0, 0.0
     for o in range(octaves):
         n = base * 2 ** o
-        out += amp * noise(h, w, max(1, n * aniso[0]), max(1, n * aniso[1]))
+        out += amp * noise(h, w, max(1, n * aniso[0]), max(1, n * aniso[1]), rng)
         tot += amp
         amp *= 0.5
     return out / tot
@@ -85,8 +93,9 @@ def load_pixels(path):
     return img, a.reshape(h, w, 4)
 
 
-def save_image(name, arr, noncolor=False, jpeg=None):
-    """Write a texture to blender/tex and load it. jpeg: a photo texture, saved as JPEG of jpeg x jpeg pixels."""
+def save_image(name, arr, noncolor=False, jpeg=None, size=None):
+    """Write a texture to blender/tex and load it. jpeg: a photo texture, saved as JPEG of jpeg x jpeg pixels;
+    size: a PNG scaled to size x size pixels."""
     h, w = arr.shape[:2]
     if arr.shape[2] == 3:
         arr = np.concatenate([arr, np.ones((h, w, 1))], 2)
@@ -101,6 +110,8 @@ def save_image(name, arr, noncolor=False, jpeg=None):
         tmp.file_format = 'JPEG'
         tmp.save(quality=86)
     else:
+        if size and (size, size) != (w, h):
+            tmp.scale(size, size)
         tmp.file_format = 'PNG'
         tmp.save()
     bpy.data.images.remove(tmp)
@@ -128,7 +139,42 @@ def grid_lines(h, w, nx, ny, width):
     return gx | gy
 
 
+def stain(c, mask, colour, k=1.0):
+    """Blends colour into the image c where mask (0..1) is set."""
+    m = np.clip(mask, 0, 1)[..., None] * k
+    return c * (1 - m) + rgb(colour)[None, None, :] * m
+
+
+def discs(h, w, rng, n, r0, r1, y0, y1, ph, pw):
+    """n soft discs with radii r0..r1 m (pw x ph px per m), centres at heights y0..y1 m: a 0..1 mask (max) and a hard
+    0/1 mask (the inside of the discs). The discs wrap round the tile along x."""
+    soft, hard = np.zeros((h, w)), np.zeros((h, w), bool)
+    for _ in range(n):
+        r, cx, cy = rng.uniform(r0, r1), rng.random() * w, rng.uniform(y0, y1) * ph
+        rx, ry = r * pw, r * ph
+        ys = np.arange(max(0, int(cy - ry) - 1), min(h, int(cy + ry) + 2))
+        xs = np.arange(int(cx - rx) - 1, int(cx + rx) + 2)
+        d = np.sqrt(((xs[None, :] - cx) / rx) ** 2 + ((ys[:, None] - cy) / ry) ** 2)
+        xi = xs % w
+        soft[np.ix_(ys, xi)] = np.maximum(soft[np.ix_(ys, xi)], np.clip(1 - d, 0, 1))
+        hard[np.ix_(ys, xi)] |= d < 1
+    return soft, hard
+
+
+def strokes(h, w, rng, paths, width):
+    """A 0/1 mask of polylines (lists of (x px, y px)) of `width` px."""
+    out = np.zeros((h, w), bool)
+    for pts in paths:
+        for (xa, ya), (xb, yb) in zip(pts, pts[1:]):
+            n = int(max(abs(xb - xa), abs(yb - ya))) + 1
+            for s in np.linspace(0, 1, n):
+                x, y = int(xa + (xb - xa) * s), int(ya + (yb - ya) * s)
+                out[max(0, y - width // 2):y + width - width // 2, max(0, x - width // 2):x + width - width // 2] = True
+    return out
+
+
 def make_textures():
+    global SCREEN_ASPECT
     T = {}
     # --- the pairs of sheet 12, used as they are (colour sRGB, height -> normal map). The street doors of sheet 12
     # are replaced by the owner's photo (PHOTO_TEX).
@@ -139,73 +185,184 @@ def make_textures():
         if name in strength:
             _, hp = load_pixels(os.path.join(SRC_TEX, f'{name}_height.png'))
             T[name + '_n'] = save_image(f'{name}_normal', height_to_normal(hp[..., 0], strength[name]), True)
-    # plinth: canopy concrete, tinted to the plinth colour of sheet 10
-    _, cp = load_pixels(os.path.join(SRC_TEX, 'canopy_color.png'))
-    tint = rgb('#aaa291') / cp[..., :3].reshape(-1, 3).mean(0)
-    T['plinth'] = save_image('plinth', cp[..., :3] * tint[None, None, :])
-    # --- photo textures for the entrance and the site, chosen and tinted after the owner's photo of an entrance
+    SCREEN_ASPECT = T['screen'].size[0] / T['screen'].size[1]
+    # --- photo textures for the entrance and the site, chosen and tinted after the owner's photo of an entrance. The
+    # normal map has the roughness of the photo in its blue channel (mean 0.5; the game rebuilds z, autumn.js K16_NR).
     for key, pid, tint, size in PHOTO_TEX:
         _, px = load_pixels(os.path.join(PH, 'textures', f'{pid}_diff_1k.jpg'))
         T[key] = save_image(key, px[..., :3] * np.array(tint)[None, None, :], jpeg=size)
         _, pn = load_pixels(os.path.join(PH, 'textures', f'{pid}_nor_gl_1k.jpg'))
-        T[key + '_n'] = save_image(key + '_normal', pn[..., :3], True, jpeg=size // 2)
+        _, pr = load_pixels(os.path.join(PH, 'textures', f'{pid}_rough_1k.jpg'))
+        pn = pn[..., :3].copy()
+        pn[..., 2] = np.clip(0.5 * pr[..., 0] / pr[..., 0].mean(), 0, 1)
+        T[key + '_n'] = save_image(key + '_normal', pn, True, size=size)
     S = 512
-    # --- interior and site materials, procedural
-    f = fbm(S, S, 2, 6)
-    T['ceiling'] = save_image('ceiling', colorize(f, rgb('#e9e7e1'), rgb('#f6f5f1')))
-    T['plaster'] = save_image('plaster', colorize(f, rgb('#dcd8cf'), rgb('#ebe8e1')))
-    # parquet: board rows 0.1 m wide, random lengths, grain along the board
     yy, xx = np.mgrid[0:S, 0:S]
-    rows = 10
-    row = yy * rows // S
-    off = RNG.random(rows) * S
-    length = (S * (0.35 + 0.3 * RNG.random(rows))).astype(int)
-    board = ((xx + off[row]) // length[row]).astype(int) + row * 97
-    tone = RNG.random(4096)[board % 4096]
-    grain = fbm(S, S, 3, 5, aniso=(8, 1))
-    v = 0.25 + 0.45 * tone + 0.3 * grain
-    par = colorize(v, rgb('#6e4523'), rgb('#b47c48'))
-    seam = ((yy % (S // rows)) < 2) | (((xx + off[row]) % length[row]) < 2)
+
+    def with_normal(name, colour, height, s):
+        T[name] = save_image(name, colour)
+        T[name + '_n'] = save_image(name + '_normal', height_to_normal(height, s), True)
+
+    # --- interior and site materials, procedural
+    # paint: one grey texture for the low-contrast paints, 1024 px over 2 m; the colour of each material is its
+    # k16_tint (TINT)
+    PS = 1024
+    fp = fbm(PS, PS, 2, 6, seed='paint:0')
+    with_normal('paint', np.repeat((0.9 + 0.1 * fp)[..., None], 3, 2), fp, 20.0)
+    # parquet: 16 rows of 0.1 m over a tile of 1.6 m, 2-4 boards in a row; the board ends wrap round the tile, so that
+    # its edge is no seam
+    S2, rows = 1024, 16
+    rh = S2 // rows
+    rng = rng_for('parquet')
+    xs = np.arange(S2)
+    n = rng.integers(2, 5, rows)
+    board = np.empty((S2, S2), int)
+    seam = (np.arange(S2)[:, None] % rh < 2) & np.ones((1, S2), bool)
+    for r in range(rows):
+        c = np.sort(rng.choice(S2, n[r], replace=False))
+        b = np.searchsorted(c, xs, side='right') % n[r]
+        d = np.abs((xs[:, None] - c[None, :] + S2 // 2) % S2 - S2 // 2).min(1)
+        board[r * rh:(r + 1) * rh] = b + r * 4
+        seam[r * rh:(r + 1) * rh] |= (d < 2)[None, :]
+    tone = rng.random(rows * 4)[board]
+    grain = fbm(S2, S2, 3, 5, aniso=(8, 1), seed='parquet:0')
+    par = colorize(0.25 + 0.45 * tone + 0.3 * grain, rgb('#6e4523'), rgb('#b47c48'))
     par[seam] *= 0.55
-    T['parquet'] = save_image('parquet', par)
-    T['linoleum'] = save_image('linoleum', colorize(0.6 * fbm(S, S, 6, 4) + 0.4 * fbm(S, S, 32, 2), rgb('#8a6a4a'), rgb('#b39270')))
+    with_normal('parquet', par, 0.35 * grain - seam, 3.0)
+    lf = 0.6 * fbm(S, S, 6, 4, seed='linoleum:0') + 0.4 * fbm(S, S, 32, 2, seed='linoleum:1')
+    with_normal('linoleum', colorize(lf, rgb('#8a6a4a'), rgb('#b39270')), lf, 20.0)
     chk = (((xx // (S // 4)) + (yy // (S // 4))) % 2).astype(float)
-    T['kitchen_floor'] = save_image('kitchen_floor', colorize(0.75 * chk + 0.25 * fbm(S, S, 8, 4), rgb('#7d5a3c'), rgb('#d8c7a3')))
-    tile_tone = RNG.random((5, 5))[(yy * 5 // S), (xx * 5 // S)]
-    tf = colorize(0.6 * tile_tone + 0.4 * fbm(S, S, 16, 3), rgb('#8b4a33'), rgb('#b0694b'))
+    kf = fbm(S, S, 8, 4, seed='kitchen_floor:0')
+    with_normal('kitchen_floor', colorize(0.75 * chk + 0.25 * kf, rgb('#7d5a3c'), rgb('#d8c7a3')), kf, 6.0)
+    tile_tone = rng_for('tile_floor').random((5, 5))[(yy * 5 // S), (xx * 5 // S)]
+    tff = fbm(S, S, 16, 3, seed='tile_floor:0')
+    tf = colorize(0.6 * tile_tone + 0.4 * tff, rgb('#8b4a33'), rgb('#b0694b'))
     tf[grid_lines(S, S, 5, 5, 3)] = rgb('#5a524a')
-    T['tile_floor'] = save_image('tile_floor', tf)
-    tw = colorize(0.3 * RNG.random((4, 4))[(yy * 4 // S), (xx * 4 // S)] + 0.7 * fbm(S, S, 4, 3), rgb('#c9dbe0'), rgb('#eef3f2'))
+    with_normal('tile_floor', tf, 0.15 * tff - grid_lines(S, S, 5, 5, 3), 6.0)
+    twf = fbm(S, S, 4, 3, seed='tile_wall:0')
+    tw = colorize(0.3 * rng_for('tile_wall').random((4, 4))[(yy * 4 // S), (xx * 4 // S)] + 0.7 * twf, rgb('#c9dbe0'), rgb('#eef3f2'))
     tw[grid_lines(S, S, 4, 4, 3)] = rgb('#9fa7a6')
-    T['tile_wall'] = save_image('tile_wall', tw)
+    with_normal('tile_wall', tw, 0.15 * twf - grid_lines(S, S, 4, 4, 3), 6.0)
     # wallpaper: cream with vertical stripes and a small repeated motif
+    fw = fbm(S, S, 2, 6, seed='wallpaper:0')
     stripe = (np.sin(xx / S * 2 * math.pi * 6) > 0.85).astype(float)
     dots = ((((xx + (yy // 64 % 2) * 32) % 64 - 32) ** 2 + ((yy % 64) - 32) ** 2) < 60).astype(float)
-    wp = colorize(0.15 * f + 0.45 * stripe + 0.6 * dots, rgb('#e8dcc0'), rgb('#b9a27a'))
-    T['wallpaper'] = save_image('wallpaper', wp)
+    with_normal('wallpaper', colorize(0.15 * fw + 0.45 * stripe + 0.6 * dots, rgb('#e8dcc0'), rgb('#b9a27a')),
+                0.45 * stripe + 0.6 * dots + 0.15 * fw, 8.0)
+    fh = fbm(S, S, 2, 6, seed='wallpaper_hall:0')
     band = 0.5 + 0.5 * np.sin(xx / S * 2 * math.pi * 4)
-    T['wallpaper_hall'] = save_image('wallpaper_hall', colorize(0.35 * f + 0.25 * band, rgb('#d9ccad'), rgb('#b8a37f')))
-    T['kitchen_paint'] = save_image('kitchen_paint', colorize(f, rgb('#d9dcb8'), rgb('#e9ebcf')))
-    # staircase paint: oil paint up to 1.5 m, a dark line, whitewash above (texture height = 2.8 m)
-    H, W = 1024, 64
-    z = (np.arange(H) / H * FH)[:, None] * np.ones((1, W))
-    nf = fbm(H, W, 4, 4)
-    sp = np.where((z < 1.5)[..., None], colorize(nf, rgb('#4f7c78'), rgb('#5f8d88')), colorize(nf, rgb('#dad8cf'), rgb('#ecebe4')))
-    sp[(z > 1.5) & (z < 1.52)] = rgb('#2f3b3a')
-    T['stairpaint'] = save_image('stairpaint', sp)
-    T['whitewash'] = save_image('whitewash', colorize(0.7 * f + 0.3 * fbm(S, S, 24, 3), rgb('#9d9a92'), rgb('#d4d2ca')))
+    with_normal('wallpaper_hall', colorize(0.35 * fh + 0.25 * band, rgb('#d9ccad'), rgb('#b8a37f')), 0.35 * fh + 0.25 * band, 8.0)
+    stair_textures(T)
+    WS = 1024
+    ww = 0.7 * fbm(WS, WS, 2, 6, seed='whitewash:0') + 0.3 * fbm(WS, WS, 24, 3, seed='whitewash:1')
+    with_normal('whitewash', colorize(ww, rgb('#9d9a92'), rgb('#d4d2ca')), ww, 20.0)
     bd = ((xx // (S // 8)) * 31 % 7) / 7.0
-    boards = colorize(0.5 * bd + 0.5 * fbm(S, S, 2, 5, aniso=(1, 10)), rgb('#5e5242'), rgb('#9a8a70'))
-    boards[(xx % (S // 8)) < 3] *= 0.5
-    T['boards'] = save_image('boards', boards)
-    spk = (RNG.random((S, S)) > 0.985).astype(float)
-    terr = colorize(0.6 * fbm(S, S, 16, 3), rgb('#8f8a82'), rgb('#b9b4aa'))
-    terr[spk > 0] = rgb('#3c3a37')
-    terr[(RNG.random((S, S)) > 0.99)] = rgb('#d8d2c4')
-    T['terrazzo'] = save_image('terrazzo', terr)
-    T['roof'] = save_image('roof', colorize(fbm(S, S, 8, 5), rgb('#3b3d40'), rgb('#5a5c5f')))
-    T['insulation'] = save_image('insulation', colorize(fbm(S, S, 6, 6, aniso=(1, 6)), rgb('#b7a46a'), rgb('#e0cf95')))
+    gb = fbm(S, S, 2, 5, aniso=(1, 10), seed='boards:0')
+    boards = colorize(0.5 * bd + 0.5 * gb, rgb('#5e5242'), rgb('#9a8a70'))
+    joint = (xx % (S // 8)) < 3
+    boards[joint] *= 0.5
+    with_normal('boards', boards, 0.5 * gb - joint, 4.0)
+    rf = fbm(S, S, 8, 5, seed='roof:0')
+    with_normal('roof', colorize(rf, rgb('#3b3d40'), rgb('#5a5c5f')), rf, 20.0)
+    inf = fbm(S, S, 6, 6, aniso=(1, 6), seed='insulation:0')
+    with_normal('insulation', colorize(inf, rgb('#b7a46a'), rgb('#e0cf95')), inf, 20.0)
+    # petals of the balcony flowers: a palette of 5 colours (PETALS), one 8 px column each, read with Closest
+    pal = np.ones((8, 64, 3))
+    for i, c in enumerate(PETAL_RGB):
+        pal[:, i * 8:(i + 1) * 8] = rgb(c)
+    T['petals'] = save_image('petals', pal)
+    # flat entrance doors: dark burgundy-brown leatherette (dermantin) over 0.8 x 2.0 m ('fit'), quilted in diamonds
+    # of 0.16 m with a brass nail at each corner
+    DH, DW = 512, 256
+    y, x = np.mgrid[0:DH, 0:DW]
+    ym, xm = y / DH * 2.0, x / DW * 0.8
+    a, b = (xm + ym) / 0.16, (xm - ym) / 0.16
+    da, db = np.abs(a - np.round(a)), np.abs(b - np.round(b))
+    nail = np.sqrt(da ** 2 + db ** 2) * 0.16 / math.sqrt(2)     # metres to the nearest nail
+    seam_d = np.minimum(da, db) * 0.16 / math.sqrt(2)           # metres to the nearest quilting line
+    lf = fbm(DH, DW, 6, 5, seed='door_leather:0')
+    puff = np.clip(seam_d / 0.04, 0, 1) ** 0.5
+    dl = colorize(0.6 * puff + 0.25 * lf, rgb('#2e1712'), rgb('#5e3328'))
+    dl = stain(dl, (nail < 0.006).astype(float), '#b18a3e')
+    T['door_leather'] = save_image('door_leather', dl)
+    FURN.textures(types.SimpleNamespace(**globals()), T)
     return T
+
+
+def stair_textures(T):
+    """The stair halls (E-B1): the wall paint with grime, the terrazzo with wear, the ceiling with soot."""
+    # wall: 2048 px over 4.0 m (x) and FH (y, row 0 = floor). Oil paint up to 1.5 m, a dark line, whitewash above;
+    # scuffs and shoe marks at the floor, a greasy band of hands, paint chips, damp tide marks and soot above, scribbles
+    H = W = 2048
+    ph, pw = H / FH, W / 4.0                                   # px per metre
+    rng = rng_for('stairpaint')
+    z = (np.arange(H) / ph)[:, None] * np.ones((1, W))
+    nf = fbm(H, W, 4, 4, seed='stairpaint:0')
+    low = z < 1.5
+    sp = np.where(low[..., None], colorize(nf, rgb('#4f7c78'), rgb('#5f8d88')), colorize(nf, rgb('#dad8cf'), rgb('#ecebe4')))
+    # 2. floor scuffs 0-0.12 m and 40 black shoe marks
+    sc = fbm(H, W, 6, 4, aniso=(1, 3), seed='stairpaint:1')
+    scuff = np.minimum(1.0, 0.55 + 0.2 * sc + np.clip((z - 0.08) / 0.04, 0, 1))      # 0.55-0.75, fades out at 0.12 m
+    sp *= np.where(z < 0.12, scuff, 1.0)[..., None]
+    paths = []
+    for _ in range(40):
+        x0, y0, ln = rng.random() * W, rng.uniform(0.02, 0.35) * ph, rng.uniform(0.02, 0.12) * pw
+        slope = rng.uniform(-0.25, 0.25)
+        paths.append([(x0, y0), (min(W - 1, x0 + ln), y0 + ln * slope * ph / pw)])
+    sp = stain(sp, strokes(H, W, rng, paths, 3).astype(float), '#1c1a18', 0.8)
+    # 3. greasy band of hands 0.9-1.4 m
+    hf = fbm(H, W, 3, 4, aniso=(1, 6), seed='stairpaint:2')
+    band = np.clip(1 - np.abs(z - 1.15) / 0.25, 0, 1) ** 0.7
+    sp *= (1 - band * (0.08 + 0.1 * hf))[..., None]
+    # 4. 60 paint chips 0.1-1.45 m: the old paint under the oil paint
+    chips = np.zeros((H, W), bool)
+    for colour in ('#cfc8b8', '#8d8a84'):
+        _, hard = discs(H, W, rng, 30, 0.005, 0.03, 0.1, 1.45, ph, pw)
+        sp[hard] = rgb(colour)
+        chips |= hard
+    # 5. damp tide marks on the whitewash (15 % cover), with a darker rim; soot at 2.3-2.8 m
+    tf = fbm(H, W, 2, 5, seed='stairpaint:3')
+    th = np.quantile(tf, 0.85)
+    up = z > 1.52
+    sp = stain(sp, ((tf > th) & up) * 0.45, '#b8ad8f')
+    sp = stain(sp, ((np.abs(tf - th) < 0.006) & up) * 0.6, '#8f845f')
+    sp *= np.where(z > 2.3, 1 - 0.15 * np.clip((z - 2.3) / 0.3, 0, 1), 1.0)[..., None]
+    # fine dark cracks in the whitewash
+    cf = fbm(H, W, 8, 5, seed='stairpaint:4')
+    sp *= np.where(up & (np.abs(cf - 0.5) < 0.0035), 0.8, 1.0)[..., None]
+    sp[(z > 1.5) & (z < 1.52)] = rgb('#2f3b3a')
+    # 6. 4 scribbles at 0.9-1.6 m
+    for i in range(4):
+        x, y = rng.random() * (W - 300), rng.uniform(0.9, 1.5) * ph
+        pts = [(x, y)]
+        for _ in range(30):
+            x, y = x + rng.uniform(2, 10), np.clip(y + rng.uniform(-12, 12), 0.9 * ph, 1.6 * ph)
+            pts.append((x, y))
+        sp = stain(sp, strokes(H, W, rng, [pts], 3).astype(float), ('#2f3b3a', '#6a2a22')[i % 2], 0.85)
+    T['stairpaint'] = save_image('stairpaint', sp)
+    T['stairpaint_n'] = save_image('stairpaint_normal', height_to_normal(nf - 0.3 * chips, 20.0), True)
+    # terrazzo: low-frequency dirt, darker where people walk, burn dots
+    S = 512
+    rng = rng_for('terrazzo')
+    spk = (rng.random((S, S)) > 0.985).astype(float)
+    f16 = fbm(S, S, 16, 3, seed='terrazzo:0')
+    terr = colorize(0.6 * f16, rgb('#8f8a82'), rgb('#b9b4aa'))
+    terr[spk > 0] = rgb('#3c3a37')
+    terr[(rng.random((S, S)) > 0.99)] = rgb('#d8d2c4')
+    terr *= (0.8 + 0.2 * fbm(S, S, 2, 4, seed='terrazzo:1'))[..., None]
+    terr *= (1 - 0.12 * np.clip((fbm(S, S, 1, 4, seed='terrazzo:2') - 0.4) * 3, 0, 1))[..., None]
+    terr = stain(terr, (rng.random((S, S)) > 0.997).astype(float), '#1e1b18', 0.85)
+    T['terrazzo'] = save_image('terrazzo', terr)
+    T['terrazzo_n'] = save_image('terrazzo_normal', height_to_normal(0.6 * f16 + 0.4 * spk, 10.0), True)
+    # ceiling of the stair halls: whitewash with soot spots of burnt matches and damp stains, 1024 px over 2 m
+    C = 1024
+    rng = rng_for('stair_ceiling')
+    ce = colorize(fbm(C, C, 2, 6, seed='stair_ceiling:0'), rgb('#c9c6bd'), rgb('#e2e0d8'))
+    df = fbm(C, C, 2, 5, seed='stair_ceiling:1')
+    ce = stain(ce, np.clip((df - 0.62) * 6, 0, 1) * 0.5, '#b8ad8f')
+    soft, _ = discs(C, C, rng, 30, 0.01, 0.03, 0.0, 2.0, C / 2, C / 2)
+    ce *= (1 - 0.7 * soft ** 0.6)[..., None]
+    T['stair_ceiling'] = save_image('stair_ceiling', ce)
 
 
 # key, Poly Haven texture (tools/fetch_assets.py), colour factor (sRGB), JPEG size of the colour map
@@ -215,21 +372,24 @@ PHOTO_TEX = [
     ('porch', 'concrete_floor_worn_001', (1.0, 1.0, 1.0), 1024),
     ('moss', 'concrete_moss', (0.95, 0.97, 0.92), 1024),
     ('asphalt', 'asphalt_01', (0.90, 0.93, 1.0), 1024),
-    ('curb', 'brushed_concrete', (1.0, 1.0, 1.0), 512),
-    ('bench_wood', 'rough_pine_door', (0.95, 0.52, 0.45), 512),     # red-brown paint of the bench boards
+    ('curb', 'brushed_concrete', (1.0, 1.0, 1.0), 1024),
+    ('bench_wood', 'rough_pine_door', (0.95, 0.52, 0.45), 1024),    # red-brown paint of the bench boards
     ('grass', 'leafy_grass', (0.9, 1.06, 0.82), 1024),            # greener, as the lawn in the photo
     ('dirt', 'stony_dirt_path', (1.5, 1.55, 1.65), 1024),         # the dirt track to the water tower: grey-brown
 ]
+NR_KEYS = {key + '_n' for key, *_ in PHOTO_TEX}      # normal maps with the roughness in blue (material extra k16_nr)
+PETAL_RGB = ('#7a3c9e', '#54389a', '#b52f78', '#de82b2', '#ebe7ee')     # the colours of PETALS, in this order
+SCREEN_ASPECT = 1.0      # width / height of the screen texture of sheet 12 (make_textures)
 
 # ----------------------------------------------------------------------------- materials
 
 # name: (texture key or hex colour, uv tile (m) or 'fit', roughness, metallic, normal key, alpha)
 MATDEF = {
     'stone': ('stone', (1.35, 1.35), 0.9, 0, 'stone_n', None),
-    'plinth': ('plinth', (2.0, 2.0), 0.9, 0, 'canopy_n', None),
+    'plinth': ('canopy', (2.0, 2.0), 0.9, 0, 'canopy_n', None),
     'concrete': ('canopy', (2.5, 2.5), 0.9, 0, 'canopy_n', None),
     'insert': ('insert', 'fit', 0.85, 0, 'insert_n', None),
-    'screen': ('screen', 'fit', 0.8, 0, 'screen_n', None),
+    'screen': ('screen', 'fitv', 0.8, 0, 'screen_n', None),
     'brick': ('brick', (2.0, 2.0), 0.85, 0, 'brick_n', None),
     'door_planks': ('door_planks', (2.6, 2.6), 0.6, 0, 'door_planks_n', None),
     'porch': ('porch', (3.0, 3.0), 0.85, 0, 'porch_n', None),
@@ -244,15 +404,11 @@ MATDEF = {
     'glass': ('#7c95a0', None, 0.05, 0, None, 0.32),
     'seam': ('#e3ded2', None, 0.8, 0, None, None),
     'frame': ('#eeeeea', None, 0.5, 0, None, None),
+    'sash': ('#eeeeea', None, 0.5, 0, None, None),            # the sashes of the windows: hidden far away (main.js SMALL)
     'planter': ('#a9532f', None, 0.8, 0, None, None),         # terracotta flower boxes on the balcony rails
     'soil': ('#2d231b', None, 1.0, 0, None, None),
     'leaf': ('#46622f', None, 0.7, 0, None, None),
-    'petal_purple': ('#7a3c9e', None, 0.6, 0, None, None),
-    'petal_violet': ('#54389a', None, 0.6, 0, None, None),
-    'petal_magenta': ('#b52f78', None, 0.6, 0, None, None),
-    'petal_pink': ('#de82b2', None, 0.6, 0, None, None),
-    'petal_white': ('#ebe7ee', None, 0.6, 0, None, None),
-    'frame_door': ('#e8e5dc', None, 0.5, 0, None, None),
+    'petal': ('petals', None, 0.6, 0, None, None),            # palette texture; blossom() sets the uv of the colour
     'drip': ('#3c4144', None, 0.5, 0.6, None, None),
     'metal_dark': ('#2e3235', None, 0.5, 0.6, None, None),
     'handrail': ('#5a3a22', None, 0.5, 0, None, None),
@@ -261,25 +417,38 @@ MATDEF = {
     'basement_glass': ('#25292b', None, 0.3, 0, None, None),
     'door_white': ('#e6e2d8', None, 0.5, 0, None, None),
     'door_apartment': ('#5b3a28', None, 0.55, 0, None, None),
-    'ceiling': ('ceiling', (2.0, 2.0), 0.95, 0, None, None),
-    'plaster': ('plaster', (2.0, 2.0), 0.95, 0, None, None),
-    'parquet': ('parquet', (1.0, 1.0), 0.6, 0, None, None),
-    'linoleum': ('linoleum', (1.0, 1.0), 0.5, 0, None, None),
-    'kitchen_floor': ('kitchen_floor', (0.6, 0.6), 0.45, 0, None, None),
-    'tile_floor': ('tile_floor', (0.5, 0.5), 0.4, 0, None, None),
-    'tile_wall': ('tile_wall', (0.6, 0.6), 0.3, 0, None, None),
-    'wallpaper': ('wallpaper', (0.53, 0.53), 0.9, 0, None, None),
-    'wallpaper_hall': ('wallpaper_hall', (0.6, 0.6), 0.9, 0, None, None),
-    'kitchen_paint': ('kitchen_paint', (1.5, 1.5), 0.6, 0, None, None),
-    'stairpaint': ('stairpaint', (0.5, FH), 0.7, 0, None, None),
-    'whitewash': ('whitewash', (2.0, 2.0), 0.95, 0, None, None),
-    'boards': ('boards', (1.2, 1.2), 0.85, 0, None, None),
-    'terrazzo': ('terrazzo', (1.0, 1.0), 0.5, 0, None, None),
-    'roof': ('roof', (2.0, 2.0), 0.9, 0, None, None),
+    'door_leather': ('door_leather', 'fit', 0.5, 0, None, None),     # padding of the flat doors (landing side)
+    'door_brass': ('#b18a3e', None, 0.35, 0.85, None, None),
+    'ceiling': ('paint', (2.0, 2.0), 0.95, 0, 'paint_n', None),
+    'plaster': ('paint', (2.0, 2.0), 0.95, 0, 'paint_n', None),
+    'parquet': ('parquet', (1.6, 1.6), 0.6, 0, 'parquet_n', None),
+    'linoleum': ('linoleum', (1.0, 1.0), 0.5, 0, 'linoleum_n', None),
+    'kitchen_floor': ('kitchen_floor', (0.6, 0.6), 0.45, 0, 'kitchen_floor_n', None),
+    'tile_floor': ('tile_floor', (0.5, 0.5), 0.4, 0, 'tile_floor_n', None),
+    'tile_wall': ('tile_wall', (0.6, 0.6), 0.3, 0, 'tile_wall_n', None),
+    'wallpaper': ('wallpaper', (0.53, 0.53), 0.9, 0, 'wallpaper_n', None),
+    'wallpaper_hall': ('wallpaper_hall', (0.6, 0.6), 0.9, 0, 'wallpaper_hall_n', None),
+    'kitchen_paint': ('paint', (1.5, 1.5), 0.6, 0, 'paint_n', None),
+    'stairpaint': ('stairpaint', (4.0, FH), 0.7, 0, 'stairpaint_n', None),
+    'stair_ceiling': ('stair_ceiling', (2.0, 2.0), 0.95, 0, None, None),
+    'whitewash': ('whitewash', (2.0, 2.0), 0.95, 0, 'whitewash_n', None),
+    'boards': ('boards', (1.2, 1.2), 0.85, 0, 'boards_n', None),
+    'terrazzo': ('terrazzo', (1.0, 1.0), 0.5, 0, 'terrazzo_n', None),
+    'roof': ('roof', (2.0, 2.0), 0.9, 0, 'roof_n', None),
     'grass': ('grass', (2.5, 2.5), 1.0, 0, 'grass_n', None),
     'asphalt': ('asphalt', (2.1, 2.1), 0.95, 0, 'asphalt_n', None),
     'dirt': ('dirt', (3.0, 3.0), 1.0, 0, 'dirt_n', None),
-    'insulation': ('insulation', (1.0, 1.0), 1.0, 0, None, None),
+    'insulation': ('insulation', (1.0, 1.0), 1.0, 0, 'insulation_n', None),
+}
+
+# name: (source texture key, target mean colour: sRGB hex, or 2 hex colours whose mean is the target). The material
+# uses the source texture; the game multiplies it by the material extra k16_tint (linear target / linear mean of the
+# source, make_materials; main.js). Blender renders show the source colour.
+TINT = {
+    'plinth': ('canopy', '#aaa291'),
+    'ceiling': ('paint', ('#e9e7e1', '#f6f5f1')),
+    'plaster': ('paint', ('#dcd8cf', '#ebe8e1')),
+    'kitchen_paint': ('paint', ('#d9dcb8', '#e9ebcf')),
 }
 
 
@@ -300,6 +469,10 @@ MATDEF.update(K18.MATDEF)
 MATDEF.update(K14.MATDEF)
 MATDEF.update(WT.MATDEF)
 MATDEF.update(K22.MATDEF)
+TINT.update(K18.TINT)
+TINT.update(K14.TINT)
+FURN = load_part('build_furniture')     # Soviet furniture in the flats of all houses
+MATDEF.update(FURN.MATDEF)
 
 
 def srgb_to_linear(c):
@@ -308,6 +481,16 @@ def srgb_to_linear(c):
 
 def make_materials(T):
     M = {}
+    means = {}
+
+    def linear_mean(src):
+        if src not in means:
+            w, h = T[src].size
+            a = np.empty(w * h * 4, np.float32)
+            T[src].pixels.foreach_get(a)
+            means[src] = srgb_to_linear(a.reshape(-1, 4)[:, :3]).mean(0)
+        return means[src]
+
     for name, (tex, tile, rough, metal, nkey, alpha) in MATDEF.items():
         m = bpy.data.materials.new('k16_' + name)
         m.use_nodes = True
@@ -320,6 +503,15 @@ def make_materials(T):
             tn = colour = nt.nodes.new('ShaderNodeTexImage')
             tn.image = T[tex]
             nt.links.new(tn.outputs['Color'], bsdf.inputs['Base Color'])
+            if name == 'petal':
+                tn.interpolation = 'Closest'           # glTF NEAREST: one colour of the palette per flower
+            if name == 'screen':
+                tn.extension = 'MIRROR'                # glTF MIRRORED_REPEAT: hides the edge of the sheet image
+            if name in TINT:
+                src, target = TINT[name]
+                assert src == tex, f'{name}: TINT source {src} is not its texture {tex}'
+                t = rgb(target) if isinstance(target, str) else np.mean([rgb(c) for c in target], 0)
+                m['k16_tint'] = [round(float(x), 4) for x in srgb_to_linear(t) / linear_mean(src)]
         bsdf.inputs['Roughness'].default_value = rough
         bsdf.inputs['Metallic'].default_value = metal
         if nkey:
@@ -328,6 +520,8 @@ def make_materials(T):
             nm = nt.nodes.new('ShaderNodeNormalMap')
             nt.links.new(tn.outputs['Color'], nm.inputs['Color'])
             nt.links.new(nm.outputs['Normal'], bsdf.inputs['Normal'])
+            if nkey in NR_KEYS:
+                m['k16_nr'] = 1                        # roughness in the blue channel (autumn.js K16_NR)
         if alpha == 'clip':
             # the alpha of the colour map, cut at 0.5: glTF alphaMode MASK (a Math node 'Round' before Alpha)
             cut = nt.nodes.new('ShaderNodeMath')
@@ -347,7 +541,7 @@ def make_materials(T):
                 m.blend_method = 'BLEND'
             m.use_backface_culling = False
         else:
-            m.use_backface_culling = True
+            m.use_backface_culling = not name.startswith('furn_')     # a hole through furniture shows its inside
         M[name] = m
     return M
 
@@ -357,17 +551,24 @@ def make_materials(T):
 class Geo:
     def __init__(self):
         self.V, self.F, self.UV, self.M = [], [], [], []
+        self.N = {}          # vertex index -> smooth normal (only the vertices of faces with `ln`)
 
-    def poly(self, pts, mat, nh=None, uv=None):
+    def poly(self, pts, mat, nh=None, uv=None, ln=None):
+        """`ln`: one normal per point (a smooth surface, as a cylinder side); else the face is flat."""
         n = newell(pts)
         if nh is not None and n[0] * nh[0] + n[1] * nh[1] + n[2] * nh[2] < 0:
             pts = pts[::-1]
             n = (-n[0], -n[1], -n[2])
             if uv is not None:
                 uv = uv[::-1]
+            if ln is not None:
+                ln = ln[::-1]
         if uv is None:
             uv = auto_uv(pts, n, mat)
         b = len(self.V)
+        if ln is not None:
+            for i, v in enumerate(ln):
+                self.N[b + i] = v
         self.V.extend(pts)
         self.F.append(tuple(range(b, b + len(pts))))
         self.UV.extend(uv)
@@ -398,8 +599,13 @@ def auto_uv(pts, n, mat):
         vb = [p[b] for p in pts]
         u0, u1, v0, v1 = min(ua), max(ua), min(vb), max(vb)
         return [((p[a] - u0) / ((u1 - u0) or 1), (p[b] - v0) / ((v1 - v0) or 1)) for p in pts]
-    su, sv = tile if tile else (1.0, 1.0)
-    return [(p[a] / su, p[b] / sv) for p in pts]
+    if tile == 'fitv':
+        # the height of the face fits the texture, the width keeps the aspect of the image: one texel scale
+        vb, ua = [p[b] for p in pts], [p[a] for p in pts]
+        v0, h = min(vb), (max(vb) - min(vb)) or 1
+        return [((p[a] - min(ua)) / (h * SCREEN_ASPECT), (p[b] - v0) / h) for p in pts]
+    su, sv, v0 = (*tile, 0.0)[:3] if tile else (1.0, 1.0, 0.0)      # v0: the height of v = 0 (stair paint)
+    return [(p[a] / su, (p[b] - v0) / sv) for p in pts]
 
 
 BOX_FACES = {'-z': ((0, 3, 2, 1), (0, 0, -1)), '+z': ((4, 5, 6, 7), (0, 0, 1)), '-y': ((0, 1, 5, 4), (0, -1, 0)),
@@ -454,9 +660,11 @@ def beam(g, p0, p1, w, h, mat):
 
 def cylinder(g, cx, cy, z0, z1, r, mat, n=12):
     pts = [(cx + r * math.cos(2 * math.pi * i / n), cy + r * math.sin(2 * math.pi * i / n)) for i in range(n)]
+    rn = lambda p: ((p[0] - cx) / r, (p[1] - cy) / r, 0.0)      # smooth side normals
     for i in range(n):
         a, b = pts[i], pts[(i + 1) % n]
-        g.poly([(a[0], a[1], z0), (b[0], b[1], z0), (b[0], b[1], z1), (a[0], a[1], z1)], mat, ((a[0] + b[0]) / 2 - cx, (a[1] + b[1]) / 2 - cy, 0))
+        g.poly([(a[0], a[1], z0), (b[0], b[1], z0), (b[0], b[1], z1), (a[0], a[1], z1)], mat, ((a[0] + b[0]) / 2 - cx, (a[1] + b[1]) / 2 - cy, 0),
+               ln=[rn(a), rn(b), rn(b), rn(a)])
     g.poly([(p[0], p[1], z1) for p in pts], mat, (0, 0, 1))
     g.poly([(p[0], p[1], z0) for p in pts], mat, (0, 0, -1))
 
@@ -1022,8 +1230,8 @@ def window_unit(t, along_x, line, sgn, u0, u1, zs, zh, glass='glass', style='roo
         # 6 mm gap are left out.
         gap = 0.006
         za, zb = zs + fw + gap, zh - fw - gap
-        layers = ((sorted((dc - sgn * (fd + 0.012), dc - sgn * 0.008)), fmat, wkey(t, along_x, 'd', sgn), 0.045),
-                  (sorted((dc + sgn * 0.008, dc + sgn * (fd + 0.012))), 'frame', wkey(t, along_x, 'd', -sgn), 0.065))
+        layers = ((sorted((dc - sgn * (fd + 0.012), dc - sgn * 0.008)), 'sash', wkey(t, along_x, 'd', sgn), 0.045),
+                  (sorted((dc + sgn * 0.008, dc + sgn * (fd + 0.012))), 'sash', wkey(t, along_x, 'd', -sgn), 0.065))
         for a, b in spans:
             a, b = a + gap, b - gap
             for (d0, d1), m, gk, sw in layers:
@@ -1044,9 +1252,12 @@ def window_unit(t, along_x, line, sgn, u0, u1, zs, zh, glass='glass', style='roo
 
 
 def door_leaf(name, t, along_x, line, u0, u1, z0, z1, depth_c, thick, mat, swing_local, kind, glass_top=None,
-              hinge_end=False, fixed=False):
+              hinge_end=False, fixed=False, outside=None):
     """Hinged leaf at u0 (at u1 with hinge_end). swing_local: unit vector in section-local x/y toward which the leaf
-    opens; with fixed the game always opens it that way, otherwise away from the player."""
+    opens; with fixed the game always opens it that way, otherwise away from the player. outside: unit vector in
+    section-local x/y toward the landing; a flat door ('apt_door') then gets its leatherette padding, number plate,
+    peephole and escutcheons. All parts stay within thick / 2 + 0.057 of depth_c (the handle): the door box of the
+    game does not grow."""
     g = Geo()
     if glass_top:
         fw = 0.07
@@ -1064,6 +1275,8 @@ def door_leaf(name, t, along_x, line, u0, u1, z0, z1, depth_c, thick, mat, swing
         for s in (-1, 1):
             lbox(t, g, along_x, hu0, hu1, depth_c + s * (thick / 2 + 0.045) - 0.012, depth_c + s * (thick / 2 + 0.045) + 0.012, hz - 0.012, hz + 0.012, 'drip')
             lbox(t, g, along_x, hm0, hm1, *sorted((depth_c + s * thick / 2, depth_c + s * (thick / 2 + 0.045))), hz - 0.01, hz + 0.01, 'drip')
+        if kind == 'apt_door' and outside:
+            flat_door_detail(t, g, along_x, u0, u1, z0, z1, depth_c, thick, hinge_end, outside)
     ha, hb = (u1, u0) if hinge_end else (u0, u1)
     hinge = t.P(*lpt(along_x, ha, depth_c, z0))
     end = t.P(*lpt(along_x, hb, depth_c, z0))
@@ -1073,12 +1286,42 @@ def door_leaf(name, t, along_x, line, u0, u1, z0, z1, depth_c, thick, mat, swing
     DOORS.append((name, g, hinge, angle * 0.94, kind, fixed))
 
 
+def flat_door_detail(t, g, along_x, u0, u1, z0, z1, depth_c, thick, hinge_end, outside):
+    """The landing side of a flat door: leatherette padding (inset 0.05, 0.015 thick), a brass number plate, a peephole
+    through the leaf, and an escutcheon above and below the handle on both faces (latch side)."""
+    s = (1 if outside[1] > 0 else -1) if along_x else (1 if outside[0] > 0 else -1)
+    face = depth_c + s * thick / 2
+    pad = face + s * 0.015
+    back = lambda sg: (wkey(t, along_x, 'd', -sg),)
+    lbox(t, g, along_x, u0 + 0.05, u1 - 0.05, *sorted((face, pad)), z0 + 0.05, z1 - 0.05, 'door_leather', skip=back(s))
+    uc = (u0 + u1) / 2
+    lbox(t, g, along_x, uc - 0.05, uc + 0.05, *sorted((pad, pad + s * 0.003)), z0 + 1.62, z0 + 1.69, 'door_brass', skip=back(s))
+    # peephole: an octagonal brass tube through the leaf, 3 mm proud of the padding outside, 12 mm proud inside
+    r, zc, n = 0.012, z0 + 1.50, 8
+    da, db = depth_c - s * (thick / 2 + 0.012), pad + s * 0.003
+    ring = [(uc + r * math.cos(2 * math.pi * i / n), zc + r * math.sin(2 * math.pi * i / n)) for i in range(n)]
+    P = lambda u, d, z: t.P(*lpt(along_x, u, d, z))
+    for d, sg in ((da, -s), (db, s)):
+        nd = t.V(lpt(along_x, 0, sg, 0))
+        g.poly([P(u, d, z) for u, z in ring], 'door_brass', nd)
+    for i in range(n):
+        (ua, za), (ub, zb) = ring[i], ring[(i + 1) % n]
+        mu, mz = (ua + ub) / 2 - uc, (za + zb) / 2 - zc
+        g.poly([P(ua, da, za), P(ub, da, zb), P(ub, db, zb), P(ua, db, za)], 'door_brass', t.V(lpt(along_x, mu, 0, mz)))
+    # escutcheons: 0.035 x 0.004 x 0.07 at 0.85 and 1.20 m, 0.08 m from the latch edge, on both faces
+    ue = u0 + 0.08 if hinge_end else u1 - 0.08
+    for sg, base in ((s, pad), (-s, depth_c - s * thick / 2)):
+        for ze in (z0 + 0.85, z0 + 1.20):
+            lbox(t, g, along_x, ue - 0.0175, ue + 0.0175, *sorted((base, base + sg * 0.004)), ze - 0.035, ze + 0.035,
+                 'door_brass', skip=back(sg))
+
+
 def lining(t, along_x, u0, u1, line, th, z0, zh):
     g = GEO['deco']
     d0, d1 = line - th / 2 - 0.012, line + th / 2 + 0.012
-    lbox(t, g, along_x, u0, u0 + 0.03, d0, d1, z0, zh, 'frame_door')
-    lbox(t, g, along_x, u1 - 0.03, u1, d0, d1, z0, zh, 'frame_door')
-    lbox(t, g, along_x, u0, u1, d0, d1, zh - 0.03, zh, 'frame_door')
+    lbox(t, g, along_x, u0, u0 + 0.03, d0, d1, z0, zh, 'frame')
+    lbox(t, g, along_x, u1 - 0.03, u1, d0, d1, z0, zh, 'frame')
+    lbox(t, g, along_x, u0, u1, d0, d1, zh - 0.03, zh, 'frame')
 
 
 def wall_thickness(d, along_x, line, u0, u1, default):
@@ -1216,6 +1459,7 @@ def build_level(lvl):
                     vx, vy = cx - 8.0, cy - 2.45
                     n = (0, 1 if vy > 0 else -1) if along_x else (1 if vx > 0 else -1, 0)
                     mat = 'door_apartment'
+                    landing = (-n[0], -n[1])              # n points into the flat
                 else:
                     if along_x:
                         n = (0, 1) if ray(segs, cx, cy + 0.05, 0, 1) > ray(segs, cx, cy - 0.05, 0, -1) else (0, -1)
@@ -1223,7 +1467,8 @@ def build_level(lvl):
                         n = (1, 0) if ray(segs, cx + 0.05, cy, 1, 0) > ray(segs, cx - 0.05, cy, -1, 0) else (-1, 0)
                     mat = 'boards' if lvl == 'B1' else 'door_white'
                 door_leaf(name, t, along_x, line, u0 + 0.03, u1 - 0.03, z0 + 0.01, hole[1] - 0.04, line, 0.04, mat, n, kind,
-                          hinge_end=o.get('hinge_end', False), fixed='swing' in o)
+                          hinge_end=o.get('hinge_end', False), fixed='swing' in o,
+                          outside=landing if kind == 'apt_door' and 'swing' not in o else None)
         # slabs and floors
         if lvl == 'B1':
             t.box(gs, 0, 16, 0, DEPTH, z0 - 0.3, z0, slab_resolver(lvl))
@@ -1256,7 +1501,9 @@ def slab_resolver(lvl):
                 return 'concrete'
             return 'terrazzo' if in_stairhall(X, -Y) and lvl != 'B1' else 'concrete'
         if k == '-z':
-            return None if lvl == 'B1' else ('concrete' if lvl == 'F1' else 'ceiling')
+            if lvl in ('B1', 'F1'):
+                return None if lvl == 'B1' else 'concrete'
+            return 'stair_ceiling' if in_stairhall(X, -Y) and lvl != 'AT_slab' else 'ceiling'
         return 'concrete'
     return f
 
@@ -1301,10 +1548,11 @@ def blossom(g, c, nrm, r, mat, phase):
         rim.append(tuple(c[i] + r * (math.cos(a) * u[i] + math.sin(a) * v[i]) for i in range(3)))
     q = tuple(c[i] - 0.5 * r * nrm[i] for i in range(3))
     back = tuple(-x for x in nrm)
+    uv = [((PETALS.index(mat) + 0.5) / 8, 0.5)] * 3          # the column of this colour in the palette 'petals'
     for k in range(5):
         tri = [q, rim[k], rim[(k + 1) % 5]]
-        g.poly(tri, mat, nrm)
-        g.poly(tri, mat, back)
+        g.poly(tri, 'petal', nrm, uv)
+        g.poly(tri, 'petal', back, uv)
 
 
 def flower_box(t, x0, x1, yc, out, zb, rnd):
@@ -1463,7 +1711,7 @@ def build_stairs(sec):
         ts.box(gc, x0, x1, y - 0.02, y + 0.02, z, z + 1.1, 'concrete')
 
     sx0, sx1 = STAIR_X
-    land = lambda k, c, n: 'terrazzo' if k == '+z' else ('ceiling' if k == '-z' else 'concrete')
+    land = lambda k, c, n: 'terrazzo' if k == '+z' else ('stair_ceiling' if k == '-z' else 'concrete')
     # Entrance of the real building: two street doors under the canopy. One opens on the short flight up to
     # the 1st floor (6 risers, sheet 09), the other on the flight down to the basement. A partition between
     # the two flight bands closes the basement stair off from the staircase, up to the mid landing and the
@@ -1758,6 +2006,48 @@ def place_lights():
         cylinder(gc, X, 12.6, G, G + 7.2, 0.12, 'concrete', 8)
 
 
+def sky_factors():
+    """The sky factor of the room of each lamp (lights.js `sky`): rays from points 1.2 m above the floor of each room
+    rectangle to the upper hemisphere, against all static solid cells (glass, deco and doors are open).
+    sky = min(1, 0.12 + 4 f), f = part of the rays that reach no geometry within 300 m. Houses 16, 18 and 14 (house 20
+    uses the entries of house 16 in the game; the water tower has no lamps). Call it after the objects exist."""
+    from mathutils.bvhtree import BVHTree
+    dg = bpy.context.evaluated_depsgraph_get()
+    verts, polys = [], []
+    for ob in bpy.data.objects:
+        if ob.type != 'MESH' or not ob.name.startswith('solid__'):
+            continue
+        ev = ob.evaluated_get(dg)
+        me = ev.to_mesh()
+        base = len(verts)
+        verts.extend(ob.matrix_world @ v.co for v in me.vertices)
+        polys.extend([base + i for i in p.vertices] for p in me.polygons)
+        ev.to_mesh_clear()
+    bvh = BVHTree.FromPolygons(verts, polys)
+    dirs = []
+    for k in range(32):
+        z = 1 - (k + 0.5) / 32
+        r = math.sqrt(1 - z * z)
+        a = k * 2.399963
+        dirs.append(Vector((r * math.cos(a), r * math.sin(a), z)))
+    for L in LAMPS:
+        if L.get('out') or not L['rooms']:
+            continue
+        x, h, y = L['p']                                     # three.js (x, height, z) -> Blender (x, -z, height)
+        hit = bvh.ray_cast(Vector((x, -y, h - 0.05)), Vector((0, 0, -1)), 6.0)
+        floor = hit[0].z if hit[0] else h - 2.6
+        free = total = 0
+        for x0, x1, z0, z1 in L['rooms']:
+            nx, nz = max(1, round(x1 - x0)), max(1, round(z1 - z0))
+            for i in range(nx):
+                for j in range(nz):
+                    o = Vector((x0 + (i + .5) * (x1 - x0) / nx, -(z0 + (j + .5) * (z1 - z0) / nz), floor + 1.2))
+                    for d in dirs:
+                        total += 1
+                        free += bvh.ray_cast(o, d, 300.0)[0] is None
+        L['sky'] = round(min(1.0, 0.12 + 4.0 * free / total), 2)
+
+
 def place_props(coll):
     """Poly Haven models (tools/fetch_assets.py) at the places in PROPS: one import per model, linked copies of its
     meshes. They do not collide in the game (only 'solid', 'glass' and 'col' do)."""
@@ -1768,6 +2058,10 @@ def place_props(coll):
         before = set(bpy.data.objects)
         bpy.ops.import_scene.gltf(filepath=os.path.join(PH, 'models', mid, f'{mid}_1k.gltf'))
         new = [o for o in bpy.data.objects if o not in before]
+        for o in new:      # no COLOR_0 on the models: the ground alone has vertex colours (autumn.js USE_COLOR)
+            if o.type == 'MESH':
+                for a in list(o.data.color_attributes):
+                    o.data.color_attributes.remove(a)
         for i, (X, Y, Z, rot, scale) in enumerate(places):
             M = Matrix.Translation((X, Y, Z)) @ Matrix.Rotation(rot, 4, 'Z') @ Matrix.Scale(scale, 4)
             for j, src in enumerate(o for o in new if o.type == 'MESH'):
@@ -1808,6 +2102,9 @@ def split_cells(g):
             key = f'{sec}_{LEVELS[sum(Z >= z for z in CELL_Z)]}'
         o = out[key]
         b = len(o.V)
+        for j, k in enumerate(f):
+            if k in g.N:
+                o.N[b + j] = g.N[k]
         o.V.extend(pts)
         o.UV.extend(g.UV[k] for k in f)
         o.F.append(tuple(range(b, b + len(f))))
@@ -1826,10 +2123,34 @@ def make_object(name, g, coll, mats, loc=(0, 0, 0), props=None):
     uv = me.uv_layers.new(name='UVMap')
     uv.data.foreach_set('uv', np.array(g.UV, np.float32).ravel())
     me.polygons.foreach_set('material_index', np.array([idx[m] for m in g.M], np.int32))
-    me.polygons.foreach_set('use_smooth', np.full(len(g.F), getattr(g, 'smooth', False)))
+    N = getattr(g, 'N', None)
+    if N:
+        # smooth faces with given normals (cylinders); the other faces keep their flat normal
+        me.polygons.foreach_set('use_smooth', np.ones(len(g.F), bool))
+    else:
+        me.polygons.foreach_set('use_smooth', np.full(len(g.F), getattr(g, 'smooth', False)))
+    C = getattr(g, 'C', None)
+    if C:
+        # one value per vertex (build_site.py ground: distance to the grass/asphalt border), read by autumn.js
+        ca = me.color_attributes.new('Col', 'FLOAT_COLOR', 'POINT')
+        rgba = np.repeat(np.array(C, np.float32), 4).reshape(-1, 4)
+        rgba[:, 3] = 1.0
+        ca.data.foreach_set('color', rgba.ravel())
+        me.color_attributes.active_color = ca
     for m in names:
         me.materials.append(mats[m])
     me.update()
+    if N:
+        loops = []
+        for f in g.F:
+            flat = None
+            for k in f:
+                if k in N:
+                    loops.append(N[k])
+                else:
+                    flat = flat or newell([g.V[q] for q in f])
+                    loops.append(flat)
+        me.normals_split_custom_set(loops)
     ob = bpy.data.objects.new(name, me)
     ob.location = loc
     for k, v in (props or {}).items():
@@ -1866,6 +2187,7 @@ def write_meta():
         levels={lvl: dict(z=EL[lvl], rooms=ROOMS[lvl], fills=FILLS[lvl], walls=LINES[lvl]) for lvl in LEVELS},
         apartments={k: dict(rooms=v['rooms']) for k, v in sorted(apts.items())},
         ladders=LADDERS,
+        trees=SITE.trees_meta(),
         balconies=BALCONIES,
         spawn=dict(x=24.0, y=EL['ground'], z=-9.0, yaw=0.0),
         panes=[pane_meta(p) for p in PANES],
@@ -1907,6 +2229,7 @@ def main():
     # house 20 has the lamps, switches and panels of house 16 (the game makes them: they are not in the meta twice)
     own_lights = dict(lamps=len(LAMPS), switches=len(SWITCHES), panels=len(PANELS), meters=4 * len(PANELS))
     k = types.SimpleNamespace(**globals())
+    FURN.house16(k)      # furniture of the flats (deco + col); after place_lights: it keeps clear of the switches and lamps
     cells = []
     for name in ('solid', 'deco', 'glass'):
         for key, g in split_cells(GEO[name]).items():
@@ -1920,6 +2243,7 @@ def main():
     SITE.levels(k, K18, K14, WT, K22)
     for name, g in SITE.ground(k, K18, K14, WT, K22):
         make_object(name, g, coll, mats)
+    SITE.place_trees(k, K18, K14, WT, K22)      # billboard trees (web/src/trees.js); after levels(): they stand on the ground
     # house 18: its own cells (solid__K1_F2, ...) and collision helper; its doors and panes are in DOORS and PANES
     K18.build(k)
     for name, g in K18.objects(k):
@@ -1975,10 +2299,23 @@ def main():
     for name, g in K22.objects(k):
         make_object(name, g, coll, mats)
     HOUSES[5].update(doors=0, panes=0, lamps=0, switches=0, panels=0, meters=0, curtains=0)
+    sky_factors()      # after all solid cells exist: the sky factor of the room of each lamp (lights.js `sky`)
+    # n: the number order of the doors in a house (main.js sorts by house, then n). It is the node order of the export
+    # of Blender, which gave the numbers before: the names in natural order, case-insensitive. gltfpack can reorder the
+    # nodes; with n the door numbers (server) stay the same.
+    def natural(s):
+        return [(0, int(t), '') if t.isdigit() else (1, 0, t) for t in re.findall(r'\d+|\D+', s.lower())]
+    for i, ob in enumerate(sorted((o for o in bpy.data.objects if o.name.startswith('door_')), key=lambda o: natural(o.name))):
+        ob['n'] = i
     apts = write_meta()
-    out = os.path.join(PUB, 'k16.glb')
-    bpy.ops.export_scene.gltf(filepath=out, export_format='GLB', use_selection=False, export_extras=True,
-                              export_yup=True, export_apply=False, export_cameras=False, export_lights=False)
+    os.makedirs(RAW, exist_ok=True)
+    out = os.path.join(RAW, 'k16.glb')
+    op = bpy.ops.export_scene.gltf
+    valid = set(op.get_rna_type().properties.keys())
+    assert 'export_vertex_color' in valid, 'glTF exporter: no export_vertex_color'
+    kw = dict(filepath=out, export_format='GLB', use_selection=False, export_extras=True, export_yup=True,
+              export_apply=False, export_cameras=False, export_lights=False, export_vertex_color='ACTIVE')
+    op(**{k: v for k, v in kw.items() if k in valid})
     per_floor = defaultdict(lambda: defaultdict(int))
     for k, v in apts.items():
         per_floor[k.split('-')[1]][v['rooms']] += 1

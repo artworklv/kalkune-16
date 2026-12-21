@@ -59,12 +59,23 @@ WELL = (7.12, 10.65)                      # the opening of the 1st floor over th
 
 # name: (texture key or hex colour, uv tile (m), roughness, metallic, normal key, alpha), as MATDEF in build_k16.py
 MATDEF = {
-    'k14_brick': ('k14_brick', (2.0, 2.0), 0.88, 0, 'brick_n', None),        # light brick of the stair towers
-    'k14_panel': ('k14_panel', (1.35, 1.35), 0.92, 0, 'stone_n', None),      # rough panels between the storeys
-    'k14_infill': ('k14_infill', (2.0, 2.0), 0.85, 0, None, None),           # smooth warm grey fields at the windows
-    'k14_side': ('k14_side', (2.0, 2.0), 0.9, 0, None, None),                # the end walls
-    'k14_base': ('k14_base', (2.0, 2.0), 0.9, 0, None, None),                # the plinth
-    'k14_door': ('k14_door', (2.6, 2.6), 0.6, 0, 'door_planks_n', None),     # dark street doors with vertical ribs
+    'k14_brick': ('brick', (2.0, 2.0), 0.88, 0, 'brick_n', None),            # light brick of the stair towers
+    'k14_panel': ('stone', (1.35, 1.35), 0.92, 0, 'stone_n', None),          # rough panels between the storeys
+    'k14_infill': ('paint', (2.0, 2.0), 0.85, 0, 'paint_n', None),           # smooth warm grey fields at the windows
+    'k14_side': ('paint', (2.0, 2.0), 0.9, 0, 'paint_n', None),              # the end walls
+    'k14_base': ('paint', (2.0, 2.0), 0.9, 0, 'paint_n', None),              # the plinth
+    'k14_door': ('door_planks', (2.6, 2.6), 0.6, 0, 'door_planks_n', None),  # dark street doors with vertical ribs
+    # the paint of the stair halls; build() sets the height of v = 0 (the 1st floor) after SITE.levels set DZ
+    'k14_stairpaint': ('stairpaint', (4.0, FH), 0.7, 0, 'stairpaint_n', None),
+}
+# the colours of the package (K14_Guide.pdf, sheet 19) on the textures of house 16: TINT of build_k16.py
+TINT = {
+    'k14_brick': ('brick', '#d3c9b6'),
+    'k14_panel': ('stone', '#aba292'),
+    'k14_door': ('door_planks', '#603930'),
+    'k14_infill': ('paint', ('#9a8a7a', '#ac9c8c')),
+    'k14_side': ('paint', ('#c5bfb3', '#d7d1c5')),
+    'k14_base': ('paint', ('#776a5c', '#8d8070')),
 }
 
 K = None        # build_k18.py: the cell grid tools
@@ -72,23 +83,8 @@ K = None        # build_k18.py: the cell grid tools
 
 def textures(k, T):
     """The colours of the package (K14_Guide.pdf, sheet 19: brick #D3C9B6, panel #ABA292, infill #A39383, plinth
-    #827566, door #603930). The package has no photo: the textures of house 16 get these mean colours."""
-    np = k.np
-
-    def tinted(src, colour, name, **kw):
-        w, h = T[src].size
-        a = np.empty(w * h * 4, np.float32)
-        T[src].pixels.foreach_get(a)
-        px = a.reshape(h, w, 4)[..., :3]
-        T[name] = k.save_image(name, np.clip(px * (k.rgb(colour) / px.reshape(-1, 3).mean(0))[None, None, :], 0, 1), **kw)
-
-    tinted('brick', '#d3c9b6', 'k14_brick', jpeg=1024)
-    tinted('stone', '#aba292', 'k14_panel')
-    tinted('door_planks', '#603930', 'k14_door', jpeg=1024)
-    S = 512
-    T['k14_infill'] = k.save_image('k14_infill', k.colorize(k.fbm(S, S, 2, 6), k.rgb('#9a8a7a'), k.rgb('#ac9c8c')))
-    T['k14_side'] = k.save_image('k14_side', k.colorize(k.fbm(S, S, 3, 5), k.rgb('#c5bfb3'), k.rgb('#d7d1c5')))
-    T['k14_base'] = k.save_image('k14_base', k.colorize(k.fbm(S, S, 4, 6), k.rgb('#776a5c'), k.rgb('#8d8070')))
+    #827566, door #603930). The package has no photo: all materials use the textures of house 16 with these mean
+    colours (TINT); house 14 has no texture of its own."""
 
 
 # ----------------------------------------------------------------------------- frames and sections
@@ -376,7 +372,7 @@ class Level:
 
 
 STATE = {}
-WALL_MAT = {'Ванная': 'tile_wall', 'Холл': 'wallpaper_hall'}
+WALL_MAT = {'Ванная': 'tile_wall', 'Холл': 'wallpaper_hall', 'Площадка': 'k14_stairpaint'}
 FLOOR_MAT = {'Ванная': 'tile_floor', 'Холл': 'linoleum'}
 SIDE = {'L': 'L', 'C': 'M', 'R': 'R'}          # the side of a flat in the register -> the flat ID
 
@@ -451,7 +447,7 @@ def build_level(k, fr, lvl):
     def side(tag, x, y, n, z0, z1):
         if tag <= -2:
             kind = L.holes[-2 - tag]['kind']
-            return [(z0, z1, 'concrete' if kind == 'window' else 'plaster' if kind == 'open' else 'frame_door')]
+            return [(z0, z1, 'concrete' if kind == 'window' else 'plaster' if kind == 'open' else 'frame')]
         if tag == 0:
             return bands(x, y, n, z0, z1)
         return [(z0, z1, room_wall(tag))]
@@ -469,7 +465,7 @@ def build_level(k, fr, lvl):
     K.emit_sides(fr, gs, grid, acc, side)
     for h in L.holes:
         x0, y0, x1, y1 = h['rect']
-        m = 'concrete' if h['kind'] in ('window', 'open') else 'frame_door'
+        m = 'concrete' if h['kind'] in ('window', 'open') else 'frame'
         if h['z0'] > L.zb + 1e-3:
             fr.poly(gs, [(x0, y0, h['z0']), (x1, y0, h['z0']), (x1, y1, h['z0']), (x0, y1, h['z0'])], m, (0, 0, 1))
         if h['z1'] < L.zt - 1e-3:
@@ -496,8 +492,13 @@ def build_level(k, fr, lvl):
             if not s:       # a store of the basement: the leaf opens into the store, not into the passage
                 s = 1 if L.free_depth(h, 1) >= L.free_depth(h, 0) else -1
             mat = 'boards' if lvl == 'B1' else 'door_apartment' if h['kind'] == 'apt_door' else 'door_white'
+            out = None
+            if h['kind'] == 'apt_door':
+                si = next((j for j, r in enumerate(h['sides']) if r in L.halls), None)
+                if si is not None:                     # the side of the landing: outside of the leatherette padding
+                    out = (0, -1 if si == 0 else 1) if along else (-1 if si == 0 else 1, 0)
             k.door_leaf(f'door_J{block_at((x0 + x1) / 2) + 1}_{lvl}_{i}', fr, along, line, u0 + 0.03, u1 - 0.03, h['z0'] + 0.01, h['z1'] - 0.04,
-                        line, 0.04, mat, (0, s) if along else (s, 0), h['kind'], hinge_end=hinge_end)
+                        line, 0.04, mat, (0, s) if along else (s, 0), h['kind'], hinge_end=hinge_end, outside=out)
     if lvl != 'B1':
         K.curtain_places(k, L, names, H, (AX, BZ, DZ))
     # rooms: finish of the floors, data for the plan and the location text
@@ -570,7 +571,7 @@ def build_slabs(k, fr):
         floor = foot & ~grid.mask(voids[lvl])
         side = lambda x, y, n, lvl=lvl: 'plaster' if in_void(x, y, lvl) else facade(x, y, n)
         K.extrude(k, fr, gs, grid, floor, FLOOR[lvl] - SLAB, FLOOR[lvl], side, {'terrazzo': land, 'concrete': ~land},
-                  {'concrete': floor} if lvl == 'F1' else {'ceiling': floor})
+                  {'concrete': floor} if lvl == 'F1' else {'stair_ceiling': floor & land, 'ceiling': floor & ~land})
     K.extrude(k, fr, gs, grid, foot, ATTIC - SLAB, ATTIC, facade, {'concrete': foot}, {'ceiling': foot})
     walls = grid.mask(attic_walls())
     outside = lambda x, y, n: (y < 0.01 and n[1] < 0) or (y > DEPTH - 0.01 and n[1] > 0) or (x < 0.01 and n[0] < 0) or (x > LENGTH - 0.01 and n[0] > 0)
@@ -603,7 +604,7 @@ def build_stair(k, s):
     gs, gd, gc = k.GEO['solid'], k.GEO['deco'], k.GEO['col']
     c, hl, hr, il, ir, f, fi = s.c, s.hl, s.hr, s.il, s.ir, s.f, s.fi
     left, right = (hl, c - 0.08), (c + 0.08, hr)
-    land = lambda kk, cc, n: 'terrazzo' if kk == '+z' else ('ceiling' if kk == '-z' else 'plaster')
+    land = lambda kk, cc, n: 'terrazzo' if kk == '+z' else ('stair_ceiling' if kk == '-z' else 'plaster')
     mids = [FLOOR[lvl] + FH / 2 for lvl in FLOORS[:-1]]
 
     def shell(kk, cc, n):
@@ -613,9 +614,9 @@ def build_stair(k, s):
             return 'flashing' if z > TOWER_TOP - 0.01 else 'concrete'
         nx, ny = plan_dir(n)
         if z > GROUND and ((abs(x - il) < 0.01 and nx > 0.5) or (abs(x - ir) < 0.01 and nx < -0.5) or (abs(y - fi) < 0.01 and ny > 0.5)):
-            return 'plaster'
+            return 'k14_stairpaint'
         if y > -0.01 and ny > 0.5:
-            return 'plaster' if il - 0.05 < x < ir + 0.05 or x < s.l + 0.05 or x > s.r - 0.05 else None
+            return 'k14_stairpaint' if il - 0.05 < x < ir + 0.05 or x < s.l + 0.05 or x > s.r - 0.05 else None
         return 'k14_brick'
 
     # the tower: the front wall with the street door, the right wall, the left wall with the 4 windows
@@ -825,6 +826,7 @@ def build(k):
     places go to the lists of build_k16.py."""
     global K
     K = k.K18
+    k.MATDEF['k14_stairpaint'] = ('stairpaint', (4.0, FH, DZ), 0.7, 0, 'stairpaint_n', None)    # the band at F1 + 1.5 m
     saved = dict(k.GEO)
     k.GEO.clear()
     STATE.update(levels={}, apartments={}, plan={})
@@ -837,6 +839,7 @@ def build(k):
         build_stair(k, s)
     build_site(k)
     place_lights(k, fr)
+    k.FURN.house_grid(k, fr, globals(), H)      # furniture of the flats (build_furniture.py); after the lamps and switches
     STATE['geo'] = dict(k.GEO)
     k.GEO.clear()
     k.GEO.update(saved)
@@ -921,6 +924,7 @@ def _check(out_dir):
     T = k.make_textures()
     k.K18.textures(k, T)
     me.textures(k, T)
+    k.WT.textures(k, T)       # make_materials makes every material of MATDEF: the textures of all parts must exist
     mats = k.make_materials(T)
     me.build(k)
     for name, g in me.objects(k):

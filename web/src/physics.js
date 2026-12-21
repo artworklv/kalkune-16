@@ -67,6 +67,19 @@ export async function createPhysics(octree) {
     return world.createCollider(desc);
   }
 
+  const BUILD_BUDGET = 2;
+  const pending = new Map();      // key -> [ix, iy, iz], first in, first built (step)
+  function newCell(ix, iy, iz, key) {
+    const c = { collider: null, used: clock, bounds: new THREE.Box3() };
+    c.collider = buildCell(ix, iy, iz, c.bounds);
+    cells.set(key, c);
+    pending.delete(key);
+    return c;
+  }
+  const tracked = new Map();      // RigidBody -> Float64Array(7): its pose before the last world.step
+  let alpha = 1;                  // part of a step after the last step: the pose shown = prev + (now - prev) · alpha
+  const _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion();
+
   const _p = new THREE.Vector3();
   function rebuild(key, c) {
     if (c.collider) world.removeCollider(c.collider, true);
@@ -98,6 +111,8 @@ export async function createPhysics(octree) {
     },
     /** Makes sure the static world exists in every cell that the sphere (center, radius) touches. */
     ensureStatic(center, radius) {
+      const cy = Math.floor(center.y / CELL);
+      const later = [];
       const x0 = Math.floor((center.x - radius) / CELL), x1 = Math.floor((center.x + radius) / CELL);
       const y0 = Math.floor((center.y - radius) / CELL), y1 = Math.floor((center.y + radius) / CELL);
       const z0 = Math.floor((center.z - radius) / CELL), z1 = Math.floor((center.z + radius) / CELL);
@@ -105,17 +120,37 @@ export async function createPhysics(octree) {
         for (let iy = y0; iy <= y1; iy++) {
           for (let iz = z0; iz <= z1; iz++) {
             const key = `${ix},${iy},${iz}`;
-            let c = cells.get(key);
-            if (!c) {
-              c = { collider: null, used: clock, bounds: new THREE.Box3() };
-              c.collider = buildCell(ix, iy, iz, c.bounds);
-              cells.set(key, c);
-            }
-            c.used = clock;
+            const c = cells.get(key);
+            if (c) { c.used = clock; continue; }
+            // at once only the floor cells right at the body; the others in `step`, the nearest first
+            const dx = Math.max(ix * CELL - center.x, 0, center.x - (ix + 1) * CELL);
+            const dz = Math.max(iz * CELL - center.z, 0, center.z - (iz + 1) * CELL);
+            if ((iy === cy || iy === cy - 1) && Math.hypot(dx, dz) <= 1) newCell(ix, iy, iz, key);
+            else if (!pending.has(key)) later.push([(ix + 0.5) * CELL - center.x, (iy + 0.5) * CELL - center.y, (iz + 0.5) * CELL - center.z, ix, iy, iz, key]);
           }
         }
       }
+      later.sort((a, b) => (a[0] ** 2 + a[1] ** 2 + a[2] ** 2) - (b[0] ** 2 + b[1] ** 2 + b[2] ** 2));
+      for (const [, , , ix, iy, iz, key] of later) pending.set(key, [ix, iy, iz]);
     },
+    /** Interpolates the drawn pose of `body` (pose); call after its creation. */
+    track(body) {
+      const t = body.translation(), q = body.rotation();
+      tracked.set(body, Float64Array.of(t.x, t.y, t.z, q.x, q.y, q.z, q.w));
+    },
+    /** Removes a body from the world (and from the interpolation). */
+    remove(body) {
+      tracked.delete(body);
+      world.removeRigidBody(body);
+    },
+    /** The pose to draw (interpolated between the last 2 steps); the logic keeps reading body.translation(). */
+    pose(body, pos, quat) {
+      const t = body.translation(), q = body.rotation(), s = tracked.get(body);
+      if (!s) { pos.set(t.x, t.y, t.z); quat.set(q.x, q.y, q.z, q.w); return; }
+      pos.set(s[0] + (t.x - s[0]) * alpha, s[1] + (t.y - s[1]) * alpha, s[2] + (t.z - s[2]) * alpha);
+      quat.copy(_qa.set(s[3], s[4], s[5], s[6])).slerp(_qb.set(q.x, q.y, q.z, q.w), alpha);
+    },
+    get alpha() { return alpha; },
     /** Fixed 1/60 s steps; no step while no dynamic body exists. */
     step(dt) {
       clock += dt;
@@ -126,6 +161,11 @@ export async function createPhysics(octree) {
         rebuild(key, c);
         if (--budget === 0) break;
       }
+      let build = BUILD_BUDGET;
+      for (const [key, [ix, iy, iz]] of pending) {
+        if (!cells.has(key)) newCell(ix, iy, iz, key); else pending.delete(key);
+        if (--build === 0) break;
+      }
       sweep -= dt;
       if (sweep <= 0) {
         sweep = 1;
@@ -135,13 +175,18 @@ export async function createPhysics(octree) {
           cells.delete(key);
         }
       }
-      if (!world.bodies.len()) { acc = 0; return; }
+      if (!world.bodies.len()) { acc = 0; alpha = 1; return; }
       acc = Math.min(acc + dt, STEP * MAX_SUBSTEPS);
       while (acc >= STEP) {
+        for (const [b, s] of tracked) {
+          const t = b.translation(), q = b.rotation();
+          s[0] = t.x; s[1] = t.y; s[2] = t.z; s[3] = q.x; s[4] = q.y; s[5] = q.z; s[6] = q.w;
+        }
         world.step();
         acc -= STEP;
       }
+      alpha = acc / STEP;
     },
-    stats: () => ({ bodies: world.bodies.len(), staticCells: cells.size }),
+    stats: () => ({ bodies: world.bodies.len(), staticCells: cells.size, pending: pending.size }),
   };
 }

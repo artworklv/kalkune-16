@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ready, withIndex, positionsOf, simplify, pick } from './lod.js';
+import { withIndex, propLevelsAsync, pick } from './lod.js';
 
 // The Poly Haven models at the entrances (shrubs, nettles, manhole parts: the top nodes `prop_*` of k16.glb).
 //
@@ -28,23 +28,6 @@ const TICK = 0.25;                  // seconds between two checks
 const PRUNE_ABOVE = 0.6;            // the last level kept more than this part of the triangles: again without its loose parts
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 
-// The 3 levels of a geometry: level 0 with the error `base`, 2 levels with fewer triangles from the mesh of the file.
-// Without WebAssembly: 3 times the geometry.
-function levelsOf(g, table, base) {
-  if (!g.boundingBox) g.computeBoundingBox();
-  if (!g.boundingSphere) g.computeBoundingSphere();
-  const index = g.index.array, positions = positionsOf(g);
-  const first = simplify(index, positions, 0, base);
-  const out = [first === index ? g : withIndex(g, first)];
-  table.forEach(([, part, error], n) => {
-    const target = Math.max(3, Math.floor(index.length * part / 3) * 3);
-    let indices = simplify(index, positions, target, error);
-    if (n === table.length - 1 && indices.length > PRUNE_ABOVE * index.length) indices = simplify(index, positions, target, error, ['Prune']);
-    out.push(indices.length < out[n].index.count ? withIndex(g, indices) : out[n]);
-  });
-  return out;
-}
-
 /**
  * @param {object} o
  * @param {THREE.Mesh[]} o.nodes             the top nodes `prop_*` of k16.glb (each one mesh, a child of the group of its house)
@@ -56,31 +39,65 @@ function levelsOf(g, table, base) {
  * @returns {Promise<{ batches: THREE.BatchedMesh[], update(dt: number): void, state(): object, lod: boolean }>}
  */
 export async function setupProps({ nodes, houses, camera, renderer, cellBase, zoom }) {
-  await ready;
-  const levels = new Map();        // geometry.uuid -> its 3 levels
+  const jobs = new Map();          // geometry.uuid -> { g, table, base }: the levels to make (lodWorker.js)
   const groups = new Map();        // material (each house has its own) -> { house, parent, nodes, geometries }
   for (const node of nodes) {
     const g = node.geometry, table = LODS[node.material.name] ?? DEFAULT;
-    if (!levels.has(g.uuid)) levels.set(g.uuid, levelsOf(g, table, BASE[node.material.name] ?? 0.001));
+    if (!jobs.has(g.uuid)) jobs.set(g.uuid, { g, table, base: BASE[node.material.name] ?? 0.001 });
     let group = groups.get(node.material);
     if (!group) groups.set(node.material, group = { house: houses.findIndex((h) => h.owns(node.name)), parent: node.parent, far: table.map((l) => l[0]), nodes: [], geometries: new Set() });
     group.nodes.push(node);
     group.geometries.add(g);
   }
+  // The 3 levels of each geometry: level 0 with the error `base`, 2 levels with fewer triangles from the mesh of the
+  // file. Without WebAssembly: 3 times the geometry.
+  const levels = new Map();        // geometry.uuid -> its 3 levels
+  await Promise.all([...jobs.values()].map(async ({ g, table, base }) => {
+    const { first, levels: ind } = await propLevelsAsync(g, table, base, PRUNE_ABOVE);
+    const index = g.index.array, out = [first === -1 ? g : withIndex(g, first)];
+    table.forEach((_, n) => {
+      const indices = ind[n] === -1 ? index : ind[n];
+      out.push(indices.length < out[n].index.count ? withIndex(g, indices) : out[n]);
+    });
+    levels.set(g.uuid, out);
+  }));
+  // A coarse level: the index of the level, no vertices of its own. BatchedMesh.addGeometry with 0 reserved vertices
+  // gives it the vertex start of the next geometry (level 0 of the same model, added right after it), and
+  // setGeometryAt writes each index as vertexStart + index: the levels share the vertices of level 0. Never call
+  // `optimize()` or `deleteGeometry` on these batches: both move vertex ranges.
+  const proxyOf = (level) => {
+    const p = new THREE.BufferGeometry();
+    for (const name in level.attributes) {
+      const a = level.attributes[name];
+      p.setAttribute(name, new THREE.BufferAttribute(new a.array.constructor(0), a.itemSize, a.normalized));
+    }
+    p.setIndex(level.index);
+    p.boundingBox = level.boundingBox;
+    p.boundingSphere = level.boundingSphere;
+    return p;
+  };
   const batches = [], items = [];
   const inv = new THREE.Matrix4();
   for (const [material, { house, parent, far, nodes: list, geometries }] of groups) {
     let vertices = 0, indices = 0;
     for (const g of geometries) {
-      for (const level of new Set(levels.get(g.uuid))) {
-        vertices += level.attributes.position.count;
-        indices += level.index.count;
-      }
+      const lv = levels.get(g.uuid);
+      vertices += lv[0].attributes.position.count;
+      for (const level of new Set(lv)) indices += level.index.count;
     }
     const batch = new THREE.BatchedMesh(list.length, vertices, indices, material);
     batch.name = `props__${houses[house].key}_${material.name}`;
     const ids = new Map();         // level geometry -> its id in this batch
-    for (const g of geometries) for (const level of levels.get(g.uuid)) if (!ids.has(level)) ids.set(level, batch.addGeometry(level));
+    for (const g of geometries) {
+      const lv = levels.get(g.uuid);
+      for (const level of new Set(lv)) {      // the coarse levels first: they start where level 0 starts
+        if (level === lv[0] || ids.has(level)) continue;
+        const proxy = proxyOf(level);
+        ids.set(level, batch.addGeometry(proxy, 0, level.index.count));
+        proxy.dispose();
+      }
+      ids.set(lv[0], batch.addGeometry(lv[0]));
+    }
     const cells = new Int16Array(list.length);
     parent.updateWorldMatrix(true, false);
     inv.copy(parent.matrixWorld).invert();

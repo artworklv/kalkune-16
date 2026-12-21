@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { MeshoptSimplifier } from 'three/addons/libs/meshopt_simplifier.module.js';
 
 // Levels of detail for the models of the files (players, weapons, items, plants).
 //
@@ -10,7 +9,6 @@ import { MeshoptSimplifier } from 'three/addons/libs/meshopt_simplifier.module.j
 
 /** `?rawmesh` in the URL: the meshes of the files everywhere (to compare). */
 export const RAW = new URLSearchParams(location.search).has('rawmesh');
-export const ready = MeshoptSimplifier.ready;
 export const BACK = 0.87;           // a finer level returns at 87% of the distance: no flicker at a limit
 export const STEPS = [8, 25];       // metres: from here level 1, level 2
 const TICK = 0.25;                  // seconds between two checks
@@ -40,134 +38,87 @@ export function positionsOf(g) {
   return positions;
 }
 
-/**
- * An index with fewer triangles: down to `target` indices, with the largest error `error` (a part of the size of the
- * mesh). `lock` (1 for each vertex that stays) is optional. It returns `index` itself when nothing became shorter
- * (also with `?rawmesh` and without WebAssembly).
- */
-export function simplify(index, positions, target, error, flags, lock) {
-  if (RAW || !MeshoptSimplifier.supported || index.length < 3) return index;
-  const out = lock ? MeshoptSimplifier.simplifyWithAttributes(index, positions, 3, NO_ATTRIBUTES, 0, [], lock, target, error, flags)[0]
-    : MeshoptSimplifier.simplify(index, positions, 3, target, error, flags)[0];
-  return out.length >= 3 && out.length < index.length ? out : index;
+let worker = null, nextId = 0;
+const waiting = new Map();
+/** One request to lodWorker.js; the inputs are copied (structured clone), the geometries keep their arrays. */
+function lodCall(msg) {
+  worker ??= (() => {
+    const w = new Worker(new URL('./lodWorker.js', import.meta.url), { type: 'module' });
+    w.onmessage = ({ data }) => {
+      const p = waiting.get(data.id);
+      waiting.delete(data.id);
+      if (data.error) p.reject(new Error(data.error));
+      else p.resolve(data);
+    };
+    w.onerror = (e) => {
+      for (const p of waiting.values()) p.reject(e);
+      waiting.clear();
+    };
+    return w;
+  })();
+  return new Promise((resolve, reject) => {
+    const id = ++nextId;
+    waiting.set(id, { resolve, reject });
+    worker.postMessage({ id, ...msg });
+  });
 }
 
-const NO_ATTRIBUTES = new Float32Array(0);
-const COVER = 0.03;                 // metres: a surface this far under another surface is under it
-const SINK = 0.002;                 // metres: the ray starts this far below the surface (2 surfaces can touch)
-const OWN = 0.001;                  // metres: a layer of the same mesh is a cover from this far above the vertex
-const cellOf = (v) => Math.floor(v / COVER) + 512;
-const keyOf = (x, y, z) => x + (y << 10) + (z << 20);
-
-// The triangles of a cover in cells of COVER metres: `cells` has for each cell the places of its triangles in `index`.
-function gridOf({ g, index }) {
-  const p = positionsOf(g), cells = new Map();
-  for (let t = 0; t < index.length; t += 3) {
-    const a = 3 * index[t], b = 3 * index[t + 1], c = 3 * index[t + 2];
-    const x1 = cellOf(Math.max(p[a], p[b], p[c])), y1 = cellOf(Math.max(p[a + 1], p[b + 1], p[c + 1])), z1 = cellOf(Math.max(p[a + 2], p[b + 2], p[c + 2]));
-    for (let x = cellOf(Math.min(p[a], p[b], p[c])); x <= x1; x++) {
-      for (let y = cellOf(Math.min(p[a + 1], p[b + 1], p[c + 1])); y <= y1; y++) {
-        for (let z = cellOf(Math.min(p[a + 2], p[b + 2], p[c + 2])); z <= z1; z++) {
-          const key = keyOf(x, y, z), list = cells.get(key);
-          if (list) list.push(t);
-          else cells.set(key, [t]);
-        }
-      }
-    }
+/** The values that attr.getX/Y/Z give, as an array (the array itself for plain Float32 data). */
+export function valuesOf(attr) {
+  if (!attr.isInterleavedBufferAttribute && attr.itemSize === 3 && !attr.normalized && attr.array instanceof Float32Array) return attr.array;
+  const out = new Float64Array(attr.count * 3);
+  for (let i = 0; i < attr.count; i++) {
+    out[3 * i] = attr.getX(i);
+    out[3 * i + 1] = attr.getY(i);
+    out[3 * i + 2] = attr.getZ(i);
   }
-  return { g, p, index, cells };
+  return out;
 }
 
-// The ray from (ox, oy, oz) along the unit vector (dx, dy, dz) meets the back of the triangle at `t` of the grid, from
-// `from` to `len` metres. Only the back: a surface that looks at the ray (the side of the body at the arm) is no cover.
-function meets({ p, index }, t, ox, oy, oz, dx, dy, dz, from, len) {
-  const a = 3 * index[t], b = 3 * index[t + 1], c = 3 * index[t + 2];
-  const e1x = p[b] - p[a], e1y = p[b + 1] - p[a + 1], e1z = p[b + 2] - p[a + 2];
-  const e2x = p[c] - p[a], e2y = p[c + 1] - p[a + 1], e2z = p[c + 2] - p[a + 2];
-  const px = dy * e2z - dz * e2y, py = dz * e2x - dx * e2z, pz = dx * e2y - dy * e2x;
-  const det = e1x * px + e1y * py + e1z * pz;
-  if (det > -1e-12) return false;
-  const tx = ox - p[a], ty = oy - p[a + 1], tz = oz - p[a + 2];
-  const u = (tx * px + ty * py + tz * pz) / det;
-  if (u < 0 || u > 1) return false;
-  const qx = ty * e1z - tz * e1y, qy = tz * e1x - tx * e1z, qz = tx * e1y - ty * e1x;
-  const v = (dx * qx + dy * qy + dz * qz) / det;
-  if (v < 0 || u + v > 1) return false;
-  const d = (e2x * qx + e2y * qy + e2z * qz) / det;
-  return d >= from && d <= len;
+/** Levels from the codes of capIndices (lodCore.js): a new index, -1 = `index`, k = the same as level k. */
+export function decodeLevels(g, index, codes) {
+  const levels = [];
+  for (const c of codes) levels.push(typeof c === 'number' && c >= 0 ? levels[c] : withIndex(g, c === -1 ? index : c));
+  for (const l of levels) l.userData.lod = levels;
+  return levels;
 }
 
+const pendingOwn = new WeakMap();
 /**
- * The triangles of `index` (of the geometry `g`) that are not under one of the `covers` ({ g, index }: parts of the
- * same model, in the same frame; `g` itself can be one: a mesh with 2 layers). A triangle is under a cover when the
- * ray of COVER metres from each of its 3 vertices, along the normal, meets the back of the cover. For the far levels
- * of a body under clothes: 2 surfaces that are some millimetres apart cut through each other when each one is made
- * simpler by itself.
- * It returns `{ index, lock }`: `lock` has 1 for each vertex of a triangle that stays and is partly under a cover
- * (the strip at the edge of the cover: `simplify` must not move it), or is `null`.
- */
-export function uncovered(g, index, covers) {
-  const pos = g.attributes.position, nor = g.attributes.normal, grids = covers.map(gridOf);
-  const len = COVER + SINK;
-  const state = new Uint8Array(pos.count);      // 1 = under a cover, 2 = free
-  const under = (i) => {
-    if (state[i]) return state[i] === 1;
-    const dx = nor.getX(i), dy = nor.getY(i), dz = nor.getZ(i);
-    const ox = pos.getX(i) - dx * SINK, oy = pos.getY(i) - dy * SINK, oz = pos.getZ(i) - dz * SINK;
-    const ex = ox + dx * len, ey = oy + dy * len, ez = oz + dz * len;
-    const x1 = cellOf(Math.max(ox, ex)), y1 = cellOf(Math.max(oy, ey)), z1 = cellOf(Math.max(oz, ez));
-    for (const grid of grids) {
-      const from = grid.g === g ? SINK + OWN : 0;       // not the surface of the vertex itself
-      for (let x = cellOf(Math.min(ox, ex)); x <= x1; x++) {
-        for (let y = cellOf(Math.min(oy, ey)); y <= y1; y++) {
-          for (let z = cellOf(Math.min(oz, ez)); z <= z1; z++) {
-            const list = grid.cells.get(keyOf(x, y, z));
-            if (list?.some((t) => meets(grid, t, ox, oy, oz, dx, dy, dz, from, len))) {
-              state[i] = 1;
-              return true;
-            }
-          }
-        }
-      }
-    }
-    state[i] = 2;
-    return false;
-  };
-  const out = new index.constructor(index.length), lock = new Uint8Array(pos.count);
-  let n = 0, locked = false;
-  for (let i = 0; i < index.length; i += 3) {
-    const a = index[i], b = index[i + 1], c = index[i + 2];
-    const some = +under(a) + +under(b) + +under(c);
-    if (some === 3) continue;
-    out[n++] = a; out[n++] = b; out[n++] = c;
-    if (some) locked = lock[a] = lock[b] = lock[c] = 1;
-  }
-  return { index: n === index.length ? index : out.slice(0, n), lock: locked ? lock : null };
-}
-
-/**
- * The 3 levels of `g` for the error caps `caps` (a row of `CAPS`); each level is made from the level before it.
- * `index` = the triangles to start from (default: all of `g`); `far` = the triangles that the levels 1 and 2 start
- * from (default: level 0); `lock` = 1 for each vertex that stays. Each level has `userData.lod` = the 3 levels; `g`
- * has it too, but not with `index`: then `g` is the base of several level sets.
+ * The 3 levels of `g` for the error caps `caps` (a row of `CAPS`); each level is made from the level before it (in
+ * lodWorker.js). `index` = the triangles to start from (default: all of `g`); `far` = the triangles that the levels
+ * 1 and 2 start from (default: level 0); `lock` = 1 for each vertex that stays. Each level has `userData.lod` = the 3
+ * levels; `g` has it too, but not with `index`: then `g` is the base of several level sets. Returns a Promise.
  */
 export function capLevels(g, caps, { index, far, lock, flags } = {}) {
   const own = !index;
-  if (own && g.userData.lod) return g.userData.lod;
+  if (own && g.userData.lod) return Promise.resolve(g.userData.lod);
+  if (own && pendingOwn.has(g)) return pendingOwn.get(g);
   if (!g.boundingBox) g.computeBoundingBox();
   if (!g.boundingSphere) g.computeBoundingSphere();
-  const positions = positionsOf(g);
-  let cur = index ?? g.index.array, made = null, level = null;
-  const levels = caps.map((e, n) => {
-    if (n === 1 && far) cur = far;
-    if (e > 0) cur = simplify(cur, positions, 0, e, flags, lock);
-    if (cur !== made) level = withIndex(g, made = cur);
-    return level;
+  const base = index ?? g.index.array;
+  // ?rawmesh: one level of the input, repeated (as the simplifier that returns its input)
+  const job = RAW ? Promise.resolve({ levels: caps.map((_, n) => (n ? 0 : -1)) })
+    : lodCall({ op: 'cap', positions: positionsOf(g), index: base, caps, far: far ?? null, lock: lock ?? null, flags });
+  const p = job.then(({ levels }) => {
+    const lv = decodeLevels(g, base, levels);
+    if (own) g.userData.lod = lv;
+    return lv;
   });
-  for (const l of levels) l.userData.lod = levels;
-  if (own) g.userData.lod = levels;
-  return levels;
+  if (own) pendingOwn.set(g, p);
+  return p;
 }
+
+/** props.js: level 0 with the error `base` and the levels of `table` ([distance, part, error]); codes as capIndices. */
+export function propLevelsAsync(g, table, base, pruneAbove) {
+  if (!g.boundingBox) g.computeBoundingBox();
+  if (!g.boundingSphere) g.computeBoundingSphere();
+  if (RAW) return Promise.resolve({ first: -1, levels: table.map(() => -1) });
+  return lodCall({ op: 'props', positions: positionsOf(g), index: g.index.array, table: table.map(([, part, error]) => [part, error]), base, pruneAbove });
+}
+
+/** actors.js: the levels of the parts of a look ({ key, p, rp, rn, index, cover, layer, hair, caps }): { parts: [{ key, levels }] }. */
+export const lookLevelsAsync = (parts) => lodCall({ op: 'look', parts });
 
 /** Level `n` for each mesh below `root` that has levels. */
 export function setLevel(root, n) {

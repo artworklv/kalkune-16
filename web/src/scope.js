@@ -91,9 +91,11 @@ const LensShader = {
     }`,
 };
 
-export function createScope() {
-  const camera = new THREE.PerspectiveCamera(FIELD, 1, 0.05, 600);
-  const rt = new THREE.WebGLRenderTarget(512, 512, { type: THREE.HalfFloatType });
+/** `hdr` = the type (and format) of the HDR targets (autumn.js `hdrFormat`). */
+export function createScope(hdr = { type: THREE.HalfFloatType }) {
+  // near 0.25: below the capsule radius (a muzzle at a wall does not see through it), and no z-fighting far away
+  const camera = new THREE.PerspectiveCamera(FIELD, 1, 0.25, 1200);
+  const rt = new THREE.WebGLRenderTarget(512, 512, { ...hdr });
   const material = new THREE.ShaderMaterial({
     uniforms: { tScene: { value: rt.texture }, tReticle: { value: reticleTexture() }, uEye: { value: new THREE.Vector3() } },
     vertexShader: LensShader.vertexShader,
@@ -101,7 +103,7 @@ export function createScope() {
     fog: false,
     depthWrite: true,
   });
-  const _p = new THREE.Vector3();
+  const _p = new THREE.Vector3(), _sz = new THREE.Vector2(), _lp = new THREE.Vector3(), _ep = new THREE.Vector3(), _ws = new THREE.Vector3();
   return {
     camera,
     rt,
@@ -110,6 +112,8 @@ export function createScope() {
     lens: null,
     /** The scope is at the eye: draw its picture this frame. */
     active: false,
+    /** The render scale of the main view (autumn.js): the picture follows the pixels of the lens on the screen. */
+    renderScale: 1,
     /** Draws the world through the scope (before the main view). */
     render(renderer, scene, viewCamera) {
       const lens = this.lens;
@@ -120,6 +124,11 @@ export function createScope() {
       material.uniforms.uEye.value.copy(lens.worldToLocal(viewCamera.getWorldPosition(_p)));
       // the lens has the radius as scale: the eye position in metres
       material.uniforms.uEye.value.multiplyScalar(lens.scale.x);
+      // the texture size follows the diameter of the lens on the screen (256..1024 px, steps of 64)
+      const H = renderer.getDrawingBufferSize(_sz).y, d = lens.getWorldPosition(_lp).distanceTo(viewCamera.getWorldPosition(_ep));
+      const rpx = lens.getWorldScale(_ws).x / Math.max(d, 0.01) / Math.tan(THREE.MathUtils.degToRad(viewCamera.fov / 2)) * H / 2;
+      const want = Math.min(1024, Math.max(256, Math.ceil(2 * rpx * this.renderScale / 64) * 64));
+      if (Math.abs(want - rt.width) >= 64) rt.setSize(want, want);
       const prev = renderer.getRenderTarget();
       renderer.setRenderTarget(rt);
       renderer.render(scene, camera);
@@ -130,11 +139,6 @@ export function createScope() {
       if (rt.samples === samples) return;
       rt.samples = samples;
       rt.dispose();
-    },
-    /** The texture size follows the height of the drawing buffer. */
-    resize(height) {
-      const size = Math.min(1024, Math.ceil((height * 0.5) / 64) * 64);
-      rt.setSize(size, size);
     },
   };
 }
