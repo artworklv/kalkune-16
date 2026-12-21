@@ -45,7 +45,10 @@ STAIRS = (8, 24)                                            # u of the 2 stair h
 
 # the material of the package -> the material of the game
 MATS = {'Silicate': 'k22_silicate', 'RainBrick': 'k22_rainbrick', 'WashedStone': 'k22_stone', 'Cast': 'k22_cast',
-        'Foundation': 'k22_foundation', 'Weathered': 'k22_bitumen', 'Bitumen': 'k22_bitumen', 'Closure': 'k22_closure'}
+        'Foundation': 'k22_foundation', 'Weathered': 'k22_bitumen', 'Bitumen': 'k22_bitumen', 'Closure': 'k22_closure',
+        'Flashing': 'galvanized'}
+# materials of build_k16.py that this house uses (the hatches: lids, ladders, curb flashing)
+K16_MATS = ('galvanized', 'metal_dark', 'drip')
 # name: (texture key, uv tile (m), roughness, metallic, normal key, alpha), as MATDEF in build_k16.py. The tiles and
 # the roughness of data/k22/textures/pbr.json.
 MATDEF = {
@@ -155,9 +158,40 @@ def build(k):
         verts, idx = G.stair_mesh(s)
         for f in idx:
             put(out, [(verts[i][0], verts[i][1], verts[i][2] + DY) for i in f], 'k22_cast')
+    hatches(k, out)
     STATE['geo'] = dict(out)
     print('K22 boxes', len(G.elements), 'flights', len(G.stairs), 'faces', sum(len(g.F) for g in out.values()),
           'hidden pairs', len(hidden) // 2, 'frame y', DY)
+
+
+def vside(w, s):
+    """The edge of a rectangle of wing w on the side of s * v (s = 1 or -1), in Blender axes ('-x', '+x', '-y', '+y')."""
+    x0, y0 = G.xy(w, 0, 0)
+    x1, y1 = G.xy(w, 0, 1)
+    dx, dy = (x1 - x0) * s, (y1 - y0) * s
+    return ('+x' if dx > 0 else '-x') if abs(dx) > abs(dy) else ('+y' if dy > 0 else '-y')
+
+
+def hatches(k, out):
+    """The way to the roof of each stair hall (owner request): a ladder from the landing of F5 through the hatch of the
+    attic floor (G.HATCH), and a ladder from the attic floor through the roof hatch with its curb (G.RHATCH, in front of
+    the attic hatch toward the stair well). The rungs are on the -v edge of each opening (the side of the stair well):
+    the climber faces the well and steps off forward. Each lid is hinged on its +v edge, behind the climber. The
+    ladders are deco (no collision): deco__N<n>_F5 and deco__N<n>_AT."""
+    at, cb = G.TOP + DY, G.CURB + DY
+    rungs, hinge = {}, {}
+    for w in ('A', 'B'):
+        rungs[w], hinge[w] = vside(w, -1), vside(w, 1)
+        for c in STAIRS:
+            X, Y = G.xy(w, c, G.HATCH[2])
+            cell = BLOCKS[block_at(X, -Y)]
+            X0, Y0, X1, Y1 = G.rect(w, c + G.HATCH[0], G.HATCH[2], c + G.HATCH[1], G.HATCH[3])
+            k.hatch_lid(f'door_{cell}_AT_hatch0', X0 + 0.01, X1 - 0.01, Y0 + 0.01, Y1 - 0.01, at - 0.04, at, hinge[w])
+            k.ladder(out[f'deco__{cell}_F5'], X0, X1, Y0, Y1, rungs[w], G.zlev(5) + DY, at - 0.1, at - 0.05, H)
+            X0, Y0, X1, Y1 = G.rect(w, c + G.RHATCH[0], G.RHATCH[2], c + G.RHATCH[1], G.RHATCH[3])
+            o = G.CURB_T + 0.02
+            k.hatch_lid(f'door_{cell}_RF_hatch0', X0 - o, X1 + o, Y0 - o, Y1 + o, cb, cb + 0.04, hinge[w], 105.0, 'galvanized')
+            k.ladder(out[f'deco__{cell}_AT'], X0, X1, Y0, Y1, rungs[w], at, cb - 0.06, cb + 0.05, H)
 
 
 def put(out, pts, mat):
@@ -168,7 +202,7 @@ def put(out, pts, mat):
 
 
 def objects(k):
-    """(object name, Geo): solid__N1_F2, ... (all parts of the house collide)."""
+    """(object name, Geo): solid__N1_F2, ... (they collide) and the ladders deco__N1_F5, ... (no collision)."""
     return sorted(STATE['geo'].items())
 
 
@@ -308,15 +342,23 @@ def _check(out_dir):
     me.textures(k, T)
     # the materials of this house only (make_materials reads MATDEF of build_k16.py)
     saved = k16.MATDEF
-    k16.MATDEF = dict(me.MATDEF)
+    k16.MATDEF = dict(me.MATDEF, **{m: saved[m] for m in K16_MATS})
     mats = k16.make_materials(T)
     k16.MATDEF = saved
     me.build(k)
     for name, g in me.objects(k):
         k.make_object(name, g, coll, mats)
+    # the hatch lids: door objects at their hinge, as door_objects in build_k16.py
+    lids = {}
+    for name, g, hinge, angle, kind, fixed in k16.DOORS:
+        lids[name] = k.make_object(name, g, coll, mats, hinge, {'open': angle, 'kind': kind, **({'fixed': 1} if fixed else {})})
+        lids[name].rotation_euler[2] = k16.DOOR_TURN.get(name, 0.0)
+    print('K22 hatch doors', sorted(lids))
+    for z in k16.LADDERS:
+        print('K22 ladder', z)
     os.makedirs(out_dir, exist_ok=True)
     with open(os.path.join(out_dir, 'k22_meta.json'), 'w', encoding='utf-8') as fh:
-        json.dump(dict(k22=me.meta()), fh, ensure_ascii=False)
+        json.dump(dict(k22=me.meta(), ladders=k16.LADDERS), fh, ensure_ascii=False)
     bpy.ops.export_scene.gltf(filepath=os.path.join(out_dir, 'k22.glb'), export_format='GLB', export_extras=True, export_yup=True)
     # a grass plane at the ground of the house
     bpy.ops.mesh.primitive_plane_add(size=160, location=(-64, -22, DY - 0.005))
@@ -348,8 +390,13 @@ def _check(out_dir):
         'south': (-78, -50, 8, -78, 6, 7, 30),             # the far end of B
         'east': (-10, 41, 8, -50, 41, 7, 30),              # the end of A
         'top': (-30, -50, 70, -64, 22, 0, 30),
+        'hatch': (-50.3, 35.2, 18.6, -51.7, 38.0, 15.2, 22),   # the roof hatch of stair A1, the lids open (after the export)
+        'hatch_down': (-50.6, 37.8, 18.2, -51.75, 37.8, 13.6, 20),   # down through the roof hatch of A1: the ladder
     }
     for name, (cx, cz, ch, tx, tz, th, lens) in views.items():
+        if name.startswith('hatch'):
+            for n, ob in lids.items():
+                ob.rotation_euler[0] = ob['open']
         cam.location = Vector((cx, -cz, DY + ch))
         cam.data.lens = lens
         cam.rotation_euler = (Vector((tx, -tz, DY + th)) - cam.location).to_track_quat('-Z', 'Y').to_euler()

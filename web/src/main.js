@@ -354,20 +354,19 @@ async function load() {
   const actorFiles = fetchActorFiles(gltfLoader);      // the characters and weapons download in parallel
   meta = await (await fetch(asset('k16_meta.json'))).json();
   k20 = house20(meta.k20);
-  // the ladders of house 16 and of house 20: the middle of each hatch (game point) and the turn of its house
-  ladders = [null, k20].flatMap((house) => meta.ladders.map((l) => {
-    const mx = (l.X0 + l.X1) / 2, mz = (l.Y0 + l.Y1) / 2;
-    const [cx, cz] = house ? house.world(mx, mz) : [mx, mz];
-    const dy = house ? house.y : 0;
-    return { ...l, Z0: l.Z0 + dy, Z1: l.Z1 + dy, house, cx, cz, yaw: house ? house.yaw : 0 };
-  }));
-  // The water tower: its ladder in the shaft of pylon 0 (rungs on the inner wall of the shaft, -x of its frame: the
-  // climber looks to -x and steps off forward through the doorway to the platform).
+  // The ladders to the hatches of all houses (`ladders` of the meta, in the frame of their house: the game frame for
+  // houses 16, 18, 14 and 22; the entries of house 16 also make the ladders of house 20) and the ladder of the water
+  // tower in the shaft of pylon 0 (rungs on the inner wall of the shaft, -x of its frame: the climber looks to -x and
+  // steps off forward through the doorway to the platform). `cx`, `cz` = the middle of the opening (game point),
+  // `yaw` = the game yaw of a climber who faces the rungs.
   wt = house20(meta.wt);
-  {
-    const l = meta.wt.ladder, [cx, cz] = wt.world((l.X0 + l.X1) / 2, (l.Y0 + l.Y1) / 2);
-    ladders.push({ ...l, Z0: l.Z0 + wt.y, Z1: l.Z1 + wt.y, house: wt, cx, cz, yaw: wt.yaw - Math.PI / 2, tower: true });
-  }
+  const ladderIn = (l, house, extra) => {
+    const [cx, cz] = house ? house.world((l.X0 + l.X1) / 2, (l.Y0 + l.Y1) / 2) : [(l.X0 + l.X1) / 2, (l.Y0 + l.Y1) / 2];
+    const dy = house ? house.y : 0;
+    return { ...l, ...extra, Z0: l.Z0 + dy, Z1: l.Z1 + dy, house, cx, cz, yaw: (extra?.look ?? l.look) + (house ? house.yaw : 0) };
+  };
+  ladders = meta.ladders.flatMap((l) => (l.h ? [ladderIn(l, null)] : [ladderIn(l, null), ladderIn(l, k20)]));
+  ladders.push(ladderIn(meta.wt.ladder, wt, { look: Math.PI / 2, tower: true }));
   // houses 18, 20 and 14: no rain and no wet surfaces under their roofs, the sound of a room inside their walls
   const boundsOf = (rects) => [Math.min(...rects.map((b) => b[0])), Math.min(...rects.map((b) => b[1])), Math.max(...rects.map((b) => b[2])), Math.max(...rects.map((b) => b[3]))];
   rects18 = [...meta.k18.boxes, ...meta.k18.loggias];
@@ -625,7 +624,8 @@ function batchDoors() {
       const key = `${door.house}|${o.material.uuid}|${Object.keys(o.geometry.attributes).sort()}`;
       if (!groups.has(key)) groups.set(key, { house: door.house, parent: door.node.parent, material: o.material, parts: [] });
       // a facade leaf or a gate swings out of the box of its cell: occlusion.js never hides it
-      const cell = door.kind === 'entrance' || door.kind === 'basement' || door.kind === 'balcony' || door.kind === 'gate' ? -1 : door.cell;
+      // a hatch lid opens out of its cell (up into the attic or above the roof)
+      const cell = door.kind === 'entrance' || door.kind === 'basement' || door.kind === 'balcony' || door.kind === 'gate' || door.hatch ? -1 : door.cell;
       const part = { mesh: o, rel: new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld), batch: null, id: -1, cell, small: /^k16_(drip|door_brass)$/.test(o.material.name) };
       groups.get(key).parts.push(part);
       door.parts.push(part);
@@ -681,13 +681,16 @@ function addDoor(node) {
   });
   // `yaw` = the turn of the closed leaf about the vertical axis in its group (0, if the build did not turn the leaf).
   // `at` = the game point of the hinge: `node.position` is this point only in houses 16, 18 and 14.
+  // A hatch lid (kind 'hatch') turns about the local x axis of its node (`rotation.x`, after the yaw); `pitch` = its
+  // closed turn.
   node.rotation.reorder('YXZ');
   // the door nodes are static (scene.matrixWorldAutoUpdate = false): animateDoors and onRebuild update their matrix
   node.traverse((o) => { o.updateMatrix(); o.matrixAutoUpdate = false; });
   // `house` = the index of the house (houses.js). The doors are in the order of the houses (`load`): the index of a
   // door in `doors` is its number for the server.
-  const door = { node, box, house: houses.findIndex((h) => h.owns(node.name)), target: 0, angle: 0, yaw: node.rotation.y, at: node.getWorldPosition(new THREE.Vector3()), openAngle: node.userData.open ?? Math.PI / 2, kind: node.userData.kind ?? 'door', fixed: !!node.userData.fixed,
-    meshes: [], reach: 0, stamp: 0 };
+  const door = { node, box, house: houses.findIndex((h) => h.owns(node.name)), target: 0, angle: 0, yaw: node.rotation.y, pitch: node.rotation.x, at: node.getWorldPosition(new THREE.Vector3()), openAngle: node.userData.open ?? Math.PI / 2, kind: node.userData.kind ?? 'door', fixed: !!node.userData.fixed,
+    hatch: node.userData.kind === 'hatch', meshes: [], reach: 0, stamp: 0 };
+  if (door.hatch) hatchDoors.push(door);
   // the radius of the swing of the leaf round its hinge
   for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z])
     door.reach = Math.max(door.reach, _cornerW.set(x, y, z).applyMatrix4(node.matrixWorld).distanceTo(door.at));
@@ -749,9 +752,7 @@ function onRebuild(h) {
   for (const d of doors) {
     if (d.house !== h) continue;
     d.target = d.angle = 0;
-    d.node.rotation.y = d.yaw;
-    d.node.updateMatrix();
-    placeDoor(d);
+    turnDoor(d);
   }
   if (game.mode !== 'play' || !game.alive) return;
   const px = player.start.x, pz = player.start.z, feet = player.start.y - RADIUS;
@@ -772,9 +773,22 @@ function standFree() {
   _stand.end.copy(player.start);
   _stand.start.y += 0.05;
   _stand.end.y += STAND_H - 2 * RADIUS + 0.08;
-  return !world.capsuleIntersect(_stand);
+  return !world.capsuleIntersect(_stand) && !lidIn(_stand);
 }
 const _stand = new Capsule(new THREE.Vector3(), new THREE.Vector3(), RADIUS);
+// A hatch lid in the capsule `c` (5 spheres along it): a crouched climber under a closed lid stays crouched.
+const hatchDoors = [], FIFTHS = [0, 0.25, 0.5, 0.75, 1];
+function lidIn(c) {
+  for (const door of hatchDoors) {
+    if (!door.node.visible || Math.abs(door.at.x - c.start.x) > 3 || Math.abs(door.at.z - c.start.z) > 3 || Math.abs(door.at.y - c.start.y) > 3) continue;
+    _doorInv.copy(door.node.matrixWorld).invert();
+    for (const t of FIFTHS) {
+      _p.lerpVectors(c.start, c.end, t).applyMatrix4(_doorInv);
+      if (_q.copy(_p).clamp(door.box.min, door.box.max).distanceToSquared(_p) < RADIUS * RADIUS) return true;
+    }
+  }
+  return false;
+}
 
 function collide() {
   onFloor = false;
@@ -784,18 +798,23 @@ function collide() {
   respond(trees.collide(player));       // the trunks of the trees
   collideDoors();
 }
-function respond(r) {
+// `lid`: the contact is a hatch lid. A closed lid stops the climber below it; it does not crouch him (standFree does
+// not see the lid: he would stand up again in the next step).
+function respond(r, lid = false) {
   if (!r) return;
   if (r.normal.y > 0.35) {
     onFloor = true;
     if (velocity.y < 0) velocity.y = 0;
   } else velocity.addScaledVector(r.normal, -r.normal.dot(velocity));
-  if (r.normal.y < -0.5 && onLadder && !crouched) { crouched = true; setHeight(CROUCH_H); }
+  if (r.normal.y < -0.5 && onLadder && !crouched && !lid) { crouched = true; setHeight(CROUCH_H); }
   player.translate(r.normal.multiplyScalar(r.depth));
 }
 
 const _p = new THREE.Vector3(), _q = new THREE.Vector3(), _d = new THREE.Vector3(), _quat = new THREE.Quaternion();
 const THIRDS = [0, 0.5, 1], _doorInv = new THREE.Matrix4(), _dPos = new THREE.Vector3(), _dScale = new THREE.Vector3();
+const _lid = { normal: new THREE.Vector3(), depth: 0 };
+// A door leaf pushes the player sideways only. A hatch lid pushes in each direction: the closed lid stops the climber
+// below it and carries a player who stands on it.
 function collideDoors() {
   for (const door of doors) {
     const n = door.node;
@@ -808,11 +827,17 @@ function collideDoors() {
       _p.applyMatrix4(_doorInv);
       _q.copy(_p).clamp(door.box.min, door.box.max);
       _d.subVectors(_p, _q);
-      if (Math.abs(_d.y) > 0.01) continue;
+      if (!door.hatch && Math.abs(_d.y) > 0.01) continue;
       const dist = _d.length();
       if (dist >= RADIUS || dist === 0) continue;
       n.localToWorld(_q);
       if (world.sdf(_q.x, _q.y, _q.z) < -0.1) continue;     // this part of the leaf is blown away
+      if (door.hatch) {
+        _lid.normal.copy(_d).divideScalar(dist).applyQuaternion(_quat);
+        _lid.depth = RADIUS - dist;
+        respond(_lid, true);
+        continue;
+      }
       _d.multiplyScalar((RADIUS - dist) / dist).applyQuaternion(_quat);
       _d.y = 0;
       player.translate(_d);
@@ -820,9 +845,10 @@ function collideDoors() {
   }
 }
 
-// Ladder zones (sheet 09: hatch 0.88 x 0.94 m above the 5th floor landing, rungs on its rear edge, +z), in the frame
-// of their house.
+// Ladder zones (`ladders`): the opening of a hatch with the rungs on one edge, in the frame of their house. A player
+// near the top who holds S takes the ladder 0.6 m round its opening too: a curb stands round a roof hatch.
 let ladder = null;
+const TOP_BAND = 0.85;      // the top of a ladder: from Z1 - TOP_BAND (the floor at the exit is in it)
 function ladderZone() {
   const feet = player.start.y - RADIUS;
   for (const l of ladders) {
@@ -832,7 +858,8 @@ function ladderZone() {
       x = dx * l.house.cos - dz * l.house.sin;
       z = dx * l.house.sin + dz * l.house.cos;
     }
-    if (x > l.X0 - 0.1 && x < l.X1 + 0.1 && z > l.Y0 - 0.15 && z < l.Y1 + 0.1 && feet > l.Z0 - 0.2 && feet < l.Z1) return l;
+    const m = keys.KeyS && feet > l.Z1 - TOP_BAND ? 0.6 : 0;
+    if (x > l.X0 - 0.1 - m && x < l.X1 + 0.1 + m && z > l.Y0 - 0.15 - m && z < l.Y1 + 0.1 + m && feet > l.Z0 - 0.2 && feet < l.Z1) return l;
   }
   return null;
 }
@@ -846,6 +873,7 @@ function controls(dt) {
   const feet = player.start.y - RADIUS;
   // slower in the water of the pond
   const accel = (onFloor || onLadder ? 1 : 0.25) * (crouched ? 9 : sprint ? 30 : 17) * (game?.moveFactor ?? 1) * pond.slow(player.start.x, feet, player.start.z);
+  // at the top W steps off forward: onto the floor above, over the curb of a roof hatch
   const atTop = onLadder && feet > ladder.Z1 - 0.45;
   const wish = _wish.set(0, 0, 0);
   // on the ladder W/S climb; at the top W steps off forward
@@ -855,9 +883,13 @@ function controls(dt) {
   if (keys.KeyD) wish.add(side);
   if (wish.lengthSq()) velocity.addScaledVector(wish.normalize(), accel * dt);
   if (onLadder) {
-    const climb = (keys.KeyW && !atTop ? 1 : 0) - (keys.KeyS ? 1 : 0);
-    velocity.y = climb * 1.8;
-    if (!atTop) {
+    // At the top, beside the opening (on the roof at the curb): S lifts the player to the height of the step-off and
+    // the hold brings him over the opening; there he climbs down.
+    const off = ladder.Z1 - 0.45;
+    const aside = feet > ladder.Z1 - TOP_BAND && Math.hypot(ladder.cx - player.start.x, ladder.cz - player.start.z) > 0.2;
+    const climb = (keys.KeyW && !atTop ? 1 : 0) - (keys.KeyS && !aside ? 1 : 0);
+    velocity.y = aside && !keys.KeyW ? Math.max(0, (off + 0.02 - feet) * 8) : climb * 1.8;
+    if (!atTop || !keys.KeyW) {
       // hold the climber in the hatch opening
       velocity.x += (ladder.cx - player.start.x) * 8 * dt;
       velocity.z += (ladder.cz - player.start.z) * 8 * dt;
@@ -875,7 +907,7 @@ function step(dt) {
   const wasOnFloor = onFloor;
   ladder = ladderZone();
   // standing at the foot of the ladder: climb only when pushing W toward the rungs
-  const facing = !!ladder && -Math.cos(yaw - ladder.yaw) > 0.3;
+  const facing = !!ladder && Math.cos(yaw - ladder.yaw) > 0.3;
   onLadder = !!ladder && (player.start.y - RADIUS > ladder.Z0 + 0.15 || (keys.KeyW && facing));
   let damping = Math.exp(-6 * dt) - 1;
   if (!onFloor && !onLadder) {
@@ -952,7 +984,7 @@ function updateAim() {
       : p.broken ? `Счётчик разбит: нет света ${where}` : `E — ${p.off ? 'включить' : 'отключить'} свет ${where}`;
     hintEl.style.display = 'block';
   } else if (aimed) {
-    const what = { entrance: 'дверь в подъезд', basement: 'дверь в подвал', apt_door: 'дверь квартиры', balcony: 'балконную дверь', door: 'дверь', gate: 'ворота' }[aimed.kind] || 'дверь';
+    const what = { entrance: 'дверь в подъезд', basement: 'дверь в подвал', apt_door: 'дверь квартиры', balcony: 'балконную дверь', door: 'дверь', gate: 'ворота', hatch: 'люк' }[aimed.kind] || 'дверь';
     hintEl.textContent = `E — ${aimed.target ? 'закрыть' : 'открыть'} ${what}`;
     hintEl.style.display = 'block';
   } else hintEl.style.display = 'none';
@@ -980,6 +1012,11 @@ function interact() {
     game?.onDoor(doors.indexOf(aimed), 0);
     return;
   }
+  if (aimed.hatch) {        // a hatch lid opens upward only
+    aimed.target = aimed.openAngle;
+    game?.onDoor(doors.indexOf(aimed), aimed.target);
+    return;
+  }
   const p = aimed.node.worldToLocal(camera.position.clone());
   // leaf direction from the hinge (local x/z); a turn by +90° about y sends it to (dz, -dx)
   const dx = (aimed.box.min.x + aimed.box.max.x) / 2;
@@ -995,18 +1032,24 @@ function animateDoors(dt) {
     if (d.angle === d.target) continue;
     const s = Math.sign(d.target - d.angle) * dt * 2.6;
     d.angle = Math.abs(d.target - d.angle) <= Math.abs(s) ? d.target : d.angle + s;
-    d.node.rotation.y = d.yaw + d.angle;
-    d.node.updateMatrix();
-    placeDoor(d);
+    turnDoor(d);
     renderer.shadowMap.needsUpdate = true;
     if (d.at.distanceToSquared(camera.position) < 900) occlusion.hold();      // the door shows what was behind it
   }
+}
+// The leaf at the angle `angle`: a door about the vertical axis, a hatch lid about the local x axis of its node.
+function turnDoor(d) {
+  if (d.hatch) d.node.rotation.x = d.pitch + d.angle;
+  else d.node.rotation.y = d.yaw + d.angle;
+  d.node.updateMatrix();
+  placeDoor(d);
 }
 
 // ---------------------------------------------------------------- location HUD and plans
 function levelAt(feet) {
   if (feet < -1.2) return 'B1';
   if (feet < -0.3) return 'entry';
+  if (feet > 14.9) return 'RF';        // on the roof (its top is 15.3..15.45)
   if (feet > 13.85) return 'AT';
   return 'F' + Math.min(5, Math.max(1, Math.floor((feet + 0.6) / 2.8) + 1));
 }
@@ -1155,7 +1198,7 @@ function locK16(x, z, feet, house, street) {
   const sec = 'ABCD'[Math.min(3, Math.floor(x / 16))];
   let html = `<b>${house ? `${house} · подъезд` : 'Подъезд'} ${sec}</b> · ${LEVEL_NAMES[level]}`;
   const r = roomAt(level === 'entry' ? 'F1' : level, x, z);
-  if (r && level !== 'AT') {
+  if (r && level !== 'AT' && level !== 'RF') {
     if (r.apt) html += ` · кв. <b>${r.apt}</b> (${meta.apartments[r.apt].rooms}-комн.)`;
     html += ` · ${r.name === 'Площадка' ? 'лестничная клетка' : r.name}`;
   }
@@ -1301,7 +1344,7 @@ function updateMaps() {
   const [x20, z20] = k20.local(x, z);
   const at20 = inRect(BOX16, x20, z20, 3);
   const level = levelAt(at20 ? feet - k20.y : feet), level18 = levelAt18(feet), level14 = levelAt14(x, z, feet);
-  const lv = meta.levels[level === 'entry' ? 'F1' : level], lv18 = meta.k18.levels[PLAN18[level18]], lv14 = meta.k14.levels[PLAN14[level14]];
+  const lv = meta.levels[level === 'entry' ? 'F1' : level === 'RF' ? 'AT' : level], lv18 = meta.k18.levels[PLAN18[level18]], lv14 = meta.k14.levels[PLAN14[level14]];
   // the minimap shows 11 m to each side: a house only when it is in reach
   const plans = [];
   if (inRect(BOX16, x, z, 12)) plans.push([lv, null]);

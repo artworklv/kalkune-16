@@ -14,6 +14,13 @@ from collections import Counter
 L=32.0; D=12.4
 H=2.8; Z=.48; TOP=Z+5*H; ROOF=TOP+1.23; T=.22
 LEVELS=['B1','F1','F2','F3','F4','F5','ATT','ROOF']
+# The way to the roof of each stair hall (u c+.., v): the hatch of the package in the attic floor over the landing of F5
+# (HATCH), and in front of it (-v, over the stair well) the roof hatch (RHATCH, an agent choice: the package has no
+# exit to the roof). A curb of CURB_T stands round the roof hatch up to CURB; the roof slab is open over the hatch and
+# its curb. build_k22.py makes the lids and the ladders.
+HATCH=(-.54,.54,3.12,4.14)
+RHATCH=(-.54,.54,1.96,2.86)
+CURB_T=.08;CURB=ROOF+.30
 elements=[]; holes=[]; stairs=[]
 GATE_B=(9.10,10.40)
 # The wings on the site. A: u along -x, v along +z (its court face looks to -z); B: u along +z, v along +x (its court
@@ -100,8 +107,8 @@ def coreholes(w,f):
  # inner steps never coincide with a floor plate. f=1 separate descent from first floor.
  if f==1:return [(c-1.42,c-.18,4.48,9.33) for c in [8,24]]+[(c+.04,c+1.41,0,1.63) for c in [8,24]]
  if f<=5:return [(c-1.42,c+1.42,0,2.85) for c in [8,24]]
- if f==6:return [(c-.54,c+.54,3.12,4.14) for c in [8,24]]
- return []
+ if f==6:return [(c+HATCH[0],c+HATCH[1],HATCH[2],HATCH[3]) for c in [8,24]]
+ return [(c+RHATCH[0]-CURB_T,c+RHATCH[1]+CURB_T,RHATCH[2]-CURB_T,RHATCH[3]+CURB_T) for c in [8,24]]
 def decks(w,f):
  b=(0,L,0,D)
  voids=coreholes(w,f)
@@ -323,6 +330,12 @@ def coping():
   box('Cap','Weathered',a,a+.425,-.02,D+.02,ROOF,ROOF+.125)
  for i in range(1,10):
   if i%2==0:box('RoofSeam','Weathered',3.2*i,3.2*i+.055,.02,D-.03,ROOF+.045,ROOF+.061)
+ # the curb of each roof hatch: 4 walls in the opening of the roof slab, from its underside to CURB, with a flashing
+ for c in (8,24):
+  l,r,p,q=c+RHATCH[0],c+RHATCH[1],RHATCH[2],RHATCH[3];t=CURB_T
+  for a,b,y0,y1 in ((l-t,r+t,p-t,p),(l-t,r+t,q,q+t),(l-t,l,p,q),(r,r+t,p,q)):
+   box('Curb','Cast',a,b,y0,y1,ROOF-.16,CURB-.012)
+   box('Curb','Flashing',a,b,y0,y1,CURB-.012,CURB)
 # The link J between the end of B and the court face of A (u = s, v = d). It keeps the parts of the package: a
 # through passage at grade, crossed by the A-J-B route at F1 level; a blind brick wall over the passage on the court
 # side; on the outer side the photographed openings (F2: one wide opening over a continuous parapet, F3-F5: two

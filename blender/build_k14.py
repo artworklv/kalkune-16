@@ -651,20 +651,47 @@ def stair_voids(lvl):
     return out
 
 
+# The hatches to the roof (owner request). The plan shows the attic hatch over the landing of the 5th floor; the
+# sheets show no exit to the roof (agent choice). The cold attic is only ROOF - ATTIC = 0.85 m high, less than a
+# crouched player (0.88 m): the roof hatch stands in front of the attic hatch (-Y, the way the climber steps off) and
+# its opening goes 0.32 m over the front edge of the attic hatch. The climber leaves the attic ladder with the head in
+# the roof opening and goes up the roof ladder without a walk under the roof slab.
+CURB, CURB_T = ROOF_TOP + 0.25, 0.08      # the top of the curb round the roof hatch, its wall thickness
+
+
+def hatches(s):
+    """(attic opening, roof opening) of the stair hall of section s, package rectangles. The attic opening is 0.90 x
+    0.82 m over the landing of the 5th floor, 5 cm behind the rail at RUN[1]: its lid (0.80 m, hinged on the +Y edge)
+    stands 0.80 m high when open, under the roof slab. The roof opening is 0.90 x 1.00 m; its middle is 0.18 m in front
+    of the attic opening, out of the zone of the attic ladder (main.js `ladderZone`: 0.1 m round the opening)."""
+    a = (s.c - 0.45, RUN[1] + 0.05, s.c + 0.45, RUN[1] + 0.87)
+    r = (s.c - 0.45, a[1] - 0.68, s.c + 0.45, a[1] + 0.32)
+    return a, r
+
+
+def blender_rect(r):
+    """Package rectangle -> Blender world (X0, X1, Y0, Y1)."""
+    return r[1] + AX, r[3] + AX, -(r[2] + BZ), -(r[0] + BZ)
+
+
 def attic_walls():
     return [(0.0, 0.0, LENGTH, OUT_T), (0.0, DEPTH - OUT_T, LENGTH, DEPTH), (0.0, 0.0, END_T, DEPTH), (LENGTH - END_T, 0.0, LENGTH, DEPTH)] \
         + [(e - 0.14, 0.0, e + 0.14, DEPTH) for e in EDGES[1:-1]]
 
 
 def build_slabs(k, fr):
-    """The floor of the basement, the floor slabs, the slab and the walls of the cold attic, the flat roof."""
+    """The floor of the basement, the floor slabs, the slab and the walls of the cold attic, the flat roof. The attic
+    slab and the roof are open at the hatches of each stair hall (`hatches`); a curb stands on the roof round each
+    roof hatch."""
     np = k.np
     gs = k.GEO['solid']
     voids = {lvl: stair_voids(lvl) for lvl in FLOORS}
     halls = [(s.hl, 0.0, s.hr, HALL_Y) for s in SECTIONS]
     common = [(s.hl, 0.0, s.hr, NICHE_Y - OUT_T) for s in SECTIONS]       # the landing and the corridor of the 1st floor
     roof = (-0.08, -0.08, LENGTH + 0.08, DEPTH + 0.08)
-    grid = K.Grid(np, [BODY, roof] + halls + common + attic_walls() + [v for vs in voids.values() for v in vs])
+    up = [hatches(s)[0] for s in SECTIONS]          # the attic hatches
+    out = [hatches(s)[1] for s in SECTIONS]         # the roof hatches
+    grid = K.Grid(np, [BODY, roof] + halls + common + attic_walls() + up + out + [v for vs in voids.values() for v in vs])
     foot, land, land1 = grid.mask([BODY]), grid.mask(halls), grid.mask(common)
     in_void = lambda x, y, lvl: any(v[0] - 0.02 < x < v[2] + 0.02 and v[1] - 0.02 < y < v[3] + 0.02 for v in voids[lvl])
     K.extrude(k, fr, gs, grid, foot, BASE - 0.2, BASE, lambda x, y, n: None, {'concrete': foot}, None)
@@ -674,12 +701,22 @@ def build_slabs(k, fr):
         top = land1 if lvl == 'F1' else land
         K.extrude(k, fr, gs, grid, floor, FLOOR[lvl] - SLAB, FLOOR[lvl], side, {'terrazzo': top, 'concrete': ~top},
                   {'concrete': floor} if lvl == 'F1' else {'stair_ceiling': floor & land, 'ceiling': floor & ~land})
-    K.extrude(k, fr, gs, grid, foot, ATTIC - SLAB, ATTIC, facade, {'concrete': foot}, {'ceiling': foot})
+    in_rect = lambda x, y, rs: any(r[0] - 0.02 < x < r[2] + 0.02 and r[1] - 0.02 < y < r[3] + 0.02 for r in rs)
+    K.extrude(k, fr, gs, grid, foot & ~grid.mask(up), ATTIC - SLAB, ATTIC, lambda x, y, n: 'concrete' if in_rect(x, y, up) else facade(x, y, n),
+              {'concrete': foot}, {'ceiling': foot})
     walls = grid.mask(attic_walls())
     outside = lambda x, y, n: (y < 0.01 and n[1] < 0) or (y > DEPTH - 0.01 and n[1] > 0) or (x < 0.01 and n[0] < 0) or (x > LENGTH - 0.01 and n[0] > 0)
     K.extrude(k, fr, gs, grid, walls, ATTIC, ROOF, lambda x, y, n: facade(x, y, n) if outside(x, y, n) else 'concrete', None, None)
-    top = grid.mask([roof])
-    K.extrude(k, fr, gs, grid, top, ROOF, ROOF_TOP, lambda x, y, n: 'flashing', {'roof': top}, {'concrete': top})
+    top = grid.mask([roof]) & ~grid.mask(out)
+    K.extrude(k, fr, gs, grid, top, ROOF, ROOF_TOP, lambda x, y, n: 'concrete' if in_rect(x, y, out) else 'flashing', {'roof': top}, {'concrete': top})
+    # the curbs: 4 walls on the roof round each roof hatch, their inner faces in the planes of the sides of the opening
+    curb = lambda kk, cc, n: 'flashing' if kk == '+z' else 'concrete'
+    for x0, y0, x1, y1 in out:
+        o = CURB_T
+        fr.box(gs, x0 - o, x1 + o, y0 - o, y0, ROOF_TOP, CURB, curb, skip=('-z',))
+        fr.box(gs, x0 - o, x1 + o, y1, y1 + o, ROOF_TOP, CURB, curb, skip=('-z',))
+        for a, b in ((x0 - o, x0), (x1, x1 + o)):
+            fr.box(gs, a, b, y0, y1, ROOF_TOP, CURB, curb, skip=('-z', '-x', '+x'))
 
 
 def build_facade(k, fr):
@@ -813,9 +850,18 @@ def build_stair(k, s):
             x, y = p0[0] + (p1[0] - p0[0]) * i / n, p0[1] + (p1[1] - p0[1]) * i / n
             fr.box(gd, x - 0.009, x + 0.009, y - 0.009, y + 0.009, z5, z5 + 0.94, 'metal_dark')
         fr.box(gc, min(p0[0], p1[0]) - 0.02, max(p0[0], p1[0]) + 0.02, min(p0[1], p1[1]) - 0.02, max(p0[1], p1[1]) + 0.02, z5, z5 + 1.1, 'concrete')
-    # the hatch to the attic in the ceiling above the landing of the 5th floor (the plan shows its place only)
-    x0, y0, x1, y1 = c - 0.40, 2.40, c + 0.40, 3.45
-    fr.box(gd, x0, x1, y0, y1, CEIL['F5'] - 0.03, CEIL['F5'] - 0.004, 'boards', skip=('+z',))
+    # The hatch to the attic over the landing of the 5th floor (the plan shows its place) and the roof hatch in front
+    # of it (`hatches`). The ladder to the attic stands at the edge of the opening next to the rail of the landing; the
+    # climber faces the rail (-Y) and steps off forward onto the attic floor, with the head in the roof opening. The
+    # lids are hinged on the +Y edge, behind the climber.
+    a, r = hatches(s)
+    X0, X1, Y0, Y1 = blender_rect(a)
+    k.hatch_lid(f'door_J{s.i + 1}_AT_hatch', X0 + 0.01, X1 - 0.01, Y0 + 0.01, Y1 - 0.01, ATTIC + DZ - 0.04, ATTIC + DZ, '+x', 85.0)
+    k.ladder(gd, X0, X1, Y0, Y1, '-x', FLOOR['F5'] + DZ, ATTIC + DZ - 0.10, ATTIC + DZ - 0.05, H)
+    X0, X1, Y0, Y1 = blender_rect(r)
+    o = CURB_T + 0.02
+    k.hatch_lid(f'door_J{s.i + 1}_RF_hatch', X0 - o, X1 + o, Y0 - o, Y1 + o, CURB + DZ, CURB + DZ + 0.04, '+x', 105.0, 'galvanized')
+    k.ladder(gd, X0, X1, Y0, Y1, '-x', ATTIC + DZ, CURB + DZ - 0.06, CURB + DZ + 0.05, H)
     # the flight down to the basement beside the corridor: 15 risers along the right wall, from the 1st floor at
     # WELL[0] down to the basement at WELL[1]; a rail on the side of the basement room under the corridor
     K.flight(k, fr, (c + ROOM_T / 2, hr), WELL[1], BASE, WELL[0], FLOOR['F1'], 15, rail=c + ROOM_T / 2 + 0.03, blocks=BASE)
@@ -1091,12 +1137,15 @@ def _check(out_dir):
     me.textures(k, T)
     k.WT.textures(k, T)       # make_materials makes every material of MATDEF: the textures of all parts must exist
     k.K22.textures(k, T)
+    k.POND.textures(k, T)
     mats = k.make_materials(T)
     me.build(k)
     for name, g in me.objects(k):
         k.make_object(name, g, coll, mats)
     for name, g, hinge, angle, kind, fixed in k.DOORS:
-        k.make_object(name, g, coll, mats, hinge, {'open': angle, 'kind': kind})
+        k.make_object(name, g, coll, mats, hinge, {'open': angle, 'kind': kind}).rotation_euler[2] = k.DOOR_TURN.get(name, 0.0)
+    print('K14 hatches', [d[0] for d in k.DOORS if d[4] == 'hatch'])
+    print('K14 ladders', [l for l in k.LADDERS if l['h'] == H])
     for i, pane in enumerate(k.PANES):
         if not pane['door']:
             gp = k.Geo()
@@ -1118,9 +1167,20 @@ def _check(out_dir):
     cam.data.clip_end = 500
     centre = Vector((DEPTH / 2 + me.AX, -(LENGTH / 2 + me.BZ), 6.0))
     views = dict(front=(-55, 12, 20), rear=(55, -10, 22), end=(-22, -55, 14), top=(0.01, 0, 95))
-    for name, off in views.items():
-        cam.location = centre + Vector(off)
-        cam.rotation_euler = (centre - cam.location).to_track_quat('-Z', 'Y').to_euler()
+    # the hatches of S2: the roof hatch from above the roof, the attic ladder from the landing of the 5th floor
+    s2 = me.SECTIONS[1]
+    hatch = Vector((2.0 + me.AX, -(s2.c + me.BZ), me.CURB + me.DZ))
+    landing = Vector((3.6 + me.AX, -(s2.c + 0.9 + me.BZ), me.FLOOR['F5'] + me.DZ + 1.6))
+    shots = dict(roof_hatch=(hatch + Vector((-3.0, 2.5, 2.2)), hatch),
+                 attic_hatch=(landing, Vector((2.3 + me.AX, -(s2.c + me.BZ), me.ATTIC + me.DZ - 0.6))))
+    for name, off in list(views.items()) + list(shots.items()):
+        if name in shots:
+            cam.location, target = off
+            cam.data.lens = 18 if name == 'attic_hatch' else 35
+        else:
+            cam.location, target = centre + Vector(off), centre
+            cam.data.lens = 50
+        cam.rotation_euler = (target - cam.location).to_track_quat('-Z', 'Y').to_euler()
         scene.render.filepath = os.path.join(out_dir, f'k14_{name}.png')
         bpy.ops.render.render(write_still=True)
     # plans: each floor from above, without the levels over it
