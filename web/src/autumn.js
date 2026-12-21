@@ -275,7 +275,8 @@ vec4 k16Ssr(vec3 p, vec3 r) {
     if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) break;
     float sd = texelFetch(uK16PrevDepth, ivec2(uv * res), 0).r;
     float dz = c.w - k16LinZ(sd);
-    if (sd < 1.0 && dz > 0.0 && dz < 0.3 + 0.02 * t) {
+    // a crossing within the last step (its depth change is at most its length), then 4 halvings find the surface
+    if (sd < 1.0 && dz > 0.0 && dz < 0.3 + (t - pt)) {
       float a = pt, b = t;
       for (int k = 0; k < 4; k++) {
         float m = 0.5 * (a + b); vec4 cm = uK16PrevVP * vec4(p + r * m, 1.0); vec2 um = clamp(cm.xy / cm.w * 0.5 + 0.5, 0.0, 1.0);
