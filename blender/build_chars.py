@@ -19,6 +19,7 @@ import importlib
 import json
 import math
 import os
+import re
 import sys
 import tempfile
 import time
@@ -313,10 +314,127 @@ def arm_region(ob, prefixes=ARM_PREFIX, limit=0.5):
     return out
 
 
-def set_fpbit(ob):
-    m = get_attr(ob)
-    m = np.where(arm_region(ob), m & ~(1 << FPBIT), m | (1 << FPBIT))
-    set_attr(ob, m)
+# ---------------------------------------------------------------------------------------------------------------------
+# 5b: first-person arms
+
+# The arms of the first-person view: hands and jacket sleeves of the Sketchfab model "AK74U | FREE ANIMATION"
+# (Alexander_Ovelar, CC BY; the Mixamo character Ch08). `fit_fp_arms` moves them onto the bones of the body: each
+# source bone segment goes onto its MPFB bone (head on head, length on length, roll from the hand), and the mesh is
+# unposed by the inverse of the blended bone maps, so that the source skin weights stay.
+FP_ARMS = os.path.join(ROOT, 'data', 'sketchfab', 'arms_ovelar', 'model.glb')
+FP_MESHES = {'Ch08_body': 'fp_skin', 'Ch08_body1': 'fp_sleeve'}      # source material -> mesh of the body file
+FP_FINGERS = (('thumb', 'Thumb'), ('index', 'Index'), ('middle', 'Middle'), ('ring', 'Ring'), ('pinky', 'Pinky'))
+
+
+def fp_segments(side, S):
+    """(MPFB bone, Mixamo bone, MPFB end, Mixamo end) of one arm; an end is a bone whose head ends the segment, or
+    None: the segment of the last phalanx keeps the stretch of the phalanx before it."""
+    segs = [(f'clavicle_{side}', f'{S}Shoulder', f'upperarm_{side}', f'{S}Arm'),
+            (f'upperarm_{side}', f'{S}Arm', f'lowerarm_{side}', f'{S}ForeArm'),
+            (f'lowerarm_{side}', f'{S}ForeArm', f'hand_{side}', f'{S}Hand'),
+            (f'hand_{side}', f'{S}Hand', f'middle_01_{side}', f'{S}HandMiddle1')]
+    for f, F in FP_FINGERS:
+        for k in (1, 2, 3):
+            end = (f'{f}_0{k + 1}_{side}', f'{S}Hand{F}{k + 1}') if k < 3 else (None, None)
+            segs.append((f'{f}_0{k}_{side}', f'{S}Hand{F}{k}') + end)
+    return segs
+
+
+def fit_fp_arms(arm):
+    """Imports FP_ARMS and returns {name: mesh} skinned to `arm` (rest pose = the source arms on the MPFB bones)."""
+    old_obs, old_acts = set(bpy.data.objects), set(bpy.data.actions)
+    bpy.ops.import_scene.gltf(filepath=FP_ARMS)
+    new_obs = [o for o in bpy.data.objects if o not in old_obs]
+    src = next(o for o in new_obs if o.type == 'ARMATURE')
+    src.data.pose_position = 'REST'      # the bind pose: a T-pose with straight fingers
+    bpy.context.view_layer.update()
+    key = lambda n: re.sub(r'_\d+$', '', re.sub(r'^mixamorig\d*:', '', n))
+    sb = {key(b.name): b for b in src.data.bones}
+    SW = src.matrix_world
+    s_head = lambda n: SW @ sb[n].head_local
+    mb = arm.data.bones
+    m_head = lambda n: arm.matrix_world @ mb[n].head_local
+
+    def frame(y, ref):
+        y = y.normalized()
+        x = (ref - y * ref.dot(y)).normalized()
+        return Matrix((x, y, x.cross(y))).transposed()
+
+    maps = {}       # MPFB bone -> 4 x 4 map of the MPFB rest into the source rest (the inverse of the fit)
+    for side, S in (('l', 'Left'), ('r', 'Right')):
+        ref_m = m_head(f'index_01_{side}') - m_head(f'pinky_01_{side}')
+        ref_s = s_head(f'{S}HandIndex1') - s_head(f'{S}HandPinky1')
+        seg_len = lambda a, b, h: (h(b) - h(a)).length
+        girth = {'arm': (seg_len(f'upperarm_{side}', f'hand_{side}', m_head)) / seg_len(f'{S}Arm', f'{S}Hand', s_head),
+                 'hand': seg_len(f'hand_{side}', f'middle_01_{side}', m_head) / seg_len(f'{S}Hand', f'{S}HandMiddle1', s_head)}
+        stretch = 1.0
+        for m, s, m_end, s_end in fp_segments(side, S):
+            if m_end:
+                dm, ds = m_head(m_end) - m_head(m), s_head(s_end) - s_head(s)
+                stretch = dm.length / ds.length
+            else:       # last phalanx: the direction of its bone
+                dm = arm.matrix_world.to_3x3() @ (mb[m].tail_local - mb[m].head_local)
+                ds = SW.to_3x3() @ (sb[s].tail_local - sb[s].head_local)
+            g = girth['arm' if m.split('_')[0] in ('clavicle', 'upperarm', 'lowerarm') else 'hand']
+            Fm, Fs = frame(dm, ref_m), frame(ds, ref_s)
+            A = (Matrix.Translation(m_head(m)) @ (Fm @ Matrix.Diagonal((g, stretch, g)) @ Fs.transposed()).to_4x4()
+                 @ Matrix.Translation(-s_head(s)))
+            maps[m] = (A.inverted(), s)
+        log('fp arms', side, 'girth', {k: round(v, 3) for k, v in girth.items()})
+    to_m = {s: m for m, (_, s) in maps.items()}
+    M = np.array([np.array(maps[m][0]) for m in maps])
+    names = list(maps)
+
+    dg = bpy.context.evaluated_depsgraph_get()
+    out = {}
+    for ob in new_obs:
+        if ob.type != 'MESH' or not ob.data.materials or ob.data.materials[0].name not in FP_MESHES:
+            continue
+        name = FP_MESHES[ob.data.materials[0].name]
+        ev = ob.evaluated_get(dg).to_mesh()
+        co = np.array([tuple(ob.matrix_world @ v.co) for v in ev.vertices])
+        ob.evaluated_get(dg).to_mesh_clear()
+        gi = {g.index: names.index(to_m[key(g.name)]) for g in ob.vertex_groups if key(g.name) in to_m}
+        W = np.zeros((len(co), len(names)))
+        for v in ob.data.vertices:
+            for g in v.groups:
+                if g.group in gi:
+                    W[v.index, gi[g.group]] += g.weight
+        assert (W.sum(1) > 0.5).all(), f'{name}: vertices outside the arm bones'
+        W /= W.sum(1, keepdims=True)
+        Mv = np.einsum('nb,bij->nij', W, M)
+        rest = np.linalg.solve(Mv, np.c_[co, np.ones(len(co))][:, :, None])[:, :3, 0]
+        me = ob.data.copy()
+        me.vertices.foreach_set('co', rest.astype(np.float32).ravel())
+        for uv in list(me.uv_layers)[1:]:
+            me.uv_layers.remove(uv)
+        if 'custom_normal' in me.attributes:
+            me.attributes.remove(me.attributes['custom_normal'])
+        me.shade_smooth()
+        o = bpy.data.objects.new(name, me)
+        o.data.name = name
+        bpy.context.scene.collection.objects.link(o)
+        # the copied mesh keeps the weights of the source groups: removing all groups frees them
+        for g in ob.vertex_groups:
+            o.vertex_groups.new(name=g.name)
+        activate([o])
+        bpy.ops.object.vertex_group_remove(all=True)
+        groups = [o.vertex_groups.new(name=n) for n in names]
+        for b, g in enumerate(groups):
+            idx = np.nonzero(W[:, b] > 1e-4)[0]
+            for i in idx:
+                g.add([int(i)], float(W[i, b]), 'REPLACE')
+        o.parent = arm
+        o.modifiers.new('armature', 'ARMATURE').object = arm
+        set_attr(o, np.zeros(len(me.vertices), np.int64))
+        out[name] = o
+        log('fp arms', name, 'vertices', len(me.vertices), 'tris', tri_count(o))
+    for o in new_obs:
+        bpy.data.objects.remove(o, do_unlink=True)
+    for a in set(bpy.data.actions) - old_acts:
+        bpy.data.actions.remove(a)
+    assert set(out) == set(FP_MESHES.values()), f'{FP_ARMS}: meshes {sorted(out)}'
+    return out
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -1065,7 +1183,7 @@ def aim_pose(arm, meshes, base, E0, w, grips, extra=0.0, fwd_scale=1.0, slide=0.
         off.y *= fwd_scale
         W = Matrix.Translation(E0 + Rw.to_3x3() @ off) @ Rw
     res = {}
-    hf = {s: hand_frame(arm, s, meshes['body']) for s in ('r', 'l')}
+    hf = {s: hand_frame(arm, s, meshes['fp_skin']) for s in ('r', 'l')}
     for side in ('r', 'l'):
         pos, fwd, palm = grips[w][f'grip_{side}']
         pos = Vector(pos) - Vector((0, slide if side == 'l' else 0.0, 0))  # support hand slides back on the handguard
@@ -1313,6 +1431,8 @@ def show_look(meshes, look, vest=False, fp=False):
     suit, shoes, hair = LOOKS[look][2:5] if look is not None else (None, None, None)
     for key, ob in meshes.items():
         vis = key in ('body', 'eyes', 'eyebrows', 'eyelashes', suit, shoes, hair) or (key == 'vest' and vest)
+        if fp:
+            vis = key in FP_MESHES.values()
         if key == 'vest_item':
             vis = False
         ob.hide_render = not vis
@@ -1410,7 +1530,7 @@ def preview_fp(body, arm, meshes, w, clip, frames, Ws, roots, fp):
     cam.data.type = 'PERSP'
     cam.data.lens = 40
     look = next(i for i, lk in enumerate(LOOKS) if lk[0] == body)
-    show_look(meshes, look)
+    show_look(meshes, look, fp=True)
     for o in [root] + list(root.children_recursive):
         o.hide_render = False
     parts = {o.get('role'): o for o in root.children_recursive}
@@ -1457,11 +1577,9 @@ def tri_count(ob):
 def build_body(body, grips, roots, meta):
     t0 = time.time()
     arm, meshes = build_human(body)
+    meshes.update(fit_fp_arms(arm))
     for key, ob in meshes.items():
         weights_cleanup(ob)
-    suits = {lk[2] for lk in LOOKS if lk[0] == body}
-    for key in ['body'] + sorted(suits):
-        set_fpbit(meshes[key])
     build_vest(body, arm, meshes)
     if body == 'm':
         meshes['vest_item'] = make_vest_item(meshes['vest'])
@@ -1511,7 +1629,7 @@ def build_body(body, grips, roots, meta):
 
     # First-person clips of the weapons (also the clips of the other players).
     apply_pose(arm, base)
-    hf = {s: hand_frame(arm, s, meshes['body']) for s in ('r', 'l')}
+    hf = {s: hand_frame(arm, s, meshes['fp_skin']) for s in ('r', 'l')}
     fp_out = {}
     for w, data in fp.items():
         t = time.time()

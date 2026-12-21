@@ -10,10 +10,12 @@ import { RAW, CAPS, capLevels, withIndex, setLevel, positionsOf, valuesOf, decod
 // One clone of a body file per remote player (`Actor`): the look selects the visible clothes, a vertex attribute
 // (`_FEATURE_ID_0`, bit = look) hides the skin under them. Hits paint wounds into a per-actor canvas that the materials blend
 // over their colour map, springs on the bones make the body flinch, and a kill turns the body into a Rapier ragdoll.
-// The local player sees the arms of its own look (`createFirstPerson`), drawn by a second camera on its own layer.
+// The local player sees the first-person arms of its body file (`createFirstPerson`: the meshes FP_MESHES, hands and
+// jacket sleeves skinned to the same bones), drawn by a second camera on its own layer.
 
 export const WEAPON_IDS = ['pm', 'ak74m', 'svd', 'rpg7'];
 const FP_BIT = 1 << 15;
+const FP_MESHES = new Set(['fp_skin', 'fp_sleeve']);      // only the first-person view shows them
 const LOOPS = ['Idle', 'Walk', 'Jog', 'Sprint', 'CrouchIdle', 'CrouchWalk', 'Jump'];
 const LOWER_BONES = /^(pelvis|thigh_[lr]|calf_[lr]|foot_[lr]|ball_[lr]|Root)$/;
 const SPINE = ['spine_01', 'spine_02', 'spine_03'];
@@ -178,13 +180,20 @@ class Overlay {
   constructor(mixer) {
     this.mixer = mixer;
     this.set = null;
-    this.shot = null;       // { arms, parts, clip, t, dur, armWeight, w }
+    this.shot = null;       // { arms, parts, clip, t, dur, armWeight, fadeIn, w }
     this.onEvent = null;
     this.held = null;       // { obj, hand, root, pos, quat, moved }: the weapon in hand (bind)
+    this.partClips = new Set();     // the part clips that have actions in the mixer (bind)
   }
 
   /** The weapon in hand `obj` (a child of the bone `hand`) and the character root `root`, at rest. */
   bind(obj, hand, root) {
+    // The mixer keeps the binding of a part track (k16_mag.position) to the node that it found first: the part of the
+    // weapon in hand before. A new weapon needs new bindings.
+    if (obj !== this.held?.obj) {
+      for (const clip of this.partClips) this.mixer.uncacheClip(clip);
+      this.partClips.clear();
+    }
     this.held = obj ? { obj, hand, root, pos: obj.position.clone(), quat: obj.quaternion.clone(), moved: false } : null;
   }
 
@@ -224,8 +233,12 @@ class Overlay {
 
   has(name) { return !!this.set?.[name]; }
 
-  /** Plays clip `name` once in `dur` s (default: its own length). False when the weapon has no such clip. */
-  play(name, dur = 0, armWeight = 1) {
+  /**
+   * Plays clip `name` once in `dur` s (default: its own length). False when the weapon has no such clip.
+   * `fadeIn` = 0: the clip has its full weight from the first frame (the draw of a new weapon: a blend with the base
+   * pose swings the weapon through the view).
+   */
+  play(name, dur = 0, armWeight = 1, fadeIn = FADE_IN) {
     const c = this.set?.[name];
     if (!c) return false;
     this.stop();
@@ -238,7 +251,8 @@ class Overlay {
       a.reset().setEffectiveWeight(0).play();
       return a;
     };
-    this.shot = { arms: start(c.arms), parts: c.parts ? start(c.parts) : null, clip: c, t: 0, dur: c.duration / scale, armWeight, w: 0 };
+    if (c.parts) this.partClips.add(c.parts);
+    this.shot = { arms: start(c.arms), parts: c.parts ? start(c.parts) : null, clip: c, t: 0, dur: c.duration / scale, armWeight, fadeIn, w: 0 };
     return true;
   }
 
@@ -274,7 +288,7 @@ class Overlay {
       this.stop();
       return 0;
     }
-    const w = Math.max(0, Math.min(1, s.t / FADE_IN, (s.dur - s.t) / FADE_OUT)) * s.armWeight * armWeight;
+    const w = Math.max(0, Math.min(1, s.fadeIn > 0 ? s.t / s.fadeIn : 1, (s.dur - s.t) / FADE_OUT)) * s.armWeight * armWeight;
     s.arms.setEffectiveWeight(w);
     if (s.parts) s.parts.setEffectiveWeight(1);
     s.w = w;
@@ -387,7 +401,7 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
     const sight = findNode(root, 'sight'), eye = findNode(root, 'eye'), lens = findNode(root, 'lens');
     if (!sight || !eye) throw new Error(`weapons.glb: ${id} has no sight or eye`);
     const S = sights[id] = { x: sight.position.x, y: sight.position.y, eye: eye.position.z, sway: SWAY[id] };
-    if (lens) S.lens = { x: lens.position.x, y: lens.position.y, z: lens.position.z, r: lens.userData.r };
+    if (lens) S.lens = { x: lens.position.x, y: lens.position.y, z: lensFront(root, lens.position, lens.userData.r), r: lens.userData.r };
   }
   const vest = m.scene.getObjectByName('vest_item');
   if (vest) {
@@ -490,14 +504,17 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
     const meshes = [];
     const vestMeshes = [];
     const used = [];        // the meshes that this look can show
+    const drop = [];        // the first-person arms of a body seen from outside
     root.traverse((o) => {
       if (!o.isMesh) return;
       const name = o.name.replace(/_\d+$/, '');
       const isVest = name === 'vest';
-      o.visible = firstPerson ? name === 'body' || name === L.meshes[0] : keep.has(name) || isVest;
+      if (!firstPerson && FP_MESHES.has(name)) { drop.push(o); return; }
+      const shown = firstPerson ? FP_MESHES.has(name) : keep.has(name) || isVest;
+      o.visible = shown;
       if (isVest) { vestMeshes.push(o); o.visible = false; }
       o.material = actorMaterial(o.material, hide);
-      if (firstPerson ? name === 'body' || name === L.meshes[0] : keep.has(name) || isVest) used.push({ o, name });
+      if (shown) used.push({ o, name });
       light.patch(o.material);
       if (o.material.transparent) o.renderOrder = 1;
       o.castShadow = !firstPerson && castShadows;
@@ -509,6 +526,7 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
       o.userData.kind = isVest ? 'vest' : name === 'body' ? 'skin' : HAIR.test(name) ? 'hair' : 'cloth';
       meshes.push(o);
     });
+    for (const o of drop) o.removeFromParent();
     // One skeleton for all skinned meshes of this clone: three.js updates and uploads each skeleton in each render. The
     // meshes of a body file share the bind matrix and the joints (build_chars.py); a mesh that does not keeps its own.
     let shared = null;
@@ -1102,7 +1120,9 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
       // a still pose: the aim over the first idle frame, as the build placed the eye and the grips
       // (update() changes the weights of these actions: put them back)
       this.aimAct = this.mixer.clipAction(this.B.clips[`Aim_${id}`]).reset().setEffectiveWeight(1).play();
-      this.mixer.clipAction(this.B.lower.Idle).reset().setEffectiveWeight(1).play();
+      // The lower body holds its first idle frame: the pelvis of the idle clip moves, and with it the arms and the
+      // sight line of the weapon (up to 2 cm at the eye: the picture of the PSO-1 went dark at its exit pupil).
+      this.mixer.clipAction(this.B.lower.Idle).reset().setEffectiveWeight(1).play().paused = true;
       this.mixer.update(0);
       this.weaponObj = attachWeapon(this.bones, this.B, id, this.root);
       setPartNames(this.weaponObj);
@@ -1134,7 +1154,7 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
       this.over.use(set);
       this.over.bind(this.weaponObj, this.bones.hand_r, this.root);
       if (set?.idle) this.idleAct = this.mixer.clipAction(set.idle.arms).reset().setEffectiveWeight(0).play();
-      this.raise = this.over.play('draw') ? 0 : 1;
+      this.raise = this.over.play('draw', 0, 1, 0) ? 0 : 1;
     }
 
     /** A reload in `dur` s (the reload time of the weapon); `full` = from an empty magazine (it also works the bolt). */
@@ -1325,6 +1345,24 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
 }
 
 // ---------------------------------------------------------------- helpers
+
+/**
+ * z of the lens disc of a scope (weapon space, the eye toward +z): 0.5 mm in front of the eye glass of the model. The
+ * `lens` empty is the middle of the last 4 mm of the glass, and the glass bulges 2 mm toward the eye in its centre: a
+ * disc at the empty is behind the glass, and the picture of the scope does not show. `root` is at rest.
+ */
+function lensFront(root, at, r) {
+  let z = at.z;
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    const p = o.geometry.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      _v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld);
+      if (Math.abs(_v.z - at.z) < 0.01 && Math.hypot(_v.x - at.x, _v.y - at.y) < 0.8 * r) z = Math.max(z, _v.z + 0.0005);
+    }
+  });
+  return z;
+}
 
 const _wq = new THREE.Quaternion(), _wqi = new THREE.Quaternion(), _qy = new THREE.Quaternion();
 /** World rotation of `o` from the quaternions of its ancestors (no matrix update; no non-uniform scale in an actor). */

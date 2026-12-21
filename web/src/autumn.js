@@ -1124,9 +1124,14 @@ export function setupAutumn(renderer, scene, camera, fpCamera, fpLayer) {
     const w = Math.max(1, Math.round(out.x * scale)), h = Math.max(1, Math.round(out.y * scale));
     composer.setPixelRatio(1);
     composer.setSize(w, h);
+    // The depth textures get the new size before a pass uses them: `setSize` of three does not change the size of
+    // `depth`, and the scope pass samples it (soft particles) before the world pass sets up `view`. An upload at the
+    // old size stays (immutable storage): `view` was incomplete, the world black, until the next change of the scale.
+    for (const t of [depth, armsDepth]) {
+      t.image.width = w;
+      t.image.height = h;
+    }
     view.setSize(w, h);
-    armsDepth.image.width = w;
-    armsDepth.image.height = h;
     armsDepth.dispose();      // three takes a depth buffer of the size of its target only
     const hw = Math.ceil(w / 2), hh = Math.ceil(h / 2);
     gtao.setSize(hw, hh);
@@ -1216,11 +1221,12 @@ export function setupAutumn(renderer, scene, camera, fpCamera, fpLayer) {
         raysMaterial.uniforms.uStrength.value = 0.6 * facing;
       }
     },
-    /** `a` = aim down the sights (0..1); `scoped` = the SVD scope is at the eye (a smaller sharp middle). */
+    /** `a` = aim down the sights (0..1); `scoped` = the SVD scope is at the eye (a larger sharp middle: the lens). */
     setAim(a, scoped) {
       aimBlur.uniforms.uAmount.value = a;
-      aimBlur.uniforms.uInner.value = scoped ? 0.2 : 0.1;
-      aimBlur.uniforms.uOuter.value = scoped ? 0.3 : 0.4;
+      // the scope: the eye lens of the PSO-1 is 0.25 of the view height in radius (field 55°): sharp to its edge
+      aimBlur.uniforms.uInner.value = scoped ? 0.27 : 0.1;
+      aimBlur.uniforms.uOuter.value = scoped ? 0.37 : 0.4;
       aimBlur.enabled = opts.dof && a > 0.01;
       chain();
     },
