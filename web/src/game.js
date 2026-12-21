@@ -6,12 +6,15 @@ import {
   MAX_RICOCHETS, RICOCHET_DRAG, MIN_RICOCHET_SPEED, ROCKET_GLANCE, bulletRicochet, rocketGlance,
   rocketStage, rocketDist, rocketSpeed, rocketTime,
 } from './ballistics.js';
+import { drawIcon } from './icons.js';
+import { createWheel } from './wheel.js';
 
 // Multiplayer layer: the other players, weapons, armor, items, rockets, C4 charges and the combat HUD.
-// The server (repo kalkune-16-server) owns HP, armor, ammo, items, deaths, respawns, charges, wall holes, broken
-// glass and the collapse of the house. This client owns its movement and reports its hits and the glass panes its
-// shots break. The weapon numbers come from the server (`welcome`); names and looks are here. Characters are
-// actors.js, bullet holes and particles fx.js, glass glass.js; holes, blasts and the collapse destruction.js.
+// The server (repo kalkune-16-server) owns HP, armor, the magazines, items, deaths, respawns, charges, wall holes and
+// broken glass. This client owns its movement, counts its own rounds and reloads (the server checks them), and
+// reports its hits and the glass panes its shots break. The weapon numbers come from the server (`welcome`); names
+// and looks are here. Characters are actors.js, bullet holes and particles fx.js, glass glass.js; holes and blasts
+// destruction.js; the weapon wheel wheel.js with the icons of icons.js.
 
 // hip / ads = cone half-angle of the spread (rad); kick = [pitch up, ± random yaw, yaw drift to the right] (rad) of
 // the view per shot; heat = spread added per shot of a burst (rad); fov = field of view in the sights (°);
@@ -23,14 +26,12 @@ const WEAPONS = [
   { name: 'РПГ-7', id: 'rpg7', hip: 0.025, ads: 0.0020, kick: [0.015, 0.004, 0], heat: 0, fov: 60, adsTime: 0.40 },
   { name: 'C4', id: 'c4' },
 ];
-const ARMOR = { name: 'Бронежилет' };
-const KINDS = [...WEAPONS, ARMOR];     // item kind k: 0..4 = weapon index, 5 = armor
 const TEST_RANGE = [80, 150, 400];     // k16.test.shoot without the server rules
 const DUMMY_ID = 60000;                // offline test players (k16.test.dummy) start here
 const BAZOOKA = 3;
 const C4 = 4;
-const ARMOR_KIND = 5;
-const COLLAPSE_W = 5;                  // kill cause "under the ruins"
+const ARMOR_KIND = 5;                  // the only item kind: the vest
+const FIRST_WEAPON = 1;                // in the hand at the first spawn: the AK-74M
 const RESTORE_NAME = 'SuperEdgar';     // the player who can restore the map (RESTORE_NAME of the server)
 const NO_WEAPON = 255;
 // the numbered kinds of a house in `meta.houses`, in the order of KINDS of the server (`n` of `join`)
@@ -56,20 +57,20 @@ export function setupGame(ctx) {
   const { scene, camera, world, destruction, c4Models, fx, glass, actors, audio } = ctx;
   const HIP_FOV = camera.fov;
   const $ = (id) => document.getElementById(id);
-  const ui = { stats: $('stats'), feed: $('feed'), toast: $('toast'), dead: $('dead'), online: $('online'), hurt: $('hurt'), cross: $('cross'), ruin: $('ruin'), blood: $('blood'), cheat: $('cheat') };
+  const ui = { stats: $('stats'), feed: $('feed'), toast: $('toast'), dead: $('dead'), online: $('online'), hurt: $('hurt'), cross: $('cross'), blood: $('blood') };
 
   let mode = 'menu', alive = false, welcomed = false, myId = 0, myName = '', myLook = 0;
   let hp = 0, armor = 0, cur = -1;
-  const ammo = [-1, -1, -1, -1, -1];
-  let rules = null, rocketRule = null, c4Rule = null, collapseRule = null;   // from `welcome`
-  let firing = false, active = false, lastFire = 0, lastSend = 0, lastWheel = 0, kick = 0;
-  let killer = 0, killedBy = 0, deadUntil = 0, deadText = '', ruinText = '', retryTimer = 0, toastTimer = 0;
+  let pref = FIRST_WEAPON;       // the weapon that goes into the hand at a spawn: the last one in the hand
+  const ammo = [-1, -1, -1, -1, -1];   // rounds in the magazine of each weapon; -1 = dead
+  let reload = null;             // { w, t0, end } (clock times): the magazine of weapon w is full at `end`
+  let rules = null, rocketRule = null, c4Rule = null;   // from `welcome`
+  let firing = false, active = false, lastSend = 0, lastWheel = 0, kick = 0;
+  const lastFire = [0, 0, 0, 0, 0];    // clock time of the last shot of each weapon (`cd` of each, as the server)
+  let killer = 0, deadUntil = 0, deadText = '', retryTimer = 0, toastTimer = 0;
   let fuse = 0;                  // index in FUSES
-  // for each house (0 = house 16, 1 = house 18, 2 = house 20, 3 = house 14):
-  const ruin = destruction.houses.map(() => 0);        // destroyed part of the wall area
-  const collapseAt = destruction.houses.map(() => 0);  // clock time of the collapse start, 0 = the house stands
-  const setRuin = (r) => { for (let h = 0; h < ruin.length; h++) ruin[h] = (Array.isArray(r) ? r[h] : h === 0 ? r : 0) ?? 0; };
   let detonatorShow = 0;         // seconds the detonator stays in the hand after a press
+  let wheel = null;              // the weapon wheel (middle mouse button), made with the first weapon icons
   let deathAt = 0;               // clock time of the own death: the view falls to the floor
   const punch = { pitch: 0, yaw: 0, t: 0 };   // view punch of a hit, visual only
   let lastBlast = null;          // { p, t } of the last rocket or C4 blast: the push of a ragdoll
@@ -202,47 +203,27 @@ export function setupGame(ctx) {
     setTimeout(() => row.remove(), 6000);
   }
 
-  // ---------------------------------------------------------------- cheat menu (Shift+G): the server gives the item
-  // number key n sends kind n - 1: the weapons and the armor, 6 = all, 7 and 8 = the clock and the weather of all players
-  const CHEATS = [...KINDS.map((k) => k.name), 'Всё сразу', 'Время: +3 часа', 'Погода: следующая'];
-  let cheatOpen = false;
-  function setCheat(open) {
-    cheatOpen = open;
-    ui.cheat.replaceChildren();
-    if (!open) return;
-    const title = document.createElement('b');
-    title.textContent = 'Чит-меню · цифра — взять · Shift+G — закрыть';
-    ui.cheat.append(title);
-    CHEATS.forEach((name, i) => {
-      const row = document.createElement('div');
-      row.textContent = `${i + 1} — ${name}`;
-      ui.cheat.append(row);
-    });
-  }
-
   const myRadio = () => [...charges.values()].filter((c) => c.by === myId && !c.end).length;
   const fuseName = (s) => (s ? `таймер ${s} с` : 'радио');
 
+  // The magazine of weapon `w` as text: rounds / full magazine, or the reload. The reserve has no end.
+  function magText(w) {
+    if (!rules || ammo[w] < 0) return '';
+    if (reload?.w === w) return 'перезарядка…';
+    return `${ammo[w]} / ${rules[w].mag}`;
+  }
+
   function showStats() {
     let text = '';
-    if (mode === 'play' && welcomed) {
-      text = `HP ${hp} · Броня ${armor} · ${cur < 0 ? 'без оружия' : `${WEAPONS[cur].name}: ${ammo[cur]}`}`;
+    if (mode === 'play' && welcomed && alive && cur >= 0) {
+      text = `HP ${hp} · Броня ${armor} · ${WEAPONS[cur].name}: ${magText(cur)}`;
+      if (reload?.w !== cur && ammo[cur] < rules[cur].mag) text += ' (R)';
       if (cur === C4) text += ` · взрыватель: ${fuseName(FUSES[fuse])} (T)`;
       const radio = myRadio();
       if (radio) text += ` · радиозарядов: ${radio} (F — взорвать)`;
-    }
+    } else if (mode === 'play' && welcomed && alive) text = `HP ${hp} · Броня ${armor}`;
     ui.stats.textContent = text;
-  }
-
-  function showRuin(now) {
-    let text = '';
-    if (welcomed && collapseRule) {
-      // the house that the player is in, or the nearest one
-      const at = ctx.feet(), house = destruction.nearest(at.x, at.z), h = house.id, name = house.site.title;
-      if (collapseAt[h]) text = `${name} ${house.site.fem ? 'обрушена' : 'обрушен'} · восстановление через ${Math.max(1, Math.ceil(collapseRule.rebuild - (now - collapseAt[h])))} с`;
-      else if (ruin[h] > 0) text = `${name} · разрушено стен: ${Math.floor(ruin[h] * 100)}% · обрушение при ${Math.round(collapseRule.goal * 100)}%`;
-    }
-    if (text !== ruinText) ui.ruin.textContent = ruinText = text;
+    wheel?.redraw();
   }
 
   function showOnline() {
@@ -381,17 +362,10 @@ export function setupGame(ctx) {
   }
 
   // ---------------------------------------------------------------- items
-  // Real models of real size, lying on the floor: a gun on its side, the vest on its back.
+  // The vest (the only item: each player has all weapons), real size, on its back on the floor.
   function addItem(it) {
     const mesh = new THREE.Group();
-    let model;
-    if (it.k === C4 && c4Models) {
-      model = c4Models.charge.clone();
-    } else if (it.k === ARMOR_KIND) model = actors.vestItem() ?? new THREE.Group();
-    else {
-      model = actors.weaponModel(it.k);
-      model.rotation.z = Math.PI / 2;
-    }
+    const model = actors.vestItem() ?? new THREE.Group();
     mesh.add(model);
     mesh.position.fromArray(it.p);
     mesh.rotation.y = it.id * 2.39996;
@@ -415,21 +389,19 @@ export function setupGame(ctx) {
     items.delete(id);
   }
 
-  // same rule as the server
-  const useful = (k) => (k === ARMOR_KIND ? armor < 100 : ammo[k] < rules[k].max);
-
   function pickNear(now) {
+    if (armor >= 100) return;      // same rule as the server
     const f = ctx.feet();
     for (const it of items.values()) {
       const dx = f.x - it.p[0], dz = f.z - it.p[2];
-      if (dx * dx + dz * dz >= 0.64 || Math.abs(f.y - it.p[1]) >= 1.2 || now - it.asked <= 0.5 || !useful(it.k)) continue;
+      if (dx * dx + dz * dz >= 0.64 || Math.abs(f.y - it.p[1]) >= 1.2 || now - it.asked <= 0.5) continue;
       it.asked = now;
       net.send({ t: 'pick', id: it.id });
     }
   }
 
   // ---------------------------------------------------------------- shots
-  // A door leaf that stands: not hidden (ruins, distance) and not inside a wall hole.
+  // A door leaf that stands: not hidden (distance) and not inside a wall hole.
   const doorStands = (h) => h.object.userData.door.node.visible && world.sdf(h.point.x, h.point.y, h.point.z) > 0;
 
   // The first wall or door leaf on the ray, not more than `range` away; holes let it pass. Glass is glass.js.
@@ -723,14 +695,18 @@ export function setupGame(ctx) {
   }
 
   function tryFire(now) {
-    if (mode !== 'play' || !alive || !active || cur < 0 || ammo[cur] <= 0) return;
+    if (mode !== 'play' || !alive || !active || cur < 0 || reload || wheel?.open) return;
+    if (ammo[cur] <= 0) {
+      startReload(cur);
+      return;
+    }
     const rule = rules[cur];
-    if (now - lastFire < rule.cd) return;
+    if (now - lastFire[cur] < rule.cd) return;
     if (cur === C4) {
       plant(now);
       return;
     }
-    lastFire = now;
+    lastFire[cur] = now;
     ammo[cur]--;
     kick = 0.05;
     _o.copy(camera.position);
@@ -745,7 +721,35 @@ export function setupGame(ctx) {
       muzzleLight(cur, from, _d, _o);
     }
     recoil(cur);
+    if (ammo[cur] === 0) startReload(cur);      // the magazine is empty: a new one at once
     showStats();
+  }
+
+  // ---------------------------------------------------------------- magazines
+  // A reload takes `rules[w].reload` s; the server fills its count a little earlier (RELOAD_SLACK) and refuses a
+  // shot of weapon w until then. A change of the weapon stops the reload; the magazine keeps its rounds.
+  function startReload(w) {
+    if (mode !== 'play' || !alive || w < 0 || reload || ammo[w] < 0 || ammo[w] >= rules[w].mag) return;
+    const now = clock();
+    reload = { w, t0: now, end: now + rules[w].reload };
+    net.send({ t: 'reload', w });
+    audio.play('weapon_pickup');      // the empty magazine out
+    showStats();
+  }
+
+  function endReload(now) {
+    if (!reload || now < reload.end) return;
+    ammo[reload.w] = rules[reload.w].mag;
+    reload = null;
+    audio.play('weapon_switch');      // the new magazine in, the bolt forward
+    showStats();
+  }
+
+  // 0 at rest .. 1 in the middle of a reload: the weapon goes down and turns, and comes back up.
+  function reloadDip(now) {
+    if (!reload) return 0;
+    const k = Math.min(1, (now - reload.t0) / (reload.end - reload.t0));
+    return Math.sin(Math.PI * Math.min(1, k * 1.15));
   }
 
   // The light of a muzzle flash: a little in front of the muzzle `from`; it shines also in the room of the eye `o`.
@@ -1017,7 +1021,7 @@ export function setupGame(ctx) {
       toast('Поднесите заряд к стене, полу или потолку');
       return;
     }
-    lastFire = now;
+    lastFire[C4] = now;
     kick = 0.08;
     _p.copy(_o).addScaledVector(_d, dist);
     net.send({ t: 'plant', p: point(_p), n: unit(_n), fuse: FUSES[fuse] });
@@ -1130,7 +1134,7 @@ export function setupGame(ctx) {
     for (const id of [...charges.keys()]) removeCharge(id);
     for (const b of [...bullets]) dropBullet(b);
     playout.reset();
-    setCheat(false);
+    wheel?.hide();
     welcomed = false;
     alive = false;
     firing = false;
@@ -1139,6 +1143,7 @@ export function setupGame(ctx) {
     hp = 0;
     armor = 0;
     ammo.fill(-1);
+    reload = null;
     cur = -1;
     deadUntil = 0;
     deathAt = 0;
@@ -1187,7 +1192,6 @@ export function setupGame(ctx) {
         rules = ev.weapons;
         rocketRule = ev.rocket;
         c4Rule = ev.c4;
-        collapseRule = ev.collapse_rule;
         welcomed = true;
         for (const p of ev.players) {
           if (p.id === myId) myName = p.name;
@@ -1198,14 +1202,8 @@ export function setupGame(ctx) {
         const tb = ev.tables;
         for (const d of ctx.doors) d.target = 0;
         for (const [i, v] of tb.door) TABLES.door(i, v);
-        // the houses as the server has them: holes, charges, maybe a collapse in progress
-        for (const house of destruction.houses) {
-          if (!house.collapsing) continue;
-          destruction.rebuild(house.id);
-          ctx.onRebuild(house.id);
-        }
-        destruction.setHoles(ev.holes, ev.craters ?? []);
-        setRuin(ev.ruin);
+        // the houses as the server has them: holes and craters
+        destruction.setHoles(ev.holes, ev.craters);
         // the clock, the weather, the used switches and the broken lamps (a server without them sends nothing)
         serverLights = !!ev.env;
         if (ev.env) ctx.autumn.setEnv(ev.env);
@@ -1216,12 +1214,6 @@ export function setupGame(ctx) {
         ctx.curtains.setServer(tb.curtain);
         const now = clock();
         for (const c of ev.charges) addCharge(c, now);
-        collapseAt.fill(0);
-        for (const c of ev.collapse ?? []) {      // [{ h, seed, by, age }]: the houses that fall or are ruins
-          collapseAt[c.h] = now - c.age;
-          destruction.house(c.h).collapse(c.seed, c.age);
-          ctx.onCollapse(c.h, c.age);
-        }
         showStats();
         showOnline();
         break;
@@ -1262,18 +1254,24 @@ export function setupGame(ctx) {
         setPose(pl, false, true, NO_WEAPON, false);
         break;
       }
-      case 'inv':
+      case 'inv': {
         if (ev.ammo[C4] < ammo[C4] && cur === C4) toast('Заряд установлен');
         hp = ev.hp;
         armor = ev.armor;
+        const spawned = ammo[0] < 0 && ev.ammo[0] >= 0;
+        // The own count wins while it is lower: the server has not yet seen the last shots. The magazine of a
+        // reload stays as it is until the reload ends.
         for (let i = 0; i < ammo.length; i++) {
-          if (ammo[i] < 0 && ev.ammo[i] >= 0) cur = i;       // a new weapon goes into the hand
-          ammo[i] = ev.ammo[i];
+          if (reload?.w === i) continue;
+          ammo[i] = ammo[i] < 0 || ev.ammo[i] < 0 ? ev.ammo[i] : Math.min(ammo[i], ev.ammo[i]);
         }
-        if (cur >= 0 && ammo[cur] < 0) cur = -1;
+        if (spawned) cur = pref;          // all weapons with full magazines: the last weapon into the hand
+        if (ammo[0] < 0) cur = -1;
+        if (cur === C4 && ammo[C4] === 0) startReload(C4);       // the last charge is on the wall
         showWeapon();
         showStats();
         break;
+      }
       case 'shot':
         shotStart(_o.fromArray(ev.o), _d.fromArray(ev.d), ev.w, ev.id, ev.s);
         break;
@@ -1337,7 +1335,6 @@ export function setupGame(ctx) {
         for (const i of ev.l ?? []) ctx.lights.breakLamp(i, null);
         for (const i of ev.m ?? []) ctx.lights.breakMeter(i, null);
         lastBlast = { p, t: clock() };
-        setRuin(ev.ruin);
         audio.play('explosion', p);
         if (ev.hole > 0) audio.play('wall_debris', p, 1, 0.3);
         break;
@@ -1362,7 +1359,6 @@ export function setupGame(ctx) {
         for (const i of wreck.lamps) ctx.lights.breakLamp(i, null);
         for (const i of wreck.meters) ctx.lights.breakMeter(i, null);
         lastBlast = { p, t: clock() };
-        setRuin(ev.ruin);
         audio.play('explosion', p);
         audio.play('c4_blast', p);
         if (ev.hole > 0) audio.play('wall_debris', p, 1, 0.3);
@@ -1399,43 +1395,18 @@ export function setupGame(ctx) {
         showStats();
         break;
       }
-      case 'collapse': {
-        // house `h` falls. The server removed the charges at this house before (`defused`); the items are in house 16.
-        const h = ev.h ?? 0, site = destruction.house(h).site;
-        if (h === 0) for (const id of [...items.keys()]) removeItem(id);
-        collapseAt[h] = clock();
-        destruction.house(h).collapse(ev.seed, 0);
-        ctx.onCollapse(h, 0);
-        feed(`${nameOf(ev.by)} обрушил ${site.acc}`);
-        toast(`${site.title} ${site.fem ? 'обрушилась' : 'обрушился'}!`);
-        showStats();
-        break;
-      }
       case 'rebuild': {
-        // house `h` stands again: `holes` and `craters` are the lists that stay (the other houses). With `by`, a
-        // player restored the map: the server sends one `rebuild` for each house (also for a house that stands), and
-        // no charge is left.
-        const h = ev.h ?? 0, house = destruction.house(h);
-        const ruins = house.collapsing || house.ruined;
-        destruction.rebuild(h, ev.craters ?? null);
-        let holes = 0;
-        destruction.eachHole(() => { holes++; });
-        if (ev.holes && ev.holes.length !== holes) destruction.setHoles(ev.holes, ev.craters ?? []);
-        ctx.onRebuild(h, ruins);
-        collapseAt[h] = 0;
-        ruin[h] = 0;
+        // player `by` restored the map: one `rebuild` for each house; no hole, crater or charge is left
+        const h = ev.h;
+        destruction.rebuild(h, []);
+        ctx.onRebuild(h);
+        glass.mendHouse(h);
+        for (const id of [...charges.keys()]) removeCharge(id);
         if (h === 0) {
           for (const id of [...items.keys()]) removeItem(id);
-          for (const it of ev.items ?? []) addItem(it);
-        }
-        glass.mendHouse(h);
-        if (ev.by == null) toast(`${house.site.title} ${house.site.fem ? 'отстроена' : 'отстроен'} заново`);
-        else {
-          for (const id of [...charges.keys()]) removeCharge(id);
-          if (h === 0) {
-            feed(`${nameOf(ev.by)} восстановил карту`);
-            toast('Карта восстановлена');
-          }
+          for (const it of ev.items) addItem(it);
+          feed(`${nameOf(ev.by)} восстановил карту`);
+          toast('Карта восстановлена');
         }
         showStats();
         break;
@@ -1450,27 +1421,20 @@ export function setupGame(ctx) {
         flashHit();
         audio.play('ui_hit');
         break;
-      case 'cheat': {
-        const what = CHEATS[ev.k] ?? '?';
-        feed(`${nameOf(ev.id)} взял из чит-меню: ${what}`);
-        if (ev.id === myId) toast(`Чит-меню: ${what}`);
-        break;
-      }
       case 'kill': {
         const victim = nameOf(ev.id);
-        if (ev.w === COLLAPSE_W) feed(`${victim} погиб под обломками`);
-        else feed(ev.by === ev.id ? `${victim} подорвался` : `${nameOf(ev.by)} → ${victim} (${WEAPONS[ev.w].name})`);
+        feed(ev.by === ev.id ? `${victim} подорвался` : `${nameOf(ev.by)} → ${victim} (${WEAPONS[ev.w].name})`);
         if (ev.by === myId && ev.id !== myId) audio.play('ui_kill');
         if (ev.id === myId) {
           audio.play('death');
           audio.play('body_fall', null, 1, 0.5);
-          setCheat(false);
-          killedBy = ev.w;
+          wheel?.hide();
           alive = false;
           firing = false;
           hp = 0;
           armor = 0;
           ammo.fill(-1);
+          reload = null;
           cur = -1;
           killer = ev.by;
           deadUntil = clock() + RESPAWN;
@@ -1494,8 +1458,8 @@ export function setupGame(ctx) {
         break;
       case 'gone': {
         const it = items.get(ev.id);
-        if (it && ev.by === myId) toast(`Подобрано: ${KINDS[it.k].name}`);
-        if (it) audio.play(it.k < WEAPONS.length ? 'weapon_pickup' : 'armor_pickup', ev.by === myId ? null : _p.fromArray(it.p));
+        if (it && ev.by === myId) toast('Подобрано: бронежилет');
+        if (it) audio.play('armor_pickup', ev.by === myId ? null : _p.fromArray(it.p));
         removeItem(ev.id);
         break;
       }
@@ -1599,13 +1563,13 @@ export function setupGame(ctx) {
     const wreck = ctx.lights.blastHits(new THREE.Vector3().fromArray(c4), 10, C4_HOLE);
     for (const i of wreck.lamps) ctx.lights.breakLamp(i, null);
     for (const i of wreck.meters) ctx.lights.breakMeter(i, null);
-    // a rocket, the two C4 modules, an item of each kind and a player of each look, in front of the camera
+    // a rocket, the two C4 modules, the vest item and a player of each look, in front of the camera
     const shell = warm.shell = actors.pg7v();
     shell.position.set(x - 1, feet + 1.5, z + 3);
     scene.add(shell);
     addCharge({ id: WARM_ID, by: 0, p: [x + 0.5, feet + 1.2, z + 2], n: [0, 0, -1], fuse: 10 }, clock());
     addCharge({ id: WARM_ID - 1, by: 0, p: [x + 0.8, feet + 1.2, z + 2], n: [0, 0, -1], fuse: 0 }, clock());
-    KINDS.forEach((_, k) => addItem({ id: WARM_ID - k, k, p: [x - 2 + k * 0.6, feet, z + 3] }));
+    addItem({ id: WARM_ID, k: ARMOR_KIND, p: [x - 2, feet, z + 3] });
     for (let l = 0; l < looks; l++) {
       const id = WARM_ID - l;
       addPlayer(id, '', l);
@@ -1615,6 +1579,7 @@ export function setupGame(ctx) {
       warm.dummies.push(id);
     }
     if (!fp) setLook(myLook);
+    if (!wheel) makeWheel();        // the icons are drawn from the models once
     return { x, feet, z, yaw: Math.PI, pitch: Math.atan2(b.Y + 0.3 - feet - 1.6, -z) };
   }
   /** One frame of the warm-up: the first-person weapons in turn, with the muzzle flash, and the C4 in the hand. */
@@ -1629,11 +1594,11 @@ export function setupGame(ctx) {
     if (warm.shell) scene.remove(warm.shell);
     removeCharge(WARM_ID);
     removeCharge(WARM_ID - 1);
-    KINDS.forEach((_, k) => removeItem(WARM_ID - k));
+    removeItem(WARM_ID);
     for (const id of warm.dummies) removePlayer(players.get(id));
     for (const H of destruction.houses) {
       destruction.rebuild(H.id, []);
-      ctx.onRebuild(H.id, false);
+      ctx.onRebuild(H.id);
     }
     glass.mendAll();
     destruction.clearEffects();
@@ -1745,7 +1710,7 @@ export function setupGame(ctx) {
     }
     if (w >= 0) {
       const rate = dt / WEAPONS[w].adsTime;
-      ads = aimHeld ? Math.min(1, ads + rate) : Math.max(0, ads - rate);
+      ads = aimHeld && !reload ? Math.min(1, ads + rate) : Math.max(0, ads - rate);      // no sights while it reloads
     }
     adsE = ads * ads * (3 - 2 * ads);
     const fov = w >= 0 ? THREE.MathUtils.lerp(HIP_FOV, WEAPONS[w].fov, adsE) : HIP_FOV;
@@ -1765,11 +1730,43 @@ export function setupGame(ctx) {
   }
 
   function selectWeapon(i) {
+    wheel?.hide();
     if (!alive || !(ammo[i] >= 0)) return;      // also an index that is not a weapon
-    if (cur !== i) audio.play('weapon_switch');
-    cur = i;
+    if (cur !== i) {
+      audio.play('weapon_switch');
+      if (reload) reload = null;                // the reload stops; the magazine keeps its rounds
+    }
+    cur = pref = i;
     showWeapon();
+    if (ammo[i] === 0) startReload(i);
     showStats();
+  }
+
+  // ---------------------------------------------------------------- weapon wheel (middle mouse button)
+  // Press and hold, point at a weapon, release: that weapon. A short click leaves the wheel open: then the left or the
+  // middle button takes the weapon under the pointer, the right button closes it.
+  function makeWheel() {
+    const ratio = Math.min(2, window.devicePixelRatio || 1);
+    const slots = WEAPONS.map((W, w) => {
+      const model = w === C4 ? (c4Models ? c4Models.charge.clone() : new THREE.Group()) : actors.weaponModel(w);
+      return { name: W.name, key: String(w + 1), icon: drawIcon(model, w === C4 ? { yaw: -0.6, pitch: 0.55 } : 'side', 150, 62, ratio) };
+    });
+    wheel = createWheel($('wheel'), slots);
+  }
+  const canWheel = () => mode === 'play' && alive && welcomed;
+  function wheelDown() {
+    if (wheel?.open) {
+      selectWeapon(wheel.hover);
+      return;
+    }
+    if (!canWheel()) return;
+    if (!wheel) makeWheel();
+    firing = false;
+    wheel.show(cur, magText);
+    audio.play('ui_click');
+  }
+  function wheelUp() {
+    if (wheel?.open && wheel.moved) selectWeapon(wheel.hover);
   }
 
   return {
@@ -1816,23 +1813,28 @@ export function setupGame(ctx) {
       return _offset;
     },
     fire(down) {
+      if (down && wheel?.open) {        // the left button takes the weapon of the open wheel
+        selectWeapon(wheel.hover);
+        return;
+      }
       firing = down;
       if (!down) return;
-      if (mode === 'play' && alive && active && cur >= 0 && ammo[cur] === 0) audio.play('dry_fire');
+      if (mode === 'play' && alive && active && cur >= 0 && ammo[cur] === 0 && !reload) audio.play('dry_fire');
       tryFire(clock());
     },
-    get cheatOpen() { return cheatOpen; },
-    /** Shift+G: opens or closes the cheat menu (living players only). */
-    toggleCheat() {
-      setCheat(!cheatOpen && mode === 'play' && alive && welcomed);
-      audio.play('ui_click');
+    /** Key R: a new magazine for the weapon in the hand. */
+    reload() {
+      if (cur >= 0) startReload(cur);
     },
-    /** Number key `n` in the open cheat menu. */
-    cheat(n) {
-      setCheat(false);
-      audio.play('ui_click');
-      if (n >= 1 && n <= CHEATS.length) net.send({ t: 'give', k: n - 1 });
-    },
+    /** The weapon wheel is open: the mouse moves its pointer, not the view. */
+    get wheelOpen() { return !!wheel?.open; },
+    /** Middle mouse button pressed / released. */
+    wheelDown,
+    wheelUp,
+    /** Mouse movement (px) while the wheel is open. */
+    wheelMove(dx, dy) { wheel?.move(dx, dy); },
+    /** Closes the wheel without a change (right button, pause). */
+    wheelClose() { wheel?.hide(); },
     /** Radio detonator: all own radio charges explode. */
     detonate() {
       if (mode !== 'play' || !alive) return;
@@ -1871,10 +1873,7 @@ export function setupGame(ctx) {
       const now = clock();
       if (!dir || now - lastWheel < 0.15) return;       // a trackpad sends a burst of wheel events
       lastWheel = now;
-      for (let n = 1, i = cur; n <= ammo.length; n++) {
-        i = (i + dir + ammo.length) % ammo.length;
-        if (ammo[i] >= 0) { selectWeapon(i); return; }
-      }
+      if (alive) selectWeapon((Math.max(cur, 0) + dir + ammo.length) % ammo.length);
     },
     onDoor(i, a) {
       if (mode === 'play') sendSet('door', i, a);
@@ -1948,15 +1947,19 @@ export function setupGame(ctx) {
         punch.yaw *= f;
       } else punch.pitch = punch.yaw = 0;
       moveCharges(now);
-      showRuin(now);
       if (detonatorShow > 0) {
         detonatorShow -= dt;
         if (detonatorShow <= 0) showWeapon();
       }
+      endReload(now);
+      const dip = reloadDip(now);
+      if (fp) fp.reload = dip;
       kick = Math.max(0, kick - 0.4 * dt);
       hand.position.z = -0.45 + kick;
+      hand.position.y = -0.2 - 0.22 * (cur === C4 ? dip : 0);      // a new charge out of the bag
       // the thumb on the firing button
       detonator.position.z = 0.06 + (detonatorShow > 0.5 ? 0.04 : 0);
+      if (wheel?.open && !canWheel()) wheel.hide();
       if (mode === 'play' && alive) {
         pickNear(now);
         if (firing && cur >= 0 && rules[cur].auto) tryFire(now);
@@ -1971,7 +1974,7 @@ export function setupGame(ctx) {
       if (mode === 'play' && !alive) {
         if (!welcomed) text = 'Подключение…';
         else if (deadUntil) {
-          const why = killedBy === COLLAPSE_W ? 'Вы погибли под обломками.' : killer === myId ? 'Вы подорвались.' : `Вас убил ${nameOf(killer)}.`;
+          const why = killer === myId ? 'Вы подорвались.' : `Вас убил ${nameOf(killer)}.`;
           text = `${why} Возрождение через ${Math.max(1, Math.ceil(deadUntil - now))} с`;
         }
       }
@@ -1995,7 +1998,7 @@ export function setupGame(ctx) {
       }
       for (const it of items.values()) {
         if (Math.abs(it.p[1] - levelZ) >= 0.1) continue;
-        g.fillStyle = it.k === ARMOR_KIND ? '#2c6fbb' : '#c0392b';
+        g.fillStyle = '#2c6fbb';
         g.beginPath();
         g.arc(it.p[0] * scale, it.p[2] * scale, 3, 0, TWO_PI);
         g.fill();
@@ -2011,9 +2014,11 @@ export function setupGame(ctx) {
       }
     },
     state: () => ({
-      mode, alive, connected: net.connected, id: myId, hp, armor, ammo: [...ammo], cur, fuse: FUSES[fuse], ruin: [...ruin], ads: adsE, bullets: bullets.length,
-      // of each house: [house 16, house 18, house 20, house 14]
-      holes: destruction.houses.map((house) => house.holes.length), ruined: destruction.houses.map((house) => house.ruined), collapsing: destruction.houses.map((house) => house.collapsing),
+      mode, alive, connected: net.connected, id: myId, hp, armor, ammo: [...ammo], cur, fuse: FUSES[fuse], ads: adsE, bullets: bullets.length,
+      // the magazine of weapon `w` is full in `left` s; the weapon wheel and its selected sector
+      reload: reload && { w: reload.w, left: Math.max(0, reload.end - clock()) }, wheel: wheel?.open ? wheel.hover : -1,
+      // of each house: [house 16, house 18, house 20, house 14, the water tower, house 22]
+      holes: destruction.houses.map((house) => house.holes.length),
       charges: [...charges.values()].map((c) => ({ id: c.id, by: c.by, p: c.p, fuse: c.end ? Math.max(0, c.end - clock()) : 0 })),
       players: [...players.values()].map((pl) => ({ id: pl.id, name: pl.name, look: pl.look, alive: pl.alive, armored: pl.armored, x: pl.pos.x, y: pl.pos.y, z: pl.pos.z })),
       items: [...items.values()].map((it) => ({ id: it.id, k: it.k, p: it.p })),

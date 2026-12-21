@@ -1,18 +1,17 @@
 import * as THREE from 'three';
-import { Octree } from 'three/addons/math/Octree.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { NOISE_GLSL, valueNoise, jag, rng } from './noise.js';
+import { NOISE_GLSL, jag, rng } from './noise.js';
 import { createTerrain, TERRAIN_GLSL, LOW_UP } from './terrain.js';
 import { plan14, plan16, plan18, plan22, planWT, planGlsl } from './plans.js';
 
-// Destructible walls and the collapse of the houses.
+// Destructible walls of the houses.
 //
 // Each house (houses.js) has one instance of the logic (`createHouse`), in the frame of that house: house 20 is house
 // 16 at another place, so below its group its geometry, its holes and its cells have the coordinates of house 16. The
-// plan of a house (plans.js) gives the numbers: the footprint, the stair halls, the slab planes, the cells, the
-// storeys. All that an instance makes (liners, rods, balcony pieces, the rubble heap) is a child of the group of its
-// house. The callers use game coordinates (`blast`, `setHoles`, `world`): the instance converts at its boundary, also
-// for Rapier, sounds, particles and the camera shake. The vertical axis is the same in all frames.
+// plan of a house (plans.js) gives the numbers: the footprint, the stair halls, the slab planes, the cells. All that
+// an instance makes (liners, rods, balcony pieces) is a child of the group of its house. The callers use game
+// coordinates (`blast`, `setHoles`, `world`): the instance converts at its boundary, also for Rapier, sounds,
+// particles and the camera shake. The vertical axis is the same in all frames.
 //
 // Holes: a blast removes the wall material inside a sphere (server event `boom`/`blast` with `hole` > 0). All clients
 // keep the same list of spheres. A 3D texture for each house (made at its first hole) holds their union as a signed
@@ -33,16 +32,14 @@ import { plan14, plan16, plan18, plan22, planWT, planGlsl } from './plans.js';
 // site faces over changed ground and lay the thrown soil on the ground; the world collision takes the soil from
 // terrain.js.
 //
-// Collapse: the building cells (one section or block x one level, see `split_cells` in blender/build_k16.py and
-// `objects` in build_k18.py) get a transform each, applied in the vertex shader. A 1D model per block crushes the
-// storeys one after another (crush-down, then crush-up), from the storey with the most holes. Afterwards a rubble
-// heap replaces the house for collision: the triangles of the collision tree have the tag of their house (`k16h`,
-// main.js `buildOctree`), the world leaves out the triangles of a ruined house and adds its heap.
+// Cells: the static building is in cells (one section or block x one level, see `split_cells` in
+// blender/build_k16.py and `objects` in build_k18.py). The cell code of each vertex (`k16cell`) tells the shaders
+// how holes cut it. The triangles of the collision tree have the tag of their house (`k16h`, main.js `buildOctree`).
 
 const DECO = 1000;                        // cell code offset: cut every face of the cell (deco, glass), not only walls
-const NOCUT = 2000;                       // cell code offset: follow the cell at a collapse, never cut (rebar)
+const NOCUT = 2000;                       // cell code offset: never cut (rebar)
 const SLAB_CUT = -0.35;                   // a hole cuts slabs only this deep inside its sphere (metres)
-export const SITE = 8;                    // triangle tag `k16h`: house index, + SITE for the yard (never cut, stays in a ruin)
+export const SITE = 8;                    // triangle tag `k16h`: house index, + SITE for the yard (never cut)
 const FALL_HOLES = 16;                    // the holes that a broken-off balcony takes with it (the nearest)
 
 // ---------------------------------------------------------------- hole field
@@ -190,32 +187,23 @@ attribute vec3 k16rest;        // the place in the frame of the house before the
 attribute float k16fall;       // the balcony
 varying float vK16dFall;
 #endif
-uniform highp sampler2D k16dCells;
 ${POSE_GLSL}
 varying vec3 vK16dRest;
 varying float vK16dNy;
 varying float vK16dCut;
-mat4 k16dCellMat(float c) {
-  int i = int(c + 0.5);
-  return mat4(texelFetch(k16dCells, ivec2(0, i), 0), texelFetch(k16dCells, ivec2(1, i), 0),
-    texelFetch(k16dCells, ivec2(2, i), 0), texelFetch(k16dCells, ivec2(3, i), 0));
-}
 `;
 
-// After <batching_vertex>: rest position (holes stay on the walls while a cell falls) and the cell transform. The
-// cell transform is in the frame of the house: a batch, a liner and a door are below the group of their house.
+// After <batching_vertex>: the position in the frame of the house (a batch, a liner and a door are below the group of
+// their house) and the cut kind of the cell code.
 const VERTEX_CELL = /* glsl */ `
 #ifdef K16D_FALLEN
 vK16dRest = k16rest;
 vK16dNy = normal.y;            // the hinge frame turns only about y
 vK16dCut = 1.0;
 vK16dFall = k16fall;
-mat4 k16dAnim = mat4(1.0);
 #else
 float k16dC = k16cell;
 vK16dCut = k16dC < -0.5 || k16dC > ${(NOCUT - 0.5).toFixed(1)} ? 0.0 : (k16dC > ${(DECO - 0.5).toFixed(1)} ? 2.0 : 1.0);
-if (k16dC > ${(NOCUT - 0.5).toFixed(1)}) k16dC -= ${NOCUT.toFixed(1)};
-else if (k16dC > ${(DECO - 0.5).toFixed(1)}) k16dC -= ${DECO.toFixed(1)};
 #ifdef USE_BATCHING
   mat4 k16dM = modelMatrix * batchingMatrix;
 #else
@@ -225,10 +213,6 @@ vec4 k16dW = k16dM * vec4(position, 1.0);
 vec2 k16dD = k16dW.xz - k16dPose.xy;
 vK16dRest = vec3(k16dD.x * k16dPose.z - k16dD.y * k16dPose.w, k16dW.y - k16dY, k16dD.x * k16dPose.w + k16dD.y * k16dPose.z);
 vK16dNy = normalize(mat3(k16dM) * normal).y;
-mat4 k16dAnim = k16dC > -0.5 ? k16dCellMat(k16dC) : mat4(1.0);
-#ifdef USE_BATCHING
-  batchingMatrix = k16dAnim * batchingMatrix;
-#endif
 #endif
 `;
 
@@ -342,12 +326,11 @@ class Growable {
  * @param {Octree} o.octree            collision of the standing houses; each triangle has `k16h` (main.js)
  * @param {object} o.meta              k16_meta.json
  * @param {object[]} o.houses          houses.js: the frame, the group and the materials of each house
- * @param {object[]} o.doors           door records of main.js (`house`, `node`)
  * @param {object} [o.physics]         physics.js: its static world gets the cut (setFilter, refresh)
  * @param {object} o.light             lights.js: `patch(material)` adds the light of the lamps
  * @param {{ value: THREE.Color }} o.ambient   light on smoke and dust (autumn.js `light`)
  */
-export function setupDestruction({ renderer, scene, camera, root, octree, meta, houses, doors, audio, physics = null, light, ambient }) {
+export function setupDestruction({ renderer, scene, camera, root, octree, meta, houses, audio, physics = null, light, ambient }) {
   const plans = { 14: plan14(meta.k14), 16: plan16(meta), 18: plan18(meta.k18), 22: plan22(meta.k22), WT: planWT(meta.wt) };
 
   // ---------------------------------------------------------------- materials found in the building
@@ -381,8 +364,8 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     for (const p of props) p.o.visible = !terrain.dugAt(p.x, p.z);
   }
 
-  // ---------------------------------------------------------------- world collision (holes and ruins), game frame
-  const _tris = [], _heapTris = [];
+  // ---------------------------------------------------------------- world collision (holes and craters), game frame
+  const _tris = [];
   const _q = new THREE.Vector3(), _hit = new THREE.Vector3(), _c1 = new THREE.Vector3(), _c2 = new THREE.Vector3();
   const _sphere = new THREE.Sphere();
 
@@ -390,10 +373,9 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     if (!t.k16n) t.k16n = t.getNormal(new THREE.Vector3());
     return t.k16n;
   }
-  // some house has holes or is a ruin: the triangles of the tree need a test
-  function changed(falling) {
-    if (falling) return true;
-    for (const H of insts) if (H.ruined || H.cutting) return true;
+  // some house has holes: the triangles of the tree need a test
+  function changed() {
+    for (const H of insts) if (H.cutting) return true;
     return false;
   }
   // a low site face outside its house (grass, asphalt, curb, porch, bench): it goes where the ground changed
@@ -403,11 +385,10 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
 
   const world = {
     /**
-     * Same result as Octree.capsuleIntersect, without the wall triangles inside holes and without the ruined houses;
-     * with the rubble heaps and the soil.
+     * Same result as Octree.capsuleIntersect, without the wall triangles inside holes; with the soil.
      */
     capsuleIntersect(capsule) {
-      const cut = changed(null), dig = terrain.count > 0;
+      const cut = changed(), dig = terrain.count > 0;
       if (!cut && !dig) return octree.capsuleIntersect(capsule);
       const cap = capsule.clone();
       _tris.length = 0;
@@ -417,25 +398,13 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
         const tag = t.k16h;
         if (cut && tag < SITE) {
           const H = insts[tag];
-          if (H.ruined || (H.cutting && H.holed(t, cap.radius * 0.85, cap.start, cap.end))) continue;
+          if (H.cutting && H.holed(t, cap.radius * 0.85, cap.start, cap.end)) continue;
         }
         if (dig && groundGone(t, cap.start.x, cap.start.z)) continue;
         const r = octree.triangleCapsuleIntersect(cap, t);
         if (r) {
           hit = true;
           cap.translate(r.normal.multiplyScalar(r.depth));
-        }
-      }
-      for (const H of insts) {
-        if (!H.ruined || !H.heap) continue;
-        _heapTris.length = 0;
-        H.heap.getCapsuleTriangles(cap, _heapTris);
-        for (const t of _heapTris) {
-          const r = octree.triangleCapsuleIntersect(cap, t);
-          if (r) {
-            hit = true;
-            cap.translate(r.normal.multiplyScalar(r.depth));
-          }
         }
       }
       // the soil: craters, and the earth behind the basement walls
@@ -453,11 +422,10 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
       return { normal: v.normalize(), depth };
     },
     /**
-     * Same result as Octree.sphereIntersect, without the wall triangles inside holes and without the ruined houses;
-     * with the rubble heaps and the soil. `falling` (debris): a house that collapses now counts as a ruin.
+     * Same result as Octree.sphereIntersect, without the wall triangles inside holes; with the soil.
      */
-    sphereIntersect(sphere, falling = null) {
-      const cut = changed(falling), dig = terrain.count > 0;
+    sphereIntersect(sphere) {
+      const cut = changed(), dig = terrain.count > 0;
       if (!cut && !dig) return octree.sphereIntersect(sphere);
       _sphere.copy(sphere);
       _tris.length = 0;
@@ -467,25 +435,13 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
         const tag = t.k16h;
         if (cut && tag < SITE) {
           const H = insts[tag];
-          if (H.ruined || H === falling || (H.cutting && H.holed(t, sphere.radius, _sphere.center))) continue;
+          if (H.cutting && H.holed(t, sphere.radius, _sphere.center)) continue;
         }
         if (dig && groundGone(t, _sphere.center.x, _sphere.center.z)) continue;
         const r = octree.triangleSphereIntersect(_sphere, t);
         if (r) {
           hit = true;
           _sphere.center.add(r.normal.multiplyScalar(r.depth));
-        }
-      }
-      for (const H of insts) {
-        if (!(H.ruined || H === falling) || !H.heap) continue;
-        _heapTris.length = 0;
-        H.heap.getSphereTriangles(_sphere, _heapTris);
-        for (const t of _heapTris) {
-          const r = octree.triangleSphereIntersect(_sphere, t);
-          if (r) {
-            hit = true;
-            _sphere.center.add(r.normal.multiplyScalar(r.depth));
-          }
         }
       }
       const d = terrain.soilDepth(_sphere.center, _sphere.radius, _n1);
@@ -508,11 +464,10 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
       _tris.length = 0;
       octree.getRayTriangles(ray, _tris);
       let best = max * max, bestTri = null;
-      const cut = changed(null), dig = terrain.count > 0;
+      const cut = changed(), dig = terrain.count > 0;
       for (const t of _tris) {
         if (t.seeThrough) continue;
         const tag = t.k16h;
-        if (cut && tag < SITE && insts[tag].ruined) continue;
         if (!ray.intersectTriangle(t.a, t.b, t.c, false, _hit)) continue;
         const d = _hit.distanceToSquared(ray.origin);
         if (d >= best) continue;
@@ -523,18 +478,6 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
         if (dig && groundGone(t, _hit.x, _hit.z)) continue;
         best = d;
         bestTri = t;
-      }
-      if (cut) {
-        for (const H of insts) {
-          if (!H.ruined || !H.heap) continue;
-          _heapTris.length = 0;
-          H.heap.getRayTriangles(ray, _heapTris);
-          for (const t of _heapTris) {
-            if (!ray.intersectTriangle(t.a, t.b, t.c, false, _hit)) continue;
-            const d = _hit.distanceToSquared(ray.origin);
-            if (d < best) { best = d; bestTri = t; }
-          }
-        }
       }
       let dist = Math.sqrt(best);
       if (cut || dig) {
@@ -561,18 +504,15 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     /**
      * Rigid-body physics (physics.js): the solid parts of triangle `t` inside the cell `box` as [a, b, c] triples.
      * A big triangle is split to pieces near the cell (so that a new hole rebuilds only the cells near it); near a
-     * hole the pieces go down to 0.2 m, and the pieces in the cut go away. A ruined house has no triangles.
+     * hole the pieces go down to 0.2 m, and the pieces in the cut go away.
      */
     staticParts(t, box, out) {
       const tag = t.k16h, H = insts[tag & 7];
       let cut = false, depth = NaN;
-      if (tag < SITE) {
-        if (H.ruined) return;
-        if (H.cutting) {
-          depth = H.cutDepth(t);
-          cut = (t.k16mix || !Number.isNaN(depth)) && H.nearCut(t);
-          if (cut && H.brokenOff(t)) return;
-        }
+      if (tag < SITE && H.cutting) {
+        depth = H.cutDepth(t);
+        cut = (t.k16mix || !Number.isNaN(depth)) && H.nearCut(t);
+        if (cut && H.brokenOff(t)) return;
       }
       if (terrain.count && H.lowSite(t) && terrain.near(box.min.x - 0.5, box.min.z - 0.5, box.max.x + 0.5, box.max.z + 0.5)) {
         splitGround(t.a, t.b, t.c, box, out, 0);
@@ -580,30 +520,11 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
       }
       splitSolid(t.a, t.b, t.c, cut ? depth : NaN, box, out, 0, cut ? t.k16holes : NO_HOLES, cut && t.k16mix ? H : null, t);
     },
-    /**
-     * Rigid-body physics: the soil faces (changed ground, earth behind the basement walls) and the faces of the
-     * rubble heaps inside the cell `box`.
-     */
-    soilParts(box, out) {
-      terrain.staticParts(box, out);
-      for (const H of insts) if (H.ruined && H.heap) heapParts(H.heap, box, out);
-    },
+    /** Rigid-body physics: the soil faces (changed ground, earth behind the basement walls) inside the cell `box`. */
+    soilParts: (box, out) => terrain.staticParts(box, out),
   };
   const NO_HOLES = [];
   const _sb = new THREE.Box3(), _sc = new THREE.Box3();
-  // the triangles of a heap tree in the box (a triangle belongs to the cell of its middle; a leaf of the tree has
-  // also the triangles of its neighbours)
-  function heapParts(tree, box, out, seen = new Set()) {
-    for (const sub of tree.subTrees) {
-      if (!box.intersectsBox(sub.box)) continue;
-      if (!sub.triangles.length) { heapParts(sub, box, out, seen); continue; }
-      for (const t of sub.triangles) {
-        if (seen.has(t) || !box.containsPoint(t.getMidpoint(_q))) continue;
-        seen.add(t);
-        out.push([t.a, t.b, t.c]);
-      }
-    }
-  }
 
   // A low site face near changed ground: the pieces in the cell, without the pieces over the changed ground.
   function splitGround(a, b, c, box, out, level) {
@@ -892,8 +813,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
   const _m = new THREE.Matrix4(), _qt = new THREE.Quaternion(), _s = new THREE.Vector3(), _e = new THREE.Euler();
   const _dsph = new THREE.Sphere();
 
-  // `owner` = the house of the chunk (null: none): the chunk goes at the collapse and at the rebuild of that house,
-  // and while that house falls it collides with the heap, not with the house
+  // `owner` = the house of the chunk (null: none): the chunk goes at the rebuild of that house
   function spawnChunk(set, p, v, size, awake = true, owner = null) {
     const i = set.next;
     set.next = (set.next + 1) % DEBRIS_CAP;
@@ -921,8 +841,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
           _qt.setFromAxisAngle(_s.copy(c.w).normalize(), c.w.length() * dt);
           c.q.premultiply(_qt);
           _dsph.set(c.p, c.size * 0.8);
-          // during a collapse the standing house is not there any more for its chunks: only the heap is
-          const r = world.sphereIntersect(_dsph, c.owner?.falling ? c.owner : null);
+          const r = world.sphereIntersect(_dsph);
           if (r) {
             c.p.addScaledVector(r.normal, r.depth);
             const vn = c.v.dot(r.normal);
@@ -1161,7 +1080,6 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
   }
 
   // ---------------------------------------------------------------- one house
-  const SIM_DT = 1 / 120;
   const RING = 24;
   const REBAR_R = 0.0065, REBAR_SIDES = 4;
   const rebarStep = (R) => (R > 2 ? 0.4 : 0.25);     // a C4 hole shows a coarser mesh: fewer rods, same look
@@ -1170,7 +1088,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
   const chord = (h) => Math.max(0, h) * 0.9;
 
   /**
-   * The holes and the collapse of one house, in the frame of the house.
+   * The holes of one house, in the frame of the house.
    * @param {object} site   the house (houses.js)
    * @param {object} plan   its plan (plans.js)
    */
@@ -1183,36 +1101,18 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     const turn = new THREE.Quaternion().setFromRotationMatrix(toGameM), turnInv = turn.clone().invert();
     const toGame = (v) => (turned ? v.applyMatrix4(toGameM) : v);
     const toLocal = (v) => (turned ? v.applyMatrix4(toLocalM) : v);
-    const dirGame = (v) => (turned ? v.applyQuaternion(turn) : v);
     const { cos, sin } = site;
 
     const holes = [];                    // [x, y, z, r] in the order of the server, frame of the house
     const holesW = turned ? [] : holes;  // the same in game coordinates
     let field = null;                    // made at the first hole
     let fieldGen = 0;
-    let ruined = false;
-    let sim = null;                      // { t, secs: [...] }
-    let simDone = false;
-    let rubble = null;                   // heap mesh and its collision tree
-
-    // cell transforms, one mat4 per texel row
-    const CELLS = plan.cells, NL = plan.nLevels;
-    const cellData = new Float32Array(4 * 4 * CELLS);
-    const cellTex = new THREE.DataTexture(cellData, 4, CELLS, THREE.RGBAFormat, THREE.FloatType);
-    cellTex.minFilter = cellTex.magFilter = THREE.NearestFilter;
-    const cellMats = Array.from({ length: CELLS }, () => new THREE.Matrix4());
-    function uploadCells() {
-      for (let i = 0; i < CELLS; i++) cellData.set(cellMats[i].elements, i * 16);
-      cellTex.needsUpdate = true;
-    }
-    uploadCells();
 
     const [FX, FY, FZ] = plan.field.min, [FNX, FNY, FNZ] = plan.field.n;
     const uniforms = {
       k16dField: { value: NO_FIELD },
       k16dMin: { value: new THREE.Vector3(FX, FY, FZ) },
       k16dInv: { value: new THREE.Vector3(1 / (FNX * F_CELL), 1 / (FNY * F_CELL), 1 / (FNZ * F_CELL)) },
-      k16dCells: { value: cellTex },
       k16dPose: { value: new THREE.Vector4(site.x, site.z, cos, sin) },
       k16dY: { value: site.y },
       k16tMap: terrain.uniform,          // terrain.js: the changed ground
@@ -1235,9 +1135,9 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
       return sdf(dx * cos - dz * sin, y - site.y, dx * sin + dz * cos);
     } : sdf;
 
-    /** Adds the hole cut, the soot and the cell transform of this house to a material (keeps earlier patches). */
-    // `liner`: a mesh on the edge of a hole (moved by its own cell attribute, cut only when a later hole takes its
-    // edge); `slab`: a liner on a slab edge, at SLAB_CUT; `fallen`: a part of a broken-off balcony (the uniform
+    /** Adds the hole cut and the soot of this house to a material (keeps earlier patches). */
+    // `liner`: a mesh on the edge of a hole (cut only when a later hole takes its edge); `slab`: a liner on a slab
+    // edge, at SLAB_CUT; `fallen`: a part of a broken-off balcony (the uniform
     // `k16dFall`), cut by the holes that the balcony had at the break, at its place before the fall (`k16rest`)
     const fragmentHead = fieldGlsl(plan);
     function patch(material, { liner = false, slab = false, fallen = null } = {}) {
@@ -1252,15 +1152,12 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
         K16D_SLAB: liner ? lb : SLAB_CUT.toFixed(2),
         K16D_SOOT: liner ? '0.7' : '0.36',
       };
-      if (liner) material.defines.K16D_ATTR_ANIM = '';
       if (fallen) material.defines.K16D_FALLEN = String(FALL_HOLES);
       material.onBeforeCompile = (shader, r) => {
         prev.call(material, shader, r);
         Object.assign(shader.uniforms, uniforms, fallen);
         shader.vertexShader = VERTEX_HEAD + shader.vertexShader
-          .replace('#include <batching_vertex>', '#include <batching_vertex>\n' + VERTEX_CELL)
-          .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n#ifdef K16D_ATTR_ANIM\nobjectNormal = mat3(k16dAnim) * objectNormal;\n#endif')
-          .replace('#include <begin_vertex>', '#include <begin_vertex>\n#ifdef K16D_ATTR_ANIM\ntransformed = (k16dAnim * vec4(transformed, 1.0)).xyz;\n#endif');
+          .replace('#include <batching_vertex>', '#include <batching_vertex>\n' + VERTEX_CELL);
         shader.fragmentShader = fragmentHead + shader.fragmentShader
           .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n' + FRAGMENT_CUT)
           .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, k16tDirt(k16tP), k16tCover) * k16dBurn;');
@@ -1270,7 +1167,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
       material.needsUpdate = true;
     }
 
-    // shadows: the same cut and cell transform in the depth pass (sun) and in the distance pass (lamps)
+    // shadows: the same cut in the depth pass (sun) and in the distance pass (lamps)
     const depthMaterial = new THREE.MeshDepthMaterial();
     patch(depthMaterial);
     const distanceMaterial = new THREE.MeshDistanceMaterial();
@@ -1714,7 +1611,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
       rebarDirty = false;
     }
 
-    // removes the rods that holes and balconies took (their triangles collapse to a point); compacts when half is dead
+    // removes the rods that holes and balconies took (their triangles shrink to a point); compacts when half is dead
     function pruneRods() {
       const pos = rebar.geo.attributes.position.array;
       let keep = 0;
@@ -2207,263 +2104,8 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
       buildRebar();
     }
 
-    // ---------------------------------------------------------------- collapse
-    const ST = plan.storeys, STOREYS = ST.h.length, BLOCKS = plan.blocks;
-    const RUBBLE_TOP = ST.crushed.reduce((a, b) => a + b, 0);
-    const CRUSH_TOTAL = ST.h.reduce((a, b, j) => a + b - ST.crushed[j], 0);
-
-    function holesPerBlock() {
-      const per = BLOCKS.map(() => new Array(STOREYS).fill(0));
-      for (const [x, y, z, r] of holes) per[plan.blockAt(x, z)][Math.min(STOREYS - 1, plan.storeyAt(y))] += r * r * r;
-      return per;
-    }
-
-    function startSim(seed) {
-      const rand = rng(seed);
-      const per = holesPerBlock();
-      const totals = per.map((a) => a.reduce((x, y) => x + y, 0));
-      const first = totals.indexOf(Math.max(...totals));
-      sim = {
-        t: 0,
-        secs: per.map((weights, s) => {
-          const max = Math.max(...weights);
-          const start = Math.abs(BLOCKS[s].pos - BLOCKS[first].pos) * 0.3 + (s === first ? 0 : rand() * 0.2);
-          // the block leans and drifts more across its short side
-          const l1 = (rand() - 0.5) * 0.12, l2 = (rand() - 0.5) * 0.06, d1 = (rand() - 0.5) * 1.2, d2 = (rand() - 0.5) * 2.4;
-          const alongX = BLOCKS[s].long === 'x';
-          return {
-            start,
-            k: max > 0 ? weights.indexOf(max) : 0,       // storey that fails first
-            v: 0,
-            h: [...ST.h],
-            crushed: new Array(STOREYS).fill(false),
-            done: false,
-            lean: alongX ? new THREE.Vector3(l1, 0, l2) : new THREE.Vector3(l2, 0, l1),
-            drift: alongX ? new THREE.Vector3(d1, 0, d2) : new THREE.Vector3(d2, 0, d1),
-            impacts: [],
-          };
-        }),
-      };
-      simDone = false;
-    }
-
-    // One block, one step: the failed storey `k` shrinks under the block above it; the block falls with it.
-    function stepSection(s, t, dt) {
-      if (s.done || t < s.start) return;
-      s.v += 9.81 * 0.45 * dt;                 // gravity minus the resistance of the crushed walls
-      s.h[s.k] -= s.v * dt;
-      if (s.h[s.k] > ST.crushed[s.k]) return;
-      s.h[s.k] = ST.crushed[s.k];
-      s.crushed[s.k] = true;
-      s.impacts.push({ k: s.k, v: s.v });
-      s.v *= 0.35;                             // momentum lost in the impact
-      // crush-down to the ground first, then crush-up from the lowest storey that still stands
-      let next = -1;
-      for (let j = s.k - 1; j >= 0; j--) if (!s.crushed[j]) { next = j; break; }
-      if (next < 0) for (let j = 0; j < STOREYS; j++) if (!s.crushed[j]) { next = j; break; }
-      if (next < 0) s.done = true;
-      else s.k = next;
-    }
-
-    const progressOf = (s) => 1 - s.h.reduce((a, h, j) => a + h - ST.crushed[j], 0) / CRUSH_TOTAL;
-    const _t1 = new THREE.Matrix4(), _t2 = new THREE.Matrix4(), _r = new THREE.Matrix4();
-    function writeCells() {
-      for (let si = 0; si < BLOCKS.length; si++) {
-        const s = sim.secs[si];
-        const progress = progressOf(s);
-        let bottom = ST.y0[0];
-        for (let j = 0; j < STOREYS; j++) {
-          const sy = s.h[j] / ST.h[j];
-          const up = (j + 1) / STOREYS;
-          const m = cellMats[si * NL + 1 + j];
-          // squash about the rest bottom, move to the new bottom, then lean and drift with the block
-          m.makeTranslation(0, -ST.y0[j], 0)
-            .premultiply(_t1.makeScale(1, sy, 1))
-            .premultiply(_t1.makeTranslation(s.drift.x * progress * up, bottom, s.drift.z * progress * up));
-          _r.makeRotationFromEuler(_e.set(s.lean.z * progress * up, 0, s.lean.x * progress * up));
-          _t2.makeTranslation(BLOCKS[si].cx, 0, BLOCKS[si].cz);
-          m.premultiply(_t1.copy(_t2).invert()).premultiply(_r).premultiply(_t2);
-          bottom += s.h[j];
-        }
-      }
-      uploadCells();
-      renderer.shadowMap.needsUpdate = true;
-    }
-
-    // dust and chunks where a storey hit the one below
-    function impactEffects(si, imp) {
-      const s = sim.secs[si], b = BLOCKS[si];
-      let y = ST.y0[0];
-      for (let j = 0; j < imp.k; j++) y += s.h[j];
-      const power = Math.min(1.5, 0.4 + imp.v / 6);
-      const lx = b.x1 - b.x0, lz = b.z1 - b.z0;
-      for (let i = 0; i < 70 * power; i++) {
-        // a point on the outline of the block, thrown away from its middle
-        const u = Math.random() * 2 * (lx + lz);
-        const x = u < 2 * lx ? b.x0 + (u % lx) : u < 2 * lx + lz ? b.x0 : b.x1;
-        const z = u < lx ? b.z0 - 0.3 : u < 2 * lx ? b.z1 + 0.3 : b.z0 + ((u - 2 * lx) % lz);
-        _w.set(x - b.cx, 0, z - b.cz).normalize();
-        _w.multiplyScalar(3 + Math.random() * 7 * power);
-        _w.y = Math.random() * 2;
-        dirGame(_w);
-        toGame(_v.set(x, y + Math.random() * 1.5, z));
-        smoke.add(_v, _w, 12 + Math.random() * 14, 2 + Math.random() * 2, 10 + Math.random() * 14,
-          DUST0, DUST1, 0.5, 0.4, 0.22, 1);
-        if (i % 3 === 0) spawnChunk(debrisSets[i % 4 === 0 && Math.random() < (plan.brickShare ?? 1) ? 0 : 1], _v, _w.multiplyScalar(0.8), 0.08 + Math.random() ** 2 * 0.45, true, H);
-      }
-      toGame(_v.set(b.cx, y, b.cz));
-      addShake(_v, 2.5 * power);
-      audio.play('collapse', _v, power / 1.5);
-    }
-
-    function advanceSim(dt, effects) {
-      const end = sim.t + dt;
-      while (sim.t < end) {
-        for (const s of sim.secs) stepSection(s, sim.t, SIM_DT);
-        sim.t += SIM_DT;
-      }
-      sim.secs.forEach((s, si) => {
-        if (effects) for (const imp of s.impacts) impactEffects(si, imp);
-        s.impacts.length = 0;
-      });
-      writeCells();
-      // the heap grows with the broken material
-      rubble.mesh.scale.y = 0.05 + 0.95 * Math.min(1, sim.secs.reduce((a, s) => a + progressOf(s), 0) / BLOCKS.length * 1.15);
-      if (!simDone && sim.secs.every((s) => s.done)) {
-        simDone = true;
-        settleRubble();
-      }
-    }
-
-    // Doors are separate nodes below the group of the house: they follow the transform of their cell.
-    // (a gate stands in the fence of the yard: it does not fall with the house)
-    const doorRest = doors.filter((d) => d.house === id && d.kind !== 'gate').map((d) => {
-      const p = d.node.position;
-      return { door: d, cell: plan.cellAt(p.x, p.y, p.z) };
-    });
-    function moveDoors() {
-      for (const { door, cell } of doorRest) {
-        const n = door.node;
-        n.updateMatrix();
-        n.matrixAutoUpdate = false;
-        n.matrix.premultiply(cellMats[cell]);
-        n.matrixWorldNeedsUpdate = true;
-      }
-    }
-
-    // The heap and its collision, made at the start of the collapse: chunks thrown by the falling storeys land on it.
-    function buildRubble() {
-      // heap round the crushed storeys: the pancaked slabs stick out of it, broken material slides out over 4-5 m
-      const [x0, z0, W, D] = plan.heap, step = 0.5;
-      const geo = new THREE.PlaneGeometry(W, D, W / step, D / step);
-      geo.rotateX(-Math.PI / 2);
-      geo.translate(x0 + W / 2, 0, z0 + D / 2);
-      const p = geo.attributes.position;
-      const uv = geo.attributes.uv;
-      const col = new Float32Array(p.count * 3);
-      const ground = plan.ground;      // the street level of the house: the heap grows from here
-      const grey = new THREE.Color(0xb3aea5), brick = new THREE.Color(0xa05a42), dark = new THREE.Color(0x4a4643), c = new THREE.Color();
-      for (let i = 0; i < p.count; i++) {
-        const x = p.getX(i), z = p.getZ(i);
-        // distance outside the footprint, with a ragged outline
-        let out = Infinity;
-        for (const r of plan.out) out = Math.min(out, Math.max(r[0] - 0.15 - x, x - r[2] - 0.15, r[1] - 0.15 - z, z - r[3] - 0.15, 0));
-        out -= (valueNoise(x * 0.4, 9, z * 0.4) - 0.3) * 2.2;
-        const top = ST.y0[0] + RUBBLE_TOP * 0.62 + (valueNoise(x * 0.3, 0, z * 0.3) - 0.5) * 1.4;
-        const k = 1 - THREE.MathUtils.smoothstep(out, 0, 4.5);
-        const lumps = (valueNoise(x * 1.7, 5, z * 1.7) - 0.5) * 0.45 + (valueNoise(x * 4.1, 2, z * 4.1) - 0.5) * 0.18;
-        // on the base ground of the yard (it is not level away from the house)
-        const g0 = groundAt(x, z);
-        p.setY(i, g0 + Math.max(0, (top - g0) * k + lumps * k) - (k === 0 ? 0.05 : 0));
-        uv.setXY(i, x * 0.45, z * 0.45);
-        // concrete dust, broken brick, soot
-        const b = THREE.MathUtils.smoothstep(valueNoise(x * 0.9, 3, z * 0.9), 0.55, 0.75) * (plan.brickShare ?? 1);
-        const d = THREE.MathUtils.smoothstep(valueNoise(x * 0.6, 7, z * 0.6), 0.62, 0.85) * 0.7;
-        c.copy(grey).lerp(brick, b).lerp(dark, d).multiplyScalar(0.85 + valueNoise(x * 6, 1, z * 6) * 0.3);
-        c.toArray(col, i * 3);
-      }
-      geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-      geo.computeVertexNormals();
-      const mat = new THREE.MeshStandardMaterial({ map: concreteMat.map, normalMap: concreteMat.normalMap, vertexColors: true, roughness: 0.97 });
-      light.patch(mat);
-      // the mesh grows from the ground (y scale about the ground level)
-      const mesh = new THREE.Mesh(geo.clone().translate(0, -ground, 0), mat);
-      mesh.position.y = ground;
-      mesh.scale.y = 0.05;
-      mesh.receiveShadow = true;
-      mesh.castShadow = true;
-      group.add(mesh);
-      // collision: the heap in game coordinates. The yard stays in the tree of the houses (tag SITE).
-      const solid = new THREE.Mesh(geo);
-      group.add(solid);
-      const tree = new Octree().fromGraphNode(solid);
-      group.remove(solid);
-      rubble = { mesh, geo, tree };
-    }
-
-    // End of the collapse: big chunks on the heap; the players walk on the heap from now on.
-    function settleRubble() {
-      rubble.mesh.scale.y = 1;
-      const r = rng(holes.length + 11);
-      const [sx, sz, sw, sd, count] = plan.scatter;
-      for (let i = 0; i < count; i++) {
-        const x = sx + r() * sw, z = sz + r() * sd;
-        const y = heapY(x, z);
-        if (y < groundAt(x, z) + 0.02) continue;      // no heap here
-        const size = 0.08 + r() ** 2.5 * 0.9;
-        spawnChunk(debrisSets[r() < 0.45 * (plan.brickShare ?? 1) ? 0 : 1], toGame(_v.set(x, y + size * 0.1, z)), _w.set(0, 0, 0), size, false, H);
-      }
-      ruined = true;
-      for (const { door } of doorRest) door.node.visible = false;
-      physics?.refresh();
-      renderer.shadowMap.needsUpdate = true;
-    }
-
-    // Height of the heap surface at (x, z) of the frame of the house, inside the grid: the 2 triangles of the grid
-    // cell as PlaneGeometry makes them (a = (i, j), b = (i, j + 1), c = (i + 1, j + 1), d = (i + 1, j); faces a-b-d
-    // and b-c-d).
-    function heapY(x, z) {
-      const [x0, z0, W] = plan.heap, step = 0.5;
-      const row = W / step + 1, p = rubble.geo.attributes.position;
-      const fx = (x - x0) / step, fz = (z - z0) / step;
-      const i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j;
-      const a = p.getY(i + row * j), b = p.getY(i + row * (j + 1));
-      const c = p.getY(i + 1 + row * (j + 1)), d = p.getY(i + 1 + row * j);
-      return u + v <= 1 ? a + u * (d - a) + v * (b - a) : c + (1 - u) * (b - c) + (1 - v) * (d - c);
-    }
-
-    /** Starts the collapse; `age` > 0 for a player who joins during it (no effects for the past part). */
-    function collapse(seed, age = 0) {
-      dropRubble();           // a second call (debug API): the heap of the first one goes
-      ruined = false;
-      startSim(seed);
-      clearDebris(H);
-      buildRubble();
-      if (age > 0) advanceSim(age, false);
-      moveDoors();
-    }
-
-    function dropRubble() {
-      if (!rubble) return;
-      group.remove(rubble.mesh);
-      rubble.mesh.geometry.dispose();
-      rubble.mesh.material.dispose();
-      rubble.geo.dispose();
-      rubble = null;
-    }
-
-    // The house stands again: no ruin, no holes, no chunks of it.
+    // The house stands again: no holes, no chunks of it.
     function reset() {
-      sim = null;
-      simDone = false;
-      ruined = false;
-      dropRubble();
-      for (const m of cellMats) m.identity();
-      uploadCells();
-      for (const { door } of doorRest) {
-        door.node.visible = true;
-        door.node.matrixAutoUpdate = true;
-      }
       clearHoles();
       clearDebris(H);
       if (warm >= WARM) H.hideEmpty();
@@ -2474,20 +2116,13 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
       /** The holes of this house, [x, y, z, r] in the frame of the house, in the order of the server. */
       holes,
       holesW,
-      get ruined() { return ruined; },
-      get collapsing() { return !!sim; },
-      /** The house falls now (the collapse runs, the ruin is not there yet). */
-      get falling() { return !!sim && !simDone; },
       /** Holes or broken-off balconies cut the triangles of this house. */
-      get cutting() { return !!field && (field.count > 0 || field.boxes > 0) && !ruined; },
-      /** The collision tree of the rubble heap (game coordinates), from the start of the collapse. */
-      get heap() { return rubble?.tree ?? null; },
+      get cutting() { return !!field && (field.count > 0 || field.boxes > 0); },
       /** Balconies of the meta with their `broken` flag; the number of rebar rods now shown. */
       balconies,
       get rods() { return rods.length; },
-      /** Cell index (block x level) of a point of the standing house, in the frame of the house. */
+      /** Cell index (block x level) of a point of the house, in the frame of the house. */
       cellAt: (x, y, z = 0) => plan.cellAt(x, y, z),
-      cellMatrix: (i) => cellMats[i],
       /**
        * Cell code of a static node of this house: block x level, with `DECO` added for decoration and glass; -1 for
        * its yard (nothing cuts or moves these vertices).
@@ -2499,8 +2134,8 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
         // house 22: N1..N5
         const block = m[2].length === 1 ? 'ABCD'.indexOf(m[2]) : plan.key === '16' ? +m[2][1] - 6 : +m[2][1] - 1;
         const level = plan.levels.indexOf(m[3]);
-        if (level < 0 || block < 0 || block >= BLOCKS.length) return -1;
-        return block * NL + level + (m[1] === 'solid' ? 0 : DECO);
+        if (level < 0 || block < 0 || block >= plan.nBlocks) return -1;
+        return block * plan.nLevels + level + (m[1] === 'solid' ? 0 : DECO);
       },
       patch,
       depthMaterial,
@@ -2516,7 +2151,6 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
       reaches: (x, y, z, r) => x + r > FX && x - r < FX + FNX * F_CELL && y + r > FY && y - r < FY + FNY * F_CELL && z + r > FZ && z - r < FZ + FNZ * F_CELL,
       addHole,
       setHoles,
-      collapse,
       reset,
       /** Local only (debug): the house stands again, the craters nearest to it go. */
       rebuild: () => rebuildHouse(id),
@@ -2524,13 +2158,9 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
       hideEmpty() {
         for (const l of [...Object.values(liners), rebar]) if (!l.count) l.mesh.visible = false;
       },
-      /** This house has work in each frame: it falls, a balcony falls, rods wait for a prune. */
-      get busy() { return (!!sim && !simDone) || rebarDirty || falling.some((f) => f.phase !== 'done'); },
+      /** This house has work in each frame: a balcony falls, rods wait for a prune. */
+      get busy() { return rebarDirty || falling.some((f) => f.phase !== 'done'); },
       update(dt) {
-        if (sim && !simDone) {
-          advanceSim(dt, true);
-          moveDoors();
-        }
         for (const f of falling) {
           if (f.phase === 'done') continue;
           stepFall(f, dt, true);
@@ -2604,12 +2234,9 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     depthMaterial: insts[0].depthMaterial,
     distanceMaterial: insts[0].distanceMaterial,
     holes: insts[0].holes,
-    get ruined() { return insts[0].ruined; },
-    get collapsing() { return insts[0].collapsing; },
     balconies: insts[0].balconies,
     get rods() { return insts[0].rods; },
     cellAt: insts[0].cellAt,
-    cellMatrix: insts[0].cellMatrix,
     /**
      * Cell code of a static node (see `cellCode` of a house); -1 for the ground of the site and for the yard of each
      * house.
@@ -2624,7 +2251,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     },
     /**
      * A blast at the game point `p`: effects for everyone; a hole and a crater when the server reports them (their
-     * radius). The hole goes to each house whose box it reaches and that stands. `jet` = the flight direction
+     * radius). The hole goes to each house whose box it reaches. `jet` = the flight direction
      * (Vector3) of a rocket with a shaped charge.
      */
     blast(p, power, hole, crater = 0, jet = null) {
@@ -2632,7 +2259,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
       if (hole > 0) {
         eachReached(p[0], p[1], p[2], hole, (H, x, y, z) => {
           owner ??= H;
-          if (!H.collapsing) H.addHole(x, y, z, hole);
+          H.addHole(x, y, z, hole);
         });
       }
       const dug = crater > 0 && terrain.crater(p[0], p[1], p[2], crater);
@@ -2653,8 +2280,6 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
       physics?.refresh();
       renderer.shadowMap.needsUpdate = true;
     },
-    /** Starts the collapse of house 16 (see `collapse` of a house). */
-    collapse: (seed, age = 0) => insts[0].collapse(seed, age),
     /** House `h` stands again; `craters` = the craters that stay (game coordinates), from the server. */
     rebuild: (h = 0, craters = null) => rebuildHouse(h, craters),
     /** Removes the fire, the smoke, the debris and the shake of the blasts (the end of the warm-up of the loading). */

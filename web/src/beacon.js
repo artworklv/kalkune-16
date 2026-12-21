@@ -29,9 +29,9 @@ function haloTexture() {
  * @param {THREE.Camera} o.camera
  * @param {object} o.meta           k16_meta.json
  * @param {object} o.house          houses.js: the water tower (its frame)
- * @param {object} o.destruction    destruction.js: `house(id)` (collapse), `world.sdf` (wall holes)
+ * @param {object} o.world          destruction.js `world`: `sdf` (wall holes)
  */
-export function setupBeacon({ scene, camera, meta, house, destruction }) {
+export function setupBeacon({ scene, camera, meta, house, world }) {
   const [bx, by, bz] = meta.wt.beacon;
   const [x, z] = house.world(bx, bz);
   const at = new THREE.Vector3(x, house.y + by, z);
@@ -51,8 +51,7 @@ export function setupBeacon({ scene, camera, meta, house, destruction }) {
   return {
     /** `day` = 1 by day, 0 by night (autumn.js `state().day`). */
     update(dt, day) {
-      const H = destruction.house(house.id);
-      const whole = !H.collapsing && !H.ruined && destruction.world.sdf(at.x, at.y, at.z) > 0.05;
+      const whole = world.sdf(at.x, at.y, at.z) > 0.05;
       const want = whole ? THREE.MathUtils.clamp((0.55 - day) / 0.35, 0, 1) : 0;
       // the lamp needs a second to come on, and goes off at once
       level = want < level ? want : Math.min(want, level + dt);

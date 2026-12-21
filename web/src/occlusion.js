@@ -21,7 +21,7 @@ import * as THREE from 'three';
 //   (the box is `PAD` larger than its instances, and larger for a box far away).
 // - The camera in a box (or `NEAR` m from it): the cell is drawn.
 // - A fast move, a jump of the camera, a new wall hole, a door or a drape that moves near the camera: all is drawn
-//   for `HOLD_S` seconds (`hold`). A house that falls or is a ruin is always drawn.
+//   for `HOLD_S` seconds (`hold`).
 // - The other cameras (shadow maps, the picture in the scope) draw all instances: the batches show their hidden
 //   instances for these passes.
 //
@@ -45,7 +45,7 @@ const EDGE = 1e-4;                  // tangent of an angle (0.006°): a view tha
  * @param {THREE.WebGLRenderer} o.renderer
  * @param {THREE.PerspectiveCamera} o.camera   the main camera (a child of the scene: its place is a game point)
  * @param {object[]} o.houses               houses.js
- * @param {object} o.destruction            destruction.js (`house(h)`: `holes`, `collapsing`, `ruined`)
+ * @param {object} o.destruction            destruction.js (`house(h)`: `holes`)
  * @param {object} o.lights                 lights.js (`occlude`)
  * @param {THREE.BatchedMesh[]} o.batches   the batches with `userData.cells`, children of the group of their house
  * @returns {{ update(dt: number): void, hold(): void, reset(): void, state(): object, enabled: boolean, debug: boolean }}
@@ -317,8 +317,8 @@ export function setupOcclusion({ renderer, camera, houses, destruction, lights, 
     for (const site of sites) {
       const A = site.body;
       if (!A) continue;
-      const D = destruction.house(site.h), house = site.house;
-      const off = site.off = holdT > 0 || D.collapsing || D.ruined;
+      const house = site.house;
+      const off = site.off = holdT > 0;
       const [x, z] = house.local(eye.x, eye.z), p = site.eye.set(x, eye.y - house.y, z);
       site.cam.multiplyMatrices(_view, house.group.matrixWorld);
       const out = !off && !inside(A, p);
@@ -359,7 +359,7 @@ export function setupOcclusion({ renderer, camera, houses, destruction, lights, 
     set debug(on) { MAT.colorWrite = MAT.wireframe = !!on; },
     /**
      * `hold` = nothing is hidden now; `queries` = the boxes drawn in the last frame; `unhides` = passes of other
-     * cameras that showed the hidden instances of a batch; for each house `off` (it falls, is a ruin, or a hold),
+     * cameras that showed the hidden instances of a batch; for each house `off` (a hold),
      * `hidden` (the whole house), `cells` and `hiddenCells` (its occluders).
      */
     state: () => ({

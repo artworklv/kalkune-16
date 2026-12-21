@@ -63,7 +63,7 @@ export function setupAudio({ camera, doors }) {
   const lastTake = new Map();
   const played = {};             // name -> number of sounds started
   const floors = [];             // floor finishes: { tri, y, x0, x1, z0, z1, surface }
-  let house = null;              // destruction.js: `world` (collision, triangles carry `surface`), `collapsing`
+  let house = null;              // destruction.js: `world` (collision, triangles carry `surface`)
   let doorAngles = new Float32Array(0);
 
   const _ray = new THREE.Ray(new THREE.Vector3(), new THREE.Vector3(0, -1, 0)), _below = { tri: null };
@@ -227,13 +227,11 @@ export function setupAudio({ camera, doors }) {
     });
   }
 
-  // Surface class of the floor below the feet: the floor finish, else the collision model (the rubble has no class).
+  // Surface class of the floor below the feet: the floor finish, else the collision model.
   function floorAt(feet) {
-    if (!house.houseAt(feet.x, feet.z, 1)?.collapsing) {
-      for (const f of floors) {
-        if (feet.x < f.x0 || feet.x > f.x1 || feet.z < f.z0 || feet.z > f.z1 || Math.abs(feet.y - f.y) > 0.25) continue;
-        if (f.tri.containsPoint(_v.set(feet.x, f.y, feet.z))) return f.surface;
-      }
+    for (const f of floors) {
+      if (feet.x < f.x0 || feet.x > f.x1 || feet.z < f.z0 || feet.z > f.z1 || Math.abs(feet.y - f.y) > 0.25) continue;
+      if (f.tri.containsPoint(_v.set(feet.x, f.y, feet.z))) return f.surface;
     }
     _ray.origin.set(feet.x, feet.y + 0.3, feet.z);
     house.world.rayDistance(_ray, 0.8, null, _below);

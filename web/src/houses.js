@@ -3,7 +3,7 @@ import { house20, BOX16 } from './house20.js';
 
 // The houses of the site. Index 0 = house 16, 1 = house 18, 2 = house 20, 3 = house 14, 4 = the water tower of
 // Randene (`wt` of the meta, blender/build_randene.py), 5 = house 22 (`k22` of the meta, blender/build_k22.py): the
-// server uses the same numbers. The water tower is a house for the wall holes, the collapse and the doors; it has no
+// server uses the same numbers. The water tower is a house for the wall holes and the doors; it has no
 // flats, lamps or curtains. House 22 is an unfinished shell: no flats, doors, panes, lamps or curtains.
 //
 // Each house has a frame: the game point of its own origin and its turn about the vertical axis. The frame of houses
