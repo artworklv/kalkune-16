@@ -191,6 +191,17 @@ export async function setupTrees({ scene, meta, renderer, terrain, lights, autum
     batch,
     addSet,
     removeSet,
+    /** Calls `fn(t)` for each shown tree within `r` m of (x, z): `t.x`, `t.y` (the ground), `t.z`, `t.kind`. */
+    near(x, z, r, fn) {
+      const i0 = Math.floor((x - r) / CELL), i1 = Math.floor((x + r) / CELL);
+      const k0 = Math.floor((z - r) / CELL), k1 = Math.floor((z + r) / CELL);
+      for (let i = i0; i <= i1; i++) {
+        for (let k = k0; k <= k1; k++) {
+          const c = grid.get(key(i, k));
+          if (c) for (const t of c) if (t.shown && (t.x - x) ** 2 + (t.z - z) ** 2 < r * r) fn(t);
+        }
+      }
+    },
     /** Each TICK seconds after a change of the ground: the trees in a crater go, the others come back. */
     update(dt) {
       wait -= dt;

@@ -9,6 +9,7 @@ import { setupDestruction, setCell, SITE } from './destruction.js';
 import { house20, BOX16 } from './house20.js';
 import { createHouses } from './houses.js';
 import { setupAudio } from './audio.js';
+import { createAmbience } from './ambience.js';
 import { createPhysics } from './physics.js';
 import { createFx, surfaceOf } from './fx.js';
 import { createGlass } from './glass.js';
@@ -290,6 +291,7 @@ let beacon = null;          // the red light on the mast of the water tower (bea
 let trees = null;           // billboard trees of the yard and the horizon (trees.js)
 let pond = null;            // the pond in the yard of house 16 and its willows (pond.js)
 let town = null;            // the territory round the site: streamed tiles, the far layer (town.js)
+let ambience = null;        // trees, birds, wind, traffic far away, the sounds of the flats (ambience.js)
 let townMeta = null;        // web/public/town_meta.json
 
 // ---------------------------------------------------------------- graphics options (start panel), kept in localStorage
@@ -503,6 +505,7 @@ async function load() {
   occlusion = setupOcclusion({ renderer, camera, houses, destruction, lights, batches: batches.filter((b) => b.userData.cells) });
   // the territory round the site: after the collision, the lights, the trees and the pond (its materials take their patches)
   town = await setupTown({ scene, renderer, camera, townMeta, gltfLoader, k16Root: gltf.scene, lights, autumn, destruction, physics, trees, pond, occlusion, velocity: () => velocity });
+  ambience = createAmbience({ audio, camera, lights, doors, curtains, trees, townMeta, root: gltf.scene });
   progress(0.95, 'Загрузка персонажей…');
   lods = createLods({ camera, zoom });
   lods.enabled = gfx.lod;
@@ -698,6 +701,10 @@ function addDoor(node) {
   const door = { node, box, house: houses.findIndex((h) => h.owns(node.name)), target: 0, angle: 0, yaw: node.rotation.y, pitch: node.rotation.x, at: node.getWorldPosition(new THREE.Vector3()), openAngle: node.userData.open ?? Math.PI / 2, kind: node.userData.kind ?? 'door', fixed: !!node.userData.fixed,
     hatch: node.userData.kind === 'hatch', meshes: [], reach: 0, stamp: 0 };
   if (door.hatch) hatchDoors.push(door);
+  // the middle of the closed leaf and the normal of its face (game frame): ambience.js finds the flat behind a door
+  const size = box.getSize(new THREE.Vector3());
+  door.mid = box.getCenter(new THREE.Vector3()).applyMatrix4(node.matrixWorld);
+  door.normal = new THREE.Vector3(size.x < size.z ? 1 : 0, 0, size.x < size.z ? 0 : 1).transformDirection(node.matrixWorld);
   // the radius of the swing of the leaf round its hinge
   for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z])
     door.reach = Math.max(door.reach, _cornerW.set(x, y, z).applyMatrix4(node.matrixWorld).distanceTo(door.at));
@@ -1549,6 +1556,7 @@ function frame(now = performance.now()) {
     autumn.update(dt);
     const env = autumn.state();
     audio.weather(env.rain, env.wet);
+    ambience.update(dt, env);
     beacon.update(dt, env.day);
     if (active && canAct()) updateAim();
     else {
@@ -1719,7 +1727,7 @@ const loadWorld = () => loading ??= load().then(async () => {
     // scripted play for automated checks: k16.place(x, feetY, z, yaw), k16.keys.KeyW = true, k16.state()
     window.k16 = {
       keys, doors, octree, world, destruction, player, THREE, velocity, collide, collideDoors, step, controls, renderer, scene, camera,
-      fx, glass, physics, houses, curtains, shadows, props, occlusion, lod: lods, beacon, res, trees, pond, town, townMeta, doorsOn, doorMeshes,
+      fx, glass, physics, houses, curtains, shadows, props, occlusion, lod: lods, beacon, res, trees, pond, town, townMeta, doorsOn, doorMeshes, ambience,
       place: placePlayer,
       look: (y, p = 0) => { yaw = y; pitch = p; },
       interact: () => { updateAim(); interact(); },

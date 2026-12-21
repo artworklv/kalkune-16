@@ -68,6 +68,15 @@ const MIX = {
   hurt: [0.7, 2.5, 30], death: [0.8, 3, 40], body_fall: [0.6, 2, 25],
   door_open: [0.5, 2, 30], door_close: [0.6, 2.5, 35], door_creak: [0.3, 2, 25], switch: [0.5, 1, 12], spark: [0.6, 2, 35],
   rain_loop: [0.25, 0, 0], ui_hit: [0.5, 0, 0], ui_kill: [0.5, 0, 0], ui_click: [0.4, 0, 0],
+  // the ambience (ambience.js): nature, traffic far away, the flats
+  wind_trees_loop: [0.55, 8, 120], wind_loop: [0.22, 0, 0],
+  bird_crow: [0.55, 6, 300], bird_jackdaw: [0.5, 5, 220], bird_magpie: [0.5, 5, 180], bird_tit: [0.4, 3, 80],
+  bird_sparrow: [0.4, 3, 70], owl: [0.5, 8, 400], dog_far: [0.45, 30, 1200],
+  traffic_far_loop: [0.55, 80, 3000], car_pass: [0.6, 15, 800],
+  flat_tv_loop: [0.5, 1.5, 40], flat_music_loop: [0.45, 1.5, 40], flat_vacuum_loop: [0.4, 1.5, 40], flat_wash_loop: [0.35, 1.5, 40],
+  flat_talk: [0.5, 1.5, 40], flat_laugh: [0.5, 1.5, 40], flat_argue: [0.6, 2, 45], flat_baby: [0.55, 2, 45],
+  flat_dog: [0.6, 2, 50], flat_kids: [0.5, 2, 45], flat_dishes: [0.45, 1.5, 35], flat_flush: [0.45, 1.5, 30],
+  flat_thump: [0.6, 2, 35], flat_cough: [0.45, 1.5, 35],
 };
 const HRTF_RANGE = 40;      // m; a sound farther than this uses the cheap panner
 const SOUND_SPEED = 343;    // m/s; the delay of a sound, and a faster bullet cracks
@@ -87,6 +96,7 @@ const FLYBY_WHIZ = 4;       // m; the whiz of a bullet that passes nearer than t
 const FLYBY_SWEEP = 3;      // m; the whiz moves this far before and after the nearest point
 const RICO_SWEEP = 15;      // m; the whine of a ricochet moves this far along the new path
 const RAIN_INDOORS = 0.3;   // part of the rain volume that comes through the walls
+const OUT_INDOORS = [0.3, 650];      // the sounds of the open air (ambience.js) in a house: volume, cut-off (Hz)
 
 const smooth = (a, b, x) => THREE.MathUtils.smoothstep(x, a, b);
 const airCut = (d) => Math.max(AIR_MIN, 20000 * Math.exp(-d / AIR));
@@ -131,7 +141,7 @@ function impulse(ctx, seconds, rt60, early, tail, damp) {
  * @param {Array} o.doors           doors of main.js (`node`, `angle`, `kind`)
  */
 export function setupAudio({ camera, doors }) {
-  let ctx = null, master = null, rainGain = null, rainFilter = null;
+  let ctx = null, master = null, rainGain = null, rainFilter = null, outCut = null, outGain = null, outWet = null;
   let dry = null, wetIn = null, places = null, hearCut = null, hearGain = null, ringBus = null;
   let deaf = 0, lastUpdate = 0, place = 'yard';     // place: the reverb of the place of the ears (REVERB)
   const pendingDeaf = [];        // [time of arrival, step]: a blast dulls the ears when its sound arrives
@@ -176,6 +186,12 @@ export function setupAudio({ camera, doors }) {
       p.gain = new GainNode(ctx, { gain: k === place ? 1 : 0 });
       wetIn.connect(p.gain).connect(p.conv).connect(master);
     }
+    // the sounds of the open air: dull and low in a house
+    outCut = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 20000, Q: 0.5 });
+    outGain = new GainNode(ctx, { gain: 1 });
+    outCut.connect(outGain).connect(master);
+    outWet = new GainNode(ctx, { gain: 1 });
+    outWet.connect(wetIn);
     const index = await (await fetch(asset('sfx/index.json'))).json();      // name -> number of takes
     await Promise.all(Object.entries(index).map(async ([name, count]) => {
       buffers.set(name, await Promise.all(Array.from({ length: count }, async (_, i) => {
@@ -263,6 +279,72 @@ export function setupAudio({ camera, doors }) {
     }
     source.start(t0);
     played[name] = (played[name] ?? 0) + 1;
+  }
+
+  /**
+   * An ambient voice (ambience.js): a take of `name` at `at` (a game point; null = round the ears, no direction).
+   * The way: the take, its volume, a low-pass of `cut` Hz (a door, a window, a wall), the panner, and a send to the
+   * reverb of the place of the ears. `outdoor`: a sound of the open air, dull and low when the ears are in a house.
+   * `loop`: the take loops from a random point. `fade` s: the fade in. `to`: the voice moves from `at` to `to` while
+   * the take plays (a car). `take`: the take index (else a random one). No delay of the way: an ambient sound has no
+   * moment that the eyes see. Returns { gain, cut, pan, send, source, set(volume, cut, s), move(at, s), stop(fade) },
+   * or null before the sounds are loaded and in the warm-up.
+   */
+  function voice(name, at, { loop = false, volume = 1, cut = 20000, fade = 0, rate = 1, outdoor = false, to = null, take = -1 } = {}) {
+    const takes = buffers.get(name);
+    if (!takes || quiet || ctx.state !== 'running') return null;
+    const [gain, ref, far] = MIX[name];
+    const i = take >= 0 ? take % takes.length : Math.floor(Math.random() * takes.length);
+    const buffer = takes[i];
+    const source = new AudioBufferSourceNode(ctx, { buffer, loop, playbackRate: rate });
+    const g = new GainNode(ctx, { gain: fade > 0 ? 0 : gain * volume });
+    const lp = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: cut, Q: 0.5 });
+    const now = ctx.currentTime;
+    if (fade > 0) g.gain.setTargetAtTime(gain * volume, now, fade / 3);
+    source.connect(g).connect(lp);
+    let pan = null, send = null;
+    if (at) {
+      pan = panner(at, ref, far);
+      lp.connect(pan).connect(outdoor ? outCut : dry);
+      const d = at.distanceTo(camera.position);
+      send = new GainNode(ctx, { gain: REVERB[place].wet * ref / (ref + 0.3 * d) });
+      lp.connect(send).connect(outdoor ? outWet : wetIn);
+      if (to) {
+        const t1 = now + buffer.duration / rate;
+        for (const [param, a, b] of [[pan.positionX, at.x, to.x], [pan.positionY, at.y, to.y], [pan.positionZ, at.z, to.z]]) {
+          param.setValueAtTime(a, now);
+          param.linearRampToValueAtTime(b, t1);
+        }
+      }
+    } else lp.connect(outdoor ? outCut : dry);
+    source.start(now, loop ? Math.random() * buffer.duration : 0);
+    played[name] = (played[name] ?? 0) + 1;
+    let stopped = false;
+    return {
+      gain: g, cut: lp, pan, send, source,
+      /** The volume (a part of the MIX volume) and the cut-off, reached in about `s` s. */
+      set(v, c = lp.frequency.value, s = 0.5) {
+        const t = ctx.currentTime;
+        g.gain.setTargetAtTime(gain * v, t, s / 3);
+        lp.frequency.setTargetAtTime(c, t, s / 3);
+      },
+      /** Moves a voice with a place (a slot of ambience.js that follows the ears). */
+      move(p, s = 1) {
+        if (!pan) return;
+        const t = ctx.currentTime;
+        pan.positionX.setTargetAtTime(p.x, t, s / 3);
+        pan.positionY.setTargetAtTime(p.y, t, s / 3);
+        pan.positionZ.setTargetAtTime(p.z, t, s / 3);
+        send.gain.setTargetAtTime(REVERB[place].wet * ref / (ref + 0.3 * p.distanceTo(camera.position)), t, s / 3);
+      },
+      stop(f = 0.5) {
+        if (stopped) return;
+        stopped = true;
+        const t = ctx.currentTime;
+        g.gain.setTargetAtTime(0, t, f / 3);
+        source.stop(t + f + 0.05);
+      },
+    };
   }
 
   /**
@@ -581,6 +663,11 @@ export function setupAudio({ camera, doors }) {
     hearGain.gain.setTargetAtTime(1 - 0.7 * deaf, now, 0.03);
     const mix = rainLevel > 0 ? (0.65 + rainLevel) * (inside ? RAIN_INDOORS : 1) : 0;
     if (Math.abs(mix - rainMix) > 0.01 || inside !== rainInside) {
+      if (inside !== rainInside) {
+        outCut.frequency.setTargetAtTime(inside ? OUT_INDOORS[1] : 20000, now, 0.4);
+        outGain.gain.setTargetAtTime(inside ? OUT_INDOORS[0] : 1, now, 0.4);
+        outWet.gain.setTargetAtTime(inside ? 0.15 : 1, now, 0.4);
+      }
       rainMix = mix;
       rainInside = inside;
       rainGain.gain.setTargetAtTime(mix * MIX.rain_loop[0], now, 0.4);
@@ -590,7 +677,7 @@ export function setupAudio({ camera, doors }) {
   }
 
   return {
-    load, scan, update, play, loop, shot, blast, foley, impact, flyby, ricochet, glance, walker,
+    load, scan, update, play, loop, voice, shot, blast, foley, impact, flyby, ricochet, glance, walker, indoors,
     /**
      * House 18 (`k18` of k16_meta.json): `boxes`, `loggias`, `roof`, `floors`. House 20: its frame (house20.js).
      * House 14 (`k14` of k16_meta.json): `boxes`, `roof`.
@@ -611,6 +698,8 @@ export function setupAudio({ camera, doors }) {
       wetness = wet;
     },
     state: () => ({ context: ctx?.state ?? 'none', sounds: buffers.size, floors: floors.length, raining: rainLevel > 0, played: { ...played }, deaf, place }),
+    /** The time of the AudioContext (s), 0 before the sounds are loaded. */
+    now: () => ctx?.currentTime ?? 0,
     /** `on` = `play` makes no sound (the warm-up of the loading). */
     silent(on) { quiet = on; },
   };
