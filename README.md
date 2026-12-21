@@ -15,8 +15,10 @@ bun install
 bunx vite            # http://localhost:5173
 ```
 
-WASD move, mouse look, Shift run, Space jump, C/Ctrl crouch, E door, curtain, light switch, stair panel or meter, M floor plan,
-W/S on the ladder at the 5th floor hatch.
+WASD move, mouse look, Shift run, Space jump, C/Ctrl crouch, E door, hatch, curtain, light switch, stair panel or meter,
+M floor plan. W/S on a ladder: look at the rungs and hold W to climb, W at the top steps off. Each stair hall of each house
+has a vertical ladder from its top landing through hatches up to the roof; E opens and closes a hatch lid (all players
+see the same lids).
 P opens the time and weather menu in the pause panel: a slider and 6 buttons (dawn, morning, day, sunset, evening, night)
 for the time of day, and a list of the 7 kinds of weather. A living player sets them for all players.
 The player with the name `SuperEdgar` has the block `Карта` in the pause panel: `Восстановить карту` rebuilds the 3
@@ -393,7 +395,8 @@ Lamps (`web/src/lights.js`, models `blender/build_lights.py` from the owner's ph
 has a Soviet lamp with warm light — a brass chandelier with 5 tulip shades and crystal drops, two fluorescent ceiling
 lamps (amber with wooden ends; flat with a prismatic diffuser), a bare bulb in a black carbolite socket, a "tablet"
 plafond, a silk lampshade with a fringe — and a wall switch at the door (E). Each stair landing has an electrical panel
-with 4 meters and breakers behind 2 leaves, and a bulb above it; each canopy has a lamp, and 2 street lamps stand across
+with 4 meters and breakers behind 2 leaves, and a bulb above it (houses 16 and 20: on the left of the door straight
+ahead, as in the owner's photo); each canopy has a lamp, and 2 street lamps stand across
 the drive. At night the lamps of the flats go on and off by a schedule that is the same for all players (rooms in the
 evening, kitchens in the evening and in the morning, about 1 flat in 4 dark); the stair halls and the yard are lit from
 16:40 to 07:20; the basement only by its switch at the stairs. A switch that a player used wins until the schedule changes

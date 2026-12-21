@@ -956,14 +956,29 @@ def curtain_places(k, L, names, house=1, origin=None):
                             door and (door[0] + AX, door[1] + AX))
 
 
+# The roof hatch of each stair hall (owner request): an opening in the roof slab over the 3rd floor landing, behind
+# the rail at its left end (local a, d of the stair hall), clear of the flight that arrives at a > rb and of the panel
+# at the end of the landing. A curb of HATCH_T stands round it up to HATCH_CURB; the roof slab is open over the
+# opening and its curb.
+HATCH_A, HATCH_D = (0.20, 1.05), (D_MAIN + 0.05, D_MAIN + 0.90)
+HATCH_CURB, HATCH_T = ROOF + 0.25, 0.08
+
+
+def hatch_hole(name):
+    """Sheet rectangle of the opening of the roof hatch of a block with its curb (the hole in the roof slab)."""
+    (a0, a1), (d0, d1), o = HATCH_A, HATCH_D, HATCH_T
+    return STAIRS[name].rect(a0 - o, a1 + o, d0 - o, d1 + o)
+
+
 def build_slabs(k, fr):
     """Floor slabs, the roof with its parapet and railing."""
     np = k.np
     gs, gd, gc = k.GEO['solid'], k.GEO['deco'], k.GEO['col']
     voids = [STAIRS[n].rect(0.0, STAIRS[n].W, -1.06, D_MAIN) for n in BLOCKS]
     landings = [STAIRS[n].rect(0.0, STAIRS[n].W, D_MAIN, STAIRS[n].land) for n in BLOCKS]
+    hatches = [hatch_hole(n) for n in BLOCKS]
     roof = roof_rects()
-    grid = Grid(np, roof + voids + landings)
+    grid = Grid(np, roof + voids + landings + hatches)
     foot = grid.mask(FOOTPRINT)
     floor = foot & ~grid.mask(voids)
     land = grid.mask(landings)
@@ -975,12 +990,16 @@ def build_slabs(k, fr):
         z0, z1 = CEIL[LEVELS[LEVELS.index(lvl) - 1]], FLOOR[lvl]
         extrude(k, fr, gs, grid, floor, z0, z1, side, {'terrazzo': land, 'concrete': ~land},
                 {'concrete': floor} if lvl == 'F1' else {'stair_ceiling': floor & land, 'ceiling': floor & ~land})
-    top = grid.mask(roof)
+    whole = grid.mask(roof)
+    top = whole & ~grid.mask(hatches)
     z0, z1 = CEIL['F3'], ROOF
-    extrude(k, fr, gs, grid, top, z0, z1, side, {'roof': top}, {'ceiling': foot, 'concrete': ~foot})
+    # the sides of a hatch hole are hidden behind the curb (build_hatch)
+    at_hatch = lambda x, y: any(h[0] - 0.01 < x < h[2] + 0.01 and h[1] - 0.01 < y < h[3] + 0.01 for h in hatches)
+    extrude(k, fr, gs, grid, top, z0, z1, lambda x, y, n: None if at_hatch(x, y) else side(x, y, n), {'roof': top},
+            {'ceiling': foot, 'concrete': ~foot})
     # parapet (0.2 m) on the edge of the roof, a thin metal railing on it
     acc = defaultdict(list)
-    boundary(np, top, np.zeros(top.shape, np.int32), acc, (ROOF, PARAPET))
+    boundary(np, whole, np.zeros(whole.shape, np.int32), acc, (ROOF, PARAPET))
     for (axis, sign, line, a, b, _), _z in acc.items():
         if axis == 0:
             c, u0, u1 = grid.xs[line], grid.ys[a], grid.ys[b]
@@ -1140,6 +1159,34 @@ def build_stair(k, name):
         sf.box(gs, 0.0, W, d_face, D_WALL0, GROUND - 0.05, ENTRY, porch)
     sf.box(gs, pa0, pa1, -3.40, -3.10, GROUND - 0.05, ENTRY - 0.15, porch)
     sf.box(gs, pa0 - 0.08, pa1 + 0.08, -2.90, d_face, 1.82, 1.92, lambda kk, c, n: 'galvanized' if abs(n[2]) < 0.5 else 'concrete')
+
+
+def build_hatch(k, name):
+    """The roof hatch of a stair hall (owner request): a curb round the opening in the roof slab, a galvanized lid on
+    it (a door of the kind 'hatch', 105 degrees) and a vertical ladder from the 3rd floor landing at the edge of the
+    opening next to the rail of the landing (as in house 16). The climber faces the rail (-d) and steps off forward
+    onto the roof over the stair well; the lid is hinged on the far edge (+d), behind the climber."""
+    st = STAIRS[name]
+    sf = Frame(k, st.pl)
+    gs, gd = k.GEO['solid'], k.GEO['deco']
+    (a0, a1), (d0, d1), o = HATCH_A, HATCH_D, HATCH_T
+    curb = lambda kk, c, n: 'flashing' if kk == '+z' else 'concrete'
+    for r in ((a0 - o, a1 + o, d0 - o, d0), (a0 - o, a1 + o, d1, d1 + o), (a0 - o, a0, d0, d1), (a1, a1 + o, d0, d1)):
+        sf.box(gs, *r, CEIL['F3'], HATCH_CURB, curb)
+
+    def world(a0, a1, d0, d1):
+        p, q = sf.P(a0, d0, 0.0), sf.P(a1, d1, 0.0)
+        return min(p[0], q[0]), max(p[0], q[0]), min(p[1], q[1]), max(p[1], q[1])
+
+    def side(v):
+        """The Blender side ('-x', '+x', '-y', '+y') of a local direction (a, d)."""
+        x, y, _ = sf.V((*v, 0.0))
+        return ('+x' if x > 0 else '-x') if abs(x) > abs(y) else ('+y' if y > 0 else '-y')
+
+    e = o + 0.02      # the lid overhangs the curb by 0.02
+    k.hatch_lid(f'door_K{name[1]}_RF_hatch', *world(a0 - e, a1 + e, d0 - e, d1 + e), HATCH_CURB + DZ, HATCH_CURB + DZ + 0.04,
+                side((0, 1)), 105.0, 'galvanized')
+    k.ladder(gd, *world(a0, a1, d0, d1), side((0, -1)), FLOOR['F3'] + DZ, HATCH_CURB + DZ - 0.06, HATCH_CURB + DZ + 0.05, 1)
 
 
 def build_loggias(k, fr):
@@ -1434,6 +1481,7 @@ def build(k):
     build_slabs(k, fr)
     for name in BLOCKS:
         build_stair(k, name)
+        build_hatch(k, name)
     build_loggias(k, fr)
     build_site(k)
     place_lights(k, fr)
@@ -1526,12 +1574,15 @@ def _check(out_dir):
     textures(k, T)
     k.K14.textures(k, T)      # make_materials makes every material of MATDEF: the textures of all parts must exist
     k.WT.textures(k, T)
+    k.K22.textures(k, T)
+    k.POND.textures(k, T)
     mats = k.make_materials(T)
     build(k)
     for name, g in objects(k):
         k.make_object(name, g, coll, mats)
     for name, g, hinge, angle, kind, fixed in k.DOORS:
         k.make_object(name, g, coll, mats, hinge, {'open': angle, 'kind': kind})
+        bpy.data.objects[name].rotation_euler[2] = k.DOOR_TURN.get(name, 0.0)
     for i, pane in enumerate(k.PANES):
         if not pane['door']:
             gp = k.Geo()
@@ -1554,9 +1605,22 @@ def _check(out_dir):
     cam.data.clip_end = 500
     centre = Vector((14 + AX, -(38 + BZ), 3.0))
     views = dict(front=(-55, 10, 22), rear=(60, -5, 25), end=(5, -75, 18), wing=(-25, 75, 18), top=(0.01, 0, 120))
-    for name, off in views.items():
-        cam.location = centre + Vector(off)
-        cam.rotation_euler = (centre - cam.location).to_track_quat('-Z', 'Y').to_euler()
+    # the roof hatch of B2: open lid on the curb, from the roof; and the ladder seen from the 3rd floor landing
+    hx0, hy0, hx1, hy1 = hatch_hole('B2')
+    hatch = Vector(((hy0 + hy1) / 2 + AX, -((hx0 + hx1) / 2 + BZ), ROOF + DZ))
+    for name, g, hinge, angle, kind, fixed in k.DOORS:
+        if name == 'door_K2_RF_hatch':
+            bpy.data.objects[name].rotation_euler.rotate_axis('X', angle)
+    shots = dict(hatch=(hatch + Vector((-3.0, -2.5, 2.2)), hatch),
+                 ladder=(Vector((hatch.x + 0.65, hatch.y - 1.6, FLOOR['F3'] + DZ + 1.2)),
+                         Vector((hatch.x - 0.1, hatch.y, FLOOR['F3'] + DZ + 1.9))))
+    print('K18 hatches', [d[0] for d in k.DOORS if d[4] == 'hatch'])
+    print('K18 ladders', [l for l in k.LADDERS if l['h'] == 1])
+    shots.update({name: (centre + Vector(off), centre) for name, off in views.items()})
+    for name, (loc, at) in shots.items():
+        cam.data.lens = 16 if name == 'ladder' else 50
+        cam.location = loc
+        cam.rotation_euler = (at - loc).to_track_quat('-Z', 'Y').to_euler()
         scene.render.filepath = os.path.join(out_dir, f'k18_{name}.png')
         bpy.ops.render.render(write_still=True)
 
