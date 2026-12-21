@@ -1,6 +1,6 @@
 // The plan of a house for the wall holes and the collapse (destruction.js), in the frame of the house (houses.js).
 // Houses 16 and 20 have the plan '16', house 18 has the plan '18', house 14 has the plan '14', the water tower has
-// the plan 'WT'. A plan gives:
+// the plan 'WT', house 22 has the plan '22'. A plan gives:
 //
 // - `out`: the rectangles [x0, z0, x1, z1] of the outer wall faces (the footprint is their union);
 // - `stairs`: the stair halls inside their walls (nothing is cut there), `keeps`: the same a little wider (the
@@ -327,6 +327,72 @@ export function planWT(k) {
     ride: (x, z) => inRects(k.boxes, x, z, 0.3),
     // outside the gate, looking at the tower
     street: () => k.street,
+  });
+}
+
+/**
+ * The plan of house 22 (`k` = `k22` of k16_meta.json, build_k22.py `meta`). Its frame is the game frame. An L of 2
+ * wings: A along x (blocks N1, N2), B along z (N3, N4), and the lower link J between the end of B and the court face
+ * of A (N5). Each wing has 2 stair halls with the flight down to the basement under the 1st floor, a basement, 5
+ * floors and a low attic under a flat roof. The walls of the meta are the wall boxes of the package with their own
+ * heights; the brick ones are of calcium-silicate brick, the others are panels of washed stone or concrete.
+ */
+export function plan22(k) {
+  const LEVELS = k.cells.levels;                            // B1 F1 F2 F3 F4 F5 AT
+  const cellY = k.cells.y;                                  // level boundaries of the cells: B1 | F1 | ... | F5 | AT
+  const [splitA, splitB, wingA] = k.cells.split;
+  const J = k.blocks.N5;
+  const blockAt = (x, z) => (x > J[0] && x < J[2] && z > J[1] && z < J[3] ? 4 : z > wingA ? (x > splitA ? 0 : 1) : z < splitB ? 2 : 3);
+  const levelAt = (y) => {
+    let l = 0;
+    for (const c of cellY) if (y >= c - 0.07) l++;
+    return l;
+  };
+  const walls = [];
+  for (const [x0, z0, x1, z1, t, yb, yt, brick] of k.walls) {
+    const wall = wallOf([x0, z0, x1, z1, t], yb, yt, blockAt((x0 + x1) / 2, (z0 + z1) / 2) * LEVELS.length + levelAt(yb + 0.05));
+    if (wall) walls.push({ ...wall, brick: !!brick && t >= 0.14 });
+  }
+  // the slabs under each floor above the basement, under the attic, and the roofs (J: lower, and no slab at F1: its
+  // passage is at the ground)
+  const { A, B, J: L } = k.wings, T = k.slab;
+  const slabs = [];
+  const add = (rects, yt, yb) => rects.forEach(([x0, z0, x1, z1]) => slabs.push({ x0, x1, z0, z1, yt, yb, stair: true }));
+  for (const lvl of LEVELS.slice(1)) add(lvl === 'F1' ? [A, B] : [A, B, L], k.floors[lvl], k.floors[lvl] - T);
+  add([A, B], k.roof, k.roof - 0.205);
+  add([L], k.link_roof, k.link_roof - 0.205);
+  const b = boundsOf(k.boxes);
+  const min = [Math.floor(b[0]) - 3, Math.floor((k.floors.B1 - 1.1) * 4) / 4, Math.floor(b[1]) - 3];
+  const halls = [...k.stairs.map((r) => [...r]), ...k.wells.map((r) => [...r])];
+  const tops = [...cellY.slice(1), k.top];
+  const blocks = Object.values(k.blocks).map(([x0, z0, x1, z1], i) => ({ x0, z0, x1, z1, cx: (x0 + x1) / 2, cz: (z0 + z1) / 2, long: i < 2 ? 'x' : 'z', pos: [0, 1, 4, 3, 2][i] }));
+  return finish({
+    key: '22',
+    out: k.boxes,
+    stairs: halls.map(([x0, z0, x1, z1, ...top]) => [x0 + 0.02, z0 + 0.02, x1 - 0.02, z1 - 0.02, ...top]),
+    keeps: halls.map(([x0, z0, x1, z1, ...top]) => [x0 - 0.3, z0 - 0.3, x1 + 0.3, z1 + 0.3, ...top]),
+    planes: [...LEVELS.slice(1).map((l) => k.floors[l]), ...LEVELS.slice(1).map((l) => k.floors[l] - T), k.roof, k.roof - 0.205, k.link_roof, k.link_roof - 0.205],
+    yFloor: k.floors.B1 + 0.05,
+    yOut: k.ground + 0.3,
+    levels: LEVELS,
+    blockAt,
+    levelAt,
+    blocks,
+    storeys: { y0: [...cellY], h: cellY.map((y, i) => tops[i] - y), crushed: [0.46, 0.44, 0.44, 0.42, 0.42, 0.4] },
+    walls,
+    slabs,
+    balconies: [],
+    field: { min, n: [Math.ceil((b[2] + 3 - min[0]) / 0.25), Math.ceil((k.top + 1.5 - min[1]) / 0.25), Math.ceil((b[3] + 3 - min[2]) / 0.25)] },
+    ground: k.ground,
+    footing: k.floors.B1 - 0.25,
+    heap: [min[0] - 3, min[2] - 4, Math.ceil(b[2] - min[0]) + 9, Math.ceil(b[3] - min[2]) + 11],
+    scatter: [b[0] - 4, b[1] - 4.5, b[2] - b[0] + 8, b[3] - b[1] + 9, 1000],
+    brick: 'k16_k22_silicate',
+    brickShare: 0.35,         // light silicate brick and stone panels: little of the heap has the colour of red brick
+    drive: null,
+    ride: (x, z) => inRects(k.boxes, x, z, 0.3),
+    // the nearest street door: in front of it, looking at the house
+    street: (x, z) => k.streets.reduce((a, s) => (Math.hypot(s[0] - x, s[1] - z) < Math.hypot(a[0] - x, a[1] - z) ? s : a)),
   });
 }
 

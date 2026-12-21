@@ -27,3 +27,10 @@ data/k14/model/K14.blend
 data/k14/model/K14.glb
 data/k14/model/K14_view.png
 data/k14/model/build.py
+data/k22/Kalkunes22_Atlas.pdf
+data/k22/SHA256SUMS.txt
+data/k22/drawings/*.dxf
+data/k22/drawings/*.svg
+data/k22/model/
+data/k22/textures/*.jpg
+data/k22/views/

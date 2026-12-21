@@ -464,9 +464,11 @@ K18 = load_part('build_k18')        # Kalkūnes iela 18, the second house on the
 SITE = load_part('build_site')      # the ground, the roads and house 20 (a copy of house 16)
 K14 = load_part('build_k14')        # Kalkūnes iela 14, the fourth house
 WT = load_part('build_randene')     # the water tower of Randene, the fifth structure (house index 4)
+K22 = load_part('build_k22')        # Kalkūnes iela 22, the unfinished house (house index 5)
 MATDEF.update(K18.MATDEF)
 MATDEF.update(K14.MATDEF)
 MATDEF.update(WT.MATDEF)
+MATDEF.update(K22.MATDEF)
 TINT.update(K18.TINT)
 TINT.update(K14.TINT)
 FURN = load_part('build_furniture')     # Soviet furniture in the flats of all houses
@@ -711,10 +713,10 @@ DOOR_TURN = {}      # door name -> turn of its object about Z (a leaf that the b
 PROPS = []          # (Poly Haven model id, X, Y, Z, rotation about Z, scale) for place_props
 FACADE_OPEN = defaultdict(list)   # 'front' | 'rear' -> [(X0, X1, Z0, Z1)]
 LADDERS = []
-# Houses 16, 18, 20 and 14 (the index of a house in the game and in the server): the number of doors, panes and other
-# numbered parts of each house, for k16_meta.json (`houses`). The numbers of a kind go on from house to house in this
-# order: house 16 has the first numbers, then house 18, then house 20, then house 14.
-HOUSES = [dict(key='16'), dict(key='18'), dict(key='20'), dict(key='14'), dict(key='WT')]
+# Houses 16, 18, 20, 14, the water tower and house 22 (the index of a house in the game and in the server): the number
+# of doors, panes and other numbered parts of each house, for k16_meta.json (`houses`). The numbers of a kind go on
+# from house to house in this order: house 16 has the first numbers, then house 18, then house 20, then house 14.
+HOUSES = [dict(key='16'), dict(key='18'), dict(key='20'), dict(key='14'), dict(key='WT'), dict(key='22')]
 # Balconies (game world: x, height y, z = plan y): the client breaks a balcony off when blasts destroy its slab
 BALCONIES = []
 WALL_KEYS = set()
@@ -2194,6 +2196,7 @@ def write_meta():
         k14=K14.meta(),
         # the water tower, with the ground round it on a 2 m grid (outside the crater map of `ground`)
         wt={**WT.meta(), 'ground': SITE.ground_grid(WT.GROUND_GRID, 2.0)},
+        k22=K22.meta(),
         houses=HOUSES,
         curtains=CURTAINS,
         ground=SITE.ground_meta(),
@@ -2214,6 +2217,7 @@ def main():
     K18.textures(types.SimpleNamespace(**globals()), T)
     K14.textures(types.SimpleNamespace(**globals()), T)
     WT.textures(types.SimpleNamespace(**globals()), T)
+    K22.textures(types.SimpleNamespace(**globals()), T)
     mats = make_materials(T)
     collect_rooms()
     for lvl in LEVELS:
@@ -2235,11 +2239,11 @@ def main():
     # house 20 is a copy of house 16: the doors and the panes that are in the lists now
     own_doors, own_panes = [d[0] for d in DOORS], len(PANES)
     # the ground of the laser scan: the heights of houses 18, 20 and 14 and of the water tower (K18.DZ, SITE.K20_Y,
-    # K14.DZ, WT.DY) before they are built
-    SITE.levels(k, K18, K14, WT)
-    for name, g in SITE.ground(k, K18, K14, WT):
+    # K14.DZ, WT.DY, K22.DY) before they are built
+    SITE.levels(k, K18, K14, WT, K22)
+    for name, g in SITE.ground(k, K18, K14, WT, K22):
         make_object(name, g, coll, mats)
-    SITE.place_trees(k, K18, K14, WT)      # billboard trees (web/src/trees.js); after levels(): they stand on the ground
+    SITE.place_trees(k, K18, K14, WT, K22)      # billboard trees (web/src/trees.js); after levels(): they stand on the ground
     # house 18: its own cells (solid__K1_F2, ...) and collision helper; its doors and panes are in DOORS and PANES
     K18.build(k)
     for name, g in K18.objects(k):
@@ -2290,6 +2294,11 @@ def main():
         make_object(name, g, coll, mats)
     door_objects(first, len(PANES))
     HOUSES[4].update(doors=len(DOORS) - first, panes=0, lamps=0, switches=0, panels=0, meters=0, curtains=0)
+    # house 22 after the water tower: an unfinished shell without doors, panes, lamps, switches, panels or curtains
+    K22.build(k)
+    for name, g in K22.objects(k):
+        make_object(name, g, coll, mats)
+    HOUSES[5].update(doors=0, panes=0, lamps=0, switches=0, panels=0, meters=0, curtains=0)
     sky_factors()      # after all solid cells exist: the sky factor of the room of each lamp (lights.js `sky`)
     # n: the number order of the doors in a house (main.js sorts by house, then n). It is the node order of the export
     # of Blender, which gave the numbers before: the names in natural order, case-insensitive. gltfpack can reorder the

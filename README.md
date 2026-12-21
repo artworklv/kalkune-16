@@ -242,6 +242,20 @@ a leaf). A dirt track goes from the road in front of house 14 along the tracks o
 The tower breaks as the houses (holes; the legs of the pylons count for the collapse; the fence stays).
 `blender/build_randene.py` builds it inside `build_k16.py`; AGENTS.md, section 2g, has the details.
 
+## The unfinished house: Kalkūnes iela 22
+
+Kalkūnes iela 22 is the shell of an unfinished 5-storey house in the form of an L, 40 m west of house 16 (demolished in
+2025). The owner's package (`data/k22/`) reconstructs it from photos: wing A with 2 brick stair towers to the court,
+wing B with loggias to the court, a lower link J with a passage at the ground between them. Its openings are empty, the
+openings and the street doors of the 1st floor are boarded up; inside are brick walls, bare slabs, 4 stair halls, a
+basement and 14 open service channels. The laser scan and OpenStreetMap give its place: the wings are as long as the
+scan shows them, and the link stands where the scan has it, between the end of B and the court face of A (it has the
+passage, the walkway A–J–B at 1st-floor level and the photographed openings of the package). The way in is the passage:
+doors open from it into both wings. Dirt paths go from the track to the water tower to the street doors of B, into the
+court to the towers of A, and through the passage. The house breaks as the others (holes, collapse, craters).
+`blender/build_k22.py` and `blender/k22_geometry.py` (the generator of the package) build it inside `build_k16.py`;
+AGENTS.md, section 2h, has the details.
+
 ## Curtains
 
 Each window of a room and of a kitchen in the four houses has curtains, as in Soviet flats of the 1970s and 1980s
@@ -291,6 +305,8 @@ ground of the scan. The yard falls about 1.5 m from house 16 to the east and ris
    `data/ground.json`). Then run the server tests and deploy the server and the client at the same time.
    For a fast check of house 14 alone (15 s): `blender -b -P blender/build_k14.py -- /tmp/k14_check`.
    For a fast check of the water tower alone (15 s): `blender -b -P blender/build_randene.py -- /tmp/wt_check`.
+   For a fast check of house 22 alone (15 s): `blender -b -P blender/build_k22.py -- /tmp/k22_check` (needs the texture
+   files of the owner's package in `data/k22/textures/`).
 4. `/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup --python tools/make_c4.py` — writes
    `data/glb/c4.glb` (the C4 charge and the radio detonator).
 5. `/Applications/Blender.app/Contents/MacOS/Blender -b -P blender/build_props.py` — writes `data/glb/weapons.glb` and

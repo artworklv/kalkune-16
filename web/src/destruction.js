@@ -3,7 +3,7 @@ import { Octree } from 'three/addons/math/Octree.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { NOISE_GLSL, valueNoise, jag, rng } from './noise.js';
 import { createTerrain, TERRAIN_GLSL, LOW_UP } from './terrain.js';
-import { plan14, plan16, plan18, planWT, planGlsl } from './plans.js';
+import { plan14, plan16, plan18, plan22, planWT, planGlsl } from './plans.js';
 import { Capsule } from 'three/addons/math/Capsule.js';
 import { FX_LAYER, SOFT, FOG } from './autumn.js';
 
@@ -353,7 +353,7 @@ class Growable {
  * @param {{ value: THREE.Color }} o.ambient   light on smoke and dust (autumn.js `light`)
  */
 export function setupDestruction({ renderer, scene, camera, root, octree, meta, houses, doors, audio, physics = null, light, ambient }) {
-  const plans = { 14: plan14(meta.k14), 16: plan16(meta), 18: plan18(meta.k18), WT: planWT(meta.wt) };
+  const plans = { 14: plan14(meta.k14), 16: plan16(meta), 18: plan18(meta.k18), 22: plan22(meta.k22), WT: planWT(meta.wt) };
 
   // ---------------------------------------------------------------- materials found in the building
   const mats = {};
@@ -2551,9 +2551,10 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
        * its yard (nothing cuts or moves these vertices).
        */
       cellCode(name) {
-        const m = /^(solid|deco|glass)__([KJT]\d|[A-D])_(\w+)$/.exec(name);
+        const m = /^(solid|deco|glass)__([KJTN]\d|[A-D])_(\w+)$/.exec(name);
         if (!m) return -1;
-        // houses 18 and 14: blocks K1.. and J1..; house 20: K6..K9; the water tower: T1 (the tower), T2 (the booth)
+        // houses 18 and 14: blocks K1.. and J1..; house 20: K6..K9; the water tower: T1 (the tower), T2 (the booth);
+        // house 22: N1..N5
         const block = m[2].length === 1 ? 'ABCD'.indexOf(m[2]) : plan.key === '16' ? +m[2][1] - 6 : +m[2][1] - 1;
         const level = plan.levels.indexOf(m[3]);
         if (level < 0 || block < 0 || block >= BLOCKS.length) return -1;
@@ -2673,7 +2674,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     set forceCut(v) { forceCut = v; syncCut(); },
     /** Patches a material for the house `material.userData.house` (house 16 without it). */
     patch: (material, options) => insts[material.userData.house ?? 0].patch(material, options),
-    /** The instance of house `h` (0 = house 16, 1 = house 18, 2 = house 20, 3 = house 14, 4 = the water tower). */
+    /** The instance of house `h` (0 = house 16, 1 = house 18, 2 = house 20, 3 = house 14, 4 = the water tower, 5 = house 22). */
     house: (h) => insts[h],
     houses: insts,
     /** The house (instance) at a game point, inside its outer walls or `pad` m outside them; else null. */
