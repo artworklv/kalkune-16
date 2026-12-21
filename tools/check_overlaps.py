@@ -8,6 +8,7 @@ The geometry is built in memory only; nothing is exported. Faces that touch othe
 listed too (they are hidden): check the plane and the rectangles of each pair before you change the model.
 """
 import os
+import types
 from collections import defaultdict
 
 P = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'blender', 'build_k16.py')
@@ -30,6 +31,8 @@ for lvl in g['LEVELS']:
 for sec in g['SECTIONS']:
     g['build_stairs'](sec)
 g['build_envelope']()
+g['place_lights']()
+g['FURN'].house16(types.SimpleNamespace(**g))     # the furniture of the flats (deco): its faces must not touch the walls
 
 PLANE_TOL = 0.003   # faces closer than 3 mm count as coplanar
 groups = defaultdict(list)

@@ -147,7 +147,7 @@ def textures(k, T):
             rust = np.maximum(rust, col * fade)
         else:
             streak = np.maximum(streak, col * fade)
-    noise = k.fbm(S, S, 3, 5, aniso=(1, 14))
+    noise = k.fbm(S, S, 3, 5, aniso=(1, 14), seed='wt_concrete:0')
     c *= (1 - 0.22 * streak[..., None] - 0.12 * (noise[..., None] - 0.5) - 0.18 * under[..., None] * noise[..., None])
     c = c * (1 - 0.55 * rust[..., None]) + k.rgb('#7a4a2a')[None, None, :] * 0.55 * rust[..., None]
     c *= 1 - 0.45 * joint[..., None]
@@ -156,7 +156,7 @@ def textures(k, T):
     groove = k.height_to_normal(-joint, 6.0) * 2 - 1
     n = n + groove * np.array([1, 1, 0])[None, None, :]
     n /= np.linalg.norm(n, axis=2, keepdims=True)
-    T['wt_concrete_n'] = k.save_image('wt_concrete_normal', n * 0.5 + 0.5, True, jpeg=512)
+    T['wt_concrete_n'] = k.save_image('wt_concrete_normal', n * 0.5 + 0.5, True, size=1024)
 
     # Painted steel with rust: the light caps and belts of the tanks, the olive bowls under them (package,
     # Randene_supports.svg: #5B5748 .. #626452), the booth (photo: #A4A8A8 in the shade), the steel doors.
@@ -166,13 +166,13 @@ def textures(k, T):
     paint = grey(px)
     paint = 0.75 * paint.mean() + 0.25 * paint             # flatter paint
 
-    def painted(colour, keep, streaks=0.0, stain=None):
+    def painted(name, colour, keep, streaks=0.0, stain=None):
         """Paint of `colour` with the rust spots of the photo (`keep` of them) and streaks that run down; `stain`:
-        the streaks are dirt of this colour, not rust."""
+        the streaks are dirt of this colour, not rust. name: the texture (the seeds of its noise)."""
         base = tint(paint, colour)
         m = rustmask * keep
         if streaks:
-            run = k.fbm(S, S, 6, 4, aniso=(1, 16))
+            run = k.fbm(S, S, 6, 4, aniso=(1, 16), seed=f'{name}:0')
             run = np.clip((run - 0.62) * 4.0, 0, 1) * streaks
             if stain:
                 base = base * (1 - run[..., None]) + k.rgb(stain)[None, None, :] * run[..., None]
@@ -183,39 +183,39 @@ def textures(k, T):
 
     # The tanks (owner's request and photo): red paint, faded by the sun in patches, with rust spots and rust that
     # runs down from them; the lower cones darker and more rusty.
-    def red_paint(colour, faded, rusty, runs):
+    def red_paint(name, colour, faded, rusty, runs):
         base = tint(paint, colour)
-        fade = np.clip((k.fbm(S, S, 3, 5) - 0.45) * 2.5, 0, 1)[..., None]
+        fade = np.clip((k.fbm(S, S, 3, 5, seed=f'{name}:0') - 0.45) * 2.5, 0, 1)[..., None]
         base = base * (1 - fade * 0.55) + k.rgb(faded)[None, None, :] * fade * 0.55
-        chalk = k.fbm(S, S, 24, 4)[..., None]
+        chalk = k.fbm(S, S, 24, 4, seed=f'{name}:1')[..., None]
         base *= 0.92 + 0.16 * chalk
-        spots = np.clip(rustmask * rusty + np.clip((k.fbm(S, S, 10, 5) - 0.68) * 5.0, 0, 1) * rusty, 0, 1)
-        run = np.clip((k.fbm(S, S, 7, 4, aniso=(1, 18)) - 0.55) * 3.0, 0, 1) * runs
+        spots = np.clip(rustmask * rusty + np.clip((k.fbm(S, S, 10, 5, seed=f'{name}:2') - 0.68) * 5.0, 0, 1) * rusty, 0, 1)
+        run = np.clip((k.fbm(S, S, 7, 4, aniso=(1, 18), seed=f'{name}:3') - 0.55) * 3.0, 0, 1) * runs
         base = base * (1 - run[..., None] * 0.6) + k.rgb('#5e2c1c')[None, None, :] * run[..., None] * 0.6
         m = spots[..., None]
         return np.clip(base * (1 - m) + tint(px, '#6f3a20') * m, 0, 1)
 
-    T['wt_tank'] = k.save_image('wt_tank', red_paint('#a85646', '#c58a7a', 0.45, 0.45), jpeg=1024)
-    T['wt_tank_low'] = k.save_image('wt_tank_low', red_paint('#8c4436', '#a8705f', 0.7, 0.8), jpeg=1024)
-    T['wt_tank_n'] = k.save_image('wt_tank_normal', pn, True, jpeg=512)
+    T['wt_tank'] = k.save_image('wt_tank', red_paint('wt_tank', '#a85646', '#c58a7a', 0.45, 0.45), jpeg=1024)
+    T['wt_tank_low'] = k.save_image('wt_tank_low', red_paint('wt_tank_low', '#8c4436', '#a8705f', 0.7, 0.8), jpeg=1024)
+    T['wt_tank_n'] = k.save_image('wt_tank_normal', pn, True, size=1024)
     # the booth: 2.5 x 2.5 m, v = 0 at the floor of the booth, v = 1 at the top of the walls: grime runs down from the
     # roof edge
-    booth = painted('#c2c6c4', 0.12, 0.15)
+    booth = painted('wt_booth', '#c2c6c4', 0.12, 0.15)
     g = np.linspace(0, 1, S)[:, None]
-    grime = np.clip((g - 0.72) / 0.28, 0, 1) ** 1.5 * (0.5 + 0.5 * k.fbm(S, S, 6, 4, aniso=(1, 10)))
+    grime = np.clip((g - 0.72) / 0.28, 0, 1) ** 1.5 * (0.5 + 0.5 * k.fbm(S, S, 6, 4, aniso=(1, 10), seed='wt_booth:1'))
     booth *= (1 - 0.35 * grime[..., None])
     T['wt_booth'] = k.save_image('wt_booth', np.clip(booth, 0, 1), jpeg=1024)
-    T['wt_booth_n'] = k.save_image('wt_booth_normal', pn, True, jpeg=512)
-    T['wt_door'] = k.save_image('wt_door', painted('#7a8378', 0.5, 0.4), jpeg=512)
+    T['wt_booth_n'] = k.save_image('wt_booth_normal', pn, True, size=1024)
+    T['wt_door'] = k.save_image('wt_door', painted('wt_door', '#7a8378', 0.5, 0.4), jpeg=512)
 
     # rusty steel: posts, the gate, beams, pipes, the ladder
     px, pn = photo('rust_coarse_01')
     T['wt_rust'] = k.save_image('wt_rust', np.clip(tint(px, '#5b4130'), 0, 1), jpeg=1024)
-    T['wt_rust_n'] = k.save_image('wt_rust_normal', pn, True, jpeg=512)
+    T['wt_rust_n'] = k.save_image('wt_rust_normal', pn, True, size=1024)
     # galvanized arched roof of the booth (photo: #A4A69B in the shade)
     px, pn = photo('worn_corrugated_iron')
     T['wt_roof'] = k.save_image('wt_roof', np.clip(tint(px, '#b3b5ac'), 0, 1), jpeg=1024)
-    T['wt_roof_n'] = k.save_image('wt_roof_normal', pn, True, jpeg=512)
+    T['wt_roof_n'] = k.save_image('wt_roof_normal', pn, True, size=1024)
 
     # Chain-link mesh (rabitz) 50 mm, wire 3 mm, galvanized with rust: 0.5 x 0.5 m, 1024 px. Alpha = wire.
     S = 1024
@@ -227,7 +227,7 @@ def textures(k, T):
     db = np.abs(b - 0.5) * cell / math.sqrt(2)
     wire = np.maximum(np.clip(1 - da / half, 0, 1), np.clip(1 - db / half, 0, 1))
     shade = 0.7 + 0.3 * np.clip(1 - da / half, 0, 1)
-    rustn = np.clip((k.fbm(S, S, 6, 4) - 0.45) * 3.0, 0, 1)
+    rustn = np.clip((k.fbm(S, S, 6, 4, seed='wt_mesh:0') - 0.45) * 3.0, 0, 1)
     col = k.rgb('#8a8d88')[None, None, :] * (1 - rustn[..., None]) + k.rgb('#6e4428')[None, None, :] * rustn[..., None]
     rgba = np.dstack([np.clip(col * shade[..., None], 0, 1), (wire > 0.25).astype(float)])
     T['wt_mesh'] = save_rgba(k, 'wt_mesh', rgba)

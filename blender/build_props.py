@@ -34,6 +34,7 @@ PH = os.path.join(ROOT, 'data', 'polyhaven', 'textures')
 TEX = os.path.join(ROOT, 'blender', 'tex', 'props')
 PREV = os.path.join(ROOT, 'blender', 'previews')
 PUB = os.path.join(ROOT, 'web', 'public')
+RAW = os.path.join(ROOT, 'data', 'glb')      # raw GLBs (not in git); tools/pack_glb.sh writes the game GLBs
 FXD = os.path.join(PUB, 'fx')
 for d in (TEX, PREV, FXD):
     os.makedirs(d, exist_ok=True)
@@ -895,7 +896,8 @@ def bake(ob, root, res):
     imgs = {}
     for p in ('col', 'rough', 'metal', 'normal', 'ao'):
         t = time.time()
-        img = bpy.data.images.new(f'{root}_{p}', res, res, alpha=False)
+        size = res if p in ('col', 'normal') else res // 2      # the AO/roughness/metal map at half size
+        img = bpy.data.images.new(f'{root}_{p}', size, size, alpha=False)
         if p != 'col':
             img.colorspace_settings.name = 'Non-Color'
         set_pass(p, img)
@@ -1119,7 +1121,8 @@ def render_previews(res):
 # ----------------------------------------------------------------------------- glTF export
 
 def export_glb(results):
-    path = os.path.join(PUB, 'weapons.glb')
+    os.makedirs(RAW, exist_ok=True)
+    path = os.path.join(RAW, 'weapons.glb')
     obs = []
     for r in results:
         obs += [r['root']] + list(r['root'].children)
@@ -1127,9 +1130,8 @@ def export_glb(results):
     op = bpy.ops.export_scene.gltf
     valid = set(op.get_rna_type().properties.keys())
     kw = dict(filepath=path, export_format='GLB', use_selection=True, export_extras=True, export_yup=True,
-              export_apply=True, export_tangents=True, export_animations=False,
-              # PNG normal/ORM maps make the file ~23 MB; JPEG q90 keeps it under 12 MB
-              export_image_format='JPEG', export_jpeg_quality=90, export_image_quality=90,
+              export_apply=True, export_tangents=False, export_animations=False,
+              export_image_format='AUTO',
               export_cameras=False, export_lights=False, export_texcoords=True, export_normals=True,
               export_materials='EXPORT', export_morph=False, export_skins=False)
     op(**{k: v for k, v in kw.items() if k in valid})
@@ -1205,7 +1207,7 @@ def tile_crater(s, core, rim, chip_r=0.55, hole_r=0.12, irr=0.35, ncr=6, crl=0.8
     u, v = grid(256)
     uu = u / aniso
     r = np.hypot(uu, v)
-    n1, n2, n3 = fbm(256, 256, 4, 5), fbm(256, 256, 8, 4), fbm(256, 256, 16, 3)
+    n1, n2, n3 = fbm(256, 256, 4, 5, seed=f'decal_{s}:0'), fbm(256, 256, 8, 4, seed=f'decal_{s}:1'), fbm(256, 256, 16, 3, seed=f'decal_{s}:2')
     edge = chip_r * (1 + irr * (n1 - 0.5) * 2)
     chip = 1 - sstep(edge - 0.02, edge + (0.12 if soft else 0.01), r)
     hedge = hole_r * (1 + 0.6 * (n2 - 0.5))
@@ -1231,7 +1233,7 @@ def tile_crater(s, core, rim, chip_r=0.55, hole_r=0.12, irr=0.35, ncr=6, crl=0.8
 def tile_wood(s, core, light, hole_r=0.11):
     rng = seed(s)
     u, v = grid(256)
-    n1, n2 = fbm(256, 256, 4, 5), fbm(256, 256, 8, 4, aniso=(4, 1))
+    n1, n2 = fbm(256, 256, 4, 5, seed=f'decal_{s}:0'), fbm(256, 256, 8, 4, aniso=(4, 1), seed=f'decal_{s}:1')
     r = np.hypot(u, v)
     ang = np.arctan2(v, u)
     # splintered area: long along the grain (u), short across it
@@ -1261,7 +1263,7 @@ def tile_wood(s, core, light, hole_r=0.11):
 def tile_metal(s):
     seed(s)
     u, v = grid(256)
-    n1 = fbm(256, 256, 6, 4)
+    n1 = fbm(256, 256, 6, 4, seed=f'decal_{s}:0')
     r = np.hypot(u, v) * (1 + 0.15 * (n1 - 0.5))
     dent = np.exp(-(r / 0.2) ** 2)
     ring = np.exp(-((r - 0.23) / 0.06) ** 2)
@@ -1276,7 +1278,7 @@ def tile_metal(s):
 def tile_blood(s, kind):
     rng = seed(s)
     u, v = grid(256)
-    n1, n2 = fbm(256, 256, 4, 5), fbm(256, 256, 12, 3)
+    n1, n2 = fbm(256, 256, 4, 5, seed=f'decal_{s}:0'), fbm(256, 256, 12, 3, seed=f'decal_{s}:1')
     c0, c1 = rgbh('#5a0a0a'), rgbh('#2a0303')
     m = np.zeros_like(u)
     if kind == 'splat':
@@ -1322,10 +1324,10 @@ def tile_blood(s, kind):
 def tile_scorch(s):
     seed(s)
     u, v = grid(256)
-    n1 = fbm(256, 256, 4, 5)
+    n1 = fbm(256, 256, 4, 5, seed=f'decal_{s}:0')
     r = np.hypot(u, v)
     ang = np.arctan2(v, u)
-    n2 = fbm(256, 256, 8, 4)
+    n2 = fbm(256, 256, 8, 4, seed=f'decal_{s}:1')
     streak = 0.5 + 0.5 * np.sin(ang * 17 + 9 * n1) * np.sin(ang * 7 + 5 * n2)
     a = np.clip((1 - sstep(0.1, 0.95, r + 0.35 * (n1 - 0.5))) * (0.8 + 0.2 * streak) * (0.8 + 0.4 * n2), 0, 1) * 0.95
     col = rgbh('#141210')[None, None, :] * (0.8 + 0.5 * n1[..., None])
@@ -1335,7 +1337,7 @@ def tile_scorch(s):
 def tile_wound_cloth(s):
     rng = seed(s)
     u, v = grid(256)
-    n1, n2 = fbm(256, 256, 4, 5), fbm(256, 256, 24, 3)
+    n1, n2 = fbm(256, 256, 4, 5, seed=f'decal_{s}:0'), fbm(256, 256, 24, 3, seed=f'decal_{s}:1')
     r = np.hypot(u, v)
     ang = np.arctan2(v, u)
     fray = 0.12 * (1 + 0.35 * np.sin(ang * 13 + 4 * n1) + 0.3 * (n2 - 0.5))
@@ -1360,7 +1362,7 @@ def tile_wound_cloth(s):
 def tile_wound_skin(s):
     seed(s)
     u, v = grid(256)
-    n1, n2 = fbm(256, 256, 4, 5), fbm(256, 256, 16, 3)
+    n1, n2 = fbm(256, 256, 4, 5, seed=f'decal_{s}:0'), fbm(256, 256, 16, 3, seed=f'decal_{s}:1')
     r = np.hypot(u, v) * (1 + 0.2 * (n1 - 0.5))
     hole = 1 - sstep(0.07, 0.1, r)
     raw = 1 - sstep(0.14, 0.2, r)
@@ -1376,7 +1378,7 @@ def tile_wound_skin(s):
 def tile_scuff(s):
     rng = seed(s)
     u, v = grid(256)
-    n1, n2 = fbm(256, 256, 4, 5), fbm(256, 256, 20, 3)
+    n1, n2 = fbm(256, 256, 4, 5, seed=f'decal_{s}:0'), fbm(256, 256, 20, 3, seed=f'decal_{s}:1')
     r = np.hypot(u, v)
     area = 1 - sstep(0.3 + 0.2 * (n1 - 0.5), 0.6 + 0.2 * (n1 - 0.5), r)
     tear = 1 - sstep(0.06 + 0.04 * n2, 0.1 + 0.04 * n2, r)
@@ -1452,10 +1454,10 @@ def make_particles():
 
     white = np.ones((T, T, 3), np.float32)
     seed(201)
-    n1, n2 = fbm(T, T, 3, 5), fbm(T, T, 6, 4)
+    n1, n2 = fbm(T, T, 3, 5, seed='particle_201:0'), fbm(T, T, 6, 4, seed='particle_201:1')
     put(0, white * (0.85 + 0.15 * n2[..., None]), (1 - sstep(0.15, 0.95, r)) ** 1.5 * (0.55 + 0.45 * n1))
     seed(202)
-    n1, n2 = fbm(T, T, 4, 5), fbm(T, T, 10, 3)
+    n1, n2 = fbm(T, T, 4, 5, seed='particle_202:0'), fbm(T, T, 10, 3, seed='particle_202:1')
     put(1, white * (0.8 + 0.2 * n2[..., None]), (1 - sstep(0.1, 0.9, r)) * sstep(0.3, 0.7, n1 + 0.25 * (1 - r)))
     # spark streak along the tile X axis (stretch the quad along the velocity)
     put(2, white, np.exp(-(v / 0.07) ** 2) * (1 - sstep(0.4, 0.95, np.abs(u))) + 0.6 * np.exp(-(r / 0.08) ** 2))
@@ -1475,7 +1477,7 @@ def make_particles():
     put(5, white, np.clip(glit, 0, 1))
     # muzzle flash, side view: plume from the left edge (muzzle) toward +X
     seed(206)
-    n1 = fbm(T, T, 4, 4)
+    n1 = fbm(T, T, 4, 4, seed='particle_206:0')
     x = (u + 1) / 2
     width = 0.12 + 0.35 * np.sin(np.clip(x, 0, 1) * np.pi) ** 0.8 * (0.8 + 0.4 * n1)
     lobes = 0.75 + 0.25 * np.cos(x * 18)

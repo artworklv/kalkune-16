@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { createGltfLoader } from './gltf.js';
 import { CubeOctree } from './octree.js';
 import { Capsule } from 'three/addons/math/Capsule.js';
 import { setupAutumn, WEATHERS } from './autumn.js';
@@ -12,12 +12,15 @@ import { setupAudio } from './audio.js';
 import { createPhysics } from './physics.js';
 import { createFx, surfaceOf } from './fx.js';
 import { createGlass } from './glass.js';
-import { loadActors } from './actors.js';
+import { loadActors, fetchActorFiles } from './actors.js';
 import { setupCurtains } from './curtains.js';
 import { asset } from './assets.js';
 import { setupShadows } from './shadows.js';
 import { setupProps } from './props.js';
-import { createLods, capLevels, CAPS, ready as lodReady } from './lod.js';
+import { createLods, capLevels, CAPS } from './lod.js';
+import { createResolution } from './resolution.js';
+import { setupTrees } from './trees.js';
+import { addToCells, walkCells, segDist2, cellKey } from './grid2.js';
 import { setupOcclusion } from './occlusion.js';
 import { setupBeacon } from './beacon.js';
 
@@ -52,7 +55,8 @@ const bigCanvas = $('bigmap');
 const big = bigCanvas.getContext('2d');
 
 // ---------------------------------------------------------------- renderer, scene, light
-const renderer = new THREE.WebGLRenderer({ antialias: true });
+// the canvas has no MSAA and no depth: only the final pass draws to it (autumn.js)
+const renderer = new THREE.WebGLRenderer({ antialias: false, depth: false, stencil: false, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
@@ -63,9 +67,11 @@ renderer.shadowMap.autoUpdate = false;
 const shadows = setupShadows(renderer);
 renderer.domElement.className = 'gl';
 document.body.prepend(renderer.domElement);
+const gltfLoader = createGltfLoader(renderer);
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.05, 600);
+scene.matrixWorldAutoUpdate = false;      // one update in frame(), before autumn.render
+const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.1, 600);
 camera.rotation.order = 'YXZ';
 scene.add(camera);      // the first-person arms and weapon are children of the camera
 // The first-person arms and weapon: layer FP_LAYER, drawn by their own camera over the world (autumn.js).
@@ -76,6 +82,7 @@ camera.add(fpCamera);
 
 // sky, light, weather and colour grading: late October in Latgale
 const autumn = setupAutumn(renderer, scene, camera, fpCamera, FP_LAYER);
+const res = createResolution(renderer);      // dynamic resolution of the 3D picture
 
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
@@ -273,12 +280,14 @@ let props = null;           // the plants and manholes at the entrances, with le
 let lods = null;            // the levels of detail of players, weapons, items, rockets and charges (lod.js)
 let occlusion = null;       // the main view does not draw the cells that walls hide (occlusion.js)
 let beacon = null;          // the red light on the mast of the water tower (beacon.js)
+let trees = null;           // billboard trees of the yard and the horizon (trees.js)
 
 // ---------------------------------------------------------------- graphics options (start panel), kept in localStorage
 const GFX_KEY = 'k16.gfx';
 // off by default (owner): the bloom (in Firefox on Windows it shows a black square now and then), the light shafts
 // and the anti-aliasing
-const gfx = { ao: true, shadows: true, bump: true, bloom: false, rays: false, dof: true, lod: true, aa: false };
+const gfx = { ao: true, shadows: true, bump: true, bloom: false, rays: false, dof: true, lod: true, aa: false,
+  fxaa: false, ssr: false, scale: 100, dynres: true };
 try {
   Object.assign(gfx, JSON.parse(localStorage.getItem(GFX_KEY) || '{}'));
 } catch {
@@ -292,12 +301,27 @@ function applyGraphics() {
   game?.setShadows(gfx.shadows);
   if (lods) lods.enabled = gfx.lod;
   if (props) props.lod = gfx.lod;
+  actors?.setHairCoverage(gfx.aa);
+  if (trees) trees.aa = gfx.aa;
+  res.max = gfx.scale / 100;
+  res.enabled = gfx.dynres;
   cullTimer = 0;      // the small parts of the far houses: at once
 }
 for (const box of document.querySelectorAll('#gfx input[type=checkbox]')) {
   box.checked = !!gfx[box.name];
   box.addEventListener('change', () => {
     gfx[box.name] = box.checked;
+    localStorage.setItem(GFX_KEY, JSON.stringify(gfx));
+    applyGraphics();
+  });
+}
+for (const range of document.querySelectorAll('#gfx input[type=range]')) {
+  const out = range.parentElement.querySelector('output');
+  range.value = gfx[range.name];
+  out.textContent = `${range.value}%`;
+  range.addEventListener('input', () => {
+    gfx[range.name] = +range.value;
+    out.textContent = `${range.value}%`;
     localStorage.setItem(GFX_KEY, JSON.stringify(gfx));
     applyGraphics();
   });
@@ -319,6 +343,7 @@ function progress(p, text) {
 
 async function load() {
   audio.load();           // the game does not wait for the sounds
+  const actorFiles = fetchActorFiles(gltfLoader);      // the characters and weapons download in parallel
   meta = await (await fetch(asset('k16_meta.json'))).json();
   k20 = house20(meta.k20);
   // the ladders of house 16 and of house 20: the middle of each hatch (game point) and the turn of its house
@@ -350,7 +375,7 @@ async function load() {
   [[meta.wt.fence[0] - 4, meta.wt.fence[1] - 4, meta.wt.fence[2] + 4, meta.wt.fence[3] + 4, wt.y + meta.wt.mast + 0.5]]);
   audio.shelter(meta.k18, k20, meta.k14);
   lights ??= setupLights({ renderer, scene, camera, meta, fpLayer: FP_LAYER, autumn, shadows });
-  const loader = new GLTFLoader();
+  const loader = gltfLoader;
   const c4 = loader.loadAsync(asset('c4.glb'));
   const fixtures = loader.loadAsync(asset('lights.glb'));
   const gltf = await loader.loadAsync(asset('k16.glb'), (e) => {
@@ -358,8 +383,9 @@ async function load() {
   });
   const c4Scene = (await c4).scene;
   c4Models = { charge: c4Scene.getObjectByName('c4'), detonator: c4Scene.getObjectByName('detonator') };
-  await lodReady;
-  c4Models.charge.traverse((o) => { if (o.isMesh) capLevels(o.geometry, CAPS.hard); });
+  const c4Geos = [];
+  c4Models.charge.traverse((o) => { if (o.isMesh) c4Geos.push(o.geometry); });
+  const c4Lods = Promise.all(c4Geos.map((g) => capLevels(g, CAPS.hard)));
   progress(0.92, 'Сборка коллизий…');
   await new Promise((r) => setTimeout(r, 30));
   const maxAniso = renderer.capabilities.getMaxAnisotropy();
@@ -387,7 +413,9 @@ async function load() {
       }
       if (house) o.material = house.material(o.material);
       const mat = o.material;
-      if (mat.map) mat.map.anisotropy = maxAniso;
+      for (const t of [mat.map, mat.normalMap, mat.roughnessMap]) if (t) t.anisotropy = Math.min(8, maxAniso);
+      const tint = mat.userData.k16_tint;      // build_k16.py TINT: the shared texture in the colour of this material
+      if (tint) mat.color.setRGB(tint[0], tint[1], tint[2], THREE.LinearSRGBColorSpace);
       // The chain-link mesh of the fence of the water tower (alpha MASK in k16.glb): blended, so that its mipmaps fade
       // to a thin veil far away (a test at 0.5 drops all wires beyond 15 m). Its shadow would be the full panel: none.
       // Bullets, rockets and the aim go through it (`seeThrough`: world.rayDistance skips it); players collide with it.
@@ -409,7 +437,8 @@ async function load() {
     if (name.startsWith('prop_')) propNodes.push(node);
     if (name.startsWith('door_')) addDoor(node);
   }
-  doors.sort((a, b) => a.house - b.house);      // stable: the order of k16.glb in each house
+  doors.sort((a, b) => a.house - b.house || a.node.userData.n - b.node.userData.n);      // n: the export order of Blender (build_k16.py main)
+  gridDoors();
   autumn.patch(gltf.scene);
   // the light of the lamps: after the weather patch (it does not keep earlier patches)
   lights.patchTree(gltf.scene);
@@ -443,6 +472,8 @@ async function load() {
   props = await setupProps({ nodes: propNodes, houses, camera, renderer, cellBase: (h) => destruction.house(h).plan.cells, zoom });
   props.lod = gfx.lod;
   batches.push(...props.batches);
+  trees = await setupTrees({ scene, meta, camera, renderer, terrain: destruction.terrain, lights, autumn });
+  trees.aa = gfx.aa;
   fx = createFx({ scene, octree, world, light: lights, ambient: autumn.light });
   lights.attach({ world, destruction, audio, fx });
   glass = createGlass({ scene, meta, root: gltf.scene, doors, physics, fx, destruction, world, light: lights });
@@ -453,8 +484,10 @@ async function load() {
   progress(0.95, 'Загрузка персонажей…');
   lods = createLods({ camera, zoom });
   lods.enabled = gfx.lod;
-  actors = await loadActors({ scene, camera, physics, fx, fpLayer: FP_LAYER, scope: autumn.scope, light: lights, lods, onProgress: (p) => progress(0.95 + 0.05 * p) });
+  actors = await loadActors({ scene, camera, physics, fx, fpLayer: FP_LAYER, scope: autumn.scope, light: lights, lods, onProgress: (p) => progress(0.95 + 0.05 * p), files: actorFiles });
+  actors.setHairCoverage(gfx.aa);
   renderer.shadowMap.needsUpdate = true;
+  await c4Lods;
   progress(1, 'Готово.');
 }
 
@@ -471,14 +504,20 @@ function buildOctree(root) {
     if (!obj.isMesh || !octree.layers.test(obj.layers)) return;
     // the positions through the index: no non-indexed copy of all attributes
     const pos = obj.geometry.getAttribute('position'), index = obj.geometry.index;
-    const corner = (k) => new THREE.Vector3().fromBufferAttribute(pos, index ? index.getX(k) : k).applyMatrix4(obj.matrixWorld);
+    const verts = index ? new Array(pos.count) : null;      // the triangles of an indexed mesh share their corners
+    const corner = (k) => {
+      if (!verts) return new THREE.Vector3().fromBufferAttribute(pos, k).applyMatrix4(obj.matrixWorld);
+      const v = index.getX(k);
+      return verts[v] ??= new THREE.Vector3().fromBufferAttribute(pos, v).applyMatrix4(obj.matrixWorld);
+    };
     const surface = surfaceOf(obj.material.name);
+    const k16h = obj.userData.k16h ?? SITE, see = !!obj.material.userData.seeThrough;
     const n = index ? index.count : pos.count;
     for (let i = 0; i < n; i += 3) {
       const tri = new THREE.Triangle(corner(i), corner(i + 1), corner(i + 2));
       tri.surface = surface;
-      tri.k16h = obj.userData.k16h ?? SITE;
-      if (obj.material.userData.seeThrough) tri.seeThrough = true;
+      tri.k16h = k16h;
+      if (see) tri.seeThrough = true;
       octree.addTriangle(tri);
     }
   });
@@ -523,7 +562,8 @@ function batchCells(cells) {
       cells[id] = m.userData.cell;
       if (SMALL.test(material.name)) {
         m.geometry.computeBoundingBox();
-        smallParts.push({ batch, id, rest: _cellMatrix.clone(), box: m.geometry.boundingBox.clone().applyMatrix4(_cellMatrix), hidden: false });
+        smallParts.push({ batch, id, rest: _cellMatrix.clone(), box: m.geometry.boundingBox.clone().applyMatrix4(_cellMatrix), hidden: false,
+          far: /^k16_furn_/.test(material.name) ? FURN_FAR : SMALL_FAR });
       }
     }
     batch.userData.cells = cells;
@@ -543,10 +583,11 @@ const _toParent = new THREE.Matrix4(), _cellMatrix = new THREE.Matrix4();
 // The small parts of a house that is far away are not drawn (owner choice): the flowers of the balconies (cells of
 // these materials) and the handles of the doors, beyond SMALL_FAR metres. A hidden part has a matrix with the scale
 // 0: the visibility flags of a batch belong to occlusion.js. The option `lod` of the graphics menu switches it.
-const SMALL = /^k16_(leaf|petal_)/, SMALL_FAR = 60, ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
-const smallParts = [];      // { batch, id, rest (its matrix), box (in the frame of the house), hidden }
-const _eye = new THREE.Vector3();
-const isFar = (d, was) => d > (was ? SMALL_FAR * 0.87 : SMALL_FAR);      // a part returns at 87% of the distance
+// The furniture (`furn_`) is hidden beyond FURN_FAR metres.
+const SMALL = /^k16_(leaf|petal|sash|furn_)/, SMALL_FAR = 60, FURN_FAR = 35, ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
+const smallParts = [];      // { batch, id, rest (its matrix), box (in the frame of the house), hidden, far (its distance) }
+const _eyeIn = new Map();   // group of a house -> the camera in its frame (one inverse for each group)
+const isFar = (d, was, far = SMALL_FAR) => d > (was ? far * 0.87 : far);      // a part returns at 87% of the distance
 
 // The door leaves are drawn in batches too: one `BatchedMesh` for each material of each house, not one draw call for
 // each part of each of the 1237 doors. The node of a door stays in the scene with its meshes: the aim ray, the
@@ -574,7 +615,7 @@ function batchDoors() {
       if (!groups.has(key)) groups.set(key, { house: door.house, gate, parent: door.node.parent, material: o.material, parts: [] });
       // a facade leaf swings out of the box of its cell: occlusion.js never hides it
       const cell = door.kind === 'entrance' || door.kind === 'basement' || door.kind === 'balcony' || gate ? -1 : door.cell;
-      const part = { mesh: o, rel: new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld), batch: null, id: -1, cell, small: o.material.name === 'k16_drip' };
+      const part = { mesh: o, rel: new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld), batch: null, id: -1, cell, small: /^k16_(drip|door_brass)$/.test(o.material.name) };
       groups.get(key).parts.push(part);
       door.parts.push(part);
     });
@@ -639,17 +680,56 @@ function addDoor(node) {
   // `yaw` = the turn of the closed leaf about the vertical axis in its group (0, if the build did not turn the leaf).
   // `at` = the game point of the hinge: `node.position` is this point only in houses 16, 18 and 14.
   node.rotation.reorder('YXZ');
+  // the door nodes are static (scene.matrixWorldAutoUpdate = false): animateDoors and onRebuild update their matrix
+  node.traverse((o) => { o.updateMatrix(); o.matrixAutoUpdate = false; });
   // `house` = the index of the house (houses.js). The doors are in the order of the houses (`load`): the index of a
   // door in `doors` is its number for the server.
-  const door = { node, box, house: houses.findIndex((h) => h.owns(node.name)), target: 0, angle: 0, yaw: node.rotation.y, at: node.getWorldPosition(new THREE.Vector3()), openAngle: node.userData.open ?? Math.PI / 2, kind: node.userData.kind ?? 'door', fixed: !!node.userData.fixed };
+  const door = { node, box, house: houses.findIndex((h) => h.owns(node.name)), target: 0, angle: 0, yaw: node.rotation.y, at: node.getWorldPosition(new THREE.Vector3()), openAngle: node.userData.open ?? Math.PI / 2, kind: node.userData.kind ?? 'door', fixed: !!node.userData.fixed,
+    meshes: [], reach: 0, stamp: 0 };
+  // the radius of the swing of the leaf round its hinge
+  for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z])
+    door.reach = Math.max(door.reach, _cornerW.set(x, y, z).applyMatrix4(node.matrixWorld).distanceTo(door.at));
+  door.reach += 0.05;
   node.traverse((o) => {
     if (!o.isMesh) return;
     o.userData.door = door;
     const pane = paneIndex(o);
     if (pane >= 0) o.userData.pane = pane;      // glass of the leaf: shots break it (glass.js) instead of stopping
     doorMeshes.push(o);
+    door.meshes.push(o);
   });
   doors.push(door);
+}
+const _cornerW = new THREE.Vector3();
+// The doors near a segment: a grid of 4 m cells of the hinge spheres (a leaf swings round its hinge). The doors of a
+// house that falls now are always candidates: their nodes leave their place (destruction.js moveDoors).
+const DOOR_CELL = 4, doorGrid = new Map(), _nearMeshes = [];
+let doorsByHouse = [], doorStamp = 0, _qo = null, _qd = null, _qlen = 0;
+function gridDoors() {
+  doorsByHouse = houses.map((_, h) => doors.filter((d) => d.house === h));
+  for (const d of doors) addToCells(doorGrid, d.at.x, d.at.z, d.reach, DOOR_CELL, d);
+}
+function takeDoor(d, test) {
+  if (d.stamp === doorStamp) return;
+  d.stamp = doorStamp;
+  if (test && segDist2(d.at, _qo, _qd, _qlen) > d.reach * d.reach) return;
+  for (const m of d.meshes) _nearMeshes.push(m);
+}
+function visitDoorCell(ix, iz) {
+  const list = doorGrid.get(cellKey(ix, iz));
+  if (list) for (const d of list) takeDoor(d, true);
+}
+/** The door meshes that the segment o + d·t, t in [0, len], can hit (a reused array). */
+function doorsOn(o, d, len) {
+  _nearMeshes.length = 0;
+  doorStamp++;
+  _qo = o; _qd = d; _qlen = len;
+  walkCells(o.x, o.z, o.x + d.x * len, o.z + d.z * len, DOOR_CELL, visitDoorCell);
+  for (let h = 0; h < doorsByHouse.length; h++) {
+    const H = destruction.house(h);
+    if (H.collapsing && !H.ruined) for (const door of doorsByHouse[h]) takeDoor(door, false);
+  }
+  return _nearMeshes;
 }
 
 // ---------------------------------------------------------------- player
@@ -694,6 +774,7 @@ function onRebuild(h, ruins = true) {
     if (d.house !== h) continue;
     d.target = d.angle = 0;
     d.node.rotation.y = d.yaw;
+    d.node.updateMatrix();
     placeDoor(d);
   }
   if (game.mode !== 'play' || !game.alive) return;
@@ -726,17 +807,20 @@ function setHeight(h) {
 
 function standFree() {
   // full radius plus a margin above the head, lifted off the floor so floor contact does not count
-  const test = new Capsule(player.start.clone(), player.start.clone(), RADIUS);
-  test.start.y += 0.05;
-  test.end.y += STAND_H - 2 * RADIUS + 0.08;
-  return !world.capsuleIntersect(test);
+  _stand.start.copy(player.start);
+  _stand.end.copy(player.start);
+  _stand.start.y += 0.05;
+  _stand.end.y += STAND_H - 2 * RADIUS + 0.08;
+  return !world.capsuleIntersect(_stand);
 }
+const _stand = new Capsule(new THREE.Vector3(), new THREE.Vector3(), RADIUS);
 
 function collide() {
   onFloor = false;
   respond(world.capsuleIntersect(player));
   respond(glass.collide(player));       // whole window panes
   respond(lights.collide(player));      // the open leaves of the stair panels
+  respond(trees.collide(player));       // the trunks of the trees
   collideDoors();
 }
 function respond(r) {
@@ -750,14 +834,17 @@ function respond(r) {
 }
 
 const _p = new THREE.Vector3(), _q = new THREE.Vector3(), _d = new THREE.Vector3(), _quat = new THREE.Quaternion();
+const THIRDS = [0, 0.5, 1], _doorInv = new THREE.Matrix4(), _dPos = new THREE.Vector3(), _dScale = new THREE.Vector3();
 function collideDoors() {
   for (const door of doors) {
     const n = door.node;
     if (!n.visible) continue;
     if (Math.abs(door.at.x - player.start.x) > 3 || Math.abs(door.at.z - player.start.z) > 3 || Math.abs(door.at.y - player.start.y) > 3) continue;
-    for (const t of [0, 0.5, 1]) {
+    _doorInv.copy(n.matrixWorld).invert();
+    n.matrixWorld.decompose(_dPos, _quat, _dScale);
+    for (const t of THIRDS) {
       _p.lerpVectors(player.start, player.end, t);
-      n.worldToLocal(_p);
+      _p.applyMatrix4(_doorInv);
       _q.copy(_p).clamp(door.box.min, door.box.max);
       _d.subVectors(_p, _q);
       if (Math.abs(_d.y) > 0.01) continue;
@@ -765,7 +852,7 @@ function collideDoors() {
       if (dist >= RADIUS || dist === 0) continue;
       n.localToWorld(_q);
       if (world.sdf(_q.x, _q.y, _q.z) < -0.1) continue;     // this part of the leaf is blown away
-      _d.multiplyScalar((RADIUS - dist) / dist).applyQuaternion(n.getWorldQuaternion(_quat));
+      _d.multiplyScalar((RADIUS - dist) / dist).applyQuaternion(_quat);
       _d.y = 0;
       player.translate(_d);
     }
@@ -789,7 +876,7 @@ function ladderZone() {
   return null;
 }
 
-const fwd = new THREE.Vector3(), side = new THREE.Vector3();
+const fwd = new THREE.Vector3(), side = new THREE.Vector3(), _wish = new THREE.Vector3();
 function controls(dt) {
   fwd.set(-Math.sin(yaw), 0, -Math.cos(yaw));
   side.set(fwd.z, 0, -fwd.x).negate();
@@ -798,7 +885,7 @@ function controls(dt) {
   const accel = (onFloor || onLadder ? 1 : 0.25) * (crouched ? 9 : sprint ? 30 : 17) * (game?.moveFactor ?? 1);
   const feet = player.start.y - RADIUS;
   const atTop = onLadder && feet > ladder.Z1 - 0.45;
-  const wish = new THREE.Vector3();
+  const wish = _wish.set(0, 0, 0);
   // on the ladder W/S climb; at the top W steps off forward
   if (keys.KeyW && (!onLadder || atTop)) wish.add(fwd);
   if (keys.KeyS && !onLadder) wish.sub(fwd);
@@ -876,7 +963,7 @@ let aimed = null, aimedSwitch = null, aimedPanel = null, aimedCurtain = null;
 function updateAim() {
   ray.setFromCamera({ x: 0, y: 0 }, camera);
   // a door in a hole or in the ruins is gone; one behind a wall is out of reach
-  const hit = ray.intersectObjects(doorMeshes, false)
+  const hit = ray.intersectObjects(doorsOn(ray.ray.origin, ray.ray.direction, ray.far), false)
     .find((h) => h.object.userData.door.node.visible && world.sdf(h.point.x, h.point.y, h.point.z) > 0.05);
   _ray.set(ray.ray.origin, ray.ray.direction);
   const wall = world.rayDistance(_ray, ray.far);
@@ -948,6 +1035,7 @@ function animateDoors(dt) {
     const s = Math.sign(d.target - d.angle) * dt * 2.6;
     d.angle = Math.abs(d.target - d.angle) <= Math.abs(s) ? d.target : d.angle + s;
     d.node.rotation.y = d.yaw + d.angle;
+    if (!destruction.house(d.house).collapsing) d.node.updateMatrix();     // while it falls, moveDoors composes the matrix
     placeDoor(d);
     renderer.shadowMap.needsUpdate = true;
     if (d.at.distanceToSquared(camera.position) < 900) occlusion.hold();      // the door shows what was behind it
@@ -1120,6 +1208,33 @@ function updateHud() {
 
 // One level of a house: the room colours, the walls and (`light`) the room names. `turn` = the angle (rad) of the plan
 // on the screen (drawPlan): the names stay upright.
+const planImages = new WeakMap();      // level of meta -> its plan without names, drawn once (minimap)
+function levelImage(lv, scale) {
+  let c = planImages.get(lv);
+  if (c?.scale === scale) return c;
+  let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity, pad = 1;
+  for (const f of lv.fills) { x0 = Math.min(x0, f.X0); z0 = Math.min(z0, f.Y0); x1 = Math.max(x1, f.X1); z1 = Math.max(z1, f.Y1); }
+  for (const [ax, az, bx, bz, t] of lv.walls) {
+    x0 = Math.min(x0, ax, bx); z0 = Math.min(z0, az, bz); x1 = Math.max(x1, ax, bx); z1 = Math.max(z1, az, bz);
+    pad = Math.max(pad, t * scale);
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.ceil((x1 - x0) * scale + 2 * pad + 2));
+  canvas.height = Math.max(1, Math.ceil((z1 - z0) * scale + 2 * pad + 2));
+  const g = canvas.getContext('2d');
+  const ox = x0 * scale - pad - 1, oz = z0 * scale - pad - 1;
+  g.translate(-ox, -oz);
+  drawLevel(g, lv, scale, false, 0);      // without names: `turn` does not count
+  c = { canvas, x: ox, z: oz, scale };
+  planImages.set(lv, c);
+  return c;
+}
+// draws a level: live with names (`light`, the big map), else the cached image (minimap)
+function drawLevelFast(ctx, lv, scale, light, turn) {
+  if (light) { drawLevel(ctx, lv, scale, light, turn); return; }
+  const im = levelImage(lv, scale);
+  ctx.drawImage(im.canvas, im.x, im.z);
+}
 function drawLevel(ctx, lv, scale, light, turn) {
   const side = Math.abs(Math.sin(turn)) > 0.7;     // the plan lies on its side: a name goes across the room
   for (const f of lv.fills) {
@@ -1174,13 +1289,13 @@ function drawPlan(ctx, plans, z, cx, cz, scale, w, h, light, turn = 0) {
   ctx.translate(-cx * scale, -cz * scale);
   for (const [lv, house] of plans) {
     if (!house) {
-      drawLevel(ctx, lv, scale, light, turn);
+      drawLevelFast(ctx, lv, scale, light, turn);
       continue;
     }
     ctx.save();
     ctx.translate(house.x * scale, house.z * scale);
     ctx.rotate(-house.yaw);
-    drawLevel(ctx, lv, scale, light, turn - house.yaw);
+    drawLevelFast(ctx, lv, scale, light, turn - house.yaw);
     ctx.restore();
   }
   game?.drawOnPlan(ctx, z, scale);
@@ -1262,7 +1377,7 @@ function updatePerf(now) {
   perfFrames = 0;
   perfStart = now;
   const ping = game?.ping;
-  perfEl.textContent = `FPS ${fps} · PING ${ping == null ? '—' : `${Math.round(ping)} мс`}`;
+  perfEl.textContent = `FPS ${fps} · PING ${ping == null ? '—' : `${Math.round(ping)} мс`} · 3D ${Math.round(autumn.scale * 100)}%`;
 }
 const _ray = new THREE.Ray(), _shake = new THREE.Vector3();
 function syncCamera() {
@@ -1301,6 +1416,7 @@ function frame(now = performance.now()) {
     // a drape that moves shows what was behind it, as a door
     for (const c of curtains.moving) if (c.cast && c.pos.distanceToSquared(camera.position) < 900) occlusion.hold();
     props.update(dt);
+    trees.update(dt);
     physics.step(dt);
     glass.update(dt);
     fx.update(dt);
@@ -1341,8 +1457,12 @@ function frame(now = performance.now()) {
         const far = isFar(d.at.distanceTo(camera.position) * k, d.far);
         if (far !== d.far) { d.far = far; placeDoor(d); }
       }
+      _eyeIn.clear();
       for (const s of smallParts) {
-        const far = isFar(s.box.distanceToPoint(s.batch.parent.worldToLocal(_eye.copy(camera.position))) * k, s.hidden);
+        const parent = s.batch.parent;
+        let e = _eyeIn.get(parent);
+        if (!e) _eyeIn.set(parent, e = parent.worldToLocal(camera.position.clone()));
+        const far = isFar(s.box.distanceToPoint(e) * k, s.hidden, s.far);
         if (far !== s.hidden) { s.hidden = far; s.batch.setMatrixAt(s.id, far ? ZERO : s.rest); }
       }
       cullTimer = 0.5;
@@ -1351,8 +1471,13 @@ function frame(now = performance.now()) {
     occlusion.update(dt);
   }
   if (!meta || !game) autumn.update(0);     // the clock of the sky runs also before the model is loaded
+  const s = res.update(dt, now, (document.pointerLockElement === document.body || DEBUG) && !!game);
+  if (s !== autumn.scale) autumn.setScale(s);
   autumn.setAim(game ? game.ads : 0, game ? game.scoped : false);
+  scene.updateMatrixWorld();       // once: scope, world, arms and shadow passes use these matrices (scene.matrixWorldAutoUpdate = false)
+  res.begin();
   autumn.render();
+  res.end();
   requestAnimationFrame(frame);
 }
 
@@ -1373,6 +1498,9 @@ async function warmUp() {
     await warmEffects();
   } finally {
     lights.warm(null);
+    trees?.warmEnd();
+    destruction.forceCut = null;
+    autumn.warmShadows(false);
     audio.silent(false);
     placePlayer(meta.spawn.x, meta.spawn.y, meta.spawn.z, Math.PI);
     pitch = 0;
@@ -1386,6 +1514,7 @@ async function warmUp() {
 async function warmEffects() {
   const at = await game.warmStart(lookSelect.options.length || 8);
   placePlayer(at.x, at.feet, at.z, at.yaw);
+  trees.warm(at);
   pitch = at.pitch;
   // the free real lamp lights draw their shadow maps at the warm-up site and at a lamp of each house
   lights.warm([new THREE.Vector3(at.x, at.feet + 2.5, at.z + 4)]);
@@ -1401,13 +1530,20 @@ async function warmEffects() {
   });
   const target = new THREE.WebGLRenderTarget(1, 1);
   renderer.setRenderTarget(target);
-  const compiled = renderer.compileAsync(scene, camera);
+  // both variants of the building shaders: without the hole cut (K16D_CUT) and with it (destruction.js)
+  destruction.forceCut = false;
+  const nocut = renderer.compileAsync(scene, camera);
+  destruction.forceCut = true;
+  const cut = renderer.compileAsync(scene, camera);
   renderer.setRenderTarget(null);
   for (const o of hidden) o.visible = false;
-  await compiled;
+  await Promise.all([nocut, cut]);
   target.dispose();
+  autumn.warmShadows(true);      // all houses in the sun shadow map: their depth programs compile
+  let warmN = 0;
   let quiet = 0, programs = renderer.info.programs.length, age = 0, last = performance.now();
   while (age < WARM_MAX && (age < WARM_MIN || quiet < WARM_QUIET)) {
+    destruction.forceCut = (warmN++ & 1) === 0;
     game.warmFrame();
     renderer.shadowMap.needsUpdate = true;        // the shadow programs of the new casters too
     await new Promise((done) => {
@@ -1426,7 +1562,7 @@ async function warmEffects() {
 const loadWorld = () => loading ??= load().then(async () => {
   placePlayer(meta.spawn.x, meta.spawn.y, meta.spawn.z, Math.PI);
   game = setupGame({
-    scene, camera, world, destruction, c4Models, doors, doorMeshes, audio, place: placePlayer, onMode, onCollapse, onRebuild, meta,
+    scene, camera, world, destruction, c4Models, doors, doorsOn, audio, place: placePlayer, onMode, onCollapse, onRebuild, meta,
     actors, fx, glass, physics, fpLayer: FP_LAYER, leafLayer: LEAF_LAYER, fpCamera, autumn, lights, curtains, velocity, lods,
     // recoil turns the view (rad)
     turn: (dYaw, dPitch) => {
@@ -1460,7 +1596,7 @@ const loadWorld = () => loading ??= load().then(async () => {
     // scripted play for automated checks: k16.place(x, feetY, z, yaw), k16.keys.KeyW = true, k16.state()
     window.k16 = {
       keys, doors, octree, world, destruction, player, THREE, velocity, collide, collideDoors, step, controls, renderer, scene, camera,
-      fx, glass, physics, houses, curtains, shadows, props, occlusion, lod: lods, beacon,
+      fx, glass, physics, houses, curtains, shadows, props, occlusion, lod: lods, beacon, res, trees, doorsOn, doorMeshes,
       place: placePlayer,
       look: (y, p = 0) => { yaw = y; pitch = p; },
       interact: () => { updateAim(); interact(); },

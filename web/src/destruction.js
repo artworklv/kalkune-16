@@ -4,6 +4,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { NOISE_GLSL, valueNoise, jag, rng } from './noise.js';
 import { createTerrain, TERRAIN_GLSL, LOW_UP } from './terrain.js';
 import { plan14, plan16, plan18, planWT, planGlsl } from './plans.js';
+import { Capsule } from 'three/addons/math/Capsule.js';
+import { FX_LAYER, SOFT, FOG } from './autumn.js';
 
 // Destructible walls and the collapse of the houses.
 //
@@ -237,6 +239,8 @@ float k16dBurn = 1.0;
 // the low site faces (grass, asphalt, curbs, porches, benches) go where the ground changed; thrown soil on the rest
 float k16tCover = 0.0;
 vec3 k16tP = k16dGame(vK16dRest);
+// K16D_CUT: the house has holes, or the site has craters (setCut); without them the cut below discards nothing
+#ifdef K16D_CUT
 if (k16tP.y < k16tTop && k16tOutside(vK16dRest)) {
   vec4 k16tT = k16tAt(k16tP.xz);
   if (k16tP.y < k16tT.a + ${LOW_UP.toFixed(3)}) {
@@ -262,6 +266,7 @@ if (k16tP.y < k16tTop && k16tOutside(vK16dRest)) {
     k16dBurn = mix(K16D_SOOT, 1.0, smoothstep(0.0, 0.45, s));
   }
 }
+#endif
 `;
 /**
  * Gives a mesh the cell code of its vertices (attribute `k16cell`: see `cellCode`). House 20 uses the meshes of
@@ -401,7 +406,10 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
   const SOIL = { surface: 'grass' };     // `hit.tri` of a ray that hits the soil
   const _n1 = new THREE.Vector3();
 
+  const _cap = new Capsule(), _res = { normal: new THREE.Vector3(), depth: 0 }, _sres = { normal: new THREE.Vector3(), depth: 0 };
+  let holeGen = 0;      // + 1 at each change of the holes of a house (fx.js: the decal sweep)
   const world = {
+    get holeGen() { return holeGen; },
     /**
      * Same result as Octree.capsuleIntersect, without the wall triangles inside holes and without the ruined houses;
      * with the rubble heaps and the soil.
@@ -409,7 +417,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     capsuleIntersect(capsule) {
       const cut = changed(null), dig = terrain.count > 0;
       if (!cut && !dig) return octree.capsuleIntersect(capsule);
-      const cap = capsule.clone();
+      const cap = _cap.copy(capsule);
       _tris.length = 0;
       octree.getCapsuleTriangles(cap, _tris);
       let hit = false;
@@ -449,8 +457,9 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
       }
       if (!hit) return false;
       const v = cap.getCenter(_c1).sub(capsule.getCenter(_c2));
-      const depth = v.length();
-      return { normal: v.normalize(), depth };
+      _res.depth = v.length();
+      _res.normal.copy(v).normalize();
+      return _res;      // reused: the callers read it at once
     },
     /**
      * Same result as Octree.sphereIntersect, without the wall triangles inside holes and without the ruined houses;
@@ -494,9 +503,10 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
         _sphere.center.addScaledVector(_n1, d);
       }
       if (!hit) return false;
-      const v = _sphere.center.clone().sub(sphere.center);
-      const depth = v.length();
-      return { normal: v.normalize(), depth };
+      const v = _c2.copy(_sphere.center).sub(sphere.center);
+      _sres.depth = v.length();
+      _sres.normal.copy(v).normalize();
+      return _sres;     // reused: the callers read it at once
     },
     /**
      * Distance to the first triangle on the ray, not more than `max`; both sides count (window glass has one side).
@@ -828,12 +838,13 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
         .setTranslation((bx[0] + bx[1]) / 2 - s.c.x, (bx[2] + bx[3]) / 2 - s.c.y, (bx[4] + bx[5]) / 2 - s.c.z));
     }
     for (const d of descs) physics.world.createCollider(d.setDensity(s.density).setFriction(0.8).setRestitution(0.08).setCollisionGroups(PIECE_GROUP), body);
+    physics.track(body);
     return body;
   }
 
   function freeze(pc) {
     if (!pc.body) return;
-    physics.world.removeRigidBody(pc.body);
+    physics.remove(pc.body);
     pc.body = null;
     renderer.shadowMap.needsUpdate = true;
   }
@@ -846,11 +857,12 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     for (const pc of pieces) {
       if (!pc.body) continue;
       pc.age += dt;
-      const t = pc.body.translation(), q = pc.body.rotation();
+      const t = pc.body.translation();
       _mp.set(t.x, t.y, t.z);
       physics.ensureStatic(_mp, 2);
+      physics.pose(pc.body, _mp, _mq);      // the drawn pose: interpolated between the last 2 steps
       pc.obj.position.copy(pc.H.toLocal(_mp));
-      pc.obj.quaternion.copy(pc.H.turnInv).multiply(_mq.set(q.x, q.y, q.z, q.w));
+      pc.obj.quaternion.copy(pc.H.turnInv).multiply(_mq);
       if (pc.body.isSleeping() || pc.age > PIECE_LIFE || t.y < -30) freeze(pc);
       else moving = true;
     }
@@ -887,7 +899,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     mesh.receiveShadow = true;
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     scene.add(mesh);
-    return { mesh, next: 0, chunks: [], dirty: false };
+    return { mesh, next: 0, chunks: [] };
   });
   const _m = new THREE.Matrix4(), _qt = new THREE.Quaternion(), _s = new THREE.Vector3(), _e = new THREE.Euler();
   const _dsph = new THREE.Sphere();
@@ -897,7 +909,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
   function spawnChunk(set, p, v, size, awake = true, owner = null) {
     const i = set.next;
     set.next = (set.next + 1) % DEBRIS_CAP;
-    const c = set.chunks[i] ?? (set.chunks[i] = { p: new THREE.Vector3(), v: new THREE.Vector3(), q: new THREE.Quaternion(), w: new THREE.Vector3() });
+    const c = set.chunks[i] ?? (set.chunks[i] = { p: new THREE.Vector3(), v: new THREE.Vector3(), q: new THREE.Quaternion(), w: new THREE.Vector3(), dirty: false });
     c.p.copy(p);
     c.v.copy(v);
     c.q.setFromEuler(_e.set(Math.random() * 6, Math.random() * 6, Math.random() * 6));
@@ -907,11 +919,12 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     c.age = 0;
     c.owner = owner;
     set.mesh.count = Math.max(set.mesh.count, i + 1);
-    set.dirty = true;
+    c.dirty = true;
   }
 
   function moveDebris(dt) {
     for (const set of debrisSets) {
+      let lo = Infinity, hi = -1;
       for (let i = 0; i < set.mesh.count; i++) {
         const c = set.chunks[i];
         if (c.awake) {
@@ -932,13 +945,19 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
             if (r.normal.y > 0.5 && c.v.lengthSq() < 0.25) c.awake = false;
           }
           if (c.p.y < -30 || c.age > 12) c.awake = false;
-          set.dirty = true;
+          c.dirty = true;
         }
-        if (set.dirty) set.mesh.setMatrixAt(i, _m.compose(c.p, c.q, _s.setScalar(c.size)));
+        if (!c.dirty) continue;
+        set.mesh.setMatrixAt(i, _m.compose(c.p, c.q, _s.setScalar(c.size)));
+        c.dirty = false;
+        if (i < lo) lo = i;
+        hi = i;
       }
-      if (set.dirty) {
-        set.mesh.instanceMatrix.needsUpdate = true;
-        set.dirty = false;
+      if (hi >= 0) {
+        const a = set.mesh.instanceMatrix;
+        a.clearUpdateRanges();
+        a.addUpdateRange(lo * 16, (hi - lo + 1) * 16);
+        a.needsUpdate = true;
       }
     }
   }
@@ -957,7 +976,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
         c.size = 0;
         c.awake = false;
         c.owner = null;
-        set.dirty = true;
+        c.dirty = true;
       }
     }
   }
@@ -967,6 +986,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     constructor(cap, additive) {
       this.cap = cap;
       this.n = 0;
+      this.live = 0;      // records with t < life
       this.list = [];
       const geo = new THREE.InstancedBufferGeometry();
       geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0]), 3));
@@ -982,25 +1002,33 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
         blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
         fog: true,
         // smoke and dust take the light of the day and of the lamps; fire shines by itself
-        uniforms: { ...THREE.UniformsUtils.merge([THREE.UniformsLib.fog]), k16Amb: additive ? { value: new THREE.Color(1, 1, 1) } : ambient },
+        uniforms: { ...THREE.UniformsUtils.merge([THREE.UniformsLib.fog]), ...FOG, k16Amb: additive ? { value: new THREE.Color(1, 1, 1) } : ambient,
+          k16Depth: SOFT.k16Depth, k16Soft: SOFT.k16Soft, uSoft: { value: additive ? 0.2 : 0.4 } },
         vertexShader: /* glsl */ `
           attribute vec4 aOff;   // centre, size
           attribute vec4 aCol;   // colour, alpha
           varying vec4 vCol;
           varying vec2 vUv;
+          varying float vK16Z;
           #include <fog_pars_vertex>
           void main() {
             vec4 mvPosition = modelViewMatrix * vec4(aOff.xyz, 1.0);
             float a = aOff.x * 1.7 + aOff.z * 2.3;     // a fixed turn per particle
             vec2 c = mat2(cos(a), -sin(a), sin(a), cos(a)) * position.xy;
             mvPosition.xy += c * aOff.w;
+            vK16Z = -mvPosition.z;
             gl_Position = projectionMatrix * mvPosition;
             vCol = aCol;
             vUv = position.xy + 0.5;
             #include <fog_vertex>
           }`,
         fragmentShader: /* glsl */ `
+          #include <packing>
           uniform vec3 k16Amb;
+          uniform highp sampler2D k16Depth;
+          uniform vec3 k16Soft;
+          uniform float uSoft;
+          varying float vK16Z;
           varying vec4 vCol;
           varying vec2 vUv;
           #include <fog_pars_fragment>
@@ -1010,6 +1038,11 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
             // lumpy edge: a cloud, not a disc
             float lump = 0.82 + 0.18 * sin(atan(d.y, d.x) * 5.0 + vCol.a * 7.0);
             float a = vCol.a * smoothstep(1.0, 0.25, r / lump);
+            // soft particles: fade where the world is near behind (the depth test is off then: this also hides them)
+            if (k16Soft.x > 0.5) {
+              float sz = -perspectiveDepthToViewZ(texelFetch(k16Depth, ivec2(gl_FragCoord.xy), 0).r, k16Soft.y, k16Soft.z);
+              a *= clamp((sz - vK16Z) / uSoft, 0.0, 1.0);
+            }
             if (a < 0.004) discard;
             gl_FragColor = vec4(vCol.rgb * k16Amb, a);
             #include <fog_fragment>
@@ -1018,23 +1051,35 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
       this.mesh = new THREE.Mesh(geo, this.mat);
       this.mesh.frustumCulled = false;
       this.mesh.renderOrder = 6;
+      this.mesh.layers.set(FX_LAYER);
+      this.mesh.onBeforeRender = (r, s, cam, g, m) => { m.depthTest = SOFT.k16Soft.value.x < 0.5; };
       scene.add(this.mesh);
     }
     /** `c0`, `c1`: colour at birth and at death; `a0`: alpha at birth; sizes in metres. */
     add(p, v, life, s0, s1, c0, c1, a0, drag = 1.5, lift = 0, grow = 0.5) {
-      const q = this.list.length < this.cap ? {} : this.list[this.n++ % this.cap];
-      if (this.list.length < this.cap) this.list.push(q);
-      q.p = p.clone();
-      q.v = v.clone();
-      q.t = 0;
-      Object.assign(q, { life, s0, s1, c0, c1, a0, drag, lift, grow });
+      let q;
+      if (this.list.length < this.cap) {
+        q = { p: new THREE.Vector3(), v: new THREE.Vector3(), t: 0, life: 0, s0: 0, s1: 0, c0: null, c1: null, a0: 0, drag: 0, lift: 0, grow: 0 };
+        this.list.push(q);
+        this.live++;
+      } else {
+        q = this.list[this.n++ % this.cap];
+        if (q.t >= q.life) this.live++;
+      }
+      q.p.copy(p); q.v.copy(v); q.t = 0; q.life = life; q.s0 = s0; q.s1 = s1; q.c0 = c0; q.c1 = c1; q.a0 = a0;
+      q.drag = drag; q.lift = lift; q.grow = grow;
     }
     update(dt) {
+      if (!this.live) {
+        if (this.mesh.geometry.instanceCount) this.mesh.geometry.instanceCount = 0;
+        return;
+      }
       let n = 0;
       const off = this.off.array, col = this.col.array;
       for (const q of this.list) {
         if (q.t >= q.life) continue;
         q.t += dt;
+        if (q.t >= q.life) this.live--;
         const k = Math.min(1, q.t / q.life);
         q.v.multiplyScalar(Math.exp(-q.drag * dt));
         q.v.y += q.lift * dt;
@@ -1049,11 +1094,10 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
       }
       this.mesh.geometry.instanceCount = n;
       if (n) {
-        this.off.needsUpdate = true;
-        this.col.needsUpdate = true;
+        for (const a of [this.off, this.col]) { a.clearUpdateRanges(); a.addUpdateRange(0, n * 4); a.needsUpdate = true; }
       }
     }
-    clear() { this.list.length = 0; }
+    clear() { this.list.length = 0; this.live = 0; this.n = 0; }
   }
   const fire = new Particles(500, true);
   const smoke = new Particles(3200, false);
@@ -1240,6 +1284,8 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     // edge); `slab`: a liner on a slab edge, at SLAB_CUT; `fallen`: a part of a broken-off balcony (the uniform
     // `k16dFall`), cut by the holes that the balcony had at the break, at its place before the fall (`k16rest`)
     const fragmentHead = fieldGlsl(plan);
+    const cutMats = [];     // the patched materials without K16D_FALLEN: K16D_CUT follows setCut
+    let cutOn = false;
     function patch(material, { liner = false, slab = false, fallen = null } = {}) {
       if (material.userData.k16d) return;
       material.userData.k16d = true;
@@ -1254,6 +1300,11 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
       };
       if (liner) material.defines.K16D_ATTR_ANIM = '';
       if (fallen) material.defines.K16D_FALLEN = String(FALL_HOLES);
+      if (fallen) material.defines.K16D_CUT = '';
+      else {
+        if (cutOn) material.defines.K16D_CUT = '';
+        cutMats.push(material);
+      }
       material.onBeforeCompile = (shader, r) => {
         prev.call(material, shader, r);
         Object.assign(shader.uniforms, uniforms, fallen);
@@ -1275,6 +1326,8 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     patch(depthMaterial);
     const distanceMaterial = new THREE.MeshDistanceMaterial();
     patch(distanceMaterial);
+    depthMaterial.colorWrite = false;       // PCF reads only the depth texture
+    distanceMaterial.colorWrite = false;
 
     // ---------------------------------------------------------------- the triangles of the collision tree
     // the middle of a triangle in the frame of the house
@@ -2043,7 +2096,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
         pieces.push({ obj, body: pieceBody(s, _fp, _fwq, _fv, _fw), age: 0, H });
         n++;
       }
-      physics.world.removeRigidBody(body);
+      physics.remove(body);
       f.body = null;
       removeGroup(f);
       // too many bodies: the oldest pieces stop where they are
@@ -2103,17 +2156,19 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
             .setTranslation((bx[0] + bx[1]) / 2, (bx[2] + bx[3]) / 2, (bx[4] + bx[5]) / 2)
             .setDensity(density).setFriction(0.7).setRestitution(0.05).setCollisionGroups(PIECE_GROUP), f.body);
         }
+        physics.track(f.body);
         f.prev.copy(_fv);
         f.phase = 'fly';
         return;
       }
       if (f.phase === 'fly') {
         const body = f.body;
-        const t = body.translation(), q = body.rotation(), v = body.linvel();
+        const t = body.translation(), v = body.linvel();
         _fwp.set(t.x, t.y, t.z);
         physics.ensureStatic(_fwp, 4);
+        physics.pose(body, _fwp, _fwq);       // the drawn pose: interpolated between the last 2 steps
         f.g.position.copy(toLocal(_fwp));
-        f.g.quaternion.copy(turnInv).multiply(_fwq.set(q.x, q.y, q.z, q.w));
+        f.g.quaternion.copy(turnInv).multiply(_fwq);
         f.flown += dt;
         // a hard impact: the velocity changed by more than IMPACT within the frame
         const dv = Math.hypot(v.x - f.prev.x, v.y - f.prev.y - -9.81 * dt, v.z - f.prev.z);
@@ -2135,14 +2190,14 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
 
     function clearBalconies() {
       for (const f of falling) {
-        if (f.body) physics.world.removeRigidBody(f.body);
+        if (f.body) physics.remove(f.body);
         if (f.phase !== 'done') removeGroup(f);
       }
       falling.length = 0;
       let keep = 0;
       for (const pc of pieces) {
         if (pc.H !== H) { pieces[keep++] = pc; continue; }
-        if (pc.body) physics.world.removeRigidBody(pc.body);
+        if (pc.body) physics.remove(pc.body);
         group.remove(pc.obj);
         pc.obj.traverse((o) => o.geometry?.dispose());
       }
@@ -2177,6 +2232,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
       fieldGen = field.gen;
     }
     function addHole(x, y, z, r) {
+      holeGen++;
       pushHole(x, y, z, r);
       addLiners(x, y, z, r);
       fieldGen = field.gen;
@@ -2198,6 +2254,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     }
     /** The holes of `welcome` (frame of the house), without effects. */
     function setHoles(list) {
+      holeGen++;
       clearHoles();
       for (const [x, y, z, r] of list) pushHole(x, y, z, r);
       for (const [x, y, z, r] of list) addLiners(x, y, z, r, false);
@@ -2454,6 +2511,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
 
     // The house stands again: no ruin, no holes, no chunks of it.
     function reset() {
+      holeGen++;
       sim = null;
       simDone = false;
       ruined = false;
@@ -2462,7 +2520,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
       uploadCells();
       for (const { door } of doorRest) {
         door.node.visible = true;
-        door.node.matrixAutoUpdate = true;
+        door.node.updateMatrix();
       }
       clearHoles();
       clearDebris(H);
@@ -2502,6 +2560,17 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
         return block * NL + level + (m[1] === 'solid' ? 0 : DECO);
       },
       patch,
+      /** K16D_CUT is on in the materials of this house: the hole and crater cut runs (syncCut). */
+      get cut() { return cutOn; },
+      setCut(on) {
+        if (on === cutOn) return;
+        cutOn = on;
+        for (const m of cutMats) {
+          if (on) m.defines.K16D_CUT = ''; else delete m.defines.K16D_CUT;
+          m.needsUpdate = true;
+        }
+        renderer.shadowMap.needsUpdate = true;
+      },
       depthMaterial,
       distanceMaterial,
       sdf,
@@ -2542,6 +2611,13 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
   }
 
   const insts = houses.map((h) => createHouse(h, plans[h.plan]));
+  // The cut of the shaders (K16D_CUT) only where it can discard: a house with holes, falling or a ruin, or craters on
+  // the site. Without them the hole field gives s = 1 and the crater map no change: the result is the same.
+  let forceCut = null;     // the warm-up: true / false = all houses; null = by the state
+  function syncCut() {
+    const craters = terrain.count > 0;
+    for (const H of insts) H.setCut(forceCut ?? (craters || H.holes.length > 0 || H.collapsing || H.ruined));
+  }
 
   // the house of a game point: inside its outer walls (`pad` m wider), else null
   function houseAt(x, z, pad = 0) {
@@ -2584,6 +2660,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     hideProps();
     physics?.refresh();
     renderer.shadowMap.needsUpdate = true;
+    syncCut();
   }
 
   // the first frames draw the empty liners once: their shaders compile at the start, not at the first blast
@@ -2591,6 +2668,9 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
   let warm = 0;
   return {
     world,
+    /** Debug and warm-up: the cut on (true) or off (false) in all houses; null = by the state (syncCut). */
+    get forceCut() { return forceCut; },
+    set forceCut(v) { forceCut = v; syncCut(); },
     /** Patches a material for the house `material.userData.house` (house 16 without it). */
     patch: (material, options) => insts[material.userData.house ?? 0].patch(material, options),
     /** The instance of house `h` (0 = house 16, 1 = house 18, 2 = house 20, 3 = house 14, 4 = the water tower). */
@@ -2641,6 +2721,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
         renderer.shadowMap.needsUpdate = true;
       }
       explosion(new THREE.Vector3().fromArray(p), power, hole, dug ? crater : 0, jet, owner);
+      syncCut();
     },
     /** Holes and craters of `welcome` (game coordinates), without effects. */
     setHoles(list, craters = []) {
@@ -2651,6 +2732,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
       for (const H of insts) if (per[H.id].length || H.holes.length) H.setHoles(per[H.id]);
       physics?.refresh();
       renderer.shadowMap.needsUpdate = true;
+      syncCut();
     },
     /** Starts the collapse of house 16 (see `collapse` of a house). */
     collapse: (seed, age = 0) => insts[0].collapse(seed, age),
@@ -2668,6 +2750,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
       return out.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(shake * 0.18);
     },
     update(dt) {
+      syncCut();
       for (const H of insts) if (H.busy) H.update(dt);
       if (pieces.length) movePieces(dt);
       moveDebris(dt);

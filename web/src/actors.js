@@ -1,15 +1,14 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { asset } from './assets.js';
-import { RAW, CAPS, capLevels, uncovered, withIndex, setLevel, ready } from './lod.js';
+import { RAW, CAPS, capLevels, withIndex, setLevel, positionsOf, valuesOf, decodeLevels, lookLevelsAsync } from './lod.js';
 
 // Characters: MPFB2 humans (CC0) in 8 looks, animated by retargeted Quaternius mocap (CC0), built by
 // blender/build_chars.py (chars_m.glb, chars_f.glb, chars_meta.json). Weapons come from weapons.glb
 // (blender/build_props.py).
 //
 // One clone of a body file per remote player (`Actor`): the look selects the visible clothes, a vertex attribute
-// (`_mask`, bit = look) hides the skin under them. Hits paint wounds into a per-actor canvas that the materials blend
+// (`_FEATURE_ID_0`, bit = look) hides the skin under them. Hits paint wounds into a per-actor canvas that the materials blend
 // over their colour map, springs on the bones make the body flinch, and a kill turns the body into a Rapier ragdoll.
 // The local player sees the arms of its own look (`createFirstPerson`), drawn by a second camera on its own layer.
 
@@ -120,17 +119,36 @@ varying vec2 vK16Uv;
 const clearPixel = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1);
 clearPixel.needsUpdate = true;
 
+const SOFT = /hair|eyebrow|eyelash|ponytail|bob0|short0|long0|braid|afro/i;      // the soft materials (hair cards)
+let hairA2C = false;
+function setHair(m, a2c) {
+  m.alphaToCoverage = a2c;
+  m.transparent = !a2c;
+  m.depthWrite = a2c;
+  m.alphaTest = a2c ? 0 : 0.02;
+  m.needsUpdate = true;
+}
+
+/** Starts the downloads of the character and weapon files (main.js: at the start of the loading). `loader`: gltf.js. */
+export function fetchActorFiles(loader) {
+  return Promise.all([
+    ...['chars_m.glb', 'chars_f.glb', 'weapons.glb'].map((n) => loader.loadAsync(asset(n))),
+    fetch(asset('chars_meta.json')).then((r) => r.json()),
+    new THREE.ImageLoader().loadAsync(asset('fx/decals.png')),
+  ]);
+}
+
 /** A clone of a character material with the clothing mask and the wound overlay. */
 function actorMaterial(src, hide) {
   const m = src.clone();
   const u = { k16Hide: { value: hide }, k16Wound: { value: clearPixel } };
   m.userData.k16 = u;
-  // hair cards: soft strands need blending (an alpha test leaves a bald, speckled scalp); no depth write, drawn last
-  if (/hair|eyebrow|eyelash|ponytail|bob0|short0|long0|braid|afro/i.test(src.name)) {
-    m.alphaTest = 0.02;
-    m.transparent = true;
-    m.depthWrite = false;
+  // hair cards: soft strands need blending (an alpha test leaves a bald, speckled scalp); no depth write, drawn last.
+  // With the 4 × MSAA of the view (option `aa`): alpha-to-coverage, no sorting (setHairCoverage).
+  if (SOFT.test(src.name)) {
+    m.userData.hair = true;
     m.side = THREE.DoubleSide;
+    setHair(m, hairA2C);
   }
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, u);
@@ -153,20 +171,27 @@ const findNode = (root, role) => {
 };
 
 // ---------------------------------------------------------------- loading
-export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, light, lods, onProgress }) {
-  const loader = new GLTFLoader();
-  const files = ['chars_m.glb', 'chars_f.glb', 'weapons.glb'];
-  const done = [0, 0, 0], total = [1, 1, 1];
-  const step = (i) => (e) => {
-    if (e.total) { done[i] = e.loaded; total[i] = e.total; }
-    onProgress?.(done.reduce((a, b) => a + b, 0) / total.reduce((a, b) => a + b, 0));
+export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, light, lods, onProgress, files }) {
+  const [m, f, wf, meta, decals] = await files;
+  // chars_m.glb and chars_f.glb contain the same vest, eye and shoe maps: one GPU texture for each content
+  const texKey = (t) => {
+    const d = t.mipmaps?.[0]?.data;
+    if (!d) return null;
+    let h = 2166136261;
+    for (let i = 0; i < d.length; i++) h = Math.imul(h ^ d[i], 16777619);
+    return `${t.image.width}x${t.image.height}:${d.length}:${h >>> 0}`;
   };
-  const [m, f, wf, meta, decals] = await Promise.all([
-    ...files.map((n, i) => loader.loadAsync(asset(n), step(i))),
-    fetch(asset('chars_meta.json')).then((r) => r.json()),
-    new THREE.ImageLoader().loadAsync(asset('fx/decals.png')),
-    ready,
-  ]);
+  const seenTex = new Map();
+  for (const s of [m.scene, f.scene]) s.traverse((o) => {
+    if (!o.isMesh) return;
+    for (const slot of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap']) {
+      const t = o.material[slot], k = t && texKey(t);
+      if (!k) continue;
+      const first = seenTex.get(k);
+      if (first && first !== t) { o.material[slot] = first; t.dispose(); } else seenTex.set(k, t);
+    }
+  });
+  const lodJobs = [];      // the levels of detail (lodWorker.js): all made before loadActors returns
 
   // ---- body files: shared clips (full, lower body, additive hits) and the rest pose data
   const bodies = {};
@@ -187,7 +212,7 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
       hits[name] = THREE.AnimationUtils.makeClipAdditive(c);
     }
     gltf.scene.traverse((o) => {
-      if (o.isMesh && o.geometry.attributes._mask) o.geometry.setAttribute('k16mask', o.geometry.attributes._mask);
+      if (o.isMesh && o.geometry.attributes._feature_id_0) o.geometry.setAttribute('k16mask', o.geometry.attributes._feature_id_0);
     });
     bodies[key] = { scene: gltf.scene, clips, lower, hits, eye: new THREE.Vector3().fromArray(meta.eye[key]), aim: meta.aim?.[key] ?? {} };
   }
@@ -202,13 +227,13 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
     root.quaternion.identity();
     root.updateMatrixWorld(true);
     // A clone keeps the mesh of the file until `lods.add`: the first-person weapon has the mesh of the file.
-    root.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = true; capLevels(o.geometry, CAPS.hard); } });
+    root.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = true; lodJobs.push(capLevels(o.geometry, CAPS.hard)); } });
     weapons[id] = root;
   }
   const vest = m.scene.getObjectByName('vest_item');
   if (vest) {
     vest.removeFromParent();
-    vest.traverse((o) => { if (o.isMesh) capLevels(o.geometry, CAPS.hard); });
+    vest.traverse((o) => { if (o.isMesh) lodJobs.push(capLevels(o.geometry, CAPS.hard)); });
   }
   // the light of the lamps (lights.js) on the weapons and the vest; the bodies get it with their material clones
   light.patchTree(wf.scene);
@@ -250,26 +275,31 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
   const all = new Set();      // living Actor objects
   const setCast = (root, on) => root.traverse((o) => { if (o.isMesh) o.castShadow = on; });
   const lookGeo = new Map();  // mask (bit of the look, or with the bit of the first person) -> mesh of a file -> its levels (first person: its geometry)
-  // The levels of the meshes `parts` ({ o, name }) of a look. Level 0: without the triangles that the mask hides (the
+  // The levels of the meshes of look `look` (in lodWorker.js). Level 0: without the triangles that the mask hides (the
   // fragment shader drops a triangle with a hidden vertex: no change of the picture). Levels 1 and 2: also without
   // the skin and the cloth under cloth (also under a second layer of the same mesh), then fewer triangles with a
   // fixed edge. The vest is on or off, and the hair has holes in its texture: they are not a cover, and nothing is
   // cut under them. All meshes of a body file have one frame (the same bind matrix).
-  function lookLevels(parts, hide) {
-    for (const p of parts) {
-      p.g = p.o.geometry;
-      p.index = visibleIndex(p.g, hide);
-      p.hair = HAIR.test(p.name);
-      p.layer = !p.hair && p.name !== 'vest';
-      p.cover = p.layer && p.name !== 'body' && !p.o.material.transparent && !p.o.material.alphaTest;
-    }
-    const covers = parts.filter((p) => p.cover);
+  async function lookLevels(look) {
+    const L = looks[look], hide = 1 << look, src = bodies[L.body].scene;
+    const keep = new Set(['body', 'eyes', 'eyebrows', 'eyelashes', ...L.meshes]);
+    const parts = [];
+    src.traverse((o) => {
+      if (!o.isMesh) return;
+      const name = o.name.replace(/_\d+$/, '');
+      if (!keep.has(name) && name !== 'vest') return;
+      const g = o.geometry, mat = o.material, hair = HAIR.test(name), layer = !hair && name !== 'vest';
+      // the cover rule on the material of actorMaterial: SOFT makes it transparent with an alpha test
+      const cover = layer && name !== 'body' && !SOFT.test(mat.name) && !mat.transparent && !mat.alphaTest;
+      if (!g.boundingBox) g.computeBoundingBox();
+      if (!g.boundingSphere) g.computeBoundingSphere();
+      parts.push({ g, msg: { key: g.uuid, p: positionsOf(g), rp: layer ? valuesOf(g.attributes.position) : null, rn: layer ? valuesOf(g.attributes.normal) : null,
+        index: visibleIndex(g, hide), cover, layer, hair, caps: hair ? CAPS.hair : CAPS.body } });
+    });
+    const { parts: res } = await lookLevelsAsync(parts.map((x) => x.msg));
     const table = new Map();
-    for (const p of parts) {
-      const far = p.layer ? uncovered(p.g, p.index, covers) : { index: p.index, lock: null };
-      table.set(p.g.uuid, capLevels(p.g, p.hair ? CAPS.hair : CAPS.body, { index: p.index, far: far.index, lock: far.lock, flags: ['LockBorder'] }));
-    }
-    return table;
+    res.forEach((r, i) => table.set(r.key, decodeLevels(parts[i].g, parts[i].msg.index, r.levels)));
+    lookGeo.set(hide, table);
   }
   let frustum = new THREE.Frustum(), camPos = new THREE.Vector3();
 
@@ -294,18 +324,33 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
       if (o.material.transparent) o.renderOrder = 1;
       o.castShadow = !firstPerson && castShadows;
       o.receiveShadow = true;
-      o.frustumCulled = false;
+      o.frustumCulled = !firstPerson;      // the static sphere below is the cull volume
       // static raycast bounds in actor space: the skinned vertices stay within them in every pose
       o.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.9, 0), 1.6);
       o.boundingBox = null;
       o.userData.kind = isVest ? 'vest' : name === 'body' ? 'skin' : HAIR.test(name) ? 'hair' : 'cloth';
       meshes.push(o);
     });
+    // One skeleton for all skinned meshes of this clone: three.js updates and uploads each skeleton in each render. The
+    // meshes of a body file share the bind matrix and the joints (build_chars.py); a mesh that does not keeps its own.
+    let shared = null;
+    for (const o of meshes) {
+      if (!o.isSkinnedMesh) continue;
+      if (!shared) { shared = o; continue; }
+      const a = o.skeleton, b = shared.skeleton;
+      if (a === b || a.bones.length !== b.bones.length || !o.bindMatrix.equals(shared.bindMatrix)) continue;
+      let same = true;
+      for (let i = 0; i < a.bones.length && same; i++) same = a.bones[i] === b.bones[i] && a.boneInverses[i].equals(b.boneInverses[i]);
+      if (!same) continue;
+      a.dispose();
+      o.bind(b, o.bindMatrix);
+    }
     if (!RAW) {
       let table = lookGeo.get(hide);
       if (!table) {
-        // first person: only without the triangles that the mask hides
-        table = firstPerson ? new Map(used.map(({ o }) => [o.geometry.uuid, [withIndex(o.geometry, visibleIndex(o.geometry, hide))]])) : lookLevels(used, hide);
+        // first person: only without the triangles that the mask hides (the other looks: lookLevels at the loading)
+        if (!firstPerson) throw new Error(`look ${look}: no levels`);
+        table = new Map(used.map(({ o }) => [o.geometry.uuid, [withIndex(o.geometry, visibleIndex(o.geometry, hide))]]));
         lookGeo.set(hide, table);
       }
       for (const { o } of used) o.geometry = table.get(o.geometry.uuid)[0];
@@ -361,6 +406,7 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
       this.alive = true;
       this.springs = new Map();       // bone -> { ax, w }
       this.posed = new Map();         // bone -> its animated rotation before postPose
+      this.saved = new Map();         // bone -> the quaternion object that `posed` reuses
       this.wounds = new Map();        // mesh -> canvas record
       this.ragdoll = null;
       this.dropped = null;
@@ -486,21 +532,21 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
 
     /** Turns a bone by a world rotation after the mixer; keeps its animated rotation for the next update. */
     turn(bone, q) {
-      if (!this.posed.has(bone)) this.posed.set(bone, bone.quaternion.clone());
+      if (!this.posed.has(bone)) {
+        let s = this.saved.get(bone);
+        if (!s) this.saved.set(bone, s = new THREE.Quaternion());
+        this.posed.set(bone, s.copy(bone.quaternion));
+      }
       rotateBoneWorld(bone, q);
     }
 
     /** After the mixer: hip/spine turn, look pitch and the hit springs. */
     postPose(dt) {
-      this.group.updateMatrixWorld(true);
       const bones = this.bones;
       // the right axis of the actor (faces +Z locally: right = -X)
-      const right = _w.set(-1, 0, 0).applyQuaternion(this.root.getWorldQuaternion(_q2));
-      for (const name of SPINE) {
-        const b = bones[name];
-        this.turn(b, _q.setFromAxisAngle(UP, this.offset / 3));
-        this.turn(b, _q.setFromAxisAngle(right, this.pitch / 3));
-      }
+      const right = _w.set(-1, 0, 0).applyQuaternion(worldQuat(this.root, _q2));
+      // the yaw turn, then the pitch turn of each spine bone: one world turn qPitch · qYaw
+      for (const name of SPINE) this.turn(bones[name], _q.setFromAxisAngle(right, this.pitch / 3).multiply(_qy.setFromAxisAngle(UP, this.offset / 3)));
       this.turn(bones.head, _q.setFromAxisAngle(right, this.pitch * 0.3));
       const n = Math.ceil(dt * 120), h = dt / n;
       for (const [bone, sp] of this.springs) {
@@ -512,13 +558,19 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
         const ang = sp.ax.length();
         this.turn(bone, _q.setFromAxisAngle(_v.copy(sp.ax).divideScalar(ang), ang));
       }
+      this.group.updateMatrixWorld(true);      // the only update: the capsules, the muzzle and the name tag read the bones
     }
 
     // ---- hits
     /** Nearest hit capsule on the ray: { dist, part, point } or null. */
     raycast(ray, far) {
       if (!this.alive) return null;
-      this.root.updateMatrixWorld(true);
+      // coarse: the pelvis is within 0.5 m of feet + 0.9 m in each pose, the capsules within 1.2 m of the pelvis
+      _sphere.center.copy(this.group.position);
+      _sphere.center.y += 0.9;
+      _sphere.radius = 1.7;
+      if (!ray.intersectsSphere(_sphere)) return null;
+      this.group.updateMatrixWorld(true);       // the group too: its position changed in this frame
       const pelvis = this.bones.pelvis.getWorldPosition(_c);
       _sphere.set(pelvis, 1.2);
       if (!ray.intersectsSphere(_sphere)) return null;
@@ -688,6 +740,7 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
       this.springs.clear();
       this.mixer.stopAllAction();
       this.group.visible = true;
+      for (const o of this.meshes) o.frustumCulled = false;      // the ragdoll moves the bones away from the cull sphere
       if (!physics) return;
       this.group.updateMatrixWorld(true);
       physics.ensureStatic(this.bones.pelvis.getWorldPosition(_c), 4);
@@ -717,6 +770,7 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
         size.applyQuaternion(_q2);
         physics.world.createCollider(R.ColliderDesc.cuboid(Math.max(0.01, Math.abs(size.x) / 2), Math.max(0.01, Math.abs(size.y) / 2), Math.max(0.01, Math.abs(size.z) / 2))
           .setTranslation(local.x, local.y, local.z).setDensity(800).setFriction(0.7).setCollisionGroups(0x00020001), body);
+        physics.track(body);
         this.dropped = { obj, body, t: 0 };
         this.weaponObj = null;
         this.weapon = null;
@@ -733,11 +787,9 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
       const d = this.dropped;
       if (d?.body) {
         d.t += dt;
-        const p = d.body.translation(), q = d.body.rotation();
-        d.obj.position.set(p.x, p.y, p.z);
-        d.obj.quaternion.set(q.x, q.y, q.z, q.w);
+        physics.pose(d.body, d.obj.position, d.obj.quaternion);
         if (d.t > 15 || (d.t > 1 && d.body.isSleeping())) {
-          physics.world.removeRigidBody(d.body);
+          physics.remove(d.body);
           d.body = null;
         }
       }
@@ -747,15 +799,16 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
     freezeRagdoll() {
       const r = this.ragdoll;
       if (!r || r.frozen) return;
-      for (const b of r.bodies) physics.world.removeRigidBody(b);
+      for (const b of r.bodies) physics.remove(b);
       r.frozen = true;
     }
 
     respawn() {
       this.freezeRagdoll();
       this.ragdoll = null;
+      for (const o of this.meshes) o.frustumCulled = true;
       if (this.dropped) {
-        if (this.dropped.body) physics.world.removeRigidBody(this.dropped.body);
+        if (this.dropped.body) physics.remove(this.dropped.body);
         scene.remove(this.dropped.obj);
         this.dropped = null;
       }
@@ -974,6 +1027,11 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
     }
   }
 
+  // the levels of all looks and of the weapons and the vest (?rawmesh: the meshes of the files, no levels of the looks)
+  if (!RAW) lodJobs.push(...looks.map((_, i) => lookLevels(i)));
+  await Promise.all(lodJobs);
+  onProgress?.(1);
+
   return {
     looks,
     meta,
@@ -991,7 +1049,13 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
       frustum.setFromProjectionMatrix(_m);
       camPos.setFromMatrixPosition(cam.matrixWorld);
     },
-    stats: () => ({ ragdolls: live.filter((a) => a.ragdoll && !a.ragdoll.frozen).length }),
+    stats: () => ({ ragdolls: live.filter((a) => a.ragdoll && !a.ragdoll.frozen).length, actors: all.size,
+      skeletons: new Set([...all].flatMap((a) => a.meshes.filter((o) => o.isSkinnedMesh).map((o) => o.skeleton))).size }),
+    /** Graphics option `aa`: hair cards with alpha-to-coverage (4 × MSAA of the view) in place of blending. */
+    setHairCoverage(on) {
+      hairA2C = !!on;
+      for (const a of all) for (const o of a.meshes) if (o.material.userData.hair) setHair(o.material, hairA2C);
+    },
     /** Graphics option: the other players and their guns cast shadows. */
     setShadows(on) {
       castShadows = on;
@@ -1005,13 +1069,18 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
 
 // ---------------------------------------------------------------- helpers
 
-/** Turns a bone by a world-space rotation `q` and updates its subtree. */
+const _wq = new THREE.Quaternion(), _wqi = new THREE.Quaternion(), _qy = new THREE.Quaternion();
+/** World rotation of `o` from the quaternions of its ancestors (no matrix update; no non-uniform scale in an actor). */
+function worldQuat(o, out) {
+  out.identity();
+  for (let n = o; n; n = n.parent) out.premultiply(n.quaternion);
+  return out;
+}
+/** Turns a bone by a world-space rotation `q` (local' = parentW⁻¹ · q · parentW · local). The caller updates the matrices. */
 function rotateBoneWorld(bone, q) {
-  const parentQ = bone.parent.getWorldQuaternion(_q2);
-  // local' = parentW^-1 · q · parentW · local
-  const inv = parentQ.clone().invert();
-  bone.quaternion.premultiply(parentQ).premultiply(q).premultiply(inv);
-  bone.updateMatrixWorld(true);
+  worldQuat(bone.parent, _wq);
+  _wqi.copy(_wq).invert();
+  bone.quaternion.premultiply(_wq).premultiply(q).premultiply(_wqi);
 }
 
 /** Distance along the ray to a capsule (segment a-b, radius r), or -1. */
@@ -1102,6 +1171,7 @@ function makeRagdoll(actor, physics, hit) {
     const half = Math.max(0.01, len / 2 - p.r * 0.5);
     world.createCollider(R.ColliderDesc.capsule(half, p.r).setRotation(rot).setMass(p.mass)
       .setFriction(0.9).setRestitution(0.05).setCollisionGroups(groups), body);
+    physics.track(body);
     bodies.push(body);
     parts[p.part] = { body, center, rest: new THREE.Quaternion() };
   }
@@ -1193,8 +1263,8 @@ function stepRagdoll(actor, r, dt) {
   }
   // bones follow the bodies, parents first
   for (const { bone, part, offset } of r.offsets) {
-    const t = part.body.translation(), q = part.body.rotation();
-    _bm.compose(_pp.set(t.x, t.y, t.z), _pq.set(q.x, q.y, q.z, q.w), _s.set(1, 1, 1)).multiply(offset);
+    physics.pose(part.body, _pp, _pq);      // interpolated (the muscle torques above keep the raw rotation)
+    _bm.compose(_pp, _pq, _s.set(1, 1, 1)).multiply(offset);
     // local = parentWorld^-1 · world
     bone.parent.updateWorldMatrix(false, false);
     _m.copy(bone.parent.matrixWorld).invert().multiply(_bm);

@@ -353,6 +353,28 @@ def ground(k, k18, k14, wt):
     keep = _inside(outer, cx, cy) & ~_in_any(holes, cx, cy)
     asphalt = _in_any(paved, cx, cy)
     dirt = _in_any(dirty, cx, cy)
+    # distance of each vertex to the nearest border of two surfaces (grass / asphalt / dirt), in the vertex colour:
+    # min(d / 2 m, 1). autumn.js blends a soft verge there. Border points each 0.2 m in a KD tree.
+    from mathutils.kdtree import KDTree
+    mid = np.where(asphalt, 0, np.where(dirt, 1, 2))
+    edge = {}
+    for fi in np.nonzero(keep)[0]:
+        f = list(out_faces[fi])
+        for a, b in zip(f, f[1:] + f[:1]):
+            edge.setdefault((min(a, b), max(a, b)), set()).add(int(mid[fi]))
+    samples = []
+    for (a, b), s in edge.items():
+        if len(s) > 1:
+            n = max(1, int(math.ceil(math.hypot(*(V[b] - V[a])) / 0.2)))
+            samples.extend(V[a] + (V[b] - V[a]) * (t / n) for t in range(n + 1))
+    dist = np.full(len(V), 2.0)
+    if samples:
+        tree = KDTree(len(samples))
+        for i, p in enumerate(samples):
+            tree.insert((p[0], p[1], 0.0), i)
+        tree.balance()
+        for i in range(len(V)):
+            dist[i] = tree.find((V[i, 0], V[i, 1], 0.0))[2]
     tiles = {}
     for fi in np.nonzero(keep)[0]:
         f = list(out_faces[fi])
@@ -362,6 +384,7 @@ def ground(k, k18, k14, wt):
         if key not in tiles:
             g = k.Geo()
             g.smooth = True
+            g.C = []
             tiles[key] = (g, {})
         g, index = tiles[key]
         mat = 'asphalt' if asphalt[fi] else 'dirt' if dirt[fi] else 'grass'
@@ -370,6 +393,7 @@ def ground(k, k18, k14, wt):
             if i not in index:
                 index[i] = len(g.V)
                 g.V.append(p)
+                g.C.append(min(dist[i] / 2.0, 1.0))
         g.F.append(tuple(index[i] for i in f))
         g.UV.extend(k.auto_uv(pts, (0, 0, 1), mat))
         g.M.append(mat)
@@ -429,3 +453,104 @@ def meta():
     """Data of house 20 for the game (k16_meta.json, key `k20`): the game point of the corner (x_w 0, plan y 0, 1st
     floor) of section A and the turn about the vertical axis. All other data of the house are the data of house 16."""
     return dict(name='Kalkūnes iela 20', x=K20_X, y=K20_Y, z=K20_Z, yaw=round(K20_YAW, 5))
+
+
+# ----------------------------------------------------------------------------- trees
+
+# The spawn bands of the server (kalkune-16-server src/game.rs `YARD`: game x0, z0, x1, z1; a player starts on a 3 m
+# grid in them). No tree stands within 1.5 m of them.
+SPAWN_BANDS = [(-10.0, -18.0, 74.0, -7.0), (-10.0, 16.0, 74.0, 24.0), (-14.0, -6.0, -7.0, 15.0), (71.0, -6.0, 78.0, 15.0)]
+# The 2 zones of the trees: [area (game x0, z0, x1, z1), area left out, least distance between 2 trees (m), period
+# of the noise (m), noise threshold, most trees, sink into the ground (m), the weights of the kinds]
+TREE_ZONES = {
+    'yard': (CRATER_MAP, None, 6.0, 40.0, 0.40, 160, 0.10,
+             dict(birch=0.35, linden=0.25, maple=0.20, rowan=0.10, spruce=0.10)),
+    'horizon': ((GROUND[0] + 4, GROUND[1] + 4, GROUND[2] - 4, GROUND[3] - 4),
+                (CRATER_MAP[0] - 12, CRATER_MAP[1] - 12, CRATER_MAP[2] + 12, CRATER_MAP[3] + 12), 4.5, 70.0, 0.45, 1400, 0.30,
+                dict(spruce=0.35, pine=0.25, birch=0.30, linden=0.10)),
+}
+TREES = dict(kinds=[], list=[])
+
+
+def _value_noise(rng, area, period):
+    """Value noise on a lattice of `period` metres over the game rectangle `area`: (x, z) arrays -> 0..1."""
+    x0, z0, x1, z1 = area
+    lat = rng.random((int((z1 - z0) / period) + 2, int((x1 - x0) / period) + 2))
+
+    def f(x, z):
+        fx, fz = (x - x0) / period, (z - z0) / period
+        i, k = np.floor(fx).astype(int), np.floor(fz).astype(int)
+        tx, tz = fx - i, fz - k
+        tx, tz = tx * tx * (3 - 2 * tx), tz * tz * (3 - 2 * tz)
+        return (lat[k, i] * (1 - tx) + lat[k, i + 1] * tx) * (1 - tz) + (lat[k + 1, i] * (1 - tx) + lat[k + 1, i + 1] * tx) * tz
+    return f
+
+
+def place_trees(k, k18, k14, wt):
+    """The billboard trees of the site (web/src/trees.js; k16_meta.json `trees`, `trees_meta`). After `levels`: the
+    trees stand on the ground of the game. Two zones: the yard (the crater map) and the horizon (the rest of the ground,
+    12 m and more from the crater map). Random places with a least distance, where a value noise is high (groups and
+    gaps), not within BLEND of a platform (10 m at the water tower; this also keeps the trees from the heaps of a
+    collapse), 2.5 m of the asphalt, 2.0 m of the dirt tracks and 1.5 m of the spawn bands of the server. The kinds
+    are those of web/public/trees/trees.json (blender/build_trees.py), in its order."""
+    path = os.path.join(ROOT, 'web', 'public', 'trees', 'trees.json')
+    if not os.path.exists(path):
+        raise SystemExit(f'{path} is missing: run blender/build_trees.py first')
+    if H is None:
+        raise RuntimeError('place_trees: call levels() first')
+    names = list(json.load(open(path, encoding='utf-8'))['kinds'])
+    rng = np.random.default_rng(2016)
+    plats, wt_plats = [PLATFORM16] + [tuple(r) for r in k18.platform() + k14.platform()], [tuple(r) for r in wt.platform()]
+    paved, dirty = roads(k18, k14), tracks(wt)
+    ring = [(0.0, 0.0)] + [(math.cos(a), math.sin(a)) for a in np.arange(8) * math.pi / 4]
+
+    def free(x, z):
+        ok = _rect_dist(plats, x, z) >= BLEND
+        ok &= _rect_dist([PLATFORM16], *local20(x, z)) >= BLEND
+        ok &= _rect_dist(wt_plats, x, z) >= 10.0
+        ok &= _rect_dist(SPAWN_BANDS, x, z) >= 1.5
+        for cx, cz in ring:
+            ok &= ~_in_any(paved, x + 2.5 * cx, z + 2.5 * cz)
+            ok &= ~_in_any(dirty, x + 2.0 * cx, z + 2.0 * cz)
+        return ok
+
+    rows, counts = [], {}
+    for zone, (area, hole, gap, period, low, cap, sink, weights) in TREE_ZONES.items():
+        noise = _value_noise(rng, area, period)
+        x0, z0, x1, z1 = area
+        n = int((x1 - x0) * (z1 - z0) / (gap * gap) * 4)
+        x, z = rng.uniform(x0, x1, n), rng.uniform(z0, z1, n)
+        keep = rng.random(n) < np.clip((noise(x, z) - low) / 0.3, 0, 1)
+        if hole:
+            keep &= ~((x > hole[0]) & (x < hole[2]) & (z > hole[1]) & (z < hole[3]))
+        x, z = x[keep], z[keep]
+        ok = free(x, z)
+        x, z = x[ok], z[ok]
+        kinds = [names.index(name) for name in weights]
+        p = np.array(list(weights.values()))
+        grid, placed = {}, []
+        for px, pz in zip(x, z):
+            gi, gk = int(px // gap), int(pz // gap)
+            if any((px - qx) ** 2 + (pz - qz) ** 2 < gap * gap for a in (-1, 0, 1) for b in (-1, 0, 1)
+                   for qx, qz in grid.get((gi + a, gk + b), ())):
+                continue
+            grid.setdefault((gi, gk), []).append((px, pz))
+            placed.append((px, pz))
+            if len(placed) == cap:
+                break
+        made = {}
+        for px, pz in placed:
+            kind = kinds[rng.choice(len(kinds), p=p / p.sum())]
+            made[names[kind]] = made.get(names[kind], 0) + 1
+            rows.append([kind, round(float(px), 2), round(height(px, pz) - sink, 2), round(float(pz), 2),
+                         round(float(rng.uniform(0, 2 * math.pi)), 3), round(float(rng.uniform(0.8, 1.2)), 3)])
+        counts[zone] = (len(placed), made)
+    TREES.update(kinds=names, list=rows)
+    for zone, (n, made) in counts.items():
+        print(f'trees: {zone} {n} ({", ".join(f"{a} {b}" for a, b in sorted(made.items()))})')
+
+
+def trees_meta():
+    """k16_meta.json `trees`: {kinds: [names of trees.json], list: [[kind index, x, y, z, yaw, scale], ...]} (game
+    frame; y = the foot of the trunk, sunk a little into the ground)."""
+    return dict(kinds=TREES['kinds'], list=TREES['list'])

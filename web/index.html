@@ -65,6 +65,10 @@
       <h1>Настройки графики</h1>
       <div class="gfx">
         <label><input type="checkbox" name="aa" /> Сглаживание краёв (MSAA ×4)</label>
+        <label><input type="checkbox" name="fxaa" /> Быстрое сглаживание (FXAA)</label>
+        <label>Разрешение 3D <input type="range" name="scale" min="50" max="100" step="5" /> <output id="gfxscale"></output></label>
+        <label><input type="checkbox" name="dynres" /> Динамическое разрешение (держать 60 кадров/с)</label>
+        <label><input type="checkbox" name="ssr" /> Отражения в лужах</label>
         <label><input type="checkbox" name="ao" /> Затенение в углах (ambient occlusion)</label>
         <label><input type="checkbox" name="shadows" /> Динамические тени (игроки, предметы, ракеты)</label>
         <label><input type="checkbox" name="bump" /> Рельеф поверхностей (bump mapping)</label>

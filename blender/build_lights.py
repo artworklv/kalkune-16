@@ -40,7 +40,7 @@ exec(open(_P).read(), P)                      # bake pipeline and modelling help
 FAST = os.environ.get('LIGHTS_FAST') == '1'
 ONLY = {s if s.startswith('l_') else 'l_' + s for s in filter(None, os.environ.get('LIGHTS_ONLY', '').split(','))}
 TEX = os.path.join(ROOT, 'blender', 'tex', 'lights')
-PREV, PUB = P['PREV'], P['PUB']
+PREV, PUB, RAW = P['PREV'], P['PUB'], P['RAW']
 os.makedirs(TEX, exist_ok=True)
 P['FAST'], P['TEX'] = FAST, TEX               # bake() of the weapons reads both from its module
 
@@ -1183,7 +1183,8 @@ def render_previews(results):
 # ----------------------------------------------------------------------------- glTF export
 
 def export_glb(results):
-    path = os.path.join(PUB, 'lights.glb')
+    os.makedirs(RAW, exist_ok=True)
+    path = os.path.join(RAW, 'lights.glb')
     obs = []
     for r in results:
         obs += [r['root']] + list(r['obs'].values())
@@ -1191,8 +1192,8 @@ def export_glb(results):
     op = bpy.ops.export_scene.gltf
     valid = set(op.get_rna_type().properties.keys())
     kw = dict(filepath=path, export_format='GLB', use_selection=True, export_extras=True, export_yup=True,
-              export_apply=True, export_tangents=True, export_animations=False,
-              export_image_format='JPEG', export_jpeg_quality=90, export_image_quality=90,
+              export_apply=True, export_tangents=False, export_animations=False,
+              export_image_format='AUTO',
               export_cameras=False, export_lights=False, export_texcoords=True, export_normals=True,
               export_materials='EXPORT', export_morph=False, export_skins=False)
     op(**{k: v for k, v in kw.items() if k in valid})

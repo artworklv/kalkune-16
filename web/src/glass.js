@@ -1,5 +1,7 @@
 import * as THREE from 'three';
+import { Capsule } from 'three/addons/math/Capsule.js';
 import { CubeOctree } from './octree.js';
+import { addToCells, walkCells, segDist2, cellKey } from './grid2.js';
 import { setCell } from './destruction.js';
 
 // Breakable window and door glass. Panes come from k16_meta.json `panes` (three.js coordinates; door panes relative
@@ -202,12 +204,21 @@ export function createGlass({ scene, meta, root, doors, physics, fx, destruction
     // the pane frame in the frame of the house (window panes: the remains are children of the group of the house)
     const local = new THREE.Matrix4().copy(H.site.group.matrixWorld).invert().multiply(basis);
     return {
-      i, w, h, basis, local, door, H, cell: 1000 + H.cellAt(at.x, at.y, at.z), mesh, material: mesh?.material ?? null, mat: m.m, uv: m.uv ?? [0, 1], broken: false, batchId: -1, batch: null,
+      i, w, h, basis, local, door, H, cell: 1000 + H.cellAt(at.x, at.y, at.z), mesh, material: mesh?.material ?? null, mat: m.m, uv: m.uv ?? [0, 1], broken: false, batchId: -1, batch: null, stamp: 0,
       // world frame, refreshed for door panes at test time
       wBasis: basis.clone(), wo: o.clone(), weu: eu.clone(), wev: ev.clone(), wn: n.clone(),
       c: o.clone().addScaledVector(u, 0.5).addScaledVector(v, 0.5), r: Math.hypot(w, h) / 2,
     };
   });
+
+  // the window panes in a grid of 4 m cells (their spheres); the door panes move with their leaf: tested by the hinge
+  const PANE_CELL = 4, paneGrid = new Map(), doorPanes = [];
+  for (const p of panes) {
+    if (p.door) doorPanes.push(p);
+    else addToCells(paneGrid, p.c.x, p.c.z, p.r, PANE_CELL, p);
+  }
+  let paneStamp = 0;
+  const _pq = { o: null, d: null, max: 0, out: null };
 
   function shardMaterial(material) {
     let e = byMaterial.get(material);
@@ -276,26 +287,43 @@ export function createGlass({ scene, meta, root, doors, physics, fx, destruction
   // ---------------------------------------------------------------- ray tests
   const _d = new THREE.Vector3(), _p = new THREE.Vector3();
   /** Unbroken panes on the ray o + t·d (d unit), t <= max: [{ i, t, point }] sorted by t. */
+  function testPane(p, o, d, max, out) {
+    if (p.broken || p.H.ruined) return;
+    refresh(p);
+    _d.subVectors(p.c, o);
+    const tc = _d.dot(d);
+    if (tc < -p.r || tc > max + p.r || _d.lengthSq() - tc * tc > p.r * p.r) return;
+    const den = d.dot(p.wn);
+    if (Math.abs(den) < 1e-6) return;
+    const t = _d.subVectors(p.wo, o).dot(p.wn) / den;
+    if (t < 0 || t > max) return;
+    _p.copy(o).addScaledVector(d, t);
+    _d.subVectors(_p, p.wo);
+    const x = _d.dot(p.weu), y = _d.dot(p.wev);
+    if (x < 0 || x > p.w || y < 0 || y > p.h) return;
+    if (world.sdf(_p.x, _p.y, _p.z) < 0) return;      // blown away with its wall
+    out.push({ i: p.i, t, point: _p.clone() });
+  }
+  function visitPaneCell(ix, iz) {
+    const list = paneGrid.get(cellKey(ix, iz));
+    if (!list) return;
+    for (const p of list) {
+      if (p.stamp === paneStamp) continue;
+      p.stamp = paneStamp;
+      testPane(p, _pq.o, _pq.d, _pq.max, _pq.out);
+    }
+  }
   function rayPanes(o, d, max) {
     const out = [];
-    for (const p of panes) {
-      if (p.broken || p.H.ruined) continue;
-      refresh(p);
-      _d.subVectors(p.c, o);
-      const tc = _d.dot(d);
-      if (tc < -p.r || tc > max + p.r || _d.lengthSq() - tc * tc > p.r * p.r) continue;
-      const den = d.dot(p.wn);
-      if (Math.abs(den) < 1e-6) continue;
-      const t = _d.subVectors(p.wo, o).dot(p.wn) / den;
-      if (t < 0 || t > max) continue;
-      _p.copy(o).addScaledVector(d, t);
-      _d.subVectors(_p, p.wo);
-      const x = _d.dot(p.weu), y = _d.dot(p.wev);
-      if (x < 0 || x > p.w || y < 0 || y > p.h) continue;
-      if (world.sdf(_p.x, _p.y, _p.z) < 0) continue;      // blown away with its wall
-      out.push({ i: p.i, t, point: _p.clone() });
+    paneStamp++;
+    _pq.o = o; _pq.d = d; _pq.max = max; _pq.out = out;
+    walkCells(o.x, o.z, o.x + d.x * max, o.z + d.z * max, PANE_CELL, visitPaneCell);
+    _pq.o = _pq.d = _pq.out = null;
+    for (const p of doorPanes) {
+      if (segDist2(p.door.at, o, d, max) > (p.door.reach + 0.1) ** 2) continue;     // door.reach: main.js gridDoors
+      testPane(p, o, d, max, out);
     }
-    return out.sort((a, b) => a.t - b.t);
+    return out.sort((a, b) => a.t - b.t || a.i - b.i);      // ties as the old stable sort (index order)
   }
 
   // ---------------------------------------------------------------- player collision (window panes)
@@ -321,11 +349,12 @@ export function createGlass({ scene, meta, root, doors, physics, fx, destruction
     if (n) glassOctree = oct.build();
   }
   rebuildOctree();
+  const _gcap = new Capsule(), _gres = { normal: new THREE.Vector3(), depth: 0 };
   const _tris = [], _c1 = new THREE.Vector3(), _c2 = new THREE.Vector3(), _q = new THREE.Vector3();
   /** Contact of a capsule with the whole window panes: { normal, depth } (as Octree.capsuleIntersect) or null. */
   function collide(capsule) {
     if (!glassOctree) return null;
-    const cap = capsule.clone();
+    const cap = _gcap.copy(capsule);
     _tris.length = 0;
     glassOctree.getCapsuleTriangles(cap, _tris);
     let hit = false;
@@ -339,8 +368,9 @@ export function createGlass({ scene, meta, root, doors, physics, fx, destruction
     }
     if (!hit) return null;
     const v = cap.getCenter(_c1).sub(capsule.getCenter(_c2));
-    const depth = v.length();
-    return { normal: v.normalize(), depth };
+    _gres.depth = v.length();
+    _gres.normal.copy(v).normalize();
+    return _gres;      // reused: the caller reads it at once
   }
 
   // ---------------------------------------------------------------- breaking
@@ -356,7 +386,7 @@ export function createGlass({ scene, meta, root, doors, physics, fx, destruction
 
   function freezeShard(s) {
     if (!s.body) return;
-    physics.world.removeRigidBody(s.body);
+    physics.remove(s.body);
     s.body = null;
     liveBodies--;
   }
@@ -550,6 +580,7 @@ export function createGlass({ scene, meta, root, doors, physics, fx, destruction
       .setAngularDamping(0.3)
       .setCcdEnabled(true));
     physics.world.createCollider(desc.setDensity(2500).setRestitution(0.15).setFriction(0.6).setCollisionGroups(GROUP_SHARD), body);
+    physics.track(body);
     s.body = body;
     s.age = 0;
     b.bodies++;
@@ -571,9 +602,8 @@ export function createGlass({ scene, meta, root, doors, physics, fx, destruction
         }
         if (!s.body) continue;
         s.age += dt;
-        const t = s.body.translation(), r = s.body.rotation();
-        _pos.set(t.x, t.y, t.z);
-        _quat.set(r.x, r.y, r.z, r.w);
+        const t = s.body.translation();
+        physics.pose(s.body, _pos, _quat);
         b.loose.setMatrixAt(s.id, _m.compose(_pos, _quat, _one));
         if (t.y < b.floor - 0.3 || t.y < -40) {        // tunnelled through the floor: drop it
           b.loose.setVisibleAt(s.id, false);

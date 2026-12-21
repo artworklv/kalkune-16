@@ -15,22 +15,27 @@ import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, 'data', 'c4')
-OUT = os.path.join(ROOT, 'web', 'public', 'c4.glb')
-TEX = 1024          # texture size in the glb
+OUT = os.path.join(ROOT, 'data', 'glb', 'c4.glb')      # raw GLB; tools/pack_glb.sh writes web/public/c4.glb
+TEX = 512           # texture size in the glb
 SCALE = 1.25        # the model is a small charge (0.2 m); a bigger one reads better at game distance
 
 
-def image(name, noncolor=False, flip_green=False):
-    img = bpy.data.images.load(os.path.join(SRC, name))
-    img.scale(TEX, TEX)
+def image(name, noncolor=False, flip_green=False, size=TEX):
+    src = bpy.data.images.load(os.path.join(SRC, name))
+    if noncolor:
+        src.colorspace_settings.name = 'Non-Color'
+    src.scale(size, size)
+    px = np.array(src.pixels[:], np.float32).reshape(-1, 4)
     if flip_green:
-        # DirectX normal map -> OpenGL (glTF): invert the green channel
-        px = np.array(img.pixels[:], np.float32).reshape(-1, 4)
-        px[:, 1] = 1.0 - px[:, 1]
-        img.pixels[:] = px.ravel()
+        px[:, 1] = 1.0 - px[:, 1]          # DirectX normal map -> OpenGL (glTF): invert the green channel
+    # a generated image: the exporter (format AUTO) writes its pixels; a loaded file would go out at its own size
+    img = bpy.data.images.new('c4_normal_gl' if flip_green else os.path.splitext(name)[0], size, size, alpha=True,
+                              is_data=noncolor)
     if noncolor:
         img.colorspace_settings.name = 'Non-Color'
+    img.pixels[:] = px.ravel()
     img.pack()
+    bpy.data.images.remove(src)
     return img
 
 
@@ -75,7 +80,7 @@ def charge():
     nm = nt.nodes.new('ShaderNodeNormalMap')
     nt.links.new(nrm.outputs['Color'], nm.inputs['Color'])
     nt.links.new(nm.outputs['Normal'], bsdf.inputs['Normal'])
-    emi = tex_node(nt, image('C4_Emissive.png'), -600, -800)
+    emi = tex_node(nt, image('C4_Emissive.png', size=256), -600, -800)
     nt.links.new(emi.outputs['Color'], bsdf.inputs['Emission Color'])
     bsdf.inputs['Emission Strength'].default_value = 1.0
     me.materials.clear()
@@ -200,7 +205,7 @@ def main():
     for o in bpy.data.objects:
         o.select_set(o in (c4, det))
     bpy.ops.export_scene.gltf(filepath=OUT, export_format='GLB', use_selection=True, export_yup=True,
-                              export_apply=True, export_image_format='JPEG', export_jpeg_quality=88)
+                              export_apply=True, export_image_format='AUTO')
     print('c4.glb', os.path.getsize(OUT) // 1024, 'KiB')
 
 

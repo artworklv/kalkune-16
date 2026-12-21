@@ -29,7 +29,8 @@ PUB = os.path.join(ROOT, 'web', 'public')
 PREV = os.path.join(ROOT, 'blender', 'previews')
 TMP = os.path.join(tempfile.gettempdir(), 'k16_chars_tex')  # re-encoded textures; the glb embeds them
 UAL = os.path.join(ROOT, 'data', 'ual', 'AnimationLibrary_Godot_Standard.gltf')
-WEAPONS_GLB = os.path.join(PUB, 'weapons.glb')
+RAW = os.path.join(ROOT, 'data', 'glb')      # raw GLBs (not in git); tools/pack_glb.sh writes the game GLBs
+WEAPONS_GLB = os.path.join(RAW, 'weapons.glb')      # the raw file: the importer cannot read meshopt buffers
 LINEN = os.path.join(ROOT, 'data', 'polyhaven', 'textures', 'rough_linen_{}_2k.jpg')
 PKG = 'bl_ext.user_default.mpfb'
 FPS = 30
@@ -206,7 +207,7 @@ def build_human(body):
         for g in list(o.vertex_groups):
             if g.name not in copy.data.bones:
                 o.vertex_groups.remove(g)
-        if '_mask' not in o.data.attributes:
+        if '_FEATURE_ID_0' not in o.data.attributes:
             set_attr(o, np.zeros(len(o.data.vertices), np.int64))
     for i in looks:
         hide_inside(meshes[LOOKS[i][3]], meshes[LOOKS[i][2]], i)
@@ -215,7 +216,7 @@ def build_human(body):
 
 
 def hide_inside(inner, outer, look):
-    """Sets bit `look` of `_mask` on vertices of `inner` (shoes with their sock tubes) that are more than 15 mm above
+    """Sets bit `look` of `_FEATURE_ID_0` on vertices of `inner` (shoes with their sock tubes) that are more than 15 mm above
     the local lower edge of the suit `outer` (lowest suit vertex within 7 cm horizontally), so a sock never pokes
     through tight trousers. A skirt or a loose hem keeps the shoe visible below its edge."""
     sco = mesh_co(outer)
@@ -248,12 +249,12 @@ def cover_by_distance(bm, cloth):
 
 
 def set_attr(ob, values):
-    a = ob.data.attributes.get('_mask') or ob.data.attributes.new('_mask', 'FLOAT', 'POINT')
+    a = ob.data.attributes.get('_FEATURE_ID_0') or ob.data.attributes.new('_FEATURE_ID_0', 'FLOAT', 'POINT')
     a.data.foreach_set('value', np.asarray(values, np.float32))
 
 
 def get_attr(ob):
-    a = ob.data.attributes['_mask']
+    a = ob.data.attributes['_FEATURE_ID_0']
     out = np.zeros(len(a.data), np.float32)
     a.data.foreach_get('value', out)
     return out.astype(np.int64)
@@ -1094,16 +1095,19 @@ def prepare_materials(meshes):
                         px[cut, :3] = px[~cut, :3].mean(0)
                         px[:, 3] = 1.0
                         img.pixels.foreach_set(px.ravel())
-                ext = 'png' if alpha else 'jpg'
+                data = img.colorspace_settings.name == 'Non-Color'      # data maps stay lossless (BasisU input)
+                png = alpha or data
+                ext = 'png' if png else 'jpg'
                 p = os.path.join(TMP, f'{key}_{n.name}_{bpy.path.clean_name(img.name)}.{ext}')
                 img.filepath_raw = p
-                img.file_format = 'PNG' if alpha else 'JPEG'
-                img.save(filepath=p, quality=88) if not alpha else img.save(filepath=p)
+                img.file_format = 'PNG' if png else 'JPEG'
+                img.save(filepath=p, quality=88) if not png else img.save(filepath=p)
                 img.reload()
 
 
 def export(body, arm, meshes):
-    path = os.path.join(PUB, f'chars_{body}.glb')
+    os.makedirs(RAW, exist_ok=True)
+    path = os.path.join(RAW, f'chars_{body}.glb')
     activate([arm] + list(meshes.values()), arm)
     bpy.ops.export_scene.gltf(
         filepath=path, export_format='GLB', use_selection=True, export_animation_mode='ACTIONS',
@@ -1171,7 +1175,7 @@ def combine(paths, out):
 
 
 def show_look(meshes, look, vest=False, fp=False):
-    """Preview visibility: hides body vertices of the look (_mask bit) with a temporary Mask modifier."""
+    """Preview visibility: hides body vertices of the look (_FEATURE_ID_0 bit) with a temporary Mask modifier."""
     suit, shoes, hair = LOOKS[look][2:5] if look is not None else (None, None, None)
     for key, ob in meshes.items():
         vis = key in ('body', 'eyes', 'eyebrows', 'eyelashes', suit, shoes, hair) or (key == 'vest' and vest)
@@ -1181,7 +1185,7 @@ def show_look(meshes, look, vest=False, fp=False):
         for m in list(ob.modifiers):
             if m.type == 'MASK':
                 ob.modifiers.remove(m)
-        if vis and look is not None and '_mask' in ob.data.attributes:
+        if vis and look is not None and '_FEATURE_ID_0' in ob.data.attributes:
             bits = (1 << look) | ((1 << FPBIT) if fp else 0)
             hide = (get_attr(ob) & bits) != 0
             if not hide.any():

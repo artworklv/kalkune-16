@@ -49,11 +49,14 @@ chance), keeps 70 % of its speed and tumbles; at most 2 glances. Glass always fi
 ## Graphics options
 
 The button `Настройки графики` of the start and pause panel opens the options (saved in `localStorage` `k16.gfx`; on by
-default but the anti-aliasing, the bloom and the light shafts): anti-aliasing of the edges (4 × MSAA of the world, the
-arms and the scope picture), ambient occlusion (GTAO), dynamic shadows of players, items and rockets (the sun shadow
-map is drawn each frame), bump mapping of the interior finishes from their colour maps, bloom, light shafts toward the
-sun, the blur of the view edge in the sights, and the levels of detail of the far objects. The bloom is off by default
-because in Firefox on Windows it shows a black square now and then. A saved choice stays as it is.
+default but the anti-aliasing, FXAA, the bloom, the light shafts and the puddle reflections): anti-aliasing of the edges
+(4 × MSAA of the world, the arms and the scope picture), fast anti-aliasing (FXAA in the final pass), the 3D resolution
+(50–100 % of the canvas) and the dynamic resolution (it lowers the 3D resolution down to 60 % when the GPU needs more
+than about 15 ms for a frame), ambient occlusion (GTAO), dynamic shadows of players, items and rockets (the sun shadow
+map is drawn each frame), the normal maps of the interior finishes, bloom, light shafts toward the sun, reflections in
+the puddles, the blur of the view edge in the sights, and the levels of detail of the far objects. The bloom is off by
+default because in Firefox on Windows it showed a black square now and then; the final pass now replaces a NaN colour
+with black. A saved choice stays as it is.
 
 ## What a frame draws
 
@@ -278,7 +281,10 @@ ground of the scan. The yard falls about 1.5 m from house 16 to the east and ris
 2. `python3 tools/fetch_assets.py` — downloads the photo textures and the models of the entrance and the site from Poly Haven (CC0) into `data/polyhaven/`, and the soil layers of the craters into `web/public/soil/`.
 3. In Blender 5.3 with the Blender MCP add-on, run `blender/build_k16.py`
    (`exec(open(p).read(), {'__file__': p, '__name__': '__main__'})`), or headless: `blender -b -P blender/build_k16.py`.
-   It writes `web/public/k16.glb` and `web/public/k16_meta.json`. `blender/Kalkuni16.blend` is the saved scene.
+   It writes the raw `data/glb/k16.glb` (not in git) and `web/public/k16_meta.json`. `blender/Kalkuni16.blend` is the
+   saved scene. It needs the tree atlas: run
+   `/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P blender/build_trees.py` first (it writes
+   `web/public/trees/`). It furnishes the flats of houses 16, 18 and 14 (`blender/build_furniture.py`).
    After a change of the ground, of the walls, of the heights of a house, or of the number or the order of doors, panes,
    lamps, switches, panels or curtains, write the server data again, in the server repository:
    `python3 tools/points.py ../kalkune-16/web/public/k16_meta.json` (it writes `data/points.json` and
@@ -286,16 +292,20 @@ ground of the scan. The yard falls about 1.5 m from house 16 to the east and ris
    For a fast check of house 14 alone (15 s): `blender -b -P blender/build_k14.py -- /tmp/k14_check`.
    For a fast check of the water tower alone (15 s): `blender -b -P blender/build_randene.py -- /tmp/wt_check`.
 4. `/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup --python tools/make_c4.py` — writes
-   `web/public/c4.glb` (the C4 charge and the radio detonator).
-5. `/Applications/Blender.app/Contents/MacOS/Blender -b -P blender/build_props.py` — writes `web/public/weapons.glb` and
+   `data/glb/c4.glb` (the C4 charge and the radio detonator).
+5. `/Applications/Blender.app/Contents/MacOS/Blender -b -P blender/build_props.py` — writes `data/glb/weapons.glb` and
    the effect atlases `web/public/fx/`.
-   `/Applications/Blender.app/Contents/MacOS/Blender -b -P blender/build_lights.py` — writes `web/public/lights.glb` (the
+   `/Applications/Blender.app/Contents/MacOS/Blender -b -P blender/build_lights.py` — writes `data/glb/lights.glb` (the
    lamps, the wall switch and the electrical panel) and the previews `blender/previews/lights_*.png`.
    `/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P blender/build_curtains.py` — draws the
    fabrics of the curtains into `web/public/curtains/` (13 textures, 1.4 MB; no downloaded images).
 6. `tools/setup_mpfb.sh` (once: MPFB2 and the MakeHuman assets into the project Blender profile `.blender-user/`), then
    `BLENDER_USER_RESOURCES=$PWD/.blender-user /Applications/Blender.app/Contents/MacOS/Blender -b -P blender/build_chars.py` —
-   writes `web/public/chars_m.glb`, `chars_f.glb` and `chars_meta.json`. It reads the grips from `weapons.glb`.
+   writes `data/glb/chars_m.glb`, `chars_f.glb` and `web/public/chars_meta.json`. It reads the grips from
+   `data/glb/weapons.glb`.
+7. `tools/pack_glb.sh` — packs each GLB of `data/glb/` into `web/public/` (KTX2 textures, meshopt buffers). It needs
+   gltfpack 1.3 (the macOS binary of https://github.com/zeux/meshoptimizer/releases; on `PATH`, in
+   `~/.local/bin/`, or `GLTFPACK=<path>`). Run it after each Blender build of steps 3–6.
 
 ## Sounds
 

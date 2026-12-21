@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { house20 } from './house20.js';
+import { FX_LAYER } from './autumn.js';
 
 // Lamps, wall switches and the electrical panels of the stair halls of the 4 houses.
 //
@@ -72,6 +73,19 @@ const ARC_OUT = 0.15;                                 // the light of an electri
  * `warm` = seconds to the full light; `bulb` = a bare bulb (a broken one has no glass); `real: false` = never a real
  * light with shadows (the cube map of a lamp with a long range holds the whole facade).
  */
+// Halos (fog, rain, night): at most HALO_MAX nearest lit lamps within HALO_FAR m; the radius (m) of each kind.
+const HALO_MAX = 512, HALO_FAR = 80;
+const HALO_R = { street: 2.6, bulkhead: 1.0, bulb_wall: 0.6, bulb_ceiling: 0.6, chandelier: 0.9, abazhur: 0.8, plafond: 0.8, fluor_wood: 0.9, fluor_flat: 0.9 };
+function glowTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  for (const [t, a] of [[0, 1], [0.15, 0.6], [0.45, 0.12], [1, 0]]) gr.addColorStop(t, `rgba(255,255,255,${a})`);
+  g.fillStyle = gr;
+  g.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(c);
+}
+
 export const LAMP_KINDS = {
   chandelier: { color: 0xffb469, power: 6.0, range: 9, glow: 2.2, at: [0, -0.25, 0], hit: 0.30, half: 0 },
   abazhur: { color: 0xff9a4d, power: 3.4, range: 7, glow: 1.6, at: [0, -0.47, 0], hit: 0.24, half: 0 },
@@ -258,7 +272,8 @@ ${k.grids.map(kBehind).join('')}
   return false;
 }
 ${cell}// The light of lamp id - 1 at the view-space point p; false for id 0 (no lamp).
-bool k16LampLight(float id, vec3 p, out IncidentLight light, out vec3 bounce) {
+bool k16LampLight(float id, vec3 p, out IncidentLight light, out vec3 bounce, out float sky) {
+  sky = 0.0;
   if (id < 0.5) return false;
   int row = int(id) - 1;
   vec4 a = texelFetch(k16LData, ivec2(0, row), 0);
@@ -267,11 +282,14 @@ bool k16LampLight(float id, vec3 p, out IncidentLight light, out vec3 bounce) {
   light.direction = l / max(d, 1e-4);
   light.color = texelFetch(k16LData, ivec2(1, row), 0).rgb * getDistanceAttenuation(d, a.w, 2.0);
   light.visible = true;
-  bounce = texelFetch(k16LData, ivec2(2, row), 0).rgb;
+  vec4 k16b = texelFetch(k16LData, ivec2(2, row), 0);
+  bounce = k16b.rgb;
+  sky = k16b.a;          // the sky factor of the room (build_k16.py sky_factors)
   return true;
 }
 `;
   const main = /* glsl */ `
+float k16SkyF = 1.0;      // the part of the sky that the room of the point sees (the light of the sky and its reflection)
 {
   vec3 k16wp = ((vec4(geometryPosition, 1.0) - viewMatrix[3]) * viewMatrix).xyz;
   bool k16Out;
@@ -279,6 +297,7 @@ bool k16LampLight(float id, vec3 p, out IncidentLight light, out vec3 bounce) {
   float k16A = k16AB.x, k16B = k16AB.y;
   bool k16Any = k16A + k16B > 0.5;
   vec3 k16Irr = vec3(0.0);
+  float k16Sky = 0.0;
   // One loop: the 2 lamps of the room, the lit lamps of the yard (all that is outside the rooms), the cap of the
   // lamp light, the short lights. RE_Direct and k16Behind MUST have one call each: with a second call of one of
   // them in a loop, the whole shader is 2 times slower on Metal (ANGLE), also when the loop does not run.
@@ -289,8 +308,10 @@ bool k16LampLight(float id, vec3 p, out IncidentLight light, out vec3 bounce) {
     bool k16On = false;
     if (i < 2) {
       vec3 k16Bounce;
-      k16On = k16LampLight(i == 0 ? k16A : k16B, geometryPosition, directLight, k16Bounce);
+      float k16S;
+      k16On = k16LampLight(i == 0 ? k16A : k16B, geometryPosition, directLight, k16Bounce, k16S);
       if (k16On) k16Irr += k16Bounce;
+      k16Sky = max(k16Sky, k16S);
     } else if (i == k16Cap) {
       // A surface near a lamp does not burn out: above half of K16L_CAP the light rises more and more slowly to it.
       float k16Top = max(max(reflectedLight.directDiffuse.r, reflectedLight.directDiffuse.g), reflectedLight.directDiffuse.b);
@@ -332,7 +353,9 @@ bool k16LampLight(float id, vec3 p, out IncidentLight light, out vec3 bounce) {
     }
     if (k16On) RE_Direct(directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
   }
+  if (k16Any) k16SkyF = k16Sky;
   #if defined( RE_IndirectDiffuse )
+  irradiance *= k16SkyF;
   irradiance += k16Irr;
   #endif
 }
@@ -519,7 +542,7 @@ export function setupLights({ renderer, scene, camera, meta, fpLayer, autumn, sh
     const lamp = {
       i, house: H, k: m.k, def, p: m.p, r: m.r, lvl: m.lvl, li: H.plan.levels.indexOf(m.lvl), rooms: m.rooms,
       sw: m.sw < 0 ? -1 : m.sw + switchShift(h), stair, column, out: !!m.out, dead, apt: m.apt, name: m.name, sec: H.plan.section(m),
-      rest: restOf(m.p, m.r), cell: -1,
+      rest: restOf(m.p, m.r), cell: -1, sky: m.sky ?? 1,
       at: point(H, m.p),                                                                          // the fixture (game point)
       pos: point(H, [m.p[0] + ox * c + oz * s, m.p[1] + oy, m.p[2] - ox * s + oz * c]),      // the light source (game point)
       axis: new THREE.Vector3(c, 0, -s).transformDirection(H.matrix), normal: normalOf(H, m.r), color: new THREE.Color(def.color),
@@ -841,7 +864,10 @@ void main() {
     l.outIndex = k;
     outPos[k].set(l.pos.x, l.pos.y, l.pos.z, 0);
   });
-  for (const l of lamps) data.set([l.pos.x, l.pos.y, l.pos.z, l.def.range], l.i * 12);
+  for (const l of lamps) {
+    data.set([l.pos.x, l.pos.y, l.pos.z, l.def.range], l.i * 12);
+    data[l.i * 12 + 11] = l.sky;      // column 2, alpha: the sky factor of the room
+  }
   function writeRow(l) {
     const o = l.i * 12, direct = l.def.power * l.level * (1 - l.w), back = l.def.power * l.level * l.bounce;
     data[o + 4] = l.color.r * direct; data[o + 5] = l.color.g * direct; data[o + 6] = l.color.b * direct;
@@ -864,6 +890,7 @@ void main() {
   const uniforms = {
     k16LGrid: { value: gridTex }, k16LData: { value: dataTex }, k16LOutPos: { value: outPos }, k16LOutCol: { value: outCol },
     k16LFxPos: { value: fxPos }, k16LFxCol: { value: fxCol }, k16LFxZone: { value: fxZone }, k16LFxN: fxCount, k16LOutN: outCount, k16LHouse: stands,
+    ...autumn.FOG,      // the height fog (autumn.js): fog_fragment reads these uniforms
   };
   const { pars: PARS_GLSL, main: MAIN_GLSL, cell: CELL_GLSL } = shaders({ outs: outPos.length, k20: houses[2], off20, grids });
 
@@ -887,7 +914,9 @@ void main() {
       Object.assign(shader.uniforms, uniforms);
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <lights_pars_begin>', '#include <lights_pars_begin>\n' + PARS_GLSL)
-        .replace('#include <lights_fragment_begin>', '#include <lights_fragment_begin>\n' + MAIN_GLSL);
+        .replace('#include <lights_fragment_begin>', '#include <lights_fragment_begin>\n' + MAIN_GLSL)
+        // the room sky factor also dims the light of the environment map (after the maps; autumn.js SSR comes after it)
+        .replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\n#if defined( RE_IndirectDiffuse )\niblIrradiance *= k16SkyF;\n#endif\n#if defined( RE_IndirectSpecular )\nradiance *= k16SkyF;\n#endif');
     };
     material.customProgramCacheKey = () => key;
     material.needsUpdate = true;
@@ -1139,6 +1168,7 @@ void main() {
     light.position.set(0, -100, 0);
     light.castShadow = true;
     light.layers.enable(fpLayer);
+    light.layers.enable(FX_LAYER);          // the same lights in each pass (autumn.js fxPass): else each material is looked up again
     light.shadow.mapSize.set(512, 512);
     light.shadow.camera.near = 0.05;        // a lamp under a ceiling: the ceiling is 6 cm away
     // The bias is in the depth of the cube faces: with this near plane, 0.003 would be 0.4 m at 2.5 m from the lamp
@@ -1862,6 +1892,63 @@ void main() {
     const amb = autumn.light.value;
     amb.setScalar(Math.min(1, amb.r + 0.6 * Math.min(1, near) + Math.min(0.5, 0.05 * fxGlow)));
     shadows(casters, pose);
+    halos(dt);
+  }
+
+  // ---------------------------------------------------------------- halos round the lit lamps in fog and rain at night
+  const haloGeo = new THREE.PlaneGeometry(1, 1);
+  haloGeo.setAttribute('iColor', new THREE.InstancedBufferAttribute(new Float32Array(HALO_MAX * 3), 3));
+  const haloMat = new THREE.ShaderMaterial({
+    uniforms: { map: { value: glowTexture() } },
+    vertexShader: /* glsl */ `
+      attribute vec3 iColor;
+      varying vec3 vColor;
+      varying vec2 vUv;
+      void main() {
+        vec4 mv = modelViewMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+        mv.xy += position.xy * length(instanceMatrix[0].xyz);
+        vColor = iColor * smoothstep(0.6, 2.0, -mv.z);
+        vUv = uv;
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D map;
+      varying vec3 vColor;
+      varying vec2 vUv;
+      void main() { gl_FragColor = vec4(vColor * texture2D(map, vUv).a, 1.0); }`,
+    blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false,
+  });
+  const haloMesh = new THREE.InstancedMesh(haloGeo, haloMat, HALO_MAX);
+  haloMesh.frustumCulled = false;
+  haloMesh.renderOrder = 4;
+  haloMesh.count = 0;
+  scene.add(haloMesh);
+  const haloCol = haloGeo.attributes.iColor, _hm = new THREE.Matrix4(), _hl = [];
+  let haloT = 0;
+  function halos(dt) {
+    haloT -= dt;
+    if (haloT > 0) return;
+    haloT = 0.25;
+    const env = autumn.state(), fog = scene.fog?.density ?? 0;
+    const k = Math.min(1, THREE.MathUtils.clamp((fog - 0.004) / 0.012, 0, 1) + 0.6 * env.rain) * (1 - env.day);
+    if (k < 0.02) { haloMesh.count = 0; return; }
+    const cam = camera.position;
+    _hl.length = 0;
+    for (const l of lamps) {
+      if (!l.lit || l.broken || l.gone || !(l.level > 0)) continue;
+      const d2 = l.pos.distanceToSquared(cam);
+      if (d2 < HALO_FAR * HALO_FAR) _hl.push([d2, l]);
+    }
+    _hl.sort((a, b) => a[0] - b[0]);
+    const n = Math.min(HALO_MAX, _hl.length);
+    for (let j = 0; j < n; j++) {
+      const l = _hl[j][1], r = (HALO_R[l.k] ?? 0.8) * (0.7 + 0.6 * k), c = l.level * 0.06 * k * l.def.glow / 2;
+      haloMesh.setMatrixAt(j, _hm.makeScale(r, r, r).setPosition(l.pos));
+      haloCol.setXYZ(j, l.color.r * c, l.color.g * c, l.color.b * c);
+    }
+    haloMesh.count = n;
+    haloMesh.instanceMatrix.needsUpdate = true;
+    haloCol.needsUpdate = true;
   }
 
   return {
@@ -1876,7 +1963,7 @@ void main() {
     state: () => ({
       lamps: lamps.length, lit: lamps.reduce((n, l) => n + l.lit, 0), broken: lamps.reduce((n, l) => n + l.broken, 0),
       gone: lamps.reduce((n, l) => n + l.gone, 0), switches: switches.length, real: slots.filter((s) => s.lamp >= 0).map((s) => s.lamp),
-      flashes: fxLights.length,
+      flashes: fxLights.length, halos: haloMesh.count,
       open: panels.filter((p) => p.open).map((p) => p.i), off: meters.filter((m) => m.off).map((m) => m.i),
       deadMeters: meters.filter((m) => m.broken).map((m) => m.i),
       yard: outLamps.filter((l) => l.lit).map((l) => l.i),

@@ -7,11 +7,11 @@ import { asset } from './assets.js';
 
 // Surface class of each building material that does not sound like a wall.
 const SURFACES = {
-  wood: ['door_planks', 'bench_wood', 'parquet', 'boards', 'door_white', 'door_apartment', 'handrail', 'frame', 'frame_door', 'k18_door', 'k14_door'],
-  metal: ['galvanized', 'grate', 'drip', 'metal_dark', 'flashing', 'vent', 'sign', 'k18_gutter', 'wt_tank', 'wt_tank_low', 'wt_rust', 'wt_booth', 'wt_roof', 'wt_door', 'wt_mesh', 'wt_red', 'wt_white', 'wt_rru', 'wt_dish', 'wt_louvre', 'wt_rack', 'wt_beacon'],
-  soft: ['linoleum', 'mat'],
-  glass: ['glass', 'stair_glass', 'basement_glass'],
-  grass: ['grass', 'dirt', 'soil', 'leaf', 'petal_purple', 'petal_violet', 'petal_magenta', 'petal_pink', 'petal_white'],
+  wood: ['door_planks', 'bench_wood', 'parquet', 'boards', 'door_white', 'door_apartment', 'handrail', 'frame', 'sash', 'k18_door', 'k14_door', 'furn_veneer', 'furn_laminate', 'door_leather'],
+  metal: ['galvanized', 'grate', 'drip', 'metal_dark', 'flashing', 'vent', 'sign', 'k18_gutter', 'wt_tank', 'wt_tank_low', 'wt_rust', 'wt_booth', 'wt_roof', 'wt_door', 'wt_mesh', 'wt_red', 'wt_white', 'wt_rru', 'wt_dish', 'wt_louvre', 'wt_rack', 'wt_beacon', 'furn_enamel', 'furn_metal', 'door_brass'],
+  soft: ['linoleum', 'mat', 'furn_fabric', 'furn_bedding', 'furn_carpet'],
+  glass: ['glass', 'stair_glass', 'basement_glass', 'furn_dark'],
+  grass: ['grass', 'dirt', 'soil', 'leaf', 'petal'],
 };
 const SURFACE_OF = new Map();
 for (const [s, names] of Object.entries(SURFACES)) for (const n of names) SURFACE_OF.set(n, s);
@@ -209,7 +209,8 @@ export function setupAudio({ camera, doors }) {
     root.traverse((node) => {
       if (!node.name.startsWith('deco__') || node.parent.name.startsWith('deco__')) return;
       node.traverse((o) => {
-        if (!o.isMesh) return;
+        // furniture tops are no floors (the rug is: it sounds soft)
+        if (!o.isMesh || /^k16_furn_(?!carpet)/.test(o.material.name)) return;
         const pos = o.geometry.attributes.position, index = o.geometry.index;
         const surface = surfaceOf(o.material.name);
         for (let i = 0, n = index ? index.count : pos.count; i < n; i += 3) {
