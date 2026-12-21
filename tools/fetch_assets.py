@@ -43,6 +43,10 @@ TEXTURES = {
     # the pond in the yard of house 16 and its willows (blender/build_pond.py), after the owner's photo
     'bark_willow': 'the bark of the willows, the stump and the logs at the pond',
     'brown_mud_leaves_01': 'the floor and the low banks of the pond basin: mud with fallen leaves',
+    # the territory (blender/build_town.py): the placeholder houses and the fence
+    'brick_wall_006': 'pale silicate brick of the placeholder houses',
+    'painted_plaster_wall': 'plastered walls of the placeholder houses',
+    'concrete_wall_006': 'the concrete panels of the fence on the polygon',
 }
 # 2k maps of the vest (blender/build_chars.py)
 PROP_TEXTURES = {

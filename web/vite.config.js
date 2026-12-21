@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync } from 'node:fs';
+import { createReadStream, existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
@@ -18,7 +18,26 @@ function hashes(dir, out = {}) {
   return out;
 }
 
+// The tiles of the territory (tools/pack_town.sh writes them to data/town/dist/<version>/; the host vult serves them in
+// production, town.js `base`): the dev server serves them at /town/<version>/t_<i>_<j>.glb.
+const TOWN_DIST = fileURLToPath(new URL('../data/town/dist', import.meta.url));
+const townTiles = () => ({
+  name: 'k16-town-tiles',
+  configureServer(server) {
+    server.middlewares.use('/town', (req, res, next) => {
+      const rel = decodeURIComponent((req.url ?? '').split('?')[0]).replace(/^\/+/, '');
+      if (!/^[\w.-]+(\/[\w.-]+)*$/.test(rel)) return next();
+      const path = join(TOWN_DIST, rel);
+      if (!existsSync(path) || !statSync(path).isFile()) { res.statusCode = 404; res.end('no such tile'); return; }
+      res.setHeader('Content-Type', path.endsWith('.glb') ? 'model/gltf-binary' : path.endsWith('.json') ? 'application/json' : 'application/octet-stream');
+      res.setHeader('Cache-Control', 'no-cache');
+      createReadStream(path).pipe(res);
+    });
+  },
+});
+
 export default defineConfig({
   define: { __ASSET_HASH__: JSON.stringify(hashes(PUBLIC)) },
-  worker: { format: 'es' },      // lodWorker.js is a module (it imports meshoptimizer)
+  worker: { format: 'es' },      // lodWorker.js and townWorker.js are modules (they import meshoptimizer)
+  plugins: [townTiles()],
 });

@@ -5,7 +5,7 @@
 const PROD_URL = 'wss://k16.70-34-221-126.sslip.io/ws';
 const DEV_URL = 'ws://127.0.0.1:8787/ws';
 const TWO_PI = 2 * Math.PI;
-export const PROTO = 4;         // number of the wire format (PROTO of the server): `join` sends it
+export const PROTO = 5;         // number of the wire format (PROTO of the server): `join` sends it
 
 const v3 = (view, at) => [view.getFloat32(at, true), view.getFloat32(at + 4, true), view.getFloat32(at + 8, true)];
 function list(view, at, n) {
@@ -39,9 +39,9 @@ function bulletEvent(view) {
 
 export function createNet({ onOpen, onClose, onEvent, onSnapshot }) {
   const url = new URLSearchParams(location.search).get('server') ?? (import.meta.env.DEV ? DEV_URL : PROD_URL);
-  const state = new DataView(new ArrayBuffer(12));
+  const state = new DataView(new ArrayBuffer(18));
   state.setUint8(0, 1);
-  const bytes = new Uint8Array(state.buffer), sent = new Uint8Array(12);
+  const bytes = new Uint8Array(state.buffer), sent = new Uint8Array(18);
   let fresh = true;       // the server has no state of this connection yet
   let ws = null;
   let ping = null;        // round trip of the link in ms (smoothed), null = no answer yet
@@ -99,15 +99,16 @@ export function createNet({ onOpen, onClose, onEvent, onSnapshot }) {
      */
     sendState(x, y, z, yaw, pitch, flags, weapon) {
       if (!isOpen()) return;
-      state.setInt16(1, Math.round(x * 100), true);
-      state.setInt16(3, Math.round(y * 100), true);
-      state.setInt16(5, Math.round(z * 100), true);
-      state.setInt16(7, Math.round((yaw - TWO_PI * Math.round(yaw / TWO_PI)) * 10000), true);
-      state.setInt8(9, Math.round(pitch * 80));
-      state.setUint8(10, flags);
-      state.setUint8(11, weapon);
+      // positions as int32 cm: the territory reaches 4 km from the site (section 2j)
+      state.setInt32(1, Math.round(x * 100), true);
+      state.setInt32(5, Math.round(y * 100), true);
+      state.setInt32(9, Math.round(z * 100), true);
+      state.setInt16(13, Math.round((yaw - TWO_PI * Math.round(yaw / TWO_PI)) * 10000), true);
+      state.setInt8(15, Math.round(pitch * 80));
+      state.setUint8(16, flags);
+      state.setUint8(17, weapon);
       let same = !fresh;
-      for (let i = 1; same && i < 12; i++) same = bytes[i] === sent[i];
+      for (let i = 1; same && i < 18; i++) same = bytes[i] === sent[i];
       if (same) return;
       sent.set(bytes);
       fresh = false;

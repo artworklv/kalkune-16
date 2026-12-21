@@ -140,10 +140,57 @@ export async function setupTrees({ scene, meta, renderer, terrain, lights, autum
   material.envMapIntensity = 1.0;       // autumn.patch gives a material without weather the light of a room
   lights.patchTree(batch);
 
+  // the horizon geometries once more, for the sets of the territory tiles (town.js): each set is a BatchedMesh of
+  // its own with the same material; its trunks are in `grid` with the key of the set (no crater rule)
+  const sets = new Map();        // key -> { batch, trees }
+  function addSet(key, rows) {
+    if (sets.has(key)) removeSet(key);
+    if (!rows.length) return;
+    let v = 0, ix = 0;
+    for (const g of geos) { v += g[1].attributes.position.count; ix += g[1].index.count; }
+    const b = new THREE.BatchedMesh(rows.length, v, ix, material);
+    b.name = `trees_${key}`;
+    const gid = geos.map((pair) => b.addGeometry(pair[1]));
+    const own = [];
+    for (const [kind, x, y, z, yaw, sc] of rows) {
+      const id = b.addInstance(gid[kind]);
+      b.setMatrixAt(id, _m.compose(_p.set(x, y, z), _q.setFromAxisAngle(UP, yaw), _s.setScalar(sc)));
+      const t = { id, kind, x, y, z, r: kinds[kind].trunk * sc, yard: false, shown: true, tris: tris(geos[kind][1]), set: key };
+      own.push(t);
+      const cell = key2(Math.floor(x / CELL), Math.floor(z / CELL));
+      let c = grid.get(cell);
+      if (!c) grid.set(cell, c = []);
+      c.push(t);
+    }
+    b.castShadow = b.receiveShadow = true;
+    b.userData.k16static = true;
+    b.sortObjects = false;
+    b.perObjectFrustumCulled = false;      // a tile of 8-triangle trees: the sphere of the set culls them all at once
+    b.computeBoundingSphere();
+    scene.add(b);
+    sets.set(key, { batch: b, trees: own });
+  }
+  function removeSet(key) {
+    const s = sets.get(key);
+    if (!s) return;
+    sets.delete(key);
+    scene.remove(s.batch);
+    s.batch.dispose();
+    for (const t of s.trees) {
+      const c = grid.get(key2(Math.floor(t.x / CELL), Math.floor(t.z / CELL)));
+      if (!c) continue;
+      const i = c.indexOf(t);
+      if (i >= 0) c.splice(i, 1);
+    }
+  }
+  const key2 = key;
+
   let wait = 0, gen = -1;
   const _push = { normal: new THREE.Vector3(), depth: 0 }, _c = new THREE.Vector3();
   return {
     batch,
+    addSet,
+    removeSet,
     /** Each TICK seconds after a change of the ground: the trees in a crater go, the others come back. */
     update(dt) {
       wait -= dt;
@@ -215,7 +262,9 @@ export async function setupTrees({ scene, meta, renderer, terrain, lights, autum
         shown++;
         triangles += t.tris;
       }
-      return { trees: trees.length, shown, yard: yardTrees.length, kinds: count, triangles };
+      let setTrees = 0;
+      for (const s of sets.values()) setTrees += s.trees.length;
+      return { trees: trees.length, shown, yard: yardTrees.length, kinds: count, triangles, sets: sets.size, setTrees };
     },
     /** Graphics option `aa` (4 × MSAA of the view): the cards use alpha to coverage, smoother edges. */
     get aa() { return material.alphaToCoverage; },

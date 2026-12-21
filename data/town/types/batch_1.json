@@ -1,0 +1,2746 @@
+{
+ "question": "Give each building one type of: apartments, house, garage, shed, industrial, public, retail, church. The buildings are in Grīva (a suburb of Daugavpils, Latvia), Kalkūni, Randene and Laucese: dwelling streets of one-family wooden or brick houses, some Soviet 5-storey blocks, garages, sheds, a few schools, shops and workshops. Rule: a dwelling street of Grīva/Kalkūni: house unless the footprint is large (>= 300 m²) and 3+ levels (then apartments). A large flat hall (>= 600 m², 1-2 levels) is industrial; a mid-size flat building on a main road may be retail; an address without a street number (a farm name) is a house. Write data/town/types/batch_<n>.answer.json as {\"<id>\": \"<type>\", ...} with every id of this file.",
+ "batch": 1,
+ "rows": [
+  {
+   "id": 4511,
+   "area": 565.6,
+   "levels": 1,
+   "h": 5.27,
+   "ridge": false,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {
+    "building": "yes",
+    "building:levels": "1"
+   },
+   "neighbours": [
+    "garage",
+    "shed",
+    "house",
+    "shed",
+    "house"
+   ]
+  },
+  {
+   "id": 4521,
+   "area": 462.3,
+   "levels": 1,
+   "h": 7.32,
+   "ridge": false,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {
+    "building": "yes",
+    "building:levels": "1"
+   },
+   "neighbours": [
+    "house",
+    "shed",
+    "shed",
+    "house",
+    "garage"
+   ]
+  },
+  {
+   "id": 4526,
+   "area": 268.0,
+   "levels": 2,
+   "h": 4.72,
+   "ridge": false,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "house",
+    "house",
+    "house",
+    "house",
+    "industrial"
+   ]
+  },
+  {
+   "id": 4544,
+   "area": 116.3,
+   "levels": 3,
+   "h": 8.34,
+   "ridge": true,
+   "aspect": null,
+   "addr": "\"Kolesniki\", Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Kalkūnes pagasts",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "garage",
+    "shed",
+    "house"
+   ]
+  },
+  {
+   "id": 4555,
+   "area": 132.6,
+   "levels": 3,
+   "h": 8.76,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Jaunatnes iela 8, Randene, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Randene",
+   "tags": {},
+   "neighbours": [
+    "house",
+    "house",
+    "house",
+    "house",
+    "shed"
+   ]
+  },
+  {
+   "id": 4577,
+   "area": 503.4,
+   "levels": 1,
+   "h": 3.43,
+   "ridge": false,
+   "aspect": null,
+   "addr": "\"Ķieģeļkalniņš\", Kalkūni, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Kalkūni",
+   "tags": {},
+   "neighbours": [
+    "industrial",
+    "industrial",
+    "house",
+    "house",
+    "house"
+   ]
+  },
+  {
+   "id": 4580,
+   "area": 282.2,
+   "levels": 2,
+   "h": 5.81,
+   "ridge": false,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 4588,
+   "area": 198.9,
+   "levels": 3,
+   "h": 7.85,
+   "ridge": false,
+   "aspect": null,
+   "addr": "\"Galdnieki 43\", Galdnieki, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Galdnieki",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "house"
+   ]
+  },
+  {
+   "id": 4599,
+   "area": 305.3,
+   "levels": 2,
+   "h": 6.47,
+   "ridge": false,
+   "aspect": null,
+   "addr": "Komunālā iela 100A, Kalkūni, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Kalkūni",
+   "tags": {
+    "addr:housenumber": "100A",
+    "addr:street": "Komunālā iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "shed",
+    "house",
+    "house",
+    "house"
+   ]
+  },
+  {
+   "id": 4608,
+   "area": 314.5,
+   "levels": 2,
+   "h": 6.05,
+   "ridge": false,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "apartments",
+    "apartments",
+    "apartments",
+    "apartments",
+    "apartments"
+   ]
+  },
+  {
+   "id": 4661,
+   "area": 157.3,
+   "levels": 3,
+   "h": 9.3,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Dārza iela 32, Randene, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Randene",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "house",
+    "house",
+    "house"
+   ]
+  },
+  {
+   "id": 4677,
+   "area": 577.9,
+   "levels": 2,
+   "h": 8.07,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Kalkūnes iela 25B, Kalkūni, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Kalkūni",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "house",
+    "house",
+    "house"
+   ]
+  },
+  {
+   "id": 4707,
+   "area": 367.7,
+   "levels": 2,
+   "h": 4.98,
+   "ridge": false,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "apartments",
+    "apartments",
+    "shed",
+    "shed",
+    "house"
+   ]
+  },
+  {
+   "id": 4745,
+   "area": 333.2,
+   "levels": 2,
+   "h": 5.16,
+   "ridge": false,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {
+    "building": "yes"
+   },
+   "neighbours": [
+    "house",
+    "house",
+    "house",
+    "house",
+    "house"
+   ]
+  },
+  {
+   "id": 4791,
+   "area": 501.4,
+   "levels": 1,
+   "h": null,
+   "ridge": null,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "house",
+    "house",
+    "house"
+   ]
+  },
+  {
+   "id": 4809,
+   "area": 222.9,
+   "levels": 3,
+   "h": 8.8,
+   "ridge": true,
+   "aspect": null,
+   "addr": "\"Napaleona lauks\", Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Kalkūnes pagasts",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "house"
+   ]
+  },
+  {
+   "id": 4826,
+   "area": 90.7,
+   "levels": 3,
+   "h": 9.81,
+   "ridge": false,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 4833,
+   "area": 48.6,
+   "levels": 3,
+   "h": 7.56,
+   "ridge": false,
+   "aspect": null,
+   "addr": "\"59\", Daugava, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Daugava",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "house",
+    "house",
+    "shed"
+   ]
+  },
+  {
+   "id": 4849,
+   "area": 115.6,
+   "levels": 3,
+   "h": 8.75,
+   "ridge": true,
+   "aspect": null,
+   "addr": "\"15\", Galdnieki, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Galdnieki",
+   "tags": {},
+   "neighbours": [
+    "house",
+    "house",
+    "house",
+    "house",
+    "garage"
+   ]
+  },
+  {
+   "id": 4874,
+   "area": 48.2,
+   "levels": 3,
+   "h": 7.31,
+   "ridge": false,
+   "aspect": null,
+   "addr": "\"47A\", Mičurinietis, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Mičurinietis",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "house"
+   ]
+  },
+  {
+   "id": 4896,
+   "area": 211.5,
+   "levels": 3,
+   "h": 8.79,
+   "ridge": true,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "house",
+    "house",
+    "house",
+    "house",
+    "house"
+   ]
+  },
+  {
+   "id": 4915,
+   "area": 111.4,
+   "levels": 3,
+   "h": 8.63,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Jaunatnes iela 4, Randene, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Randene",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 4922,
+   "area": 184.2,
+   "levels": 3,
+   "h": 8.41,
+   "ridge": true,
+   "aspect": null,
+   "addr": "\"Līčupes\", Kalkūni, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Kalkūni",
+   "tags": {
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 4931,
+   "area": 351.9,
+   "levels": 1,
+   "h": 3.68,
+   "ridge": false,
+   "aspect": null,
+   "addr": "Kalkūnes iela 25D, Kalkūni, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Kalkūni",
+   "tags": {},
+   "neighbours": [
+    "apartments",
+    "apartments",
+    "apartments",
+    "apartments",
+    "apartments"
+   ]
+  },
+  {
+   "id": 4973,
+   "area": 140.1,
+   "levels": 3,
+   "h": 10.14,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Komunālā iela 100E, Kalkūni, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Kalkūni",
+   "tags": {},
+   "neighbours": [
+    "garage",
+    "garage",
+    "industrial",
+    "industrial",
+    "garage"
+   ]
+  },
+  {
+   "id": 4976,
+   "area": 253.1,
+   "levels": 3,
+   "h": 8.98,
+   "ridge": true,
+   "aspect": null,
+   "addr": "\"Napoleona laukums\", Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Kalkūnes pagasts",
+   "tags": {
+    "building": "yes"
+   },
+   "neighbours": [
+    "house",
+    "house",
+    "house",
+    "house",
+    "shed"
+   ]
+  },
+  {
+   "id": 5047,
+   "area": 340.9,
+   "levels": 2,
+   "h": 6.01,
+   "ridge": false,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "house",
+    "house",
+    "shed",
+    "shed",
+    "garage"
+   ]
+  },
+  {
+   "id": 5069,
+   "area": 155.0,
+   "levels": 3,
+   "h": 8.52,
+   "ridge": true,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "house",
+    "house",
+    "house"
+   ]
+  },
+  {
+   "id": 5084,
+   "area": 115.7,
+   "levels": 3,
+   "h": 8.86,
+   "ridge": true,
+   "aspect": null,
+   "addr": "\"Baltkāja 1\", Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Kalkūnes pagasts",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 5088,
+   "area": 296.6,
+   "levels": 2,
+   "h": 5.98,
+   "ridge": false,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "garage"
+   ]
+  },
+  {
+   "id": 5090,
+   "area": 214.9,
+   "levels": 6,
+   "h": 17.35,
+   "ridge": true,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "apartments",
+    "apartments",
+    "apartments",
+    "garage",
+    "garage"
+   ]
+  },
+  {
+   "id": 5111,
+   "area": 84.3,
+   "levels": 3,
+   "h": 10.39,
+   "ridge": true,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "garage",
+    "garage",
+    "industrial",
+    "industrial",
+    "apartments"
+   ]
+  },
+  {
+   "id": 5178,
+   "area": 220.2,
+   "levels": 3,
+   "h": 10.82,
+   "ridge": true,
+   "aspect": null,
+   "addr": "\"Galdnieki 44\", Galdnieki, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Galdnieki",
+   "tags": {},
+   "neighbours": [
+    "house",
+    "house",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 5243,
+   "area": 105.8,
+   "levels": 3,
+   "h": 8.48,
+   "ridge": true,
+   "aspect": null,
+   "addr": "\"Prodišķi\", Galdnieki, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Galdnieki",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 5261,
+   "area": 197.4,
+   "levels": 3,
+   "h": 9.17,
+   "ridge": true,
+   "aspect": null,
+   "addr": "\"Galdnieki 23\", Galdnieki, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Galdnieki",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 5367,
+   "area": 148.6,
+   "levels": 3,
+   "h": 9.57,
+   "ridge": true,
+   "aspect": null,
+   "addr": "\"Galdnieki 42\", Galdnieki, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Galdnieki",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "house",
+    "house",
+    "shed"
+   ]
+  },
+  {
+   "id": 5397,
+   "area": 207.6,
+   "levels": 3,
+   "h": 9.86,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Strādnieku iela 51, Randene, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Randene",
+   "tags": {},
+   "neighbours": [
+    "house",
+    "house",
+    "house",
+    "house",
+    "house"
+   ]
+  },
+  {
+   "id": 5439,
+   "area": 419.3,
+   "levels": 2,
+   "h": 6.07,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Ķieģeļu iela 4A, Kalkūni, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Kalkūni",
+   "tags": {
+    "addr:housenumber": "4A",
+    "addr:street": "Ķieģeļu iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "shed",
+    "apartments",
+    "apartments",
+    "shed"
+   ]
+  },
+  {
+   "id": 5447,
+   "area": 142.4,
+   "levels": 3,
+   "h": 10.83,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Kalkūnes iela 24, Kalkūni, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Kalkūni",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "house"
+   ]
+  },
+  {
+   "id": 5461,
+   "area": 468.5,
+   "levels": 2,
+   "h": 5.36,
+   "ridge": false,
+   "aspect": null,
+   "addr": "Kalkūnes iela 25A, Kalkūni, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Kalkūni",
+   "tags": {},
+   "neighbours": [
+    "apartments",
+    "apartments",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 5490,
+   "area": 175.3,
+   "levels": 3,
+   "h": 10.13,
+   "ridge": true,
+   "aspect": null,
+   "addr": "\"Galdnieki 46\", Galdnieki, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Galdnieki",
+   "tags": {},
+   "neighbours": [
+    "garage",
+    "garage",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 5493,
+   "area": 79.1,
+   "levels": 3,
+   "h": 8.44,
+   "ridge": true,
+   "aspect": null,
+   "addr": "\"Dārzniecība\", Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Kalkūnes pagasts",
+   "tags": {},
+   "neighbours": [
+    "garage",
+    "garage",
+    "garage",
+    "garage",
+    "house"
+   ]
+  },
+  {
+   "id": 5503,
+   "area": 198.0,
+   "levels": 4,
+   "h": 11.36,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Komunālā iela 100B, Kalkūni, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Kalkūni",
+   "tags": {},
+   "neighbours": [
+    "apartments",
+    "apartments",
+    "apartments",
+    "apartments",
+    "apartments"
+   ]
+  },
+  {
+   "id": 5510,
+   "area": 484.5,
+   "levels": 2,
+   "h": 5.36,
+   "ridge": false,
+   "aspect": null,
+   "addr": "Komunālā iela 71B, Kalkūni, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Kalkūni",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "apartments",
+    "apartments",
+    "apartments"
+   ]
+  },
+  {
+   "id": 5516,
+   "area": 185.8,
+   "levels": 3,
+   "h": 9.25,
+   "ridge": false,
+   "aspect": null,
+   "addr": "\"Ķesteri 1\", Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Kalkūnes pagasts",
+   "tags": {},
+   "neighbours": [
+    "house",
+    "house",
+    "shed",
+    "shed",
+    "house"
+   ]
+  },
+  {
+   "id": 5619,
+   "area": 201.6,
+   "levels": 3,
+   "h": 8.66,
+   "ridge": false,
+   "aspect": null,
+   "addr": "Ķieģeļu iela 2, Kalkūni, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Kalkūni",
+   "tags": {
+    "addr:housenumber": "2",
+    "addr:street": "Ķieģeļu iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "apartments"
+   ]
+  },
+  {
+   "id": 5729,
+   "area": 111.0,
+   "levels": 3,
+   "h": 10.11,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Strādnieku iela 9A, Randene, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Randene",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "house",
+    "house",
+    "shed"
+   ]
+  },
+  {
+   "id": 5927,
+   "area": 338.1,
+   "levels": 1,
+   "h": 4.51,
+   "ridge": false,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "industrial",
+    "industrial",
+    "apartments",
+    "apartments",
+    "house"
+   ]
+  },
+  {
+   "id": 5933,
+   "area": 127.6,
+   "levels": 3,
+   "h": 8.34,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Jubilejas iela 9, Kalkūni, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Kalkūni",
+   "tags": {
+    "addr:housenumber": "9",
+    "addr:street": "Jubilejas iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "shed",
+    "house",
+    "house",
+    "shed"
+   ]
+  },
+  {
+   "id": 5945,
+   "area": 64.0,
+   "levels": 3,
+   "h": 7.35,
+   "ridge": false,
+   "aspect": null,
+   "addr": "\"413\", Mičurinietis, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Mičurinietis",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "house",
+    "house",
+    "shed"
+   ]
+  },
+  {
+   "id": 5997,
+   "area": 265.0,
+   "levels": 2,
+   "h": 7.08,
+   "ridge": false,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "house",
+    "house",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 5999,
+   "area": 112.8,
+   "levels": 6,
+   "h": 17.82,
+   "ridge": true,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "apartments",
+    "apartments",
+    "apartments",
+    "apartments",
+    "apartments"
+   ]
+  },
+  {
+   "id": 6116,
+   "area": 121.5,
+   "levels": 3,
+   "h": 8.59,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Strādnieku iela 43, Randene, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Randene",
+   "tags": {},
+   "neighbours": [
+    "garage",
+    "garage",
+    "garage",
+    "garage",
+    "garage"
+   ]
+  },
+  {
+   "id": 6214,
+   "area": 184.2,
+   "levels": 3,
+   "h": 8.78,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Strādnieku iela 26A, Randene, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Randene",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "house",
+    "house",
+    "house"
+   ]
+  },
+  {
+   "id": 6215,
+   "area": 309.9,
+   "levels": 2,
+   "h": 5.42,
+   "ridge": false,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "industrial",
+    "industrial",
+    "shed"
+   ]
+  },
+  {
+   "id": 6220,
+   "area": 104.6,
+   "levels": 3,
+   "h": 9.66,
+   "ridge": true,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "house",
+    "house",
+    "house",
+    "house",
+    "house"
+   ]
+  },
+  {
+   "id": 6254,
+   "area": 100.9,
+   "levels": 3,
+   "h": 9.14,
+   "ridge": true,
+   "aspect": null,
+   "addr": "\"Kalnāres 1A\", Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Kalkūnes pagasts",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 6269,
+   "area": 201.1,
+   "levels": 3,
+   "h": 8.82,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Komunālā iela 100, Kalkūni, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Kalkūni",
+   "tags": {},
+   "neighbours": [
+    "house",
+    "house",
+    "shed",
+    "shed",
+    "garage"
+   ]
+  },
+  {
+   "id": 6308,
+   "area": 285.0,
+   "levels": 2,
+   "h": 5.11,
+   "ridge": false,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "house",
+    "house",
+    "industrial",
+    "industrial",
+    "house"
+   ]
+  },
+  {
+   "id": 6346,
+   "area": 155.6,
+   "levels": 3,
+   "h": 7.82,
+   "ridge": false,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "apartments",
+    "apartments",
+    "apartments",
+    "apartments",
+    "shed"
+   ]
+  },
+  {
+   "id": 6356,
+   "area": 135.4,
+   "levels": 3,
+   "h": 9.11,
+   "ridge": false,
+   "aspect": null,
+   "addr": "Komunālā iela 102, Kalkūni, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Kalkūni",
+   "tags": {
+    "addr:housenumber": "102",
+    "addr:street": "Komunālā iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "house",
+    "house",
+    "house",
+    "house",
+    "house"
+   ]
+  },
+  {
+   "id": 6360,
+   "area": 134.0,
+   "levels": 3,
+   "h": 8.93,
+   "ridge": true,
+   "aspect": null,
+   "addr": "\"Galdnieki 17\", Galdnieki, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Galdnieki",
+   "tags": {},
+   "neighbours": [
+    "house",
+    "house",
+    "shed",
+    "shed",
+    "house"
+   ]
+  },
+  {
+   "id": 6433,
+   "area": 46.9,
+   "levels": 3,
+   "h": 8.93,
+   "ridge": true,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "house",
+    "house",
+    "house"
+   ]
+  },
+  {
+   "id": 6434,
+   "area": 96.0,
+   "levels": 3,
+   "h": 8.72,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Jubilejas iela 3A, Kalkūni, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Kalkūni",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "house"
+   ]
+  },
+  {
+   "id": 6460,
+   "area": 369.1,
+   "levels": 2,
+   "h": 6.47,
+   "ridge": true,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "apartments",
+    "apartments",
+    "apartments",
+    "apartments",
+    "apartments"
+   ]
+  },
+  {
+   "id": 6491,
+   "area": 120.0,
+   "levels": 3,
+   "h": 8.68,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Kalkūnes iela 1, Kalkūni, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Kalkūni",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 6551,
+   "area": 181.7,
+   "levels": 3,
+   "h": 8.42,
+   "ridge": true,
+   "aspect": null,
+   "addr": "\"Jeruzāleme 1\", Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Kalkūnes pagasts",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "house",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 6571,
+   "area": 301.4,
+   "levels": 2,
+   "h": 5.32,
+   "ridge": false,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 6594,
+   "area": 250.1,
+   "levels": 3,
+   "h": 8.68,
+   "ridge": false,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "house",
+    "shed",
+    "apartments",
+    "apartments"
+   ]
+  },
+  {
+   "id": 6629,
+   "area": 280.4,
+   "levels": 2,
+   "h": 5.3,
+   "ridge": false,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 6639,
+   "area": 392.0,
+   "levels": 2,
+   "h": 6.49,
+   "ridge": true,
+   "aspect": null,
+   "addr": "\"Taračina 3\", Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Kalkūnes pagasts",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "house",
+    "shed",
+    "shed",
+    "house"
+   ]
+  },
+  {
+   "id": 6649,
+   "area": 116.2,
+   "levels": 3,
+   "h": 9.64,
+   "ridge": true,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "house",
+    "apartments",
+    "apartments",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 6654,
+   "area": 211.1,
+   "levels": 4,
+   "h": 11.06,
+   "ridge": true,
+   "aspect": null,
+   "addr": "\"Jaunmedņi\", Muitas, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Muitas",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "house",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 6669,
+   "area": 322.8,
+   "levels": 2,
+   "h": 7.1,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Muitas iela 2, Muitas, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Muitas",
+   "tags": {},
+   "neighbours": [
+    "house",
+    "shed",
+    "shed",
+    "house",
+    "house"
+   ]
+  },
+  {
+   "id": 6684,
+   "area": 306.7,
+   "levels": 2,
+   "h": 5.34,
+   "ridge": false,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 6700,
+   "area": 379.4,
+   "levels": 2,
+   "h": 7.02,
+   "ridge": true,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "house",
+    "house",
+    "house",
+    "apartments",
+    "apartments"
+   ]
+  },
+  {
+   "id": 6762,
+   "area": 164.8,
+   "levels": 3,
+   "h": 9.18,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Muitas iela 11, Muitas, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Muitas",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "house",
+    "house",
+    "house"
+   ]
+  },
+  {
+   "id": 6781,
+   "area": 443.6,
+   "levels": 2,
+   "h": 7.16,
+   "ridge": true,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "house",
+    "shed",
+    "house",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 6793,
+   "area": 277.2,
+   "levels": 2,
+   "h": 5.3,
+   "ridge": false,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 6822,
+   "area": 43.8,
+   "levels": 3,
+   "h": 9.23,
+   "ridge": false,
+   "aspect": null,
+   "addr": "\"STP-6404\", Randene, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Randene",
+   "tags": {
+    "building": "transformer_tower"
+   },
+   "neighbours": [
+    "apartments",
+    "apartments",
+    "shed",
+    "apartments",
+    "apartments"
+   ]
+  },
+  {
+   "id": 6824,
+   "area": 466.6,
+   "levels": 1,
+   "h": null,
+   "ridge": null,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "apartments",
+    "house",
+    "industrial",
+    "house",
+    "house"
+   ]
+  },
+  {
+   "id": 6826,
+   "area": 269.4,
+   "levels": 1,
+   "h": 3.63,
+   "ridge": false,
+   "aspect": null,
+   "addr": "\"Randenes veikals\", Randene, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Randene",
+   "tags": {},
+   "neighbours": [
+    "apartments",
+    "apartments",
+    "apartments",
+    "apartments",
+    "apartments"
+   ]
+  },
+  {
+   "id": 6831,
+   "area": 168.2,
+   "levels": 3,
+   "h": 9.35,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Dārza iela 38, Randene, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Randene",
+   "tags": {},
+   "neighbours": [
+    "house",
+    "house",
+    "shed",
+    "house",
+    "shed"
+   ]
+  },
+  {
+   "id": 6832,
+   "area": 330.7,
+   "levels": 2,
+   "h": 6.81,
+   "ridge": true,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "house",
+    "shed",
+    "apartments",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 6833,
+   "area": 41.9,
+   "levels": 3,
+   "h": 8.8,
+   "ridge": false,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {
+    "building": "transformer_tower"
+   },
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "house",
+    "shed"
+   ]
+  },
+  {
+   "id": 6839,
+   "area": 284.7,
+   "levels": 2,
+   "h": 5.18,
+   "ridge": false,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "house",
+    "shed"
+   ]
+  },
+  {
+   "id": 6876,
+   "area": 457.1,
+   "levels": 2,
+   "h": 7.33,
+   "ridge": true,
+   "aspect": null,
+   "addr": "\"Randene 5\", Randene, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Randene",
+   "tags": {},
+   "neighbours": [
+    "apartments",
+    "apartments",
+    "apartments",
+    "apartments",
+    "apartments"
+   ]
+  },
+  {
+   "id": 6887,
+   "area": 209.7,
+   "levels": 3,
+   "h": 9.29,
+   "ridge": false,
+   "aspect": null,
+   "addr": "Dārza iela 57, Randene, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Randene",
+   "tags": {},
+   "neighbours": [
+    "apartments",
+    "apartments",
+    "apartments",
+    "apartments",
+    "shed"
+   ]
+  },
+  {
+   "id": 6916,
+   "area": 281.2,
+   "levels": 2,
+   "h": 5.31,
+   "ridge": false,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 6917,
+   "area": 492.5,
+   "levels": 2,
+   "h": 7.56,
+   "ridge": true,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "house",
+    "shed",
+    "house",
+    "house",
+    "shed"
+   ]
+  },
+  {
+   "id": 6956,
+   "area": 394.8,
+   "levels": 2,
+   "h": 5.15,
+   "ridge": false,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "house",
+    "shed",
+    "house",
+    "shed"
+   ]
+  },
+  {
+   "id": 6982,
+   "area": 102.6,
+   "levels": 3,
+   "h": 8.26,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Muitas iela 5, Muitas, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Muitas",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "garage",
+    "garage"
+   ]
+  },
+  {
+   "id": 7001,
+   "area": 237.8,
+   "levels": 3,
+   "h": 10.07,
+   "ridge": true,
+   "aspect": null,
+   "addr": "\"Medņi 9A\", Muitas, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Muitas",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "house",
+    "shed",
+    "garage"
+   ]
+  },
+  {
+   "id": 7050,
+   "area": 246.6,
+   "levels": 4,
+   "h": 11.79,
+   "ridge": false,
+   "aspect": null,
+   "addr": "Muitas iela 7, Muitas, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Muitas",
+   "tags": {
+    "addr:housenumber": "7",
+    "addr:street": "Muitas iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "house",
+    "garage",
+    "house",
+    "garage",
+    "house"
+   ]
+  },
+  {
+   "id": 7053,
+   "area": 268.0,
+   "levels": 2,
+   "h": 4.72,
+   "ridge": false,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "house",
+    "house",
+    "house",
+    "house",
+    "industrial"
+   ]
+  },
+  {
+   "id": 7071,
+   "area": 116.3,
+   "levels": 3,
+   "h": 8.34,
+   "ridge": true,
+   "aspect": null,
+   "addr": "\"Kolesniki\", Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Kalkūnes pagasts",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "garage",
+    "shed",
+    "house"
+   ]
+  },
+  {
+   "id": 7082,
+   "area": 132.6,
+   "levels": 3,
+   "h": 8.76,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Jaunatnes iela 8, Randene, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Randene",
+   "tags": {},
+   "neighbours": [
+    "house",
+    "house",
+    "house",
+    "house",
+    "shed"
+   ]
+  },
+  {
+   "id": 7104,
+   "area": 503.4,
+   "levels": 1,
+   "h": 3.43,
+   "ridge": false,
+   "aspect": null,
+   "addr": "\"Ķieģeļkalniņš\", Kalkūni, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Kalkūni",
+   "tags": {},
+   "neighbours": [
+    "industrial",
+    "industrial",
+    "house",
+    "house",
+    "house"
+   ]
+  },
+  {
+   "id": 7107,
+   "area": 282.2,
+   "levels": 2,
+   "h": 5.81,
+   "ridge": false,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 7115,
+   "area": 198.9,
+   "levels": 3,
+   "h": 7.85,
+   "ridge": false,
+   "aspect": null,
+   "addr": "\"Galdnieki 43\", Galdnieki, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Galdnieki",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "house"
+   ]
+  },
+  {
+   "id": 7126,
+   "area": 305.3,
+   "levels": 2,
+   "h": 6.47,
+   "ridge": false,
+   "aspect": null,
+   "addr": "Komunālā iela 100A, Kalkūni, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Kalkūni",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "house",
+    "house",
+    "house"
+   ]
+  },
+  {
+   "id": 7135,
+   "area": 314.5,
+   "levels": 2,
+   "h": 6.05,
+   "ridge": false,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "apartments",
+    "apartments",
+    "apartments",
+    "apartments",
+    "apartments"
+   ]
+  },
+  {
+   "id": 7188,
+   "area": 157.3,
+   "levels": 3,
+   "h": 9.3,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Dārza iela 32, Randene, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Randene",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "house",
+    "house",
+    "house"
+   ]
+  },
+  {
+   "id": 7204,
+   "area": 577.9,
+   "levels": 2,
+   "h": 8.07,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Kalkūnes iela 25B, Kalkūni, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Kalkūni",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "house",
+    "house",
+    "house"
+   ]
+  },
+  {
+   "id": 7234,
+   "area": 367.7,
+   "levels": 2,
+   "h": 4.98,
+   "ridge": false,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "apartments",
+    "apartments",
+    "shed",
+    "shed",
+    "house"
+   ]
+  },
+  {
+   "id": 7272,
+   "area": 333.2,
+   "levels": 2,
+   "h": 5.16,
+   "ridge": false,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "house",
+    "house",
+    "house",
+    "house",
+    "house"
+   ]
+  },
+  {
+   "id": 7318,
+   "area": 501.4,
+   "levels": 1,
+   "h": null,
+   "ridge": null,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "house",
+    "house",
+    "house"
+   ]
+  },
+  {
+   "id": 7336,
+   "area": 222.9,
+   "levels": 3,
+   "h": 8.8,
+   "ridge": true,
+   "aspect": null,
+   "addr": "\"Napaleona lauks\", Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Kalkūnes pagasts",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "house"
+   ]
+  },
+  {
+   "id": 7353,
+   "area": 90.7,
+   "levels": 3,
+   "h": 9.81,
+   "ridge": false,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 7360,
+   "area": 48.6,
+   "levels": 3,
+   "h": 7.56,
+   "ridge": false,
+   "aspect": null,
+   "addr": "\"59\", Daugava, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Daugava",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "house",
+    "house",
+    "shed"
+   ]
+  },
+  {
+   "id": 7376,
+   "area": 115.6,
+   "levels": 3,
+   "h": 8.75,
+   "ridge": true,
+   "aspect": null,
+   "addr": "\"15\", Galdnieki, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Galdnieki",
+   "tags": {},
+   "neighbours": [
+    "house",
+    "house",
+    "house",
+    "house",
+    "garage"
+   ]
+  },
+  {
+   "id": 7401,
+   "area": 48.2,
+   "levels": 3,
+   "h": 7.31,
+   "ridge": false,
+   "aspect": null,
+   "addr": "\"47A\", Mičurinietis, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Mičurinietis",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "house"
+   ]
+  },
+  {
+   "id": 7423,
+   "area": 211.5,
+   "levels": 3,
+   "h": 8.79,
+   "ridge": true,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "house",
+    "house",
+    "house",
+    "house",
+    "house"
+   ]
+  },
+  {
+   "id": 7442,
+   "area": 111.4,
+   "levels": 3,
+   "h": 8.63,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Jaunatnes iela 4, Randene, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Randene",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 7449,
+   "area": 184.2,
+   "levels": 3,
+   "h": 8.41,
+   "ridge": true,
+   "aspect": null,
+   "addr": "\"Līčupes\", Kalkūni, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Kalkūni",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 7458,
+   "area": 351.9,
+   "levels": 1,
+   "h": 3.68,
+   "ridge": false,
+   "aspect": null,
+   "addr": "Kalkūnes iela 25D, Kalkūni, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Kalkūni",
+   "tags": {},
+   "neighbours": [
+    "apartments",
+    "apartments",
+    "apartments",
+    "apartments",
+    "apartments"
+   ]
+  },
+  {
+   "id": 7495,
+   "area": 250.8,
+   "levels": 4,
+   "h": 11.48,
+   "ridge": false,
+   "aspect": null,
+   "addr": "Ķieģeļu iela 6, Kalkūni, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Kalkūni",
+   "tags": {},
+   "neighbours": [
+    "apartments",
+    "apartments",
+    "apartments",
+    "apartments",
+    "apartments"
+   ]
+  },
+  {
+   "id": 7500,
+   "area": 140.1,
+   "levels": 3,
+   "h": 10.14,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Komunālā iela 100E, Kalkūni, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Kalkūni",
+   "tags": {},
+   "neighbours": [
+    "garage",
+    "garage",
+    "industrial",
+    "industrial",
+    "garage"
+   ]
+  },
+  {
+   "id": 7503,
+   "area": 253.1,
+   "levels": 3,
+   "h": 8.98,
+   "ridge": true,
+   "aspect": null,
+   "addr": "\"Napoleona laukums\", Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Kalkūnes pagasts",
+   "tags": {},
+   "neighbours": [
+    "house",
+    "house",
+    "house",
+    "house",
+    "shed"
+   ]
+  },
+  {
+   "id": 7574,
+   "area": 340.9,
+   "levels": 2,
+   "h": 6.01,
+   "ridge": false,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "house",
+    "house",
+    "shed",
+    "shed",
+    "garage"
+   ]
+  },
+  {
+   "id": 7596,
+   "area": 155.0,
+   "levels": 3,
+   "h": 8.52,
+   "ridge": true,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "house",
+    "house",
+    "house"
+   ]
+  },
+  {
+   "id": 7611,
+   "area": 115.7,
+   "levels": 3,
+   "h": 8.86,
+   "ridge": true,
+   "aspect": null,
+   "addr": "\"Baltkāja 1\", Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Kalkūnes pagasts",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 7615,
+   "area": 296.6,
+   "levels": 2,
+   "h": 5.98,
+   "ridge": false,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "garage"
+   ]
+  },
+  {
+   "id": 7617,
+   "area": 214.9,
+   "levels": 6,
+   "h": 17.35,
+   "ridge": true,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "apartments",
+    "apartments",
+    "apartments",
+    "garage",
+    "garage"
+   ]
+  },
+  {
+   "id": 7638,
+   "area": 84.3,
+   "levels": 3,
+   "h": 10.39,
+   "ridge": true,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "garage",
+    "garage",
+    "industrial",
+    "industrial",
+    "apartments"
+   ]
+  },
+  {
+   "id": 7705,
+   "area": 220.2,
+   "levels": 3,
+   "h": 10.82,
+   "ridge": true,
+   "aspect": null,
+   "addr": "\"Galdnieki 44\", Galdnieki, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Galdnieki",
+   "tags": {},
+   "neighbours": [
+    "house",
+    "house",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 7770,
+   "area": 105.8,
+   "levels": 3,
+   "h": 8.48,
+   "ridge": true,
+   "aspect": null,
+   "addr": "\"Prodišķi\", Galdnieki, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Galdnieki",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 7788,
+   "area": 197.4,
+   "levels": 3,
+   "h": 9.17,
+   "ridge": true,
+   "aspect": null,
+   "addr": "\"Galdnieki 23\", Galdnieki, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Galdnieki",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 7894,
+   "area": 148.6,
+   "levels": 3,
+   "h": 9.57,
+   "ridge": true,
+   "aspect": null,
+   "addr": "\"Galdnieki 42\", Galdnieki, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Galdnieki",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "house",
+    "house",
+    "shed"
+   ]
+  },
+  {
+   "id": 7924,
+   "area": 207.6,
+   "levels": 3,
+   "h": 9.86,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Strādnieku iela 51, Randene, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Randene",
+   "tags": {},
+   "neighbours": [
+    "house",
+    "house",
+    "house",
+    "house",
+    "house"
+   ]
+  },
+  {
+   "id": 7966,
+   "area": 419.3,
+   "levels": 2,
+   "h": 6.07,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Ķieģeļu iela 4A, Kalkūni, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Kalkūni",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "apartments",
+    "apartments",
+    "shed"
+   ]
+  },
+  {
+   "id": 7974,
+   "area": 142.4,
+   "levels": 3,
+   "h": 10.83,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Kalkūnes iela 24, Kalkūni, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Kalkūni",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "house"
+   ]
+  },
+  {
+   "id": 7988,
+   "area": 468.5,
+   "levels": 2,
+   "h": 5.36,
+   "ridge": false,
+   "aspect": null,
+   "addr": "Kalkūnes iela 25A, Kalkūni, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Kalkūni",
+   "tags": {},
+   "neighbours": [
+    "apartments",
+    "apartments",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 8017,
+   "area": 175.3,
+   "levels": 3,
+   "h": 10.13,
+   "ridge": true,
+   "aspect": null,
+   "addr": "\"Galdnieki 46\", Galdnieki, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Galdnieki",
+   "tags": {},
+   "neighbours": [
+    "garage",
+    "garage",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 8020,
+   "area": 79.1,
+   "levels": 3,
+   "h": 8.44,
+   "ridge": true,
+   "aspect": null,
+   "addr": "\"Dārzniecība\", Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Kalkūnes pagasts",
+   "tags": {},
+   "neighbours": [
+    "garage",
+    "garage",
+    "garage",
+    "garage",
+    "house"
+   ]
+  },
+  {
+   "id": 8030,
+   "area": 198.0,
+   "levels": 4,
+   "h": 11.36,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Komunālā iela 100B, Kalkūni, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Kalkūni",
+   "tags": {},
+   "neighbours": [
+    "apartments",
+    "apartments",
+    "apartments",
+    "apartments",
+    "apartments"
+   ]
+  },
+  {
+   "id": 8037,
+   "area": 484.5,
+   "levels": 2,
+   "h": 5.36,
+   "ridge": false,
+   "aspect": null,
+   "addr": "Komunālā iela 71B, Kalkūni, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Kalkūni",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "apartments",
+    "apartments",
+    "apartments"
+   ]
+  },
+  {
+   "id": 8043,
+   "area": 185.8,
+   "levels": 3,
+   "h": 9.25,
+   "ridge": false,
+   "aspect": null,
+   "addr": "\"Ķesteri 1\", Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Kalkūnes pagasts",
+   "tags": {},
+   "neighbours": [
+    "house",
+    "house",
+    "shed",
+    "shed",
+    "house"
+   ]
+  },
+  {
+   "id": 8146,
+   "area": 201.6,
+   "levels": 3,
+   "h": 8.66,
+   "ridge": false,
+   "aspect": null,
+   "addr": "Ķieģeļu iela 2, Kalkūni, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Kalkūni",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "apartments"
+   ]
+  },
+  {
+   "id": 8256,
+   "area": 111.0,
+   "levels": 3,
+   "h": 10.11,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Strādnieku iela 9A, Randene, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Randene",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "house",
+    "house",
+    "shed"
+   ]
+  },
+  {
+   "id": 8454,
+   "area": 338.1,
+   "levels": 1,
+   "h": 4.51,
+   "ridge": false,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "industrial",
+    "industrial",
+    "apartments",
+    "apartments",
+    "house"
+   ]
+  },
+  {
+   "id": 8460,
+   "area": 127.6,
+   "levels": 3,
+   "h": 8.34,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Jubilejas iela 9, Kalkūni, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Kalkūni",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "house",
+    "house",
+    "shed"
+   ]
+  },
+  {
+   "id": 8472,
+   "area": 64.0,
+   "levels": 3,
+   "h": 7.35,
+   "ridge": false,
+   "aspect": null,
+   "addr": "\"413\", Mičurinietis, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Mičurinietis",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "house",
+    "house",
+    "shed"
+   ]
+  },
+  {
+   "id": 8524,
+   "area": 265.0,
+   "levels": 2,
+   "h": 7.08,
+   "ridge": false,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "house",
+    "house",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 8526,
+   "area": 112.8,
+   "levels": 6,
+   "h": 17.82,
+   "ridge": true,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "apartments",
+    "apartments",
+    "apartments",
+    "apartments",
+    "apartments"
+   ]
+  },
+  {
+   "id": 8643,
+   "area": 121.5,
+   "levels": 3,
+   "h": 8.59,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Strādnieku iela 43, Randene, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Randene",
+   "tags": {},
+   "neighbours": [
+    "garage",
+    "garage",
+    "garage",
+    "garage",
+    "garage"
+   ]
+  },
+  {
+   "id": 8741,
+   "area": 184.2,
+   "levels": 3,
+   "h": 8.78,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Strādnieku iela 26A, Randene, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Randene",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "house",
+    "house",
+    "house"
+   ]
+  },
+  {
+   "id": 8742,
+   "area": 309.9,
+   "levels": 2,
+   "h": 5.42,
+   "ridge": false,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "industrial",
+    "industrial",
+    "shed"
+   ]
+  },
+  {
+   "id": 8747,
+   "area": 104.6,
+   "levels": 3,
+   "h": 9.66,
+   "ridge": true,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "house",
+    "house",
+    "house",
+    "house",
+    "house"
+   ]
+  },
+  {
+   "id": 8781,
+   "area": 100.9,
+   "levels": 3,
+   "h": 9.14,
+   "ridge": true,
+   "aspect": null,
+   "addr": "\"Kalnāres 1A\", Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Kalkūnes pagasts",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  }
+ ]
+}

@@ -1,0 +1,614 @@
+import * as THREE from 'three';
+import { asset } from './assets.js';
+import { TileCollision, TownCollision } from './townCollide.js';
+
+// The territory round the site (AGENTS.md section 2j): the fence polygon of the owner, the roads, railways, water,
+// placeholder houses and trees of the map, in tiles of 256 m that stream round the player (townWorker.js decodes
+// them off the main thread; at most one tile is integrated in a frame, within a budget of main-thread time), and a
+// far layer (town_far.glb, always loaded: a 16 m ground, house boxes with windows that light at night, fence quads,
+// tree lines) whose instance of a tile is hidden while the near tile is loaded. The materials come from
+// town_parts.glb and are shared by all tiles (the tiles carry no textures).
+//
+// Collision: townCollide.js (destruction.js `world` joins it, physics.js gets it as a source). The town is not a
+// house of houses.js: no holes, no lamps, no doors. The HUD gets the place (`loc`) and the address of the house the
+// player looks at (`aim`).
+
+const LOAD_R = 480, UNLOAD_R = 620, MAX_TILES = 40, INFLIGHT = 2, BUDGET_MS = 2.0, PLAN_TICK = 0.25, AHEAD = 1.5, RETRY_MS = 15000;
+const PARTS = ['fence_panel', 'fence_pillar', 'sleeper', 'pole', 'sign', 'barrier'];
+const _p = new THREE.Vector3(), _v = new THREE.Vector3(), _f = new THREE.Vector3(), _m = new THREE.Matrix4();
+const _hit = { tri: null }, _n = new THREE.Vector3();
+
+// the schedule of the lit windows, shared by the panes of the near houses and the boxes of the far layer
+const LIT_GLSL = /* glsl */ `
+uniform float k16TownHour, k16TownDay, k16TownNight;
+float k16TownHash(vec3 p) { p = fract(p * 0.1031 + vec3(0.1, 0.2, 0.3)); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }
+// 0 or 1: the window (house bid, window wi, storey st) is lit now; h2 = the colour seed of the window
+float k16TownLit(float bid, float wi, float st, out float h2) {
+  float h = k16TownHash(vec3(bid, wi + 64.0 * st, k16TownDay));
+  h2 = k16TownHash(vec3(bid + 7.0, wi + 64.0 * st, k16TownDay));
+  float H = k16TownHour, on = 0.0;
+  if (H > 16.5 + 1.5 * h2 && H < 22.0 + 2.5 * h) on = step(h, 0.62);
+  else if (H >= 22.0 + 2.5 * h || H < 6.0) on = step(h, 0.07);
+  else if (H >= 6.0 && H < 7.5 + h2) on = step(h, 0.40);
+  return on * k16TownNight;
+}
+vec3 k16TownGlow(float h2) { return mix(vec3(1.0, 0.82, 0.54), vec3(0.87, 0.91, 1.0), step(0.8, h2)); }
+`;
+
+/**
+ * @param {object} o
+ * @param {THREE.Scene} o.scene
+ * @param {THREE.WebGLRenderer} o.renderer
+ * @param {THREE.PerspectiveCamera} o.camera
+ * @param {object} o.townMeta          web/public/town_meta.json
+ * @param {GLTFLoader} o.gltfLoader
+ * @param {THREE.Object3D} o.k16Root     the loaded k16.glb: the materials whose textures the town materials share
+ * @param {object} o.lights            lights.js: patch
+ * @param {object} o.autumn            autumn.js: patch, state, setRoam
+ * @param {object} o.destruction       destruction.js: world.setTown, terrain
+ * @param {object} o.physics           physics.js: addSource, refresh
+ * @param {object} o.trees             trees.js: addSet, removeSet
+ * @param {object} o.pond              pond.js: waterMaterial
+ * @param {object} o.occlusion         occlusion.js: hold
+ * @param {() => THREE.Vector3} o.velocity   the velocity of the player (the look-ahead of the loading)
+ */
+export async function setupTown({ scene, renderer, camera, townMeta, gltfLoader, k16Root, lights, autumn, destruction, physics, trees, pond, occlusion, velocity }) {
+  const M = townMeta;
+  const T = M.tiles, SITE = M.site;
+  const built = new Set(M.built = T.built.map(([i, j]) => `${i},${j}`));
+  const params = new URLSearchParams(location.search);
+  const local = ['127.0.0.1', 'localhost'].includes(location.hostname);
+  const base = params.get('town') ?? (local ? '/town' : M.base);
+  const tileUrl = (i, j) => `${base}/${M.version}/t_${i}_${j}.glb`;
+  const inSite = (x, z, pad = 0) => x >= SITE[0] - pad && x <= SITE[2] + pad && z >= SITE[1] - pad && z <= SITE[3] + pad;
+  const terrain = destruction.terrain, world = destruction.world;
+
+  // ---------------------------------------------------------------- the materials (town_parts.glb)
+  const uniforms = { k16TownHour: { value: 12 }, k16TownDay: { value: 0 }, k16TownNight: { value: 0 } };
+  const partsGltf = await gltfLoader.loadAsync(asset('town_parts.glb'));
+  const mats = {};
+  const partGeo = {};
+  const warmQuads = [];
+  partsGltf.scene.traverse((o) => {
+    if (!o.isMesh) return;
+    for (const m of Array.isArray(o.material) ? o.material : [o.material]) mats[m.name] ??= m;
+    // a part with several materials is a group named after the node, with one mesh per material
+    const part = PARTS.includes(o.name) ? o.name : PARTS.includes(o.parent?.name) ? o.parent.name : null;
+    if (part) (partGeo[part] ??= []).push(o);
+    if (o.name.startsWith('warm_quad_')) warmQuads.push(o);
+  });
+  // the textures of k16.glb that town materials share (build_town.py SHARE: the GLB has 4 x 4 px stand-ins)
+  const k16Mats = {};
+  k16Root.traverse((o) => {
+    if (!o.isMesh) return;
+    for (const m of Array.isArray(o.material) ? o.material : [o.material]) k16Mats[m.name] ??= m;
+  });
+  for (const m of Object.values(mats)) {
+    const src = k16Mats[m.userData.k16_share];
+    if (!src) { if (m.userData.k16_share) console.warn('town: no source material', m.userData.k16_share); continue; }
+    for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap']) if (m[k] && src[k]) m[k] = src[k];
+    if (src.userData.k16_nr) m.userData.k16_nr = src.userData.k16_nr;
+    m.normalScale.copy(src.normalScale);
+  }
+  const river = pond.waterMaterial();
+  mats.k16_pond_water = river;
+  const groundNames = ['k16_town_grass', 'k16_town_asphalt', 'k16_town_dirt', 'k16_town_pavement', 'k16_town_ballast'];
+  for (const n of groundNames) if (mats[n]) mats[n].vertexColors = true;      // the soft verge of autumn.js (`Col`)
+  for (const m of Object.values(mats)) {
+    const tint = m.userData.k16_tint;
+    if (tint) m.color.setRGB(tint[0], tint[1], tint[2], THREE.LinearSRGBColorSpace);
+    for (const t of [m.map, m.normalMap, m.roughnessMap]) if (t) t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    if (m.transparent) m.depthWrite = false;
+  }
+  // the weather on the exterior materials: autumn.patch takes a tree of meshes
+  {
+    const g = new THREE.Group();
+    for (const m of Object.values(mats)) {
+      if (m === river) continue;
+      const mesh = new THREE.Mesh(new THREE.BufferGeometry(), m);
+      if (m.vertexColors) mesh.geometry.setAttribute('color', new THREE.Float32BufferAttribute([1, 1, 1], 3));
+      g.add(mesh);
+    }
+    autumn.patch(g);
+  }
+  patchWindows(mats.k16_town_window, uniforms);
+  patchFar(mats.k16_town_far, uniforms);
+  patchLamp(mats.k16_town_lamp, uniforms);
+  if (mats.k16_treeline) {
+    const m = mats.k16_treeline;
+    m.alphaTest = 0.5;
+    m.transparent = false;
+    m.depthWrite = true;
+    m.side = THREE.DoubleSide;
+  }
+  if (mats.k16_town_window) { mats.k16_town_window.transparent = true; mats.k16_town_window.depthWrite = false; }
+  for (const m of Object.values(mats)) lights.patch(m);
+
+  // ---------------------------------------------------------------- the far layer (town_far.glb)
+  const farGltf = await gltfLoader.loadAsync(asset('town_far.glb'));
+  const farBatches = new Map();        // material name -> { batch, geoIds }
+  const farOf = new Map();             // "i,j" -> [{ batch, id }]
+  {
+    const groups = new Map();
+    farGltf.scene.updateMatrixWorld(true);
+    farGltf.scene.traverse((o) => {
+      if (!o.isMesh) return;
+      let list = groups.get(o.material.name);
+      if (!list) groups.set(o.material.name, list = []);
+      list.push(o);
+    });
+    for (const [name, list] of groups) {
+      const mat = mats[name] ?? list[0].material;
+      let v = 0, ix = 0;
+      for (const o of list) { v += o.geometry.attributes.position.count; ix += o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count; }
+      const batch = new THREE.BatchedMesh(list.length, v, ix, mat);
+      batch.name = `town_far_${name}`;
+      batch.userData.k16static = true;
+      batch.castShadow = name !== 'k16_treeline';
+      batch.receiveShadow = true;
+      batch.frustumCulled = false;
+      batch.sortObjects = false;
+      for (const o of list) {
+        const g = o.geometry;
+        if (!g.attributes.normal) g.computeVertexNormals();      // the file has no normals (build_town.py far_layer)
+        if (mat.vertexColors && !g.attributes.color) g.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 3).fill(1), 3));
+        const gid = batch.addGeometry(g);
+        const id = batch.addInstance(gid);
+        batch.setMatrixAt(id, o.matrixWorld);
+        // a multi-material object comes as a group named after the node with meshes named mesh_<n>_<i> (gltfpack
+        // keeps the node names, not the mesh names)
+        const nm = o.name.startsWith('far_') ? o.name : o.parent?.name ?? '';
+        const m = /^far_(?:ground|houses|fence|treeline)_(\d+)_(\d+)$/.exec(nm);
+        if (!m) console.warn('town: far object without a tile', o.name, nm);
+        const tk = m ? `${m[1]},${m[2]}` : '';
+        let arr = farOf.get(tk);
+        if (!arr) farOf.set(tk, arr = []);
+        arr.push({ batch, id });
+      }
+      batch.computeBoundingSphere();
+      scene.add(batch);
+      farBatches.set(name, { batch });
+    }
+  }
+  let farHidden = 0;
+  function showFar(key, on) {
+    for (const { batch, id } of farOf.get(key) ?? []) batch.setVisibleAt(id, on);
+    farHidden += on ? -1 : 1;
+  }
+
+  // ---------------------------------------------------------------- the workers
+  const nWorkers = (navigator.hardwareConcurrency ?? 8) < 6 ? 1 : 2;
+  const workers = [];
+  const loading = new Map();       // key -> { id, worker, i, j }
+  const done = [];                 // results waiting for integration
+  let nextId = 0;
+  for (let w = 0; w < nWorkers; w++) {
+    const worker = new Worker(new URL('./townWorker.js', import.meta.url), { type: 'module' });
+    worker.onmessage = ({ data }) => {
+      const key = `${data.i},${data.j}`;
+      const l = loading.get(key);
+      if (!l || l.id !== data.id) return;
+      loading.delete(key);
+      if (data.op === 'error') { console.warn(`town: tile ${key} failed: ${data.error}`); failed.set(key, performance.now() + RETRY_MS); return; }
+      done.push(data);
+    };
+    workers.push(worker);
+  }
+  const failed = new Map();        // key -> the time of the next try (a transient fault of the network or the host)
+  const tiles = new Map();         // key -> { i, j, meshes, inst, tc, grid, key }
+  const collision = new TownCollision(T);
+  world.setTown(collision);
+  physics.addSource((box, out) => collision.rapier(box, out));
+
+  // ---------------------------------------------------------------- planning
+  let planTimer = 0;
+  const wanted = new Map();        // key -> priority (lower first)
+  const rectOf = (i, j) => [T.x0 + T.size * i, T.z0 + T.size * j, T.x0 + T.size * (i + 1), T.z0 + T.size * (j + 1)];
+  const rectDist = (r, x, z) => Math.hypot(Math.max(r[0] - x, 0, x - r[2]), Math.max(r[1] - z, 0, z - r[3]));
+  function plan() {
+    wanted.clear();
+    const p = camera.position;
+    const v = velocity();
+    _v.set(v.x, 0, v.z).multiplyScalar(AHEAD);
+    if (_v.length() > 15) _v.setLength(15);
+    const qx = p.x + _v.x, qz = p.z + _v.z;
+    camera.getWorldDirection(_f);
+    const ci = Math.floor((p.x - T.x0) / T.size), cj = Math.floor((p.z - T.z0) / T.size);
+    const i0 = Math.floor((qx - LOAD_R - T.x0) / T.size), i1 = Math.floor((qx + LOAD_R - T.x0) / T.size);
+    const j0 = Math.floor((qz - LOAD_R - T.z0) / T.size), j1 = Math.floor((qz + LOAD_R - T.z0) / T.size);
+    for (let i = Math.max(0, i0); i <= Math.min(T.cols - 1, i1); i++) {
+      for (let j = Math.max(0, j0); j <= Math.min(T.rows - 1, j1); j++) {
+        const key = `${i},${j}`;
+        if (!built.has(key)) continue;
+        if (failed.has(key)) {
+          if (failed.get(key) > performance.now()) continue;
+          failed.delete(key);
+        }
+        const r = rectOf(i, j);
+        const d = rectDist(r, qx, qz);
+        if (d > LOAD_R) continue;
+        let prio = d;
+        const cx = (r[0] + r[2]) / 2 - p.x, cz = (r[1] + r[3]) / 2 - p.z, cl = Math.hypot(cx, cz) || 1;
+        if ((cx * _f.x + cz * _f.z) / cl > 0.5) prio -= 128;
+        if (Math.abs(i - ci) <= 1 && Math.abs(j - cj) <= 1) prio = -10000;
+        wanted.set(key, prio);
+      }
+    }
+    // cancel the loads that left the wanted set
+    for (const [key, l] of loading) {
+      if (wanted.has(key)) continue;
+      l.worker.postMessage({ op: 'cancel', id: l.id });
+      loading.delete(key);
+    }
+    // start the loads, the highest priority first
+    const order = [...wanted].filter(([key]) => !tiles.has(key) && !loading.has(key) && !done.some((d) => `${d.i},${d.j}` === key)).sort((a, b) => a[1] - b[1]);
+    let w = 0;
+    for (const [key] of order) {
+      if (loading.size >= INFLIGHT) break;
+      const [i, j] = key.split(',').map(Number);
+      const id = ++nextId;
+      const worker = workers[w++ % workers.length];
+      loading.set(key, { id, worker, i, j });
+      worker.postMessage({ op: 'load', id, i, j, url: tileUrl(i, j), tile: { x0: T.x0 + T.size * i, z0: T.z0 + T.size * j, size: T.size } });
+    }
+  }
+
+  // ---------------------------------------------------------------- integration
+  let stall = 0;
+  const tileRadius = T.size * Math.SQRT1_2 + 1;
+  function integrate(d) {
+    const t0 = performance.now();
+    const key = `${d.i},${d.j}`;
+    const r = rectOf(d.i, d.j);
+    const tile = { i: d.i, j: d.j, key, meshes: [], inst: [], tc: null, grid: null, triangles: 0, trees: 0, instances: 0 };
+    const group = new THREE.Group();
+    group.name = `tile_${key}`;
+    group.userData.k16static = true;
+    group.matrixAutoUpdate = false;
+    for (const m of d.meshes) {
+      if (m.name.startsWith('col__')) continue;
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(m.pos, 3));
+      if (m.nor) g.setAttribute('normal', new THREE.BufferAttribute(m.nor, 3));
+      if (m.uv) g.setAttribute('uv', new THREE.BufferAttribute(m.uv, 2));
+      if (m.uv1) g.setAttribute('uv1', new THREE.BufferAttribute(m.uv1, 2));
+      if (m.uv2) g.setAttribute('uv2', new THREE.BufferAttribute(m.uv2, 2));
+      if (m.fid) g.setAttribute('_feature_id_0', new THREE.BufferAttribute(m.fid, 1));
+      if (m.fid1) g.setAttribute('_feature_id_1', new THREE.BufferAttribute(m.fid1, 1));
+      let mat = mats[m.material];
+      if (m.name.startsWith('water__')) mat = river;
+      if (!mat) { console.warn('town: no material', m.material); continue; }
+      if (mat.vertexColors) g.setAttribute('color', m.col ? new THREE.BufferAttribute(m.col, 3) : new THREE.Float32BufferAttribute(new Float32Array(m.pos.length).fill(1), 3));
+      g.setIndex(new THREE.BufferAttribute(m.idx, 1));
+      g.boundingBox = new THREE.Box3(new THREE.Vector3(r[0], -80, r[1]), new THREE.Vector3(r[2], 120, r[3]));
+      g.boundingSphere = g.boundingBox.getBoundingSphere(new THREE.Sphere());     // no pass over the vertices
+      const mesh = new THREE.Mesh(g, mat);
+      mesh.name = m.name;
+      mesh.matrixAutoUpdate = false;
+      mesh.castShadow = !m.name.startsWith('glass__') && !m.name.startsWith('water__');
+      mesh.receiveShadow = true;
+      mesh.userData.k16static = true;
+      if (m.name.startsWith('glass__')) { mesh.renderOrder = 1; mesh.castShadow = false; }
+      if (m.name.startsWith('water__')) { mesh.renderOrder = 1; }
+      group.add(mesh);
+      tile.meshes.push(mesh);
+      tile.triangles += m.idx.length / 3;
+    }
+    for (const part of PARTS) {
+      const arr = d.inst[part];
+      if (!arr || !arr.length || !partGeo[part]) continue;
+      const n = arr.length / 16;
+      tile.instances += n;
+      for (const src of partGeo[part]) {
+        const im = new THREE.InstancedMesh(src.geometry, mats[src.material.name] ?? src.material, n);
+        im.name = `${part}_${key}`;
+        im.instanceMatrix.array.set(arr);
+        im.instanceMatrix.needsUpdate = true;
+        im.matrixAutoUpdate = false;
+        im.castShadow = im.receiveShadow = true;
+        im.userData.k16static = true;
+        im.frustumCulled = true;
+        im.computeBoundingSphere();
+        group.add(im);
+        tile.inst.push(im);
+        tile.triangles += n * (src.geometry.index ? src.geometry.index.count / 3 : src.geometry.attributes.position.count / 3);
+      }
+    }
+    scene.add(group);
+    tile.group = group;
+    // the trees of the tile
+    const rows = [];
+    for (let k = 0; k + 5 < d.trees.length; k += 6) rows.push([d.trees[k], d.trees[k + 1], d.trees[k + 2], d.trees[k + 3], d.trees[k + 4], d.trees[k + 5]]);
+    tile.trees = rows.length;
+    trees.addSet(key, rows);
+    // the ground for the base height, the collision
+    tile.grid = { x0: r[0], z0: r[1], cell: T.size / 128, nx: 129, nz: 129, h: d.hf, unit: 'm' };
+    terrain.addGrid(tile.grid);
+    tile.tc = new TileCollision(d, { x0: r[0], z0: r[1], size: T.size });
+    collision.add(key, tile.tc);
+    physics.refresh(_p.set((r[0] + r[2]) / 2, 0, (r[1] + r[3]) / 2), tileRadius + 100);
+    showFar(key, false);
+    tiles.set(key, tile);
+    renderer.shadowMap.needsUpdate = true;
+    occlusion.hold();
+    stall = Math.max(stall, performance.now() - t0);
+  }
+  function unload(tile) {
+    scene.remove(tile.group);
+    for (const mesh of tile.meshes) mesh.geometry.dispose();
+    for (const im of tile.inst) im.dispose();
+    trees.removeSet(tile.key);
+    terrain.removeGrid(tile.grid);
+    collision.remove(tile.key);
+    showFar(tile.key, true);
+    tiles.delete(tile.key);
+    renderer.shadowMap.needsUpdate = true;
+    occlusion.hold();
+  }
+
+  let roamX = NaN, roamZ = NaN;
+  return {
+    update(dt) {
+      const frameStart = performance.now();
+      planTimer -= dt;
+      if (planTimer <= 0) { planTimer = PLAN_TICK; plan(); }
+      // integrate at most one tile a frame, within the budget
+      if (done.length && performance.now() - frameStart < BUDGET_MS) {
+        const d = done.shift();
+        const key = `${d.i},${d.j}`;
+        if (wanted.has(key) && !tiles.has(key)) integrate(d);
+      }
+      // unload: beyond UNLOAD_R, or the farthest when there are too many
+      const p = camera.position;
+      let farthest = null, fd = -1, n = 0;
+      for (const t of tiles.values()) {
+        n++;
+        const d = rectDist(rectOf(t.i, t.j), p.x, p.z);
+        if (d > fd) { fd = d; farthest = t; }
+      }
+      if (farthest && (fd > UNLOAD_R || n > MAX_TILES) && !wanted.has(farthest.key)) unload(farthest);
+      else if (farthest && n > MAX_TILES) unload(farthest);
+      // the uniforms of the lit windows and the lamp heads
+      const env = autumn.state();
+      uniforms.k16TownHour.value = env.hour;
+      uniforms.k16TownDay.value = Math.floor(env.abs / 24);
+      uniforms.k16TownNight.value = 1 - env.day;
+      // the sun shadow follows the player outside the site
+      if (!inSite(p.x, p.z, 40)) {
+        const rx = Math.round(p.x / 32) * 32, rz = Math.round(p.z / 32) * 32;
+        if (rx !== roamX || rz !== roamZ) { roamX = rx; roamZ = rz; autumn.setRoam(rx, rz); }
+      } else if (roamX === roamX) { roamX = roamZ = NaN; autumn.setRoam(null); }
+    },
+    /** The HUD text of a game point outside the site rectangle, or null inside it. */
+    loc(x, z) {
+      if (inSite(x, z)) return null;
+      if (!collision.solidAt(x, z) && !built.has(`${Math.floor((x - T.x0) / T.size)},${Math.floor((z - T.z0) / T.size)}`)) return '<b>Лес</b> · за оградой';
+      let place = null, street = null, bestA = 150 * 150, bestS = 120 * 120;
+      for (let k = 0; k < M.addrXZ.length; k++) {
+        const [ax, az] = M.addrXZ[k];
+        const d = (ax - x) ** 2 + (az - z) ** 2;
+        if (d < bestA && M.addrPlace[k]) { bestA = d; place = M.addrPlace[k]; }
+        if (d < bestS && M.addrStreet[k]) { bestS = d; street = M.addrStreet[k]; }
+      }
+      if (!place) {
+        let best = 600 * 600;
+        for (const pl of M.places) {
+          const d = (pl.x - x) ** 2 + (pl.z - z) ** 2;
+          if (d < best) { best = d; place = pl.name; }
+        }
+      }
+      let html = `<b>${place ?? 'Kalkūnes pagasts'}</b>${street ? ` · ${street}` : ''}`;
+      const h = nearHouse(x, z, 12);
+      if (h && h.a >= 0) html += ` · у дома ${M.addr[h.a]}`;
+      if (fenceDist(x, z) < 6) html += ' · у забора';
+      const w = nearWater(x, z, 8);
+      if (w) html += w.name === 'Daugava' ? ' · Даугава' : ' · у воды';
+      return html;
+    },
+    /** The address of the placeholder house that the ray meets within 80 m, else null. */
+    aim(ray) {
+      if (!collision.size) return null;
+      _hit.tri = null;
+      const d = world.rayDistance(ray, 80, _n, _hit);
+      const t = _hit.tri;
+      if (!t || d >= 80 || !(t.k16town >= 0)) return null;
+      return this.address(t.k16town);
+    },
+    /** The address text of house `bid` (town_meta houses), or the type when it has none. */
+    address(bid) {
+      const h = M.houses[bid];
+      if (!h) return null;
+      return h.a >= 0 ? M.addr[h.a] : { a: 'жилой дом', h: 'дом', g: 'гараж', s: 'сарай', i: 'промышленное здание', p: 'общественное здание', r: 'магазин', c: 'церковь' }[h.t] ?? 'здание';
+    },
+    /** The tile under the point is loaded (collision ready), or the point is on the site. */
+    ready(x, z) {
+      return inSite(x, z) || collision.solidAt(x, z) || !built.has(`${Math.floor((x - T.x0) / T.size)},${Math.floor((z - T.z0) / T.size)}`);
+    },
+    /** The warm-up: one instance of each part and one quad of each material 3 m in front of `at`. */
+    warmStart(at) {
+      const g = new THREE.Group();
+      g.name = 'town_warm';
+      let n = 0;
+      for (const part of PARTS) {
+        for (const src of partGeo[part] ?? []) {
+          const im = new THREE.InstancedMesh(src.geometry, mats[src.material.name] ?? src.material, 1);
+          im.setMatrixAt(0, _m.makeTranslation(at.x + 3, at.feet, at.z + 3 + n * 0.5));
+          im.castShadow = im.receiveShadow = true;
+          g.add(im);
+        }
+        n++;
+      }
+      for (const q of warmQuads) {
+        const mesh = new THREE.Mesh(q.geometry, mats[q.material.name] ?? q.material);
+        if (mesh.material.vertexColors && !q.geometry.attributes.color) q.geometry.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(q.geometry.attributes.position.count * 3).fill(1), 3));
+        if (mesh.material.name === 'k16_pond_water') mesh.material = river;
+        mesh.position.set(at.x + 2, at.feet + 0.5, at.z + 3 + n++ * 0.3);
+        mesh.castShadow = mesh.receiveShadow = true;
+        g.add(mesh);
+      }
+      scene.add(g);
+      g.updateMatrixWorld(true);
+      this._warm = g;
+    },
+    warmEnd() {
+      if (this._warm) scene.remove(this._warm);
+      this._warm = null;
+    },
+    state() {
+      let triangles = 0, instances = 0, nTrees = 0;
+      for (const t of tiles.values()) { triangles += t.triangles; nTrees += t.trees; instances += t.instances; }
+      const s = stall;
+      stall = 0;
+      return {
+        loaded: tiles.size, loading: loading.size, wanted: wanted.size, pending: done.length, failed: failed.size,
+        tiles: [...tiles.values()].map((t) => [t.i, t.j]), triangles, instances, trees: nTrees, stall: +s.toFixed(2), workers: workers.length,
+        far: { instances: [...farOf.values()].reduce((a, b) => a + b.length, 0), hidden: farHidden, tiles: farOf.size, keys: [...farOf.keys()].filter((k) => !/^\d+,\d+$/.test(k)).slice(0, 5) }, hour: uniforms.k16TownHour.value, night: uniforms.k16TownNight.value, base,
+      };
+    },
+    get collision() { return collision; },
+    get materials() { return mats; },
+  };
+
+  // ---------------------------------------------------------------- helpers of the HUD
+  function nearHouse(x, z, r) {
+    let best = null, bd = r;
+    for (const h of M.houses) {
+      const d = Math.hypot(h.c[0] - x, h.c[1] - z) - h.r;
+      if (d > bd) continue;
+      const dd = ringDist(h.p, x, z);
+      if (dd < bd) { bd = dd; best = h; }
+    }
+    return best;
+  }
+  function ringDist(p, x, z) {
+    let best = Infinity;
+    const n = p.length / 2;
+    for (let k = 0; k < n; k++) {
+      const ax = p[2 * k] / 10, az = p[2 * k + 1] / 10, bx = p[(2 * k + 2) % p.length] / 10, bz = p[(2 * k + 3) % p.length] / 10;
+      best = Math.min(best, segDist(x, z, ax, az, bx, bz));
+    }
+    return best;
+  }
+  function segDist(px, pz, ax, az, bx, bz) {
+    const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1e-9;
+    const t = Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / l2));
+    return Math.hypot(px - ax - t * dx, pz - az - t * dz);
+  }
+  function fenceDist(x, z) {
+    let best = Infinity;
+    const f = M.fence;
+    for (let k = 0; k < f.length; k++) {
+      const [ax, az] = f[k], [bx, bz] = f[(k + 1) % f.length];
+      best = Math.min(best, segDist(x, z, ax, az, bx, bz));
+    }
+    return best;
+  }
+  function nearWater(x, z, r) {
+    for (const w of M.water) for (const ring of w.rings) {
+      // a quick box test, then the ring
+      let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+      for (let k = 0; k < ring.length; k += 2) { x0 = Math.min(x0, ring[k]); x1 = Math.max(x1, ring[k]); z0 = Math.min(z0, ring[k + 1]); z1 = Math.max(z1, ring[k + 1]); }
+      if (x * 10 < x0 - r * 10 || x * 10 > x1 + r * 10 || z * 10 < z0 - r * 10 || z * 10 > z1 + r * 10) continue;
+      if (ringDist(ring, x, z) < r || inRing(ring, x, z)) return w;
+    }
+    return null;
+  }
+  function inRing(p, x, z) {
+    let hit = false;
+    const n = p.length / 2;
+    for (let i = 0, j = n - 1; i < n; j = i++) {
+      const ax = p[2 * i] / 10, az = p[2 * i + 1] / 10, bx = p[2 * j] / 10, bz = p[2 * j + 1] / 10;
+      if ((az > z) !== (bz > z) && x < ax + (z - az) / (bz - az) * (bx - ax)) hit = !hit;
+    }
+    return hit;
+  }
+}
+
+// ---------------------------------------------------------------- the shader patches
+
+/** The panes of the placeholder houses: lit at night by the schedule (`_feature_id_0` = house, `_feature_id_1` = window). */
+function patchWindows(m, uniforms) {
+  if (!m) return;
+  const prev = m.onBeforeCompile;
+  m.onBeforeCompile = (shader, r) => {
+    prev.call(m, shader, r);
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = 'attribute float _feature_id_0;\nattribute float _feature_id_1;\nvarying vec2 vK16TownId;\nvarying vec2 vK16TownUv;\n' + shader.vertexShader
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvK16TownId = vec2(_feature_id_0, _feature_id_1);\nvK16TownUv = uv;');
+    shader.fragmentShader = LIT_GLSL + 'varying vec2 vK16TownId;\nvarying vec2 vK16TownUv;\n' + shader.fragmentShader
+      .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
+      {
+        float k16h2;
+        float k16lit = k16TownLit(vK16TownId.x, mod(vK16TownId.y, 64.0), floor(vK16TownId.y / 64.0), k16h2);
+        if (k16lit > 0.0) {
+          diffuseColor.a = 0.92;
+          diffuseColor.rgb = mix(diffuseColor.rgb, k16TownGlow(k16h2), 0.6);
+        }
+        vK16TownLit = k16lit * (0.55 + 0.45 * smoothstep(0.3, 0.75, vK16TownUv.y));
+        vK16TownH2 = k16h2;
+      }`)
+      .replace('#include <emissivemap_fragment>', /* glsl */ `#include <emissivemap_fragment>
+      totalEmissiveRadiance += k16TownGlow(vK16TownH2) * 2.5 * vK16TownLit;`)
+      .replace('void main() {', 'float vK16TownLit = 0.0; float vK16TownH2 = 0.0;\nvoid main() {');
+  };
+  const prevKey = m.customProgramCacheKey();
+  m.customProgramCacheKey = () => `${prevKey}|k16-town-window`;
+  m.needsUpdate = true;
+}
+
+/** The house boxes of the far layer: the windows by rule from the uv (metres along the facade, metres up). */
+function patchFar(m, uniforms) {
+  if (!m) return;
+  const prev = m.onBeforeCompile;
+  m.onBeforeCompile = (shader, r) => {
+    prev.call(m, shader, r);
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = 'attribute float _feature_id_0;\nattribute vec2 uv1;\nattribute vec2 uv2;\nvarying vec4 vK16TownF;\nvarying vec2 vK16TownUv;\nvarying float vK16TownBid;\n' + shader.vertexShader
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvK16TownF = vec4(uv1, uv2);\nvK16TownUv = uv;\nvK16TownBid = _feature_id_0;');
+    shader.fragmentShader = LIT_GLSL + 'varying vec4 vK16TownF;\nvarying vec2 vK16TownUv;\nvarying float vK16TownBid;\nfloat k16FarLit = 0.0; float k16FarH2 = 0.0;\n' + shader.fragmentShader
+      .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
+      {
+        float facade = vK16TownF.x, pitch = vK16TownF.y, storeyH = vK16TownF.z, levels = vK16TownF.w;
+        if (pitch > 0.1 && storeyH > 0.1) {
+          float bays = max(1.0, floor(facade / pitch + 0.5));
+          float bw = facade / bays;
+          float wi = floor(vK16TownUv.x / bw);
+          float u = fract(vK16TownUv.x / bw);
+          float st = floor((vK16TownUv.y - 0.3) / storeyH);
+          float v = vK16TownUv.y - 0.3 - st * storeyH;
+          if (st >= 0.0 && st < levels && u > 0.35 && u < 0.65 && v > 0.9 && v < 2.3) {
+            float h2;
+            float lit = k16TownLit(vK16TownBid, wi, st, h2);
+            diffuseColor.rgb = lit > 0.0 ? k16TownGlow(h2) * 0.7 : vec3(0.227, 0.259, 0.275);
+            k16FarLit = lit;
+            k16FarH2 = h2;
+          }
+        }
+      }`)
+      .replace('#include <emissivemap_fragment>', /* glsl */ `#include <emissivemap_fragment>
+      totalEmissiveRadiance += k16TownGlow(k16FarH2) * 2.0 * k16FarLit;`);
+  };
+  const prevKey = m.customProgramCacheKey();
+  m.customProgramCacheKey = () => `${prevKey}|k16-town-far`;
+  m.needsUpdate = true;
+}
+
+/** The lamp heads of the poles: lit from 16:40 to 07:20 at night. */
+function patchLamp(m, uniforms) {
+  if (!m) return;
+  const prev = m.onBeforeCompile;
+  m.onBeforeCompile = (shader, r) => {
+    prev.call(m, shader, r);
+    Object.assign(shader.uniforms, uniforms);
+    shader.fragmentShader = 'uniform float k16TownHour, k16TownNight;\n' + shader.fragmentShader
+      .replace('#include <emissivemap_fragment>', /* glsl */ `#include <emissivemap_fragment>
+      {
+        float H = mod(k16TownHour, 24.0);
+        float on = (H >= 16.6667 || H < 7.3333) ? 1.0 : 0.0;
+        totalEmissiveRadiance += vec3(1.0, 0.945, 0.8) * 3.0 * on * k16TownNight;
+      }`);
+  };
+  const prevKey = m.customProgramCacheKey();
+  m.customProgramCacheKey = () => `${prevKey}|k16-town-lamp`;
+  m.needsUpdate = true;
+}

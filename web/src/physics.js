@@ -24,6 +24,7 @@ export async function createPhysics(octree) {
   const box = new THREE.Box3();
   let filter = null;            // (triangle, cell box, out) -> pushes the solid parts as [a, b, c] Vector3 triples
   let extra = null;             // (cell box, out) -> pushes more [a, b, c] triples (the soil)
+  const sources = [];           // more (cell box, out) functions: the streamed tiles of the territory (town.js)
   let acc = 0, clock = 0, sweep = 0;
 
   // triangles of the octree leaves that touch `b`, each once
@@ -48,6 +49,7 @@ export async function createPhysics(octree) {
       keep = parts;
     }
     extra?.(box, keep);
+    for (const fn of sources) fn(box, keep);
     if (!keep.length) return null;
     const v = new Float32Array(keep.length * 9);
     const idx = new Uint32Array(keep.length * 3);
@@ -98,6 +100,10 @@ export async function createPhysics(octree) {
     setFilter(fn, more = null) {
       filter = fn;
       extra = more;
+    },
+    /** Adds a source of static faces: `fn(cell box, out)` pushes [a, b, c] Vector3 triples (the territory tiles). */
+    addSource(fn) {
+      sources.push(fn);
     },
     /**
      * Marks the cells whose triangles reach within `radius` of `center` (all cells without arguments) for a rebuild;

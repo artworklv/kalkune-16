@@ -385,7 +385,8 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     return false;
   }
   // a low site face outside its house (grass, asphalt, curb, porch, bench): it goes where the ground changed
-  const groundGone = (t, x, z) => insts[t.k16h & 7].lowSite(t) && terrain.dugAt(x, z);
+  const groundGone = (t, x, z) => terrain.dugAt(x, z) && insts[t.k16h & 7].lowSite(t);
+  let town = null;        // the collision of the streamed tiles of the territory (townCollide.js), set by setTown
   const SOIL = { surface: 'grass' };     // `hit.tri` of a ray that hits the soil
   const _n1 = new THREE.Vector3();
 
@@ -398,10 +399,12 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
      */
     capsuleIntersect(capsule) {
       const cut = changed(), dig = terrain.count > 0;
-      if (!cut && !dig) return octree.capsuleIntersect(capsule);
+      const inTown = town !== null && town.touches(capsule);
+      if (!cut && !dig && !inTown) return octree.capsuleIntersect(capsule);
       const cap = _cap.copy(capsule);
       _tris.length = 0;
       octree.getCapsuleTriangles(cap, _tris);
+      if (inTown) town.gatherCapsule(cap, _tris);
       let hit = false;
       for (const t of _tris) {
         const tag = t.k16h;
@@ -436,10 +439,12 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
      */
     sphereIntersect(sphere) {
       const cut = changed(), dig = terrain.count > 0;
-      if (!cut && !dig) return octree.sphereIntersect(sphere);
+      const inTown = town !== null && town.touches(sphere);
+      if (!cut && !dig && !inTown) return octree.sphereIntersect(sphere);
       _sphere.copy(sphere);
       _tris.length = 0;
       octree.getSphereTriangles(sphere, _tris);
+      if (inTown) town.gatherSphere(sphere, _tris);
       let hit = false;
       for (const t of _tris) {
         const tag = t.k16h;
@@ -474,6 +479,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     rayDistance(ray, max, normal, hit) {
       _tris.length = 0;
       octree.getRayTriangles(ray, _tris);
+      if (town !== null) town.gatherRay(ray, max, _tris);
       let best = max * max, bestTri = null;
       const cut = changed(), dig = terrain.count > 0;
       for (const t of _tris) {
@@ -505,6 +511,15 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
       }
       if (hit) hit.tri = bestTri;
       return dist;
+    },
+    /** The triangles that a sphere can touch: the houses (octree) and the loaded tiles of the territory (fx.js decals). */
+    sphereTriangles(sphere, out) {
+      octree.getSphereTriangles(sphere, out);
+      if (town !== null) town.gatherSphere(sphere, out);
+    },
+    /** The collision of the territory (townCollide.js `TownCollision`), or null. */
+    setTown(t) {
+      town = t;
     },
     /** Signed distance (metres, +1 = far) of a game point to the holes of the houses. */
     sdf(x, y, z) {
