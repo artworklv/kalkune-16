@@ -149,6 +149,79 @@ def setup_heights():
     print(f'ground: town grid at (24, -9) {a:.3f}, site {b:.3f} (platform of house 16 at {S.STREET16})')
 
 
+# ---- the roads on the relief (blender/roads.py): the profiles, the nodes, the fillets, the decks
+RM = S.ROADS_MOD
+ROADS = None
+
+
+def in_site(X, Z):
+    return (np.asarray(X) > SITE[0]) & (np.asarray(X) < SITE[2]) & (np.asarray(Z) > SITE[1]) & (np.asarray(Z) < SITE[3])
+
+
+def site_crossings(pts):
+    """[(s, x, z)] where the polyline crosses the border of the site rectangle."""
+    x0, z0, x1, z1 = SITE
+    sides = [((x0, z0), (x1, z0)), ((x1, z0), (x1, z1)), ((x1, z1), (x0, z1)), ((x0, z1), (x0, z0))]
+    out = []
+    s = 0.0
+    for (ax, az), (bx, bz) in zip(pts, pts[1:]):
+        ln = math.hypot(bx - ax, bz - az)
+        for (cx, cz), (dx, dz) in sides:
+            den = (bx - ax) * (dz - cz) - (bz - az) * (dx - cx)
+            if abs(den) < 1e-12:
+                continue
+            t = ((cx - ax) * (dz - cz) - (cz - az) * (dx - cx)) / den
+            u = ((cx - ax) * (bz - az) - (cz - az) * (bx - ax)) / den
+            if 0 <= t <= 1 and 0 <= u <= 1:
+                out.append((s + t * ln, ax + (bx - ax) * t, az + (bz - az) * t))
+        s += ln
+    return out
+
+
+def setup_roads():
+    """The road model of the territory: one Way per road and railway of town.json, the heights of the site mesh at
+    the border of the site (fixed), the level crossings, the water rings (the ground under a deck stays)."""
+    global ROADS
+    # the side 'right' of a sidewalk in the sign of the cross product of the direction and the vector to the point
+    rx, rz = right_of(1.0, 0.0)
+    right = 1 if rz > 0 else -1
+    ways, fixed = [], []
+    for r in TOWN['roads']:
+        walk = (right, -right) if r['sidewalk'] == 'both' else (right,) if r['sidewalk'] == 'right' else (-right,) if r['sidewalk'] == 'left' else ()
+        w = RM.Way(r['pts'], r['width'], r['cls'], r['surface'], walk=walk, curb=r['curb'], ref=r, name=r.get('name') or str(r['id']))
+        r['way'] = w
+        ways.append(w)
+        for s, x, z in site_crossings(w.pts):
+            h = border_height(x, z)
+            if h is not None:
+                fixed.append((w, s, h))
+    for r in TOWN['rails']:
+        w = RM.Way(r['pts'], r['width'], 'rail' if r['kind'] == 'rail' else 'old', 'ballast' if r['kind'] == 'rail' else 'dirt', name=str(r['id']))
+        r['way'] = w
+        ways.append(w)
+    rails_at = []
+    for c in TOWN['crossings']:
+        rw, rl = TOWN['roads'][c['road']]['way'], TOWN['rails'][c['rail']]['way']
+        rails_at.append((rw, rw.project(c['x'], c['z'])[0], rl, rl.project(c['x'], c['z'])[0]))
+    water = [ring for w in TOWN['water'] for ring in w['rings']]
+    t0 = time.time()
+    ROADS = RM.RoadModel(ways, terrain=gy, fixed=fixed, rails_at=rails_at, water=water, skip=in_site)
+    print(f'roads: model of {len(ways)} ways, {len(fixed)} fixed border points, {len(rails_at)} crossings, '
+          f'{len(ROADS.fillets)} fillets, {len(ROADS.decks)} decks in {time.time() - t0:.0f} s')
+
+
+def hmod(x, z, decks=False):
+    """The game height of the ground of the territory with the roads on it (numpy or numbers). Inside the site
+    rectangle: the ground of the site mesh (the curbs and the poles of a town road that goes on into the site).
+    With `decks` a point on the slab of a deck gets the top of the slab (the curbs, poles and signs of a bridge)."""
+    X, Z = np.asarray(x, np.float64), np.asarray(z, np.float64)
+    out = ROADS.height(X, Z, gy(X, Z), decks=decks)
+    m = in_site(X, Z)
+    if np.any(m):
+        out = np.where(m, S.bilinear(S.H, X, Z), out)
+    return float(out) if np.ndim(out) == 0 else out
+
+
 # ---- the frame: left and right of a traveller in the real world (the game frame is a reflection of E, N)
 FR = TOWN['frame']
 
@@ -336,8 +409,18 @@ class Features:
         for b in TOWN['buildings']:
             b['pts'] = ccw([tuple(p) for p in b['pts']])
             b['c'] = centroid(b['pts'])
-            b['yg'] = (b['y0'] if b['y0'] is not None else float(gy(*b['c'])) + F1) - F1      # the ground of the building, game height
             self.blds.add(b, bbox(b['pts']))
+        # the ground of each building: the median of the corrected ground at its outline (game height)
+        counts = [len(b['pts']) for b in TOWN['buildings']]
+        xs = np.array([p[0] for b in TOWN['buildings'] for p in b['pts']])
+        zs = np.array([p[1] for b in TOWN['buildings'] for p in b['pts']])
+        hs = np.empty(len(xs))
+        for a in range(0, len(xs), 20000):
+            hs[a:a + 20000] = hmod(xs[a:a + 20000], zs[a:a + 20000])
+        pos = 0
+        for b, n_ in zip(TOWN['buildings'], counts):
+            b['yg'] = float(np.median(hs[pos:pos + n_]))
+            pos += n_
         self.trees_osm = GridIndex(256)
         for p in TOWN['trees_osm']:
             self.trees_osm.add(tuple(p), (p[0], p[1], p[0], p[1]))
@@ -531,7 +614,15 @@ def build_ground(i, j, rect, geo, extras, ctx):
             discs.append([(c['x'] + r * math.cos(t * math.pi / 8), c['z'] + r * math.sin(t * math.pi / 8)) for t in range(16)])
     water = [(w, ring) for w, ring in FEAT.near(FEAT.water, rect, 4)]
     site_hole = S.rect(*SITE) if not (SITE[2] < x0 or SITE[0] > x1 or SITE[3] < z0 or SITE[1] > z1) else None
-    ctx['asphalt'], ctx['pave'], ctx['ballast'], ctx['dirt'], ctx['walk'] = asphalt, pave, ballast, dirt + oldrail, walk
+    # the fillets of the junction mouths (roads.py), by their surface
+    fillets = [f for f in ROADS.fillets if x0 - 24 <= f['node'][0] <= x1 + 24 and z0 - 24 <= f['node'][1] <= z1 + 24]
+    fil = {'asphalt': [], 'pavement': [], 'dirt': []}
+    for f in fillets:
+        fil.get(f['surface'], fil['dirt']).append(f['poly'])
+    ctx['fillets'] = fillets
+    ctx['decks'] = [d for d in ROADS.decks if any(x0 - 24 <= x <= x1 + 24 and z0 - 24 <= z <= z1 + 24 for x, z in d['axis'])]
+    deck_polys = [ROADS.deck_poly(d) for d in ctx['decks']]
+    ctx['asphalt'], ctx['pave'], ctx['ballast'], ctx['dirt'], ctx['walk'] = asphalt + fil['asphalt'], pave + fil['pavement'], ballast, dirt + oldrail + fil['dirt'], walk
 
     # the constraints, clipped to the grown tile, in Blender 2D (x, -z)
     bl = lambda poly: [(x, -z) for x, z in poly]
@@ -539,7 +630,7 @@ def build_ground(i, j, rect, geo, extras, ctx):
     if site_hole:
         loops.append(bl(clip_rect(site_hole, grown)))
     classes = []       # (polygons in Blender 2D, class) in the order of priority
-    for polys, cls in ((asphalt + discs, 'asphalt'), (pave + walk, 'pavement'), (ballast, 'ballast'), (dirt + oldrail, 'dirt')):
+    for polys, cls in ((asphalt + discs + fil['asphalt'], 'asphalt'), (pave + walk + fil['pavement'], 'pavement'), (ballast, 'ballast'), (dirt + oldrail + fil['dirt'], 'dirt')):
         cl = [bl(clip_rect(p, grown)) for p in polys]
         cl = [p for p in cl if len(p) >= 3]
         classes.append((cl, cls))
@@ -560,17 +651,15 @@ def build_ground(i, j, rect, geo, extras, ctx):
             pts.reverse()
         faces.append(list(range(len(verts), len(verts) + len(pts))))
         verts += pts
-    # the free vertices: 2 m nodes (integer multiples of 2), 1 m nodes within 6 m of a road edge
+    # the free vertices: 2 m nodes (integer multiples of 2), 1 m nodes within the blend band of a road or a railway
     xs = np.arange(x0, x1 + 0.5, 1.0)
     zs = np.arange(z0, z1 + 0.5, 1.0)
     X, Z = np.meshgrid(xs, zs)
     keep = (np.rint(X).astype(int) % 2 == 0) & (np.rint(Z).astype(int) % 2 == 0)
-    if roads:
-        d = np.full(X.shape, np.inf)
-        for r in roads:
-            for s0, part in clip_line(r['pts'], rect, 10):
-                d = np.minimum(d, np_line_dist(part, X, Z) - r['width'] / 2)
-        keep |= d < 6.0
+    for r in roads + FEAT.near(FEAT.rails, rect, 10):
+        w = r['way']
+        for s0, part in clip_line(r['pts'], rect, 12):
+            keep |= np_line_dist(part, X, Z) < w.reach()
     if site_hole:
         keep &= ~((X > SITE[0]) & (X < SITE[2]) & (Z > SITE[1]) & (Z < SITE[3]))
     for x, z in zip(X[keep], Z[keep]):
@@ -587,7 +676,7 @@ def build_ground(i, j, rect, geo, extras, ctx):
     if not len(out_faces):
         return
     gx, gz = V[:, 0], -V[:, 1]
-    Hv = gy(gx, gz)
+    Hv = hmod(gx, gz)
     if site_hole:
         on = (np.abs(gx - SITE[0]) < 1e-5) | (np.abs(gx - SITE[2]) < 1e-5) | (np.abs(gz - SITE[1]) < 1e-5) | (np.abs(gz - SITE[3]) < 1e-5)
         on &= (gx >= SITE[0] - 1e-5) & (gx <= SITE[2] + 1e-5) & (gz >= SITE[1] - 1e-5) & (gz <= SITE[3] + 1e-5)
@@ -688,21 +777,88 @@ def build_ground(i, j, rect, geo, extras, ctx):
         extras['water'].append(dict(id=w['id'], level=w['level'], name=w.get('name')))
         col = geo.setdefault(f'col__W_{i}_{j}', TGeo())
         for s0, part in clip_line(ring + ring[:1], rect, 0.0):
+            # pieces of 2 m or less: the test of the midpoint against a deck holds for each piece
+            pieces = []
             for (ax, az), (bx, bz) in zip(part, part[1:]):
+                n_ = max(1, int(math.ceil(math.hypot(bx - ax, bz - az) / 2.0)))
+                pieces += [((ax + (bx - ax) * q / n_, az + (bz - az) * q / n_), (ax + (bx - ax) * (q + 1) / n_, az + (bz - az) * (q + 1) / n_)) for q in range(n_)]
+            for (ax, az), (bx, bz) in pieces:
                 nh = (bz - az, 0, -(bx - ax))
                 # from under the ground of the shore (the floodplain can lie below the level) to 3 m over the water
                 ya, yb = min(w['level'] - 1, float(gy(ax, az)) - 1.5), min(w['level'] - 1, float(gy(bx, bz)) - 1.5)
-                quad(col, (ax, ya, az), (bx, yb, bz), (bx, w['level'] + 3, bz), (ax, w['level'] + 3, az), 'town_shore', nh)
+                top = w['level'] + 3
+                # under a deck the wall stops 0.3 m below the slab (the road goes over the water)
+                mx, mz = (ax + bx) / 2, (az + bz) / 2
+                for dk, poly in zip(ctx['decks'], deck_polys):
+                    if inside(poly, mx, mz):
+                        dw = dk['way']
+                        top = min(top, float(dw.at(dw.project(mx, mz)[0])) + RM.DECK_TOP - RM.DECK_THICK - 0.3)
+                if top < w['level'] - 1:
+                    continue
+                quad(col, (ax, ya, az), (bx, yb, bz), (bx, top, bz), (ax, top, az), 'town_shore', nh)
     return
+
+
+def build_decks(i, j, rect, geo):
+    """The decks of the roads over water (roads.py `decks`): a concrete slab (the width of the deck, top 0.05 m over
+    the profile, 0.6 m thick) with a parapet of 0.25 x 1.0 m on each edge, in parts of 2 m along the axis."""
+    g = TGeo()
+    x0, z0, x1, z1 = rect
+    for dk in ROADS.decks:
+        axis = dk['axis']
+        hw = dk['half']
+        for q in range(len(axis) - 1):
+            (ax, az), (bx, bz) = axis[q], axis[q + 1]
+            mx, mz = (ax + bx) / 2, (az + bz) / 2
+            if not (x0 <= mx < x1 and z0 <= mz < z1):
+                continue
+            ha, hb = dk['h'][q] + RM.DECK_TOP, dk['h'][q + 1] + RM.DECK_TOP
+            # the directions at the two ends (the mean of the neighbouring parts: the parts meet without a gap)
+            def side(qq):
+                a_, b_ = axis[max(0, qq - 1)], axis[min(len(axis) - 1, qq + 1)]
+                ux, uz = b_[0] - a_[0], b_[1] - a_[1]
+                ln = math.hypot(ux, uz) or 1.0
+                return -uz / ln, ux / ln
+            na, nb = side(q), side(q + 1)
+            def box(o0, o1, y0, y1):
+                c = [BL(ax + na[0] * o1, ha + y0, az + na[1] * o1), BL(bx + nb[0] * o1, hb + y0, bz + nb[1] * o1),
+                     BL(bx + nb[0] * o0, hb + y0, bz + nb[1] * o0), BL(ax + na[0] * o0, ha + y0, az + na[1] * o0),
+                     BL(ax + na[0] * o1, ha + y1, az + na[1] * o1), BL(bx + nb[0] * o1, hb + y1, bz + nb[1] * o1),
+                     BL(bx + nb[0] * o0, hb + y1, bz + nb[1] * o0), BL(ax + na[0] * o0, ha + y1, az + na[1] * o0)]
+                k16.hexa(g, c, lambda key, fc, nh: 'town_curb')
+            box(-hw, hw, -RM.DECK_THICK, 0.0)            # the slab
+            box(hw - 0.25, hw, 0.0, 1.0)                 # the parapets
+            box(-hw, -hw + 0.25, 0.0, 1.0)
+    if g.F:
+        geo[f'solid__W_{i}_{j}_decks'] = g
 
 
 def build_curbs(i, j, rect, geo, ctx):
     """Curbs along the roads with a curb: 0.15 m wide, 0.12 m above the road, in parts of 2 m on the ground; a part
     whose middle is inside another road or a rail strip is left out (junctions and crossings stay open)."""
     roads = FEAT.near(FEAT.roads, rect, 8)
-    others = ctx['asphalt'] + ctx['pave'] + ctx['ballast'] + ctx['dirt']
+    others = ctx['asphalt'] + ctx['pave'] + ctx['ballast'] + ctx['dirt'] + [grow(f['poly'], 0.3) for f in ctx['fillets']]
+    decks = [ROADS.deck_poly(d) for d in ctx['decks']]        # on a deck the curb stays (the stream strip is in `dirt`)
     g = TGeo()
     x0, z0, x1, z1 = rect
+
+    parts = []
+
+    def curb_part(ax, az, bx, bz, ux, uz):
+        parts.append((ax, az, bx, bz, ux, uz))
+
+    # the curbs along the arcs of the fillets between two roads with curbs
+    for f in ctx['fillets']:
+        if not f['curb']:
+            continue
+        (ox, oz), R, t0, t1 = f['arc']
+        pts = [(ox + R * math.cos(t0 + (t1 - t0) * q / 8), oz + R * math.sin(t0 + (t1 - t0) * q / 8)) for q in range(9)]
+        for (ax, az), (bx, bz) in zip(pts, pts[1:]):
+            mx, mz = (ax + bx) / 2, (az + bz) / 2
+            if not (x0 <= mx < x1 and z0 <= mz < z1):
+                continue
+            ln = math.hypot(bx - ax, bz - az) or 1.0
+            curb_part(ax, az, bx, bz, (bx - ax) / ln, (bz - az) / ln)
     for r in roads:
         if not r['curb']:
             continue
@@ -716,16 +872,21 @@ def build_curbs(i, j, rect, geo, ctx):
                     if not (x0 <= mx < x1 and z0 <= mz < z1):
                         continue
                     pm = np.array([mx]), np.array([mz])
-                    if other and S._in_any(other, *pm)[0]:
+                    if other and S._in_any(other, *pm)[0] and not any(inside(p, mx, mz) for p in decks):
                         continue
-                    rx, rz = right_of(ux, uz)
-                    ha, hb = float(gy(ax, az)), float(gy(bx, bz))
-                    w = 0.075
-                    c = [BL(ax + rx * w, ha - 0.05, az + rz * w), BL(bx + rx * w, hb - 0.05, bz + rz * w),
-                         BL(bx - rx * w, hb - 0.05, bz - rz * w), BL(ax - rx * w, ha - 0.05, az - rz * w),
-                         BL(ax + rx * w, ha + 0.12, az + rz * w), BL(bx + rx * w, hb + 0.12, bz + rz * w),
-                         BL(bx - rx * w, hb + 0.12, bz - rz * w), BL(ax - rx * w, ha + 0.12, az - rz * w)]
-                    k16.hexa(g, c, lambda key, fc, nh: None if key == '-z' else 'town_curb')
+                    curb_part(ax, az, bx, bz, ux, uz)
+    if parts:
+        # the heights of all part ends in one call of the road model
+        hs = hmod(np.array([v for p_ in parts for v in (p_[0], p_[2])]), np.array([v for p_ in parts for v in (p_[1], p_[3])]), decks=True)
+        for n_, (ax, az, bx, bz, ux, uz) in enumerate(parts):
+            rx, rz = right_of(ux, uz)
+            ha, hb = float(hs[2 * n_]), float(hs[2 * n_ + 1])
+            w = 0.075
+            c = [BL(ax + rx * w, ha - 0.05, az + rz * w), BL(bx + rx * w, hb - 0.05, bz + rz * w),
+                 BL(bx - rx * w, hb - 0.05, bz - rz * w), BL(ax - rx * w, ha - 0.05, az - rz * w),
+                 BL(ax + rx * w, ha + 0.12, az + rz * w), BL(bx + rx * w, hb + 0.12, bz + rz * w),
+                 BL(bx - rx * w, hb + 0.12, bz - rz * w), BL(ax - rx * w, ha + 0.12, az - rz * w)]
+            k16.hexa(g, c, lambda key, fc, nh: None if key == '-z' else 'town_curb')
     if g.F:
         geo[f'solid__W_{i}_{j}_curbs'] = g
 
@@ -741,8 +902,9 @@ def build_rails(i, j, rect, geo, extras):
         for s0, part in clip_line(r['pts'], rect, 0.0):
             extras['rails'].append(dict(pts=[[round(x, 2), round(z, 2)] for x, z in part], s0=round(s0, 2), width=r['width']))
             samples = resample(part, 2.0)
-            for (ax, az, ux, uz), (bx, bz, vx, vz) in zip(samples, samples[1:]):
-                ha, hb = float(gy(ax, az)) + 0.08, float(gy(bx, bz)) + 0.08
+            hs = hmod(np.array([q[0] for q in samples]), np.array([q[1] for q in samples]), decks=True) + 0.08 if samples else []
+            for n_, ((ax, az, ux, uz), (bx, bz, vx, vz)) in enumerate(zip(samples, samples[1:])):
+                ha, hb = float(hs[n_]), float(hs[n_ + 1])
                 for side in (-0.76, 0.76):
                     rx, rz = -uz, ux
                     w = 0.036
@@ -978,7 +1140,7 @@ def tile_trees(i, j, rect, extras, rng):
         if not (x0 <= x < x1 and z0 <= z < z1) or not free(x, z, gap):
             return
         taken.setdefault((int(x // 3), int(z // 3)), []).append((x, z))
-        rows.append([kind_i[kind], round(x, 2), round(float(gy(x, z)) - 0.15, 2), round(z, 2), round(rng.uniform(0, 2 * math.pi), 3),
+        rows.append([kind_i[kind], round(x, 2), 0.0, round(z, 2), round(rng.uniform(0, 2 * math.pi), 3),
                      round(scale if scale else rng.uniform(0.8, 1.2), 2)])
 
     def pick(table):
@@ -1039,6 +1201,10 @@ def tile_trees(i, j, rect, extras, rng):
             # 5 m behind the wall opposite the road
             far = max(((px - cx) * ux + (pz - cz) * uz) for px, pz in b['pts'])
             put(pick((('rowan', .5), ('maple', .3), ('birch', .2))), cx + ux * (far + 5), cz + uz * (far + 5), gap=2.0)
+    if rows:
+        hs = hmod(np.array([r_[1] for r_ in rows]), np.array([r_[3] for r_ in rows]))
+        for r_, h in zip(rows, hs):
+            r_[2] = round(float(h) - 0.15, 2)
     extras['trees'] = rows
 
 
@@ -1062,7 +1228,7 @@ def tile_poles_signs(rect, extras):
                 px, pz = x + rx * (r['width'] / 2 + 1.2), z + rz * (r['width'] / 2 + 1.2)
                 if x0 <= px < x1 and z0 <= pz < z1:
                     # the arm (local +x) points to the road: three.js rotation.y maps +x to (cos, -sin)
-                    extras['inst']['pole'].append([round(px, 2), round(float(gy(px, pz)), 2), round(pz, 2), round(math.atan2(rz, -rx), 3)])
+                    extras['inst']['pole'].append([round(px, 2), round(hmod(px, pz, decks=True), 2), round(pz, 2), round(math.atan2(rz, -rx), 3)])
     for c in FEAT.crossings:
         if not (x0 <= c['x'] < x1 and z0 <= c['z'] < z1) or c['foot']:
             continue
@@ -1081,10 +1247,10 @@ def tile_poles_signs(rect, extras):
             rx, rz = right_of(vx, vz)
             px, pz = c['x'] - vx * 10 + rx * (road['width'] / 2 + 1.0), c['z'] - vz * 10 + rz * (road['width'] / 2 + 1.0)
             yaw = round(math.atan2(vx, vz), 3)
-            extras['inst']['sign'].append([round(px, 2), round(float(gy(px, pz)), 2), round(pz, 2), yaw])
+            extras['inst']['sign'].append([round(px, 2), round(hmod(px, pz, decks=True), 2), round(pz, 2), yaw])
             if c['barrier']:
                 qx, qz = c['x'] - vx * 6 + rx * (road['width'] / 2 + 0.6), c['z'] - vz * 6 + rz * (road['width'] / 2 + 0.6)
-                extras['inst']['barrier'].append([round(qx, 2), round(float(gy(qx, qz)), 2), round(qz, 2), round(math.atan2(-rz, rx), 3)])
+                extras['inst']['barrier'].append([round(qx, 2), round(hmod(qx, qz, decks=True), 2), round(qz, 2), round(math.atan2(-rz, rx), 3)])
 
 
 def build_tile(i, j, coll, mats, out_dir, render_dir):
@@ -1098,6 +1264,7 @@ def build_tile(i, j, coll, mats, out_dir, render_dir):
         print(f'tile {i} {j}: no ground (outside the grid?)')
         return None
     build_curbs(i, j, rect, geo, ctx)
+    build_decks(i, j, rect, geo)
     build_rails(i, j, rect, geo, extras)
     solid, deco, glass = TGeo(), TGeo(), TGeo()
     x0, z0, x1, z1 = rect
@@ -1180,7 +1347,7 @@ def render_top(rect, path):
         scene.collection.objects.link(cam)
     scene.camera = cam
     cam.data.ortho_scale = TILE
-    h = float(gy((x0 + x1) / 2, (z0 + z1) / 2))
+    h = hmod((x0 + x1) / 2, (z0 + z1) / 2)
     cam.location = ((x0 + x1) / 2, -(z0 + z1) / 2, h + 400)
     cam.rotation_euler = (0, 0, 0)
     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -1203,7 +1370,7 @@ def far_layer(coll, mats, out_dir):
         xs = x0 + np.arange(n) * 16.0
         zs = z0 + np.arange(n) * 16.0
         X, Z = np.meshgrid(xs, zs)
-        Hh = gy(X, Z)
+        Hh = hmod(X, Z)
         # shared vertices (a quarter of the data of separate quads); the uv of the grass tile
         vid = {}
         def vert(aa, bb):
@@ -1282,7 +1449,7 @@ def far_layer(coll, mats, out_dir):
                         continue
                     a = (px + ux * e0, pz + uz * e0)
                     b_ = (px + ux * e1, pz + uz * e1)
-                    ya, yb = float(gy(*a)) - 0.1, float(gy(*b_)) - 0.1
+                    ya, yb = hmod(*a) - 0.1, hmod(*b_) - 0.1
                     pts = [BL(a[0], ya, a[1]), BL(b_[0], yb, b_[1]), BL(b_[0], yb + FENCE_H, b_[1]), BL(a[0], ya + FENCE_H, a[1])]
                     uv = [(0, 0), ((e1 - e0) / PANEL, 0), ((e1 - e0) / PANEL, 1), (0, 1)]
                     g.poly(pts, 'town_fence_far', BL(uz, 0, -ux), uv=uv)
@@ -1312,7 +1479,7 @@ def far_layer(coll, mats, out_dir):
             for s0, part in clip_line(line, rect, 0.0):
                 for (ax, az, ux, uz), (bx, bz, _, _) in zip(resample(part, tl['w']), resample(part, tl['w'])[1:]):
                     L = math.hypot(bx - ax, bz - az)
-                    ya, yb = float(gy(ax, az)) - 0.5, float(gy(bx, bz)) - 0.5
+                    ya, yb = hmod(ax, az) - 0.5, hmod(bx, bz) - 0.5
                     pts = [BL(ax, ya, az), BL(bx, yb, bz), BL(bx, yb + tl['h'], bz), BL(ax, ya + tl['h'], az)]
                     uv = [(0, 0), (L / tl['w'], 0), (L / tl['w'], 1), (0, 1)]
                     g.poly(pts, 'treeline', BL(uz, 0, -ux), uv=uv)
@@ -1588,11 +1755,13 @@ def parts(coll, mats, out_dir):
 
 def parse_args():
     argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
-    opt = dict(tiles=None, far=False, parts=False, render=None, out=OUT_DEFAULT)
+    opt = dict(tiles=None, far=False, parts=False, render=None, out=OUT_DEFAULT, check=False)
     it = iter(argv)
     for a in it:
         if a == '--tiles':
             opt['tiles'] = next(it)
+        elif a == '--check':
+            opt['check'] = True
         elif a == '--far':
             opt['far'] = True
         elif a == '--parts':
@@ -1627,6 +1796,11 @@ def main():
     bpy.context.scene.collection.children.link(coll)
     setup_heights()
     BORDER = site_border()
+    setup_roads()
+    if opt['check']:
+        # the statistics of the road model inside the polygon of the owner (AGENTS.md 2j: --check)
+        ROADS.report(region=lambda X, Z: RM.poly_inside(POLY, X, Z) & ~in_site(X, Z), title='roads')
+        return
     FEAT = Features()
     water_levels()
     for b in TOWN['buildings']:
