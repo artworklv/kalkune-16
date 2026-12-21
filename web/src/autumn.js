@@ -221,6 +221,34 @@ const WEATHER = {
   k16_wt_door: { wet: 0.8 },
   k16_wt_red: { wet: 0.8 },
   k16_wt_white: { wet: 0.8 },
+  // the territory (build_town.py): the ground of the tiles as the site, the walls and the fence as concrete without
+  // puddles, the roofs as the roof of house 16
+  k16_town_grass: { macro: 0.2, wet: 0.8, leaves: 1, grass: 1 },
+  k16_town_asphalt: { macro: 0.2, wet: 1, puddles: 1, leaves: 0.3 },
+  k16_town_dirt: { macro: 0.2, wet: 1, puddles: 1, leaves: 0.4 },
+  k16_town_pavement: { macro: 0.2, wet: 1, puddles: 1, leaves: 0.3 },
+  k16_town_ballast: { macro: 0.2, wet: 1, puddles: 1, leaves: 0.2 },
+  k16_town_curb: { macro: 0.2, wet: 1, leaves: 0.2 },
+  k16_town_roof_metal: { wet: 1, puddles: 1 },
+  k16_town_roof_slate: { wet: 1, puddles: 1 },
+  k16_town_roof_felt: { wet: 1, puddles: 1 },
+  k16_town_wall_brick: { macro: 0.2, wet: 1, puddles: 0 },
+  k16_town_wall_silicate: { macro: 0.2, wet: 1, puddles: 0 },
+  k16_town_wall_plaster: { macro: 0.2, wet: 1, puddles: 0 },
+  k16_town_wall_panel: { macro: 0.2, wet: 1, puddles: 0 },
+  k16_town_wall_wood: { macro: 0.2, wet: 0.7, puddles: 0 },
+  k16_town_plinth: { macro: 0.16, wet: 1 },
+  k16_town_door: { wet: 0.4 },
+  k16_town_fence: { macro: 0.2, wet: 1, puddles: 0 },
+  k16_town_fence_far: { macro: 0.2, wet: 1, puddles: 0 },
+  k16_town_far: { macro: 0.2, wet: 1, puddles: 0 },
+  k16_town_rail: { wet: 1 },
+  k16_town_rail_top: { wet: 0.3 },
+  k16_town_sleeper: { wet: 1 },
+  k16_town_pole: { macro: 0.16, wet: 1 },
+  k16_town_cabinet: { wet: 1 },
+  k16_town_barrier: { wet: 0.8 },
+  k16_town_sign: { wet: 0.6 },
 };
 const INTERIOR_ENV = 0.35;
 
@@ -262,8 +290,7 @@ ${DRY_GLSL}
 uniform sampler2D uK16Wx; uniform vec4 uK16WxBox;
 vec3 k16Wx(vec2 xz) {
   vec2 uv = (xz - uK16WxBox.xy) * uK16WxBox.zw;
-  if (all(greaterThanEqual(uv, vec2(0.0))) && all(lessThanEqual(uv, vec2(1.0)))) return texture(uK16Wx, uv).rgb;
-  return vec3(k16fbm(xz * 0.07), k16fbm(xz * 0.11 + 3.0), k16fbm(xz * 0.17));
+  return texture(uK16Wx, uv).rgb;          // the texture repeats outside its box (the territory, town.js)
 }
 #ifdef K16_SSR
 uniform highp sampler2D uK16PrevCol; uniform highp sampler2D uK16PrevDepth; uniform mat4 uK16PrevVP; uniform vec3 uK16PrevNF;
@@ -626,6 +653,7 @@ void main() { vec2 xz = vec2(${WX.x0}.0, ${WX.z0}.0) + vUv * vec2(${WX.x1 - WX.x
   renderer.setRenderTarget(prev);
   q.dispose();
   mat.dispose();
+  rt.texture.wrapS = rt.texture.wrapT = THREE.RepeatWrapping;
   WXU.uK16Wx.value = rt.texture;
 }
 
@@ -805,10 +833,14 @@ export function setupAutumn(renderer, scene, camera, fpCamera, fpLayer) {
     sun.target.updateMatrixWorld();
   }
   let warmAll = false;      // the warm-up: all regions are in the map (the depth programs of each house compile)
+  // the territory (town.js setRoam): a region of ROAM x ROAM m round the player outside the site, the only one on
+  const ROAM = 160;
+  let roam = null, roamKey = '', roamChanged = false;
   function fitShadow(dir) {
-    let nearest = null, least = Infinity, any = false, changed = false;
+    let nearest = null, least = Infinity, any = false, changed = roamChanged;
+    roamChanged = false;
     for (const r of shadowRegions) {
-      const d = r.dist(camera.position), on = warmAll || d < (r.on ? SHADOW_OFF : SHADOW_ON);
+      const d = roam ? (r === roam ? 0 : Infinity) : r.dist(camera.position), on = warmAll || d < (r.on ? SHADOW_OFF : SHADOW_ON);
       if (on !== r.on) changed = sun.shadow.needsUpdate = true;      // other bounds: the map of the old bounds is wrong
       r.on = on;
       any ||= on;
@@ -1180,6 +1212,28 @@ export function setupAutumn(renderer, scene, camera, fpCamera, fpLayer) {
         const x = dx * frame20.cos - dz * frame20.sin, z = dx * frame20.sin + dz * frame20.cos;
         return Math.hypot(Math.max(X0 - x, 0, x - X1), Math.max(Z0 - z, 0, z - Z1));
       }, frame20.y));
+    },
+    /**
+     * The sun shadow outside the site (town.js): a region of 160 x 160 m round (x, z), the only region on; `null`
+     * returns to the regions of the houses. The box follows the height of the camera.
+     */
+    setRoam(x, z) {
+      if (roam) {
+        const i = shadowRegions.indexOf(roam);
+        if (i >= 0) shadowRegions.splice(i, 1);
+        roam = null;
+      }
+      if (x === null) {
+        if (roamKey) { roamKey = ''; roamChanged = sun.shadow.needsUpdate = true; }
+        return;
+      }
+      const dy = Math.round((camera.position.y - 1.6) / 8) * 8;
+      const key = `${x},${z},${dy}`;
+      roam = shadowBox(x - ROAM / 2, z - ROAM / 2, x + ROAM / 2, z + ROAM / 2, 30);
+      for (const p of roam.pts) p.y += dy;
+      roam.dist = () => 0;
+      shadowRegions.push(roam);
+      if (key !== roamKey) { roamKey = key; roamChanged = sun.shadow.needsUpdate = true; }
     },
     /** Weather layers on the exterior materials of the loaded building. */
     patch(root) {

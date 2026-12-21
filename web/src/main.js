@@ -24,6 +24,7 @@ import { addToCells, walkCells, segDist2, cellKey } from './grid2.js';
 import { setupOcclusion } from './occlusion.js';
 import { setupBeacon } from './beacon.js';
 import { setupPond } from './pond.js';
+import { setupTown } from './town.js';
 
 // World: three x = along the building (0..64 m, sections A..D), y = up, z = plan depth
 // (0 = entrance facade axis, 9.8 = rear facade axis), as exported by blender/build_k16.py.
@@ -72,7 +73,7 @@ const gltfLoader = createGltfLoader(renderer);
 
 const scene = new THREE.Scene();
 scene.matrixWorldAutoUpdate = false;      // one update in frame(), before autumn.render
-const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.1, 600);
+const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.1, 1200);     // the territory: 1200 m (section 2j)
 camera.rotation.order = 'YXZ';
 scene.add(camera);      // the first-person arms and weapon are children of the camera
 // The first-person arms and weapon: layer FP_LAYER, drawn by their own camera over the world (autumn.js).
@@ -288,6 +289,8 @@ let occlusion = null;       // the main view does not draw the cells that walls 
 let beacon = null;          // the red light on the mast of the water tower (beacon.js)
 let trees = null;           // billboard trees of the yard and the horizon (trees.js)
 let pond = null;            // the pond in the yard of house 16 and its willows (pond.js)
+let town = null;            // the territory round the site: streamed tiles, the far layer (town.js)
+let townMeta = null;        // web/public/town_meta.json
 
 // ---------------------------------------------------------------- graphics options (start panel), kept in localStorage
 const GFX_KEY = 'k16.gfx';
@@ -352,6 +355,7 @@ function progress(p, text) {
 async function load() {
   audio.load();           // the game does not wait for the sounds
   const actorFiles = fetchActorFiles(gltfLoader);      // the characters and weapons download in parallel
+  const townMetaReq = fetch(asset('town_meta.json')).then((r) => r.json());
   meta = await (await fetch(asset('k16_meta.json'))).json();
   k20 = house20(meta.k20);
   // the ladders of house 16 and of house 20: the middle of each hatch (game point) and the turn of its house
@@ -490,6 +494,7 @@ async function load() {
   batches.push(...props.batches);
   trees = await setupTrees({ scene, meta, camera, renderer, terrain: destruction.terrain, lights, autumn });
   trees.aa = gfx.aa;
+  townMeta = await townMetaReq;
   fx = createFx({ scene, octree, world, light: lights, ambient: autumn.light });
   lights.attach({ world, destruction, audio, fx });
   glass = createGlass({ scene, meta, root: gltf.scene, doors, physics, fx, destruction, world, light: lights });
@@ -497,6 +502,8 @@ async function load() {
   curtains = setupCurtains({ renderer, meta, houses, destruction, world, lights, glass, audio });
   batches.push(...curtains.batches);
   occlusion = setupOcclusion({ renderer, camera, houses, destruction, lights, batches: batches.filter((b) => b.userData.cells) });
+  // the territory round the site: after the collision, the lights, the trees and the pond (its materials take their patches)
+  town = await setupTown({ scene, renderer, camera, townMeta, gltfLoader, k16Root: gltf.scene, lights, autumn, destruction, physics, trees, pond, occlusion, velocity: () => velocity });
   progress(0.95, 'Загрузка персонажей…');
   lods = createLods({ camera, zoom });
   lods.enabled = gfx.lod;
@@ -872,6 +879,8 @@ function controls(dt) {
 }
 
 function step(dt) {
+  // outside the site, the tile under the player is still loading (town.js): nothing moves until it is there
+  if (town && !town.ready(player.start.x, player.start.z)) { velocity.set(0, 0, 0); return; }
   const wasOnFloor = onFloor;
   ladder = ladderZone();
   // standing at the foot of the ladder: climb only when pushing W toward the rungs
@@ -899,11 +908,11 @@ function step(dt) {
       velocity.y = 0;
     } else player.translate(_p.set(0, save - player.start.y, 0));
   }
-  if (player.start.y < -30) placePlayer(meta.spawn.x, meta.spawn.y, meta.spawn.z, Math.PI);
+  if (player.start.y < -60) placePlayer(meta.spawn.x, meta.spawn.y, meta.spawn.z, Math.PI);      // the Daugava is near -27
 }
 
 // Spectator: free flight through the walls.
-const FLY_MIN = new THREE.Vector3(-210, -5, -100), FLY_MAX = new THREE.Vector3(185, 70, 185);
+const FLY_MIN = new THREE.Vector3(-4000, -40, -2000), FLY_MAX = new THREE.Vector3(2800, 300, 2900);     // the territory (section 2j)
 function fly(dt) {
   const cp = Math.cos(pitch);
   fwd.set(-Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp);
@@ -1180,11 +1189,18 @@ function updateHud() {
   let html = locWT(x, z, feet) ?? locK22(x, z, feet) ?? locK18(x, z, feet) ?? locK14(x, z, feet);
   if (html === null && inRect(YARD20, x20, z20)) html = locK16(x20, z20, feet - k20.y, 'Дом 20', k20.name);
   // west of house 14 and of the yard of house 16: the fields of Randene and the track to the water tower
+  // the territory outside the site rectangle (town.js): the settlement, the street, the house, the fence, the water
+  if (html === null) html = town.loc(x, z, feet);
   if (html === null && x < -48) html = '<b>Randene</b> · Kalkūnes pagasts';
   html ??= x > 70 ? `<b>Двор</b> · ${meta.k18.name}, Kalkūni` : pond.where(x, z, feet) ?? locK16(x, z, feet, '', 'Kalkūnes iela 16');
   if (onLadder) html += ladder?.tower ? ' · вертикальная лестница' : ' · лестница к люку';
+  // the placeholder house the player looks at (within 80 m) replaces the place
+  aimedHouse = canAct() ? town.aim(_aimRay.set(camera.position, camera.getWorldDirection(_aimDir))) : null;
+  if (aimedHouse) html = `<b>Дом</b> · ${aimedHouse}`;
   if (html !== lastLoc) { locEl.innerHTML = html; lastLoc = html; }
 }
+let aimedHouse = null;
+const _aimRay = new THREE.Ray(), _aimDir = new THREE.Vector3();
 
 // One level of a house: the room colours, the walls and (`light`) the room names. `turn` = the angle (rad) of the plan
 // on the screen (drawPlan): the names stay upright.
@@ -1278,6 +1294,7 @@ function drawPlan(ctx, plans, z, cx, cz, scale, w, h, light, turn = 0) {
     drawLevelFast(ctx, lv, scale, light, turn - house.yaw);
     ctx.restore();
   }
+  if (!inRect(SITE_RECT, cx, cz, 30)) drawTown(ctx, cx, cz, scale, w, h);
   game?.drawOnPlan(ctx, z, scale);
   // player
   const px = player.start.x * scale, pz = player.start.z * scale;
@@ -1291,6 +1308,66 @@ function drawPlan(ctx, plans, z, cx, cz, scale, w, h, light, turn = 0) {
   ctx.closePath();
   ctx.fill();
   ctx.restore();
+}
+
+// The territory on the maps (town_meta.json): roads, railways, water, the rings of the placeholder houses and the
+// fence, in the view box round (cx, cz). The ctx is in game metres × scale, +z down (drawPlan).
+const SITE_RECT = [-240, -240, 304, 240];
+let townDraw = null;
+function drawTown(ctx, cx, cz, scale, w, h) {
+  const M = townMeta;
+  if (!townDraw) {
+    const box = (p) => { let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity; for (let i = 0; i < p.length; i += 2) { x0 = Math.min(x0, p[i]); x1 = Math.max(x1, p[i]); z0 = Math.min(z0, p[i + 1]); z1 = Math.max(z1, p[i + 1]); } return [x0 / 10, z0 / 10, x1 / 10, z1 / 10]; };
+    townDraw = {
+      roads: M.roads.map((r) => ({ r, b: box(r.pts) })),
+      rails: M.rails.map((r) => ({ r, b: box(r.pts) })),
+      water: M.water.flatMap((wt) => wt.rings.map((ring) => ({ ring, b: box(ring) }))),
+    };
+  }
+  const rx = (w / 2) / scale + 20, rz = (h / 2) / scale + 20;      // the half size of the view in metres (a square view, plus a margin)
+  const R = Math.max(rx, rz);
+  const vis = (b) => !(b[2] < cx - R || b[0] > cx + R || b[3] < cz - R || b[1] > cz + R);
+  const path = (p, close) => {
+    ctx.beginPath();
+    for (let i = 0; i < p.length; i += 2) ctx[i ? 'lineTo' : 'moveTo'](p[i] / 10 * scale, p[i + 1] / 10 * scale);
+    if (close) ctx.closePath();
+  };
+  ctx.lineJoin = ctx.lineCap = 'round';
+  for (const { ring, b } of townDraw.water) {
+    if (!vis(b)) continue;
+    path(ring, true);
+    ctx.fillStyle = '#3b5566';
+    ctx.fill();
+  }
+  for (const { r, b } of townDraw.roads) {
+    if (!vis(b)) continue;
+    path(r.pts, false);
+    ctx.strokeStyle = '#555';
+    ctx.lineWidth = Math.max(r.cls === 'main' || r.cls === 'street' ? 5 : 2, r.w * scale);
+    ctx.stroke();
+  }
+  for (const { r, b } of townDraw.rails) {
+    if (!vis(b)) continue;
+    path(r.pts, false);
+    ctx.strokeStyle = '#2b2b2b';
+    ctx.lineWidth = Math.max(1, 1.5 * scale);
+    ctx.setLineDash([2 * scale, 2 * scale]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  ctx.fillStyle = '#9a9a9a';
+  for (const hs of M.houses) {
+    if (Math.abs(hs.c[0] - cx) > R + hs.r || Math.abs(hs.c[1] - cz) > R + hs.r) continue;
+    path(hs.p, true);
+    ctx.fill();
+  }
+  // the fence
+  ctx.beginPath();
+  M.fence.forEach(([fx, fz], i) => ctx[i ? 'lineTo' : 'moveTo'](fx * scale, fz * scale));
+  ctx.closePath();
+  ctx.strokeStyle = '#c0392b';
+  ctx.lineWidth = 2;
+  ctx.stroke();
 }
 
 function updateMaps() {
@@ -1309,7 +1386,30 @@ function updateMaps() {
   if (inRect(bounds14, x, z, 12)) plans.push([lv14, null]);
   if (inRect(BOX16, x20, z20, 12)) plans.push([lv, k20]);
   drawPlan(mini, plans, at18 ? lv18.z : at14 ? lv14.z : at20 ? lv.z + k20.y : lv.z, x, z, 11, 240, 240, false);
-  if (mapOpen) {
+  if (mapOpen && !inRect(SITE_RECT, x, z, 30)) {
+    // the territory: 1200 x 1200 m round the player, +z down (the game -z is about north: bearing 342°)
+    const h = 560;
+    if (bigCanvas.height !== h) bigCanvas.height = h;
+    const s = (h - 40) / 1200;
+    drawPlan(big, [], feet, x, z, s, bigCanvas.width, h, true);
+    big.fillStyle = '#16303f';
+    big.font = 'bold 15px system-ui';
+    big.textAlign = 'left';
+    big.fillText('Kalkūnes pagasts · Grīva · Randene — 1200 × 1200 м', 20, 20);
+    // the north arrow: the game +x has the bearing 162.4° and the map (+x right, +z down) keeps the turn of the real
+    // map (the frame is a reflection of E, N; the screen axis y down is another): north is at -162.4° from +x
+    big.save();
+    big.translate(bigCanvas.width - 40, 50);
+    big.rotate(THREE.MathUtils.degToRad(-162.4));
+    big.beginPath();
+    big.moveTo(18, 0); big.lineTo(-10, 6); big.lineTo(-10, -6); big.closePath();
+    big.fillStyle = '#c0392b';
+    big.fill();
+    big.font = 'bold 13px system-ui';
+    big.textAlign = 'center';
+    big.fillText('С', 28, 5);
+    big.restore();
+  } else if (mapOpen) {
     const h = at18 ? 520 : at14 ? 440 : 260;
     if (bigCanvas.height !== h) bigCanvas.height = h;
     let caption, note = '';
@@ -1396,6 +1496,7 @@ function frame(now = performance.now()) {
     for (const c of curtains.moving) if (c.cast && c.pos.distanceToSquared(camera.position) < 900) occlusion.hold();
     props.update(dt);
     trees.update(dt);
+    town.update(dt);
     pond.update(dt);
     physics.step(dt);
     glass.update(dt);
@@ -1476,6 +1577,7 @@ async function warmUp() {
   } finally {
     lights.warm(null);
     trees?.warmEnd();
+    town?.warmEnd();
     destruction.forceCut = null;
     autumn.warmShadows(false);
     audio.silent(false);
@@ -1492,6 +1594,7 @@ async function warmEffects() {
   const at = await game.warmStart(lookSelect.options.length || 8);
   placePlayer(at.x, at.feet, at.z, at.yaw);
   trees.warm(at);
+  town.warmStart(at);
   pitch = at.pitch;
   // the free real lamp lights draw their shadow maps at the warm-up site and at a lamp of each house
   lights.warm([new THREE.Vector3(at.x, at.feet + 2.5, at.z + 4)]);
@@ -1573,7 +1676,7 @@ const loadWorld = () => loading ??= load().then(async () => {
     // scripted play for automated checks: k16.place(x, feetY, z, yaw), k16.keys.KeyW = true, k16.state()
     window.k16 = {
       keys, doors, octree, world, destruction, player, THREE, velocity, collide, collideDoors, step, controls, renderer, scene, camera,
-      fx, glass, physics, houses, curtains, shadows, props, occlusion, lod: lods, beacon, res, trees, pond, doorsOn, doorMeshes,
+      fx, glass, physics, houses, curtains, shadows, props, occlusion, lod: lods, beacon, res, trees, pond, town, townMeta, doorsOn, doorMeshes,
       place: placePlayer,
       look: (y, p = 0) => { yaw = y; pitch = p; },
       interact: () => { updateAim(); interact(); },
@@ -1589,7 +1692,7 @@ const loadWorld = () => loading ??= load().then(async () => {
       spectate: () => game.spectate(),
       // the camera matrix is otherwise updated only when a frame is drawn: aim (interact, fire) uses it at once
       tick: (dt = 0.066) => { syncCamera(); camera.updateMatrixWorld(); game.update(dt, performance.now() / 1000, true); },
-      state: () => ({ x: player.start.x, feet: player.start.y - RADIUS, z: player.start.z, yaw, pitch, v: velocity.toArray().map((v) => +v.toFixed(2)), onFloor, onLadder, crouched, loc: locEl.textContent, aimed: aimedCurtain ? 'curtain' : aimedSwitch ? 'switch' : aimedPanel ? (aimedPanel.meter < 0 ? 'panel' : `meter ${aimedPanel.meter}`) : aimed?.kind ?? null, hint: hintEl.style.display === 'none' ? '' : hintEl.textContent }),
+      state: () => ({ x: player.start.x, feet: player.start.y - RADIUS, z: player.start.z, yaw, pitch, v: velocity.toArray().map((v) => +v.toFixed(2)), onFloor, onLadder, crouched, loc: locEl.textContent, house: aimedHouse, aimed: aimedCurtain ? 'curtain' : aimedSwitch ? 'switch' : aimedPanel ? (aimedPanel.meter < 0 ? 'panel' : `meter ${aimedPanel.meter}`) : aimed?.kind ?? null, hint: hintEl.style.display === 'none' ? '' : hintEl.textContent }),
       // calls and triangles of whole frames (all passes), and the frame time: medians of `n` frames. Keep the tab active.
       perf: async (n = 30) => {
         const info = renderer.info, calls = [], tris = [], ms = [];

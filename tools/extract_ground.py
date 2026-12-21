@@ -24,6 +24,9 @@ Run:  python3 tools/extract_ground.py
 """
 import json, math, os, struct, sys, urllib.request
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from geo import lks  # noqa: E402  (the transverse Mercator of LKS-92; `extract_town.py` shares it)
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LIDAR = os.path.join(ROOT, 'data', 'lidar')
 OSM = os.path.join(ROOT, 'data', 'k18', 'osm_buildings.json')
@@ -37,24 +40,6 @@ TILES = ['2443-42-21', '2443-42-31']
 X0, Z0, CELL, NX, NZ = -244.0, -244.0, 1.0, 553, 489
 CENTRE = (32.0, 4.9)          # the game point of the centre of the roof rectangle of house 16
 GROUND, BUILDING = 2, 6       # LAS classes
-
-
-def lks(lat, lon):
-    """WGS-84 / GRS-80 latitude and longitude (degrees) -> LKS-92 (E, N): transverse Mercator, central meridian 24°,
-    scale 0.9996, false easting 500000, false northing -6000000."""
-    a, f = 6378137.0, 1 / 298.257222101
-    e2 = f * (2 - f)
-    ep2 = e2 / (1 - e2)
-    phi, lam = math.radians(lat), math.radians(lon - 24.0)
-    n = a / math.sqrt(1 - e2 * math.sin(phi) ** 2)
-    t, c, A = math.tan(phi) ** 2, ep2 * math.cos(phi) ** 2, lam * math.cos(phi)
-    e4, e6 = e2 * e2, e2 ** 3
-    m = a * ((1 - e2 / 4 - 3 * e4 / 64 - 5 * e6 / 256) * phi - (3 * e2 / 8 + 3 * e4 / 32 + 45 * e6 / 1024) * math.sin(2 * phi)
-             + (15 * e4 / 256 + 45 * e6 / 1024) * math.sin(4 * phi) - 35 * e6 / 3072 * math.sin(6 * phi))
-    E = 500000 + 0.9996 * n * (A + (1 - t + c) * A ** 3 / 6 + (5 - 18 * t + t * t + 72 * c - 58 * ep2) * A ** 5 / 120)
-    N = -6000000 + 0.9996 * (m + n * math.tan(phi) * (A * A / 2 + (5 - t + 9 * c + 4 * c * c) * A ** 4 / 24
-                                                     + (61 - 58 * t + t * t + 600 * c - 330 * ep2) * A ** 6 / 720))
-    return E, N
 
 
 def fetch(name):

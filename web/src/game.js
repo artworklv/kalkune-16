@@ -323,19 +323,20 @@ export function setupGame(ctx) {
   const playout = createPlayout();
   function onSnapshot(view) {
     const t = view.getFloat64(1, true), count = view.getUint8(9);
-    if (view.byteLength < 10 + 14 * count) return;
+    if (view.byteLength < 10 + 20 * count) return;
     playout.arrive(t, clock());
-    for (let i = 0, at = 10; i < count; i++, at += 14) {
+    for (let i = 0, at = 10; i < count; i++, at += 20) {
       const pl = players.get(view.getUint16(at, true));
       if (!pl) continue;                      // the own id
+      // positions as int32 cm (protocol 5: the territory reaches 4 km from the site)
       pl.track.push(
-        t - view.getUint8(at + 13) / 1000,
-        view.getInt16(at + 2, true) / 100, view.getInt16(at + 4, true) / 100, view.getInt16(at + 6, true) / 100,
-        view.getInt16(at + 8, true) / 10000,
+        t - view.getUint8(at + 19) / 1000,
+        view.getInt32(at + 2, true) / 100, view.getInt32(at + 6, true) / 100, view.getInt32(at + 10, true) / 100,
+        view.getInt16(at + 14, true) / 10000,
       );
-      pl.pitch = view.getInt8(at + 10) / 80;
-      const flags = view.getUint8(at + 11);
-      setPose(pl, (flags & 1) !== 0, (flags & 2) !== 0, view.getUint8(at + 12), (flags & 4) !== 0);
+      pl.pitch = view.getInt8(at + 16) / 80;
+      const flags = view.getUint8(at + 17);
+      setPose(pl, (flags & 1) !== 0, (flags & 2) !== 0, view.getUint8(at + 18), (flags & 4) !== 0);
     }
   }
 

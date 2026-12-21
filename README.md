@@ -305,6 +305,28 @@ higher than its sheets with house 16. Round each house the ground is level with 
 ground of the scan. The yard falls about 1.5 m from house 16 to the east and rises 0.3–0.5 m behind it.
 `AGENTS.md`, section 2d, has the decisions.
 
+## The territory
+
+The game world is the polygon of the owner round Kalkūni, Randene, Laucese and Grīva (a suburb of Daugavpils): 15.3 km²
+inside a concrete panel fence (panels with 4 rows of truncated pyramids on pillars), with the real relief of the laser
+scan, the roads, railways, level crossings, the Daugava and the ponds of OpenStreetMap, and every building of the
+cadastre and of OpenStreetMap as a placeholder house: simple Poly Haven textures, windows that light at night, a door,
+a roof, 2 rooms behind the glass. The houses are closed and do not break; the water cannot be entered; outside the
+fence there is forest. The site of the 5 houses, the water tower and the pond stays as it is.
+
+The territory streams in tiles of 256 m round the player (`web/src/town.js`, `townWorker.js`): the host `vult` serves
+them (`https://k16.70-34-221-126.sslip.io/town/<version>/`), the dev server serves `data/town/dist/`. A far layer
+(`town_far.glb`: house boxes with lit windows, the fence, tree lines, a 16 m ground) is always loaded. The HUD shows
+the settlement and the street, and the address of the house the player looks at (`Дом · Blaumaņa iela 19,
+Daugavpils`). The maps draw the roads, rails, water, houses and the fence. The camera sees 1200 m. Protocol 5: the
+positions go to the server as int32 cm. `AGENTS.md`, section 2j, has the decisions; section 5.2g the rebuild.
+
+Rebuild (section 5.2g of `AGENTS.md`): `tools/extract_town.py` (the map data, `data/town/town.json`),
+`tools/extract_town_ground.py` with the Python of Blender (54 LAS tiles, the ground grid, the heights of the
+buildings), `tools/classify_town.py` (the types; `--batches` and `--merge` round the subagents),
+`blender/build_town.py -- --tiles 0-7` (4 ranges in parallel) and `-- --far --parts`, `tools/pack_town.sh`,
+then `tools/publish_town.sh` (the owner: ssh to the host).
+
 ## Rebuild the model
 
 1. `python3 tools/extract_plan.py` — reads the vector plans (sheets 02–08), the entrance facade (sheet 10) and the 6 texture pairs (sheet 12) from the PDF into `data/plan.json` and `data/tex/`. Needs poppler (`pdftocairo`, `pdftotext`, `pdfimages`).

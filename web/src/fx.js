@@ -8,14 +8,14 @@ import { FX_LAYER, SOFT, FOG } from './autumn.js';
 // fx/particles.png (4 x 4 tiles) and fx/volumes.png (the flipbooks of fire, smoke and dust).
 
 const SURFACES = {
-  plaster: ['plaster', 'whitewash', 'ceiling', 'wallpaper', 'wallpaper_hall', 'kitchen_paint', 'stairpaint', 'insert', 'screen', 'stone', 'plinth', 'concrete', 'porch', 'moss', 'curb', 'terrazzo', 'roof', 'insulation', 'seam', 'k18_panel', 'k18_infill', 'k18_shield', 'k14_panel', 'k14_infill', 'k14_side', 'k14_base', 'wt_concrete', 'wt_radome', 'k22_stone', 'k22_cast', 'k22_foundation', 'k22_closure', 'k22_bitumen'],
-  brick: ['brick', 'k18_brick', 'k14_brick', 'k22_silicate', 'k22_rainbrick'],
-  wood: ['door_planks', 'bench_wood', 'parquet', 'boards', 'door_white', 'door_apartment', 'handrail', 'frame', 'sash', 'k18_door', 'k14_door', 'furn_veneer', 'furn_laminate', 'pond_bark', 'pond_cut'],
-  metal: ['galvanized', 'grate', 'drip', 'metal_dark', 'flashing', 'vent', 'sign', 'k18_gutter', 'wt_tank', 'wt_tank_low', 'wt_rust', 'wt_booth', 'wt_roof', 'wt_door', 'wt_mesh', 'wt_red', 'wt_white', 'wt_rru', 'wt_dish', 'wt_louvre', 'wt_rack', 'wt_beacon', 'furn_enamel', 'furn_metal', 'door_brass'],
+  plaster: ['plaster', 'whitewash', 'ceiling', 'wallpaper', 'wallpaper_hall', 'kitchen_paint', 'stairpaint', 'insert', 'screen', 'stone', 'plinth', 'concrete', 'porch', 'moss', 'curb', 'terrazzo', 'roof', 'insulation', 'seam', 'k18_panel', 'k18_infill', 'k18_shield', 'k14_panel', 'k14_infill', 'k14_side', 'k14_base', 'wt_concrete', 'wt_radome', 'k22_stone', 'k22_cast', 'k22_foundation', 'k22_closure', 'k22_bitumen', 'town_wall_plaster', 'town_wall_panel', 'town_plinth', 'town_fence', 'town_fence_far', 'town_far', 'town_curb', 'town_sleeper', 'town_pole', 'town_wallpaper', 'town_ceiling', 'town_frame', 'town_roof_felt', 'town_roof_slate'],
+  brick: ['brick', 'k18_brick', 'k14_brick', 'k22_silicate', 'k22_rainbrick', 'town_wall_brick', 'town_wall_silicate'],
+  wood: ['door_planks', 'bench_wood', 'parquet', 'boards', 'door_white', 'door_apartment', 'handrail', 'frame', 'sash', 'k18_door', 'k14_door', 'furn_veneer', 'furn_laminate', 'pond_bark', 'pond_cut', 'town_wall_wood', 'town_door'],
+  metal: ['galvanized', 'grate', 'drip', 'metal_dark', 'flashing', 'vent', 'sign', 'k18_gutter', 'wt_tank', 'wt_tank_low', 'wt_rust', 'wt_booth', 'wt_roof', 'wt_door', 'wt_mesh', 'wt_red', 'wt_white', 'wt_rru', 'wt_dish', 'wt_louvre', 'wt_rack', 'wt_beacon', 'furn_enamel', 'furn_metal', 'door_brass', 'town_roof_metal', 'town_rail', 'town_rail_top', 'town_barrier', 'town_sign', 'town_lamp', 'town_cabinet'],
   tile: ['tile_floor', 'tile_wall', 'kitchen_floor', 'furn_dark'],
-  soft: ['linoleum', 'mat', 'furn_fabric', 'furn_bedding', 'furn_carpet', 'door_leather'],
-  asphalt: ['asphalt'],
-  grass: ['grass', 'dirt', 'soil', 'leaf', 'petal', 'pond_mud', 'pond_willow'],
+  soft: ['linoleum', 'town_linoleum', 'mat', 'furn_fabric', 'furn_bedding', 'furn_carpet', 'door_leather'],
+  asphalt: ['asphalt', 'town_asphalt', 'town_pavement', 'town_ballast'],
+  grass: ['grass', 'town_grass', 'dirt', 'town_dirt', 'soil', 'leaf', 'petal', 'pond_mud', 'pond_willow'],
 };
 const SURFACE_OF = new Map();
 for (const [s, names] of Object.entries(SURFACES)) for (const n of names) SURFACE_OF.set(n, s);
@@ -609,7 +609,7 @@ export function createFx({ scene, octree, world, light, ambient }) {
   function nearestSurface(p, r) {
     _tris.length = 0;
     _sph.set(p, r);
-    octree.getSphereTriangles(_sph, _tris);
+    world.sphereTriangles(_sph, _tris);      // the houses and the loaded tiles of the territory
     let best = r * r, hit = null;
     for (const t of _tris) {
       t.closestPointToPoint(p, _cp);

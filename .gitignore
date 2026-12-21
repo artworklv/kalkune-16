@@ -15,7 +15,7 @@ data/k18/textures/
 data/k18/K18_Guide.pdf
 data/k18/model/building.json
 data/k18/model/build_reference.py
-data/lidar/
+data/lidar
 data/glb/
 data/k14/docs/
 data/k14/drawings/
@@ -38,3 +38,10 @@ data/k22/views/
 
 # Sketchfab sources of the weapons (tools/fetch_assets.py, SKETCHFAB_TOKEN)
 data/sketchfab/
+# the territory (section 2j): downloads and build outputs, not in git
+data/town/ground.bin
+data/town/ground.json
+data/town/cadastre/
+data/town/varis/
+data/town/dist/
+data/town/types/*.answer.json

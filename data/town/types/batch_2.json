@@ -1,0 +1,430 @@
+{
+ "question": "Give each building one type of: apartments, house, garage, shed, industrial, public, retail, church. The buildings are in Grīva (a suburb of Daugavpils, Latvia), Kalkūni, Randene and Laucese: dwelling streets of one-family wooden or brick houses, some Soviet 5-storey blocks, garages, sheds, a few schools, shops and workshops. Rule: a dwelling street of Grīva/Kalkūni: house unless the footprint is large (>= 300 m²) and 3+ levels (then apartments). A large flat hall (>= 600 m², 1-2 levels) is industrial; a mid-size flat building on a main road may be retail; an address without a street number (a farm name) is a house. Write data/town/types/batch_<n>.answer.json as {\"<id>\": \"<type>\", ...} with every id of this file.",
+ "batch": 2,
+ "rows": [
+  {
+   "id": 8796,
+   "area": 201.1,
+   "levels": 3,
+   "h": 8.82,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Komunālā iela 100, Kalkūni, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Kalkūni",
+   "tags": {},
+   "neighbours": [
+    "house",
+    "house",
+    "shed",
+    "shed",
+    "garage"
+   ]
+  },
+  {
+   "id": 8835,
+   "area": 285.0,
+   "levels": 2,
+   "h": 5.11,
+   "ridge": false,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "house",
+    "house",
+    "industrial",
+    "industrial",
+    "house"
+   ]
+  },
+  {
+   "id": 8873,
+   "area": 155.6,
+   "levels": 3,
+   "h": 7.82,
+   "ridge": false,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "apartments",
+    "apartments",
+    "apartments",
+    "apartments",
+    "shed"
+   ]
+  },
+  {
+   "id": 8883,
+   "area": 135.4,
+   "levels": 3,
+   "h": 9.11,
+   "ridge": false,
+   "aspect": null,
+   "addr": "Komunālā iela 102, Kalkūni, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Kalkūni",
+   "tags": {},
+   "neighbours": [
+    "house",
+    "house",
+    "house",
+    "house",
+    "house"
+   ]
+  },
+  {
+   "id": 8887,
+   "area": 134.0,
+   "levels": 3,
+   "h": 8.93,
+   "ridge": true,
+   "aspect": null,
+   "addr": "\"Galdnieki 17\", Galdnieki, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Galdnieki",
+   "tags": {},
+   "neighbours": [
+    "house",
+    "house",
+    "shed",
+    "shed",
+    "house"
+   ]
+  },
+  {
+   "id": 8960,
+   "area": 46.9,
+   "levels": 3,
+   "h": 8.93,
+   "ridge": true,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "house",
+    "house",
+    "house"
+   ]
+  },
+  {
+   "id": 8961,
+   "area": 96.0,
+   "levels": 3,
+   "h": 8.72,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Jubilejas iela 3A, Kalkūni, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Kalkūni",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "house"
+   ]
+  },
+  {
+   "id": 8987,
+   "area": 369.1,
+   "levels": 2,
+   "h": 6.47,
+   "ridge": true,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "apartments",
+    "apartments",
+    "apartments",
+    "apartments",
+    "apartments"
+   ]
+  },
+  {
+   "id": 9018,
+   "area": 120.0,
+   "levels": 3,
+   "h": 8.68,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Kalkūnes iela 1, Kalkūni, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Kalkūni",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 9110,
+   "area": 76.2,
+   "levels": 3,
+   "h": 9.52,
+   "ridge": true,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "house"
+   ]
+  },
+  {
+   "id": 9178,
+   "area": 203.3,
+   "levels": 3,
+   "h": 9.6,
+   "ridge": true,
+   "aspect": null,
+   "addr": "\"Klajumi\", Laucesas pag., Augšdaugavas nov., LV-5461",
+   "place": "Laucesas pagasts",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 9189,
+   "area": 77.4,
+   "levels": 3,
+   "h": 8.28,
+   "ridge": true,
+   "aspect": null,
+   "addr": "\"18\", Laucese, Laucesas pag., Augšdaugavas nov., LV-5461",
+   "place": "Laucese",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "garage",
+    "shed",
+    "shed",
+    "house"
+   ]
+  },
+  {
+   "id": 9191,
+   "area": 59.2,
+   "levels": 3,
+   "h": 8.51,
+   "ridge": true,
+   "aspect": null,
+   "addr": "\"Lauksaimnieks 1\", Laucesas pag., Augšdaugavas nov., LV-5461",
+   "place": "Laucesas pagasts",
+   "tags": {},
+   "neighbours": [
+    "garage",
+    "shed",
+    "shed",
+    "garage",
+    "shed"
+   ]
+  },
+  {
+   "id": 9198,
+   "area": 431.6,
+   "levels": 2,
+   "h": 5.21,
+   "ridge": false,
+   "aspect": null,
+   "addr": "\"Dzirnavas\", Laucesas pag., Augšdaugavas nov., LV-5461",
+   "place": "Laucesas pagasts",
+   "tags": {},
+   "neighbours": [
+    "apartments",
+    "house",
+    "house",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 9208,
+   "area": 70.3,
+   "levels": 3,
+   "h": 8.83,
+   "ridge": true,
+   "aspect": null,
+   "addr": "\"Dzirnavas 2\", Laucesas pag., Augšdaugavas nov., LV-5461",
+   "place": "Laucesas pagasts",
+   "tags": {
+    "building": "yes"
+   },
+   "neighbours": [
+    "house",
+    "house",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 9248,
+   "area": 123.7,
+   "levels": 3,
+   "h": 8.35,
+   "ridge": true,
+   "aspect": null,
+   "addr": "\"Strazdi 2\", Laucesas pag., Augšdaugavas nov., LV-5461",
+   "place": "Laucesas pagasts",
+   "tags": {},
+   "neighbours": [
+    "house",
+    "shed",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 9348,
+   "area": 56.1,
+   "levels": 3,
+   "h": 8.59,
+   "ridge": true,
+   "aspect": null,
+   "addr": "\"Lauksaimnieks 2\", Laucesas pag., Augšdaugavas nov., LV-5461",
+   "place": "Laucesas pagasts",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "garage",
+    "shed",
+    "garage",
+    "shed"
+   ]
+  },
+  {
+   "id": 9377,
+   "area": 145.9,
+   "levels": 3,
+   "h": 9.56,
+   "ridge": true,
+   "aspect": null,
+   "addr": "\"Paradīze\", Laucesas pag., Augšdaugavas nov., LV-5461",
+   "place": "Laucesas pagasts",
+   "tags": {},
+   "neighbours": [
+    "house",
+    "shed",
+    "shed",
+    "garage",
+    "garage"
+   ]
+  },
+  {
+   "id": 9381,
+   "area": 177.9,
+   "levels": 3,
+   "h": 10.19,
+   "ridge": true,
+   "aspect": null,
+   "addr": "\"Lubanišķi\", Laucesas pag., Augšdaugavas nov., LV-5461",
+   "place": "Laucesas pagasts",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "house",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 9386,
+   "area": 92.0,
+   "levels": 3,
+   "h": 9.24,
+   "ridge": true,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "house"
+   ]
+  },
+  {
+   "id": 9423,
+   "area": 188.0,
+   "levels": 3,
+   "h": 9.81,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Strādnieku iela 6, Randene, Kalkūnes pag., Augšdaugavas nov., LV-5449",
+   "place": "Randene",
+   "tags": {
+    "building": "yes"
+   },
+   "neighbours": [
+    "house",
+    "house",
+    "shed",
+    "shed",
+    "house"
+   ]
+  },
+  {
+   "id": 9425,
+   "area": 269.5,
+   "levels": 2,
+   "h": 5.98,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Brīvības iela 17, Daugavpils, LV-5415",
+   "place": "Daugavpils",
+   "tags": {
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 9435,
+   "area": 272.7,
+   "levels": 1,
+   "h": null,
+   "ridge": null,
+   "aspect": null,
+   "addr": "Skolas iela 34, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "34",
+    "addr:street": "Skolas iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "house",
+    "house",
+    "shed",
+    "house"
+   ]
+  }
+ ]
+}

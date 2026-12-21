@@ -432,6 +432,51 @@ def render_tile(sc, cam, ob, kind, reach):
     return px.reshape(TH, TW, 4), ppm
 
 
+LINE_W, LINE_H, LINE_PX = 64.0, 20.0, 32       # the tree line of the far layer (build_town.py): metres per repeat, height, px/m
+
+
+def treeline(sc, cam):
+    """A row of 14 random trees over LINE_W metres, 16-20 m high, tileable along u, rendered as the kinds: RGBA
+    floats (LINE_H * LINE_PX, LINE_W * LINE_PX, 4), row 0 = bottom."""
+    rng = np.random.default_rng(zlib.crc32(b'tree:line'))
+    table = (('spruce', .35), ('pine', .25), ('birch', .30), ('linden', .10))
+    obs = []
+    for n in range(14):
+        r, acc, kind = rng.random(), 0.0, table[-1][0]
+        for kd, w in table:
+            acc += w
+            if r <= acc:
+                kind = kd
+                break
+        m = spruce(rng) if kind == 'spruce' else pine(rng) if kind == 'pine' else deciduous(kind, rng)
+        K = dict(KINDS[kind], h=rng.uniform(16.0, 20.0))
+        K['w'] = K['h'] * KINDS[kind]['w'] / KINDS[kind]['h']
+        fit(m, K)
+        x = (n + rng.uniform(0.1, 0.9)) * LINE_W / 14
+        y = rng.uniform(-2, 2)                   # one depth for the tree and its wrap copies: the same overlap at both edges
+        for dx in (-LINE_W, 0.0, LINE_W):        # the trees near the edges wrap: the strip repeats without a seam
+            if -12 < x + dx < LINE_W + 12:
+                ob = to_blender(f'line_{n}_{int(dx)}', m)
+                ob.location = (x + dx, y, 0)
+                obs.append(ob)
+    W, H = int(LINE_W * LINE_PX), int(LINE_H * LINE_PX)
+    sc.render.resolution_x, sc.render.resolution_y = W, H
+    cam.data.ortho_scale = LINE_W
+    cam.location = (LINE_W / 2, -80, LINE_H / 2 - BASE_PX / LINE_PX)
+    for o in sc.objects:
+        if o.type == 'MESH':
+            o.hide_render = o not in obs
+    path = os.path.join(bpy.app.tempdir or '/tmp', 'k16_treeline.png')
+    sc.render.filepath = path
+    bpy.ops.render.render(write_still=True)
+    img = bpy.data.images.load(path)
+    px = np.empty(W * H * 4, np.float32)
+    img.pixels.foreach_get(px)
+    bpy.data.images.remove(img)
+    sc.render.resolution_x, sc.render.resolution_y = TW, TH
+    return px.reshape(H, W, 4)
+
+
 def main():
     sc, cam = setup_scene()
     os.makedirs(OUT, exist_ok=True)
@@ -459,8 +504,12 @@ def main():
     if os.environ.get('TREES_PREVIEW'):        # a check by eye: the atlas over a grey sky
         a = atlas[..., 3:]
         write_png(os.environ['TREES_PREVIEW'], np.concatenate([atlas[..., :3] * a + np.array([0.62, 0.66, 0.7]) * (1 - a), np.ones_like(a)], 2))
+    line = bleed(treeline(sc, cam))
+    write_png(os.path.join(OUT, 'treeline.png'), line)
+    print(f'treeline: {line.shape[1]} x {line.shape[0]} px, {LINE_W} m per repeat, {LINE_H} m high')
     with open(os.path.join(OUT, 'trees.json'), 'w', encoding='utf-8') as fh:
-        json.dump(dict(size=[TW * COLS, TH * ROWS], kinds=meta), fh, indent=1)
+        json.dump(dict(size=[TW * COLS, TH * ROWS], kinds=meta,
+                       treeline=dict(file='treeline.png', size=[line.shape[1], line.shape[0]], w=LINE_W, h=LINE_H)), fh, indent=1)
     print('trees:', json.dumps(meta))
 
 

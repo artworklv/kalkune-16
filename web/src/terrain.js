@@ -161,6 +161,14 @@ export function createTerrain({ scene, light, houses, ground, grids = [] }) {
     if (v < bottom) bottom = v;
   }
   const more = grids.map((g) => ({ g, h: Float64Array.from(g.h, (v) => v / 1000) }));
+  /** Adds a grid of the base ground (`unit: 'm'`: `h` is a Float32Array in metres, as the tiles of the territory). */
+  function addGrid(g) {
+    more.push({ g, h: g.unit === 'm' ? g.h : Float64Array.from(g.h, (v) => v / 1000) });
+  }
+  function removeGrid(g) {
+    const i = more.findIndex((m) => m.g === g);
+    if (i >= 0) more.splice(i, 1);
+  }
   const covers = (g, x, z) => x >= g.x0 && x <= g.x0 + (g.nx - 1) * g.cell && z >= g.z0 && z <= g.z0 + (g.nz - 1) * g.cell;
   function bilinear(g, h, x, z) {
     const fx = Math.min(g.nx - 1.000001, Math.max(0, (x - g.x0) / g.cell));
@@ -170,7 +178,13 @@ export function createTerrain({ scene, light, houses, ground, grids = [] }) {
   }
   /** Height of the base ground (the yard without craters) at (x, z). */
   function baseY(x, z) {
-    if (!covers(ground, x, z)) for (const m of more) if (covers(m.g, x, z)) return bilinear(m.g, m.h, x, z);
+    if (!covers(ground, x, z)) {
+      for (const m of more) {
+        if (!covers(m.g, x, z)) continue;
+        const y = bilinear(m.g, m.h, x, z);
+        if (y === y) return y;          // a tile node inside the site rectangle is NaN: the next grid
+      }
+    }
     return bilinear(ground, gh, x, z);
   }
   // the map: made at the first crater (21 MB)
@@ -788,6 +802,8 @@ vec3 k16sTriNrm(int l, vec3 p, vec3 n, vec3 w) {
   return {
     uniform,
     baseY,
+    addGrid,
+    removeGrid,
     /** The highest base ground of the site. */
     top,
     surfaceY,

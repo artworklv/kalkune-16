@@ -1,0 +1,378 @@
+// The tiles of the territory off the main thread (town.js): a tile GLB (tools/pack_town.sh: meshopt buffers, no
+// textures, no quantization) is fetched, decoded and turned into typed arrays: the meshes, the collision columns,
+// the height field, the instance matrices of the parts (fence panels and pillars, sleepers, poles, signs, barriers)
+// and the trees. The main thread only makes the BufferGeometry objects from the arrays (town.js integrates one tile
+// a frame).
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+
+const GLB_MAGIC = 0x46546c67, CHUNK_JSON = 0x4e4f534a, CHUNK_BIN = 0x004e4942;
+const COMPONENT = { 5120: Int8Array, 5121: Uint8Array, 5122: Int16Array, 5123: Uint16Array, 5125: Uint32Array, 5126: Float32Array };
+const SIZE = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 };
+const COLS = 32;                 // collision columns across a tile
+const HF_N = 129;                // height field nodes across a tile (2 m)
+const PANEL = 2.5, PANEL_H = 2.0, PANEL_T = 0.12, SLEEPER = 0.6;
+const cancelled = new Set();
+
+/** The JSON and the binary chunk of a GLB. */
+function parseGlb(buf) {
+  const dv = new DataView(buf);
+  if (dv.getUint32(0, true) !== GLB_MAGIC) throw new Error('not a GLB');
+  let off = 12, json = null, bin = null;
+  while (off < buf.byteLength) {
+    const len = dv.getUint32(off, true), type = dv.getUint32(off + 4, true);
+    const data = new Uint8Array(buf, off + 8, len);
+    if (type === CHUNK_JSON) json = JSON.parse(new TextDecoder().decode(data));
+    else if (type === CHUNK_BIN) bin = data;
+    off += 8 + len;
+  }
+  return { json, bin };
+}
+
+/** The bytes of each bufferView (meshopt-compressed views decoded). */
+async function bufferViews(json, bin) {
+  await MeshoptDecoder.ready;
+  const buffers = json.buffers.map((b) => (b.uri ? null : bin));      // a GLB has one binary chunk; fallback buffers are empty
+  return (json.bufferViews ?? []).map((bv) => {
+    const ext = bv.extensions?.EXT_meshopt_compression;
+    if (ext) {
+      const src = buffers[ext.buffer];
+      const out = new Uint8Array(ext.count * ext.byteStride);
+      MeshoptDecoder.decodeGltfBuffer(out, ext.count, ext.byteStride, new Uint8Array(src.buffer, src.byteOffset + (ext.byteOffset ?? 0), ext.byteLength), ext.mode, ext.filter);
+      return { data: out, stride: ext.byteStride };
+    }
+    const src = buffers[bv.buffer];
+    return { data: new Uint8Array(src.buffer, src.byteOffset + (bv.byteOffset ?? 0), bv.byteLength), stride: bv.byteStride ?? 0 };
+  });
+}
+
+/** A typed array of an accessor (de-interleaved when the view has a stride). */
+function accessor(json, views, index) {
+  const a = json.accessors[index];
+  const T = COMPONENT[a.componentType], n = SIZE[a.type];
+  const out = new T(a.count * n);
+  if (a.bufferView === undefined) return out;
+  const v = views[a.bufferView];
+  const elem = n * T.BYTES_PER_ELEMENT;
+  const stride = v.stride || elem;
+  const base = v.data.byteOffset + (a.byteOffset ?? 0);
+  if (stride === elem && base % T.BYTES_PER_ELEMENT === 0) {
+    out.set(new T(v.data.buffer, base, a.count * n));
+    return out;
+  }
+  const dv = new DataView(v.data.buffer);
+  const get = { 5120: 'getInt8', 5121: 'getUint8', 5122: 'getInt16', 5123: 'getUint16', 5125: 'getUint32', 5126: 'getFloat32' }[a.componentType];
+  for (let i = 0; i < a.count; i++) for (let k = 0; k < n; k++) out[i * n + k] = dv[get](base + i * stride + k * T.BYTES_PER_ELEMENT, true);
+  return out;
+}
+
+/** The world matrix (column-major 16) of a node from its TRS (the tiles export identity: still applied). */
+function nodeMatrix(node) {
+  if (node.matrix) return Float64Array.from(node.matrix);
+  const [tx, ty, tz] = node.translation ?? [0, 0, 0];
+  const [qx, qy, qz, qw] = node.rotation ?? [0, 0, 0, 1];
+  const [sx, sy, sz] = node.scale ?? [1, 1, 1];
+  const xx = qx * qx, yy = qy * qy, zz = qz * qz, xy = qx * qy, xz = qx * qz, yz = qy * qz, wx = qw * qx, wy = qw * qy, wz = qw * qz;
+  return Float64Array.of(
+    (1 - 2 * (yy + zz)) * sx, 2 * (xy + wz) * sx, 2 * (xz - wy) * sx, 0,
+    2 * (xy - wz) * sy, (1 - 2 * (xx + zz)) * sy, 2 * (yz + wx) * sy, 0,
+    2 * (xz + wy) * sz, 2 * (yz - wx) * sz, (1 - 2 * (xx + yy)) * sz, 0,
+    tx, ty, tz, 1);
+}
+const isIdentity = (m) => m[0] === 1 && m[5] === 1 && m[10] === 1 && m[12] === 0 && m[13] === 0 && m[14] === 0 && m[1] === 0 && m[2] === 0 && m[4] === 0 && m[6] === 0 && m[8] === 0 && m[9] === 0;
+
+function transform(pos, nor, m) {
+  for (let i = 0; i < pos.length; i += 3) {
+    const x = pos[i], y = pos[i + 1], z = pos[i + 2];
+    pos[i] = m[0] * x + m[4] * y + m[8] * z + m[12];
+    pos[i + 1] = m[1] * x + m[5] * y + m[9] * z + m[13];
+    pos[i + 2] = m[2] * x + m[6] * y + m[10] * z + m[14];
+    if (nor) {
+      const nx = nor[i], ny = nor[i + 1], nz = nor[i + 2];
+      let ox = m[0] * nx + m[4] * ny + m[8] * nz, oy = m[1] * nx + m[5] * ny + m[9] * nz, oz = m[2] * nx + m[6] * ny + m[10] * nz;
+      const l = Math.hypot(ox, oy, oz) || 1;
+      nor[i] = ox / l; nor[i + 1] = oy / l; nor[i + 2] = oz / l;
+    }
+  }
+}
+
+/** The meshes of a tile GLB: one entry per primitive, with the node name and the material name. */
+async function readTile(buf) {
+  const { json, bin } = parseGlb(buf);
+  const views = await bufferViews(json, bin);
+  const meshes = [];
+  let extras = null;
+  const visit = (ni, parent) => {
+    const node = json.nodes[ni];
+    let m = nodeMatrix(node);
+    if (parent) m = mul(parent, m);
+    if (node.name === 'town_extras') extras = JSON.parse(node.extras?.json ?? '{}');
+    if (node.mesh !== undefined) {
+      for (const prim of json.meshes[node.mesh].primitives) {
+        const at = prim.attributes;
+        const pos = accessor(json, views, at.POSITION);
+        const nor = at.NORMAL !== undefined ? accessor(json, views, at.NORMAL) : null;
+        if (!isIdentity(m)) transform(pos, nor, m);
+        const f32 = (a) => (a === undefined ? null : Float32Array.from(accessor(json, views, a)));
+        let idx = prim.indices !== undefined ? accessor(json, views, prim.indices) : null;
+        if (!idx) { idx = new Uint32Array(pos.length / 3); for (let i = 0; i < idx.length; i++) idx[i] = i; }
+        else if (!(idx instanceof Uint32Array)) idx = Uint32Array.from(idx);
+        let col = null;
+        if (at.COLOR_0 !== undefined) {
+          const c = accessor(json, views, at.COLOR_0);
+          const n = json.accessors[at.COLOR_0], k = SIZE[n.type];
+          const scale = c instanceof Uint8Array ? 1 / 255 : c instanceof Uint16Array ? 1 / 65535 : 1;
+          col = new Float32Array((c.length / k) * 3);
+          for (let i = 0; i < c.length / k; i++) for (let q = 0; q < 3; q++) col[i * 3 + q] = c[i * k + q] * scale;
+        }
+        meshes.push({
+          name: node.name, material: json.materials?.[prim.material]?.name ?? '',
+          pos, nor, uv: f32(at.TEXCOORD_0), uv1: f32(at.TEXCOORD_1), uv2: f32(at.TEXCOORD_2), col,
+          fid: f32(at._FEATURE_ID_0), fid1: f32(at._FEATURE_ID_1), idx,
+        });
+      }
+    }
+    for (const c of node.children ?? []) visit(c, m);
+  };
+  for (const ni of json.scenes?.[json.scene ?? 0]?.nodes ?? []) visit(ni, null);
+  return { meshes, extras: extras ?? {} };
+}
+
+function mul(a, b) {
+  const o = new Float64Array(16);
+  for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) {
+    o[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3];
+  }
+  return o;
+}
+
+/** A matrix (column-major) of a part at (x, y, z) turned by `yaw` about y (three.js rotation.y), scaled `sx` along x. */
+function place(out, o, x, y, z, yaw, sx = 1) {
+  const c = Math.cos(yaw), s = Math.sin(yaw);
+  out[o] = c * sx; out[o + 1] = 0; out[o + 2] = -s * sx; out[o + 3] = 0;
+  out[o + 4] = 0; out[o + 5] = 1; out[o + 6] = 0; out[o + 7] = 0;
+  out[o + 8] = s; out[o + 9] = 0; out[o + 10] = c; out[o + 11] = 0;
+  out[o + 12] = x; out[o + 13] = y; out[o + 14] = z; out[o + 15] = 1;
+}
+
+/** The height field of the tile from the ground mesh (NaN where no ground face is: the site rectangle). */
+function heightField(meshes, tile) {
+  const hf = new Float32Array(HF_N * HF_N).fill(NaN);
+  const ground = meshes.filter((m) => /^solid__W_\d+_\d+_ground$/.test(m.name));
+  if (!ground.length) return hf;
+  const cell = tile.size / (HF_N - 1);          // the nodes 2 m apart, the last one on the far edge (hfAt, terrain.addGrid)
+  const { x0, z0, size } = tile;
+  // the ground triangles by 8 m column
+  const colOf = (x, z) => Math.min(COLS - 1, Math.max(0, Math.floor((x - x0) / size * COLS))) * COLS + Math.min(COLS - 1, Math.max(0, Math.floor((z - z0) / size * COLS)));
+  const cols = new Map();
+  for (const m of ground) {
+    const { pos, idx } = m;
+    for (let t = 0; t < idx.length; t += 3) {
+      const a = idx[t] * 3, b = idx[t + 1] * 3, c = idx[t + 2] * 3;
+      const xa = pos[a], za = pos[a + 2], xb = pos[b], zb = pos[b + 2], xc = pos[c], zc = pos[c + 2];
+      const i0 = Math.floor((Math.min(xa, xb, xc) - x0) / size * COLS), i1 = Math.floor((Math.max(xa, xb, xc) - x0) / size * COLS);
+      const k0 = Math.floor((Math.min(za, zb, zc) - z0) / size * COLS), k1 = Math.floor((Math.max(za, zb, zc) - z0) / size * COLS);
+      for (let i = Math.max(0, i0); i <= Math.min(COLS - 1, i1); i++) for (let k = Math.max(0, k0); k <= Math.min(COLS - 1, k1); k++) {
+        const key = i * COLS + k;
+        let l = cols.get(key);
+        if (!l) cols.set(key, l = []);
+        l.push(m, t);
+      }
+    }
+  }
+  const eps = 1e-6;
+  for (let kz = 0; kz < HF_N; kz++) {
+    const z = z0 + Math.min(kz * cell, size - 0.001);
+    for (let ix = 0; ix < HF_N; ix++) {
+      const x = x0 + Math.min(ix * cell, size - 0.001);
+      const l = cols.get(colOf(x, z));
+      if (!l) continue;
+      for (let q = 0; q < l.length; q += 2) {
+        const m = l[q], t = l[q + 1], pos = m.pos, idx = m.idx;
+        const a = idx[t] * 3, b = idx[t + 1] * 3, c = idx[t + 2] * 3;
+        const xa = pos[a], za = pos[a + 2], xb = pos[b], zb = pos[b + 2], xc = pos[c], zc = pos[c + 2];
+        const d = (zb - zc) * (xa - xc) + (xc - xb) * (za - zc);
+        if (Math.abs(d) < 1e-12) continue;
+        const l0 = ((zb - zc) * (x - xc) + (xc - xb) * (z - zc)) / d;
+        const l1 = ((zc - za) * (x - xc) + (xa - xc) * (z - zc)) / d;
+        const l2 = 1 - l0 - l1;
+        if (l0 < -eps || l1 < -eps || l2 < -eps) continue;
+        hf[kz * HF_N + ix] = l0 * pos[a + 1] + l1 * pos[b + 1] + l2 * pos[c + 1];
+        break;
+      }
+    }
+  }
+  return hf;
+}
+
+function hfAt(hf, tile, x, z) {
+  const cell = tile.size / (HF_N - 1);
+  const fx = Math.min(HF_N - 1.000001, Math.max(0, (x - tile.x0) / cell)), fz = Math.min(HF_N - 1.000001, Math.max(0, (z - tile.z0) / cell));
+  const i = Math.floor(fx), k = Math.floor(fz), tx = fx - i, tz = fz - k, a = k * HF_N + i;
+  const v = (hf[a] * (1 - tx) + hf[a + 1] * tx) * (1 - tz) + (hf[a + HF_N] * (1 - tx) + hf[a + HF_N + 1] * tx) * tz;
+  if (v === v) return v;
+  // a node inside the site rectangle: the nearest node with a value
+  for (const q of [a, a + 1, a + HF_N, a + HF_N + 1]) if (hf[q] === hf[q]) return hf[q];
+  return 0;
+}
+
+/** The instances of the parts of a tile from its extras: Float32Array(n × 16) per part, and the fence boxes. */
+function instances(extras, hf, tile) {
+  const out = { fence_panel: [], fence_pillar: [], sleeper: [], pole: [], sign: [], barrier: [] };
+  const boxes = [];          // the collision of the fence: [x, y, z, yaw, len]
+  for (const f of extras.fence ?? []) {
+    const [ax, az] = f.a, [bx, bz] = f.b;
+    const L = Math.hypot(bx - ax, bz - az);
+    if (L < 1e-3) continue;
+    const ux = (bx - ax) / L, uz = (bz - az) / L;
+    const yaw = Math.atan2(-uz, ux);
+    const first = (PANEL - (f.s0 % PANEL) + PANEL) % PANEL;      // the first panel joint after a
+    let s = first === PANEL ? 0 : first;
+    if (f.s0 === 0) s = 0;
+    const pillarAt = (sp) => {
+      const px = ax + ux * sp, pz = az + uz * sp;
+      out.fence_pillar.push(px, hfAt(hf, tile, px, pz) - 0.1, pz, yaw, 1);
+    };
+    while (s < L - 1e-6) {
+      let len = PANEL;
+      if (f.end && s + PANEL > L) len = L - s;          // the last panel of a polygon edge
+      if (len < 0.4) break;
+      const cx = ax + ux * (s + len / 2), cz = az + uz * (s + len / 2);
+      const y = hfAt(hf, tile, cx, cz) - 0.1;
+      out.fence_panel.push(ax + ux * s, y, az + uz * s, yaw, len / PANEL);
+      boxes.push(cx, y, cz, yaw, len);
+      pillarAt(s);
+      if (f.end && s + len >= L - 1e-6) pillarAt(L);
+      s += len;
+    }
+  }
+  for (const r of extras.rails ?? []) {
+    const pts = r.pts;
+    let s = 0, next = (SLEEPER - (r.s0 % SLEEPER) + SLEEPER) % SLEEPER;
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const [ax, az] = pts[i], [bx, bz] = pts[i + 1];
+      const L = Math.hypot(bx - ax, bz - az);
+      if (L < 1e-6) continue;
+      const ux = (bx - ax) / L, uz = (bz - az) / L;
+      const yaw = Math.atan2(-ux, -uz);              // local +x across the track
+      while (next <= s + L) {
+        const t = next - s;
+        const px = ax + ux * t, pz = az + uz * t;
+        out.sleeper.push(px, hfAt(hf, tile, px, pz) + 0.02, pz, yaw, 1);
+        next += SLEEPER;
+      }
+      s += L;
+    }
+  }
+  for (const [k, rows] of Object.entries(extras.inst ?? {})) {
+    if (!out[k]) continue;
+    for (const [x, y, z, yaw] of rows) out[k].push(x, y, z, yaw, 1);
+  }
+  const mats = {};
+  for (const [k, rows] of Object.entries(out)) {
+    const n = rows.length / 5;
+    const m = new Float32Array(n * 16);
+    for (let i = 0; i < n; i++) place(m, i * 16, rows[i * 5], rows[i * 5 + 1], rows[i * 5 + 2], rows[i * 5 + 3], rows[i * 5 + 4]);
+    mats[k] = m;
+  }
+  return { mats, boxes };
+}
+
+/** A collision mesh of the fence panels: 12 triangles per panel box. */
+function fenceMesh(boxes) {
+  const n = boxes.length / 5;
+  const pos = new Float32Array(n * 8 * 3), idx = new Uint32Array(n * 36);
+  const faces = [0, 1, 2, 0, 2, 3, 4, 6, 5, 4, 7, 6, 0, 4, 5, 0, 5, 1, 1, 5, 6, 1, 6, 2, 2, 6, 7, 2, 7, 3, 3, 7, 4, 3, 4, 0];
+  for (let i = 0; i < n; i++) {
+    const [cx, y, cz, yaw, len] = [boxes[i * 5], boxes[i * 5 + 1], boxes[i * 5 + 2], boxes[i * 5 + 3], boxes[i * 5 + 4]];
+    const c = Math.cos(yaw), s = Math.sin(yaw);
+    const ux = c, uz = -s, vx = s, vz = c;       // local x and z in the game frame
+    let q = 0;
+    for (const h of [0, PANEL_H + 0.35]) for (const [a, b] of [[-len / 2, -PANEL_T / 2], [len / 2, -PANEL_T / 2], [len / 2, PANEL_T / 2], [-len / 2, PANEL_T / 2]]) {
+      pos[(i * 8 + q) * 3] = cx + ux * a + vx * b;
+      pos[(i * 8 + q) * 3 + 1] = y - 0.3 + h;
+      pos[(i * 8 + q) * 3 + 2] = cz + uz * a + vz * b;
+      q++;
+    }
+    for (let f = 0; f < 36; f++) idx[i * 36 + f] = i * 8 + faces[f];
+  }
+  return { name: 'col__fence', material: 'k16_town_fence', pos, nor: null, uv: null, uv1: null, uv2: null, col: null, fid: null, fid1: null, idx };
+}
+
+/** The collision columns: the triangles of the solid__, col__ and glass__ meshes by 8 m column of the tile, and the
+ * xz box of all of them (a house of the tile can reach into the next tile: townCollide.js selects tiles by this box). */
+const col = (v) => Math.min(COLS - 1, Math.max(0, Math.floor(v)));
+function collision(meshes, tile) {
+  const meshOf = new Uint8Array(meshes.length);
+  const counts = new Int32Array(COLS * COLS);
+  const { x0, z0, size } = tile;
+  const bounds = new Float32Array([Infinity, Infinity, -Infinity, -Infinity]);
+  const span = (m, t) => {
+    const { pos, idx } = m;
+    const a = idx[t] * 3, b = idx[t + 1] * 3, c = idx[t + 2] * 3;
+    const xa = pos[a], za = pos[a + 2], xb = pos[b], zb = pos[b + 2], xc = pos[c], zc = pos[c + 2];
+    // a triangle beyond the tile (a house that reaches into the next tile) goes into the edge column: both ends clamped
+    return [col((Math.min(xa, xb, xc) - x0) / size * COLS), col((Math.max(xa, xb, xc) - x0) / size * COLS),
+      col((Math.min(za, zb, zc) - z0) / size * COLS), col((Math.max(za, zb, zc) - z0) / size * COLS)];
+  };
+  meshes.forEach((m, mi) => {
+    if (!/^(solid|col|glass)__/.test(m.name)) return;
+    meshOf[mi] = 1;
+    for (let v = 0; v < m.pos.length; v += 3) {
+      const x = m.pos[v], z = m.pos[v + 2];
+      if (x < bounds[0]) bounds[0] = x;
+      if (z < bounds[1]) bounds[1] = z;
+      if (x > bounds[2]) bounds[2] = x;
+      if (z > bounds[3]) bounds[3] = z;
+    }
+    for (let t = 0; t < m.idx.length; t += 3) {
+      const [i0, i1, k0, k1] = span(m, t);
+      for (let i = i0; i <= i1; i++) for (let k = k0; k <= k1; k++) counts[i * COLS + k]++;
+    }
+  });
+  const cellStart = new Int32Array(COLS * COLS + 1);
+  for (let c = 0; c < COLS * COLS; c++) cellStart[c + 1] = cellStart[c] + counts[c];
+  const cellTri = new Int32Array(cellStart[COLS * COLS]);
+  const fill = new Int32Array(COLS * COLS);
+  meshes.forEach((m, mi) => {
+    if (!meshOf[mi]) return;
+    for (let t = 0; t < m.idx.length; t += 3) {
+      const [i0, i1, k0, k1] = span(m, t);
+      for (let i = i0; i <= i1; i++) for (let k = k0; k <= k1; k++) {
+        const c = i * COLS + k;
+        cellTri[cellStart[c] + fill[c]++] = (mi << 24) | (t / 3);
+      }
+    }
+  });
+  return { cellStart, cellTri, meshOf, bounds };
+}
+
+async function load(msg) {
+  const { id, url, tile } = msg;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`${url}: ${res.status}`);
+  const buf = await res.arrayBuffer();
+  if (cancelled.has(id)) return null;
+  const { meshes, extras } = await readTile(buf);
+  const hf = heightField(meshes, tile);
+  const { mats, boxes } = instances(extras, hf, tile);
+  if (boxes.length) meshes.push(fenceMesh(boxes));
+  const col = collision(meshes, tile);
+  const trees = new Float32Array((extras.trees ?? []).flat());
+  const transfer = [hf.buffer, col.cellStart.buffer, col.cellTri.buffer, col.meshOf.buffer, col.bounds.buffer, trees.buffer, ...Object.values(mats).map((m) => m.buffer)];
+  for (const m of meshes) for (const k of ['pos', 'nor', 'uv', 'uv1', 'uv2', 'col', 'fid', 'fid1', 'idx']) if (m[k]) transfer.push(m[k].buffer);
+  const out = { op: 'tile', id, i: msg.i, j: msg.j, meshes, col, hf, inst: mats, trees, extras: { ...extras, trees: undefined } };
+  return { out, transfer: [...new Set(transfer)] };
+}
+
+self.onmessage = async ({ data }) => {
+  if (data.op === 'cancel') { cancelled.add(data.id); return; }
+  if (data.op !== 'load') return;
+  try {
+    const r = await load(data);
+    if (cancelled.has(data.id)) { cancelled.delete(data.id); return; }
+    if (r) self.postMessage(r.out, r.transfer);
+  } catch (e) {
+    if (!cancelled.has(data.id)) self.postMessage({ op: 'error', id: data.id, i: data.i, j: data.j, error: String(e?.message ?? e) });
+    cancelled.delete(data.id);
+  }
+};

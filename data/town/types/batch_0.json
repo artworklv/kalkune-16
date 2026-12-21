@@ -1,0 +1,3114 @@
+{
+ "question": "Give each building one type of: apartments, house, garage, shed, industrial, public, retail, church. The buildings are in Grīva (a suburb of Daugavpils, Latvia), Kalkūni, Randene and Laucese: dwelling streets of one-family wooden or brick houses, some Soviet 5-storey blocks, garages, sheds, a few schools, shops and workshops. Rule: a dwelling street of Grīva/Kalkūni: house unless the footprint is large (>= 300 m²) and 3+ levels (then apartments). A large flat hall (>= 600 m², 1-2 levels) is industrial; a mid-size flat building on a main road may be retail; an address without a street number (a farm name) is a house. Write data/town/types/batch_<n>.answer.json as {\"<id>\": \"<type>\", ...} with every id of this file.",
+ "batch": 0,
+ "rows": [
+  {
+   "id": 17,
+   "area": 84.8,
+   "levels": 4,
+   "h": 10.49,
+   "ridge": false,
+   "aspect": null,
+   "addr": "Rīgas iela 2, Daugavpils, LV-5401",
+   "place": "Daugavpils",
+   "tags": {},
+   "neighbours": [
+    "public",
+    "apartments",
+    "apartments",
+    "apartments",
+    "house"
+   ]
+  },
+  {
+   "id": 42,
+   "area": 276.6,
+   "levels": 1,
+   "h": 4.09,
+   "ridge": false,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "house",
+    "house",
+    "industrial",
+    "house"
+   ]
+  },
+  {
+   "id": 43,
+   "area": 187.9,
+   "levels": 3,
+   "h": 8.54,
+   "ridge": false,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "house",
+    "house",
+    "house",
+    "shed",
+    "house"
+   ]
+  },
+  {
+   "id": 53,
+   "area": 411.6,
+   "levels": 1,
+   "h": 2.88,
+   "ridge": false,
+   "aspect": null,
+   "addr": "Daugavas iela 32, Daugavpils, LV-5401",
+   "place": "Daugavpils",
+   "tags": {
+    "building": "yes"
+   },
+   "neighbours": [
+    "house",
+    "house",
+    "house",
+    "house",
+    "house"
+   ]
+  },
+  {
+   "id": 58,
+   "area": 421.8,
+   "levels": 1,
+   "h": 4.32,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Cietokšņa iela 89A, Daugavpils, LV-5401",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "89A",
+    "addr:street": "Cietokšņa iela",
+    "building": "yes",
+    "building:levels": "1"
+   },
+   "neighbours": [
+    "shed",
+    "house",
+    "shed",
+    "shed",
+    "garage"
+   ]
+  },
+  {
+   "id": 100,
+   "area": 148.9,
+   "levels": 3,
+   "h": 8.57,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Oškalna iela 41, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "41",
+    "addr:street": "Oškalna iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "shed",
+    "house",
+    "shed",
+    "house"
+   ]
+  },
+  {
+   "id": 108,
+   "area": 158.8,
+   "levels": 4,
+   "h": 11.23,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Lielā iela 16, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "16",
+    "addr:street": "Lielā iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "house",
+    "garage",
+    "shed",
+    "house",
+    "house"
+   ]
+  },
+  {
+   "id": 114,
+   "area": 112.7,
+   "levels": 3,
+   "h": 9.41,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Gulbju iela 25, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "25",
+    "addr:street": "Gulbju iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "house",
+    "shed"
+   ]
+  },
+  {
+   "id": 233,
+   "area": 87.0,
+   "levels": 3,
+   "h": 7.7,
+   "ridge": false,
+   "aspect": null,
+   "addr": "Ķiršu iela 9, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "9",
+    "addr:street": "Ķiršu iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 251,
+   "area": 73.4,
+   "levels": 3,
+   "h": 7.34,
+   "ridge": false,
+   "aspect": null,
+   "addr": "Vītolu iela 36, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "36",
+    "addr:street": "Vītolu iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "shed",
+    "garage",
+    "shed",
+    "garage"
+   ]
+  },
+  {
+   "id": 266,
+   "area": 107.6,
+   "levels": 3,
+   "h": 7.87,
+   "ridge": false,
+   "aspect": null,
+   "addr": "Veidenbauma iela 28, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "28",
+    "addr:street": "Veidenbauma iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "garage",
+    "shed",
+    "shed",
+    "house",
+    "shed"
+   ]
+  },
+  {
+   "id": 282,
+   "area": 138.4,
+   "levels": 3,
+   "h": 9.23,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Gulbju iela 47, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "47",
+    "addr:street": "Gulbju iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "house",
+    "house",
+    "house",
+    "shed"
+   ]
+  },
+  {
+   "id": 327,
+   "area": 163.9,
+   "levels": 4,
+   "h": 11.19,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Gulbju iela 21, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "21",
+    "addr:street": "Gulbju iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "house",
+    "shed",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 386,
+   "area": 144.5,
+   "levels": 3,
+   "h": 9.45,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Oškalna iela 16B, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "16B",
+    "addr:street": "Oškalna iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "shed",
+    "house",
+    "house",
+    "shed"
+   ]
+  },
+  {
+   "id": 403,
+   "area": 97.1,
+   "levels": 3,
+   "h": 7.82,
+   "ridge": false,
+   "aspect": null,
+   "addr": "Oškalna iela 6, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "6",
+    "addr:street": "Oškalna iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "house",
+    "house",
+    "house",
+    "shed"
+   ]
+  },
+  {
+   "id": 526,
+   "area": 116.3,
+   "levels": 3,
+   "h": 9.58,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Meduma iela 29, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "29",
+    "addr:street": "Meduma iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "house",
+    "house",
+    "house",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 631,
+   "area": 100.7,
+   "levels": 3,
+   "h": 9.29,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Lauces iela 28, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "28",
+    "addr:street": "Lauces iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "house",
+    "house",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 677,
+   "area": 92.3,
+   "levels": 3,
+   "h": 8.42,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Meduma iela 33, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "33",
+    "addr:street": "Meduma iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "house",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 726,
+   "area": 86.5,
+   "levels": 3,
+   "h": 7.47,
+   "ridge": false,
+   "aspect": null,
+   "addr": "Skuju iela 19, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "19",
+    "addr:street": "Skuju iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "shed",
+    "house",
+    "house",
+    "shed"
+   ]
+  },
+  {
+   "id": 737,
+   "area": 112.3,
+   "levels": 3,
+   "h": 7.28,
+   "ridge": false,
+   "aspect": null,
+   "addr": "Skolas iela 11, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "11",
+    "addr:street": "Skolas iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 746,
+   "area": 235.0,
+   "levels": 4,
+   "h": 11.23,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Gulbju iela 45, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "45",
+    "addr:street": "Gulbju iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "house",
+    "shed",
+    "house",
+    "shed",
+    "garage"
+   ]
+  },
+  {
+   "id": 806,
+   "area": 110.3,
+   "levels": 3,
+   "h": 8.62,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Blaumaņa iela 22A, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "22A",
+    "addr:street": "Blaumaņa iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 820,
+   "area": 92.5,
+   "levels": 3,
+   "h": 7.6,
+   "ridge": false,
+   "aspect": null,
+   "addr": "Oškalna iela 10, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "10",
+    "addr:street": "Oškalna iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "house"
+   ]
+  },
+  {
+   "id": 863,
+   "area": 112.1,
+   "levels": 3,
+   "h": 8.33,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Ziedu iela 20, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "20",
+    "addr:street": "Ziedu iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 904,
+   "area": 108.4,
+   "levels": 3,
+   "h": 9.34,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Gulbju iela 39, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "39",
+    "addr:street": "Gulbju iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 930,
+   "area": 118.9,
+   "levels": 3,
+   "h": 7.97,
+   "ridge": false,
+   "aspect": null,
+   "addr": "Oškalna iela 38, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "38",
+    "addr:street": "Oškalna iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "house",
+    "shed",
+    "shed",
+    "house"
+   ]
+  },
+  {
+   "id": 939,
+   "area": 137.1,
+   "levels": 3,
+   "h": 9.28,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Vītolu iela 25, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "25",
+    "addr:street": "Vītolu iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "house",
+    "shed",
+    "house",
+    "garage"
+   ]
+  },
+  {
+   "id": 999,
+   "area": 204.9,
+   "levels": 3,
+   "h": 8.33,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Niedru iela 18A, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "18A",
+    "addr:street": "Niedru iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "house",
+    "shed",
+    "shed",
+    "house",
+    "house"
+   ]
+  },
+  {
+   "id": 1005,
+   "area": 95.3,
+   "levels": 3,
+   "h": 8.41,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Ķiršu iela 21, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "21",
+    "addr:street": "Ķiršu iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "house"
+   ]
+  },
+  {
+   "id": 1022,
+   "area": 76.1,
+   "levels": 3,
+   "h": 7.71,
+   "ridge": false,
+   "aspect": null,
+   "addr": "Komunālā iela 5A, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "5A",
+    "addr:street": "Komunālā iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "house",
+    "shed"
+   ]
+  },
+  {
+   "id": 1025,
+   "area": 128.6,
+   "levels": 3,
+   "h": 7.32,
+   "ridge": false,
+   "aspect": null,
+   "addr": "Oškalna iela 42A, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "42A",
+    "addr:street": "Oškalna iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 1038,
+   "area": 100.1,
+   "levels": 3,
+   "h": 8.4,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Veidenbauma iela 22, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "22",
+    "addr:street": "Veidenbauma iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "house",
+    "shed",
+    "house",
+    "house"
+   ]
+  },
+  {
+   "id": 1084,
+   "area": 100.9,
+   "levels": 3,
+   "h": 8.88,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Komunālā iela 5, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "house",
+    "house",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 1143,
+   "area": 98.6,
+   "levels": 3,
+   "h": 8.28,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Ziedu iela 10, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "10",
+    "addr:street": "Ziedu iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 1187,
+   "area": 64.4,
+   "levels": 3,
+   "h": 7.3,
+   "ridge": false,
+   "aspect": null,
+   "addr": "Aptiekas iela 4A, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "4A",
+    "addr:street": "Aptiekas iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 1216,
+   "area": 132.5,
+   "levels": 3,
+   "h": 8.53,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Blaumaņa iela 24, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "24",
+    "addr:street": "Blaumaņa iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "shed",
+    "house",
+    "shed",
+    "house"
+   ]
+  },
+  {
+   "id": 1233,
+   "area": 113.3,
+   "levels": 3,
+   "h": 9.49,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Blaumaņa iela 10, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "10",
+    "addr:street": "Blaumaņa iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "shed",
+    "house",
+    "shed",
+    "garage"
+   ]
+  },
+  {
+   "id": 1238,
+   "area": 141.0,
+   "levels": 3,
+   "h": 8.5,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Lielā iela 38, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "38",
+    "addr:street": "Lielā iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "house",
+    "house",
+    "shed",
+    "apartments",
+    "house"
+   ]
+  },
+  {
+   "id": 1266,
+   "area": 149.9,
+   "levels": 3,
+   "h": 8.44,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Oškalna iela 26, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "26",
+    "addr:street": "Oškalna iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "house",
+    "house"
+   ]
+  },
+  {
+   "id": 1322,
+   "area": 107.5,
+   "levels": 3,
+   "h": 9.63,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Oškalna iela 23, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "23",
+    "addr:street": "Oškalna iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "house",
+    "house",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 1343,
+   "area": 72.9,
+   "levels": 3,
+   "h": 8.94,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Vītolu iela 38, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "38",
+    "addr:street": "Vītolu iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "house",
+    "shed",
+    "garage",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 1353,
+   "area": 151.7,
+   "levels": 3,
+   "h": 9.71,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Gulbju iela 29, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "29",
+    "addr:street": "Gulbju iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "house",
+    "shed",
+    "shed",
+    "shed",
+    "house"
+   ]
+  },
+  {
+   "id": 1401,
+   "area": 127.6,
+   "levels": 3,
+   "h": 9.2,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Skolas iela 9, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "9",
+    "addr:street": "Skolas iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "house",
+    "garage",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 1402,
+   "area": 141.2,
+   "levels": 3,
+   "h": 8.41,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Blaumaņa iela 24A, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "24A",
+    "addr:street": "Blaumaņa iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "house",
+    "shed"
+   ]
+  },
+  {
+   "id": 1413,
+   "area": 112.2,
+   "levels": 3,
+   "h": 10.14,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Blaumaņa iela 4A, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "4A",
+    "addr:street": "Blaumaņa iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "house",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 1424,
+   "area": 87.8,
+   "levels": 3,
+   "h": 8.44,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Pieneņu iela 24, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "24",
+    "addr:street": "Pieneņu iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 1469,
+   "area": 169.0,
+   "levels": 3,
+   "h": 8.6,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Blaumaņa iela 8, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "8",
+    "addr:street": "Blaumaņa iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "garage",
+    "shed",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 1502,
+   "area": 134.1,
+   "levels": 3,
+   "h": 8.87,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Vārpu iela 13, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "13",
+    "addr:street": "Vārpu iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "garage",
+    "shed",
+    "shed",
+    "house",
+    "house"
+   ]
+  },
+  {
+   "id": 1537,
+   "area": 154.8,
+   "levels": 3,
+   "h": 9.07,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Staru iela 30/32, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "30/32",
+    "addr:street": "Staru iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "house",
+    "shed"
+   ]
+  },
+  {
+   "id": 1607,
+   "area": 133.4,
+   "levels": 3,
+   "h": 8.88,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Skolas iela 33, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "33",
+    "addr:street": "Skolas iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "house",
+    "shed",
+    "house",
+    "shed"
+   ]
+  },
+  {
+   "id": 1611,
+   "area": 91.0,
+   "levels": 3,
+   "h": 7.82,
+   "ridge": false,
+   "aspect": null,
+   "addr": "Blaumaņa iela 7, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "7",
+    "addr:street": "Blaumaņa iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "house",
+    "shed"
+   ]
+  },
+  {
+   "id": 1629,
+   "area": 108.6,
+   "levels": 3,
+   "h": 8.9,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Komunālā iela 14A, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "14A",
+    "addr:street": "Komunālā iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "house",
+    "shed",
+    "house",
+    "shed",
+    "house"
+   ]
+  },
+  {
+   "id": 1649,
+   "area": 65.9,
+   "levels": 3,
+   "h": 7.67,
+   "ridge": false,
+   "aspect": null,
+   "addr": "Gaujas iela 4A, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "4A",
+    "addr:street": "Gaujas iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "house",
+    "shed",
+    "house",
+    "shed",
+    "garage"
+   ]
+  },
+  {
+   "id": 1707,
+   "area": 410.3,
+   "levels": 2,
+   "h": 7.89,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Lielā iela 44, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "44",
+    "addr:street": "Lielā iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "house",
+    "apartments",
+    "apartments",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 1734,
+   "area": 134.0,
+   "levels": 3,
+   "h": 7.61,
+   "ridge": false,
+   "aspect": null,
+   "addr": "Ķiršu iela 16, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "16",
+    "addr:street": "Ķiršu iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "house"
+   ]
+  },
+  {
+   "id": 1903,
+   "area": 134.9,
+   "levels": 3,
+   "h": 8.73,
+   "ridge": false,
+   "aspect": null,
+   "addr": "Gulbju iela 37, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "37",
+    "addr:street": "Gulbju iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 1906,
+   "area": 98.1,
+   "levels": 3,
+   "h": 8.46,
+   "ridge": false,
+   "aspect": null,
+   "addr": "Niedru iela 20, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "20",
+    "addr:street": "Niedru iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "house",
+    "shed",
+    "shed",
+    "house"
+   ]
+  },
+  {
+   "id": 1942,
+   "area": 166.6,
+   "levels": 4,
+   "h": 13.04,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Blaumaņa iela 26, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "26",
+    "addr:street": "Blaumaņa iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "shed",
+    "house",
+    "house",
+    "shed"
+   ]
+  },
+  {
+   "id": 1964,
+   "area": 114.4,
+   "levels": 3,
+   "h": 8.29,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Blaumaņa iela 14, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "14",
+    "addr:street": "Blaumaņa iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "house",
+    "house",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 1993,
+   "area": 112.5,
+   "levels": 3,
+   "h": 9.02,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Vītolu iela 40, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "40",
+    "addr:street": "Vītolu iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 2007,
+   "area": 247.0,
+   "levels": 3,
+   "h": 10.2,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Aptiekas iela 40, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "40",
+    "addr:street": "Aptiekas iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "shed",
+    "house",
+    "garage",
+    "house"
+   ]
+  },
+  {
+   "id": 2034,
+   "area": 167.8,
+   "levels": 4,
+   "h": 11.29,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Blaumaņa iela 8A, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "8A",
+    "addr:street": "Blaumaņa iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "garage",
+    "shed"
+   ]
+  },
+  {
+   "id": 2104,
+   "area": 140.4,
+   "levels": 3,
+   "h": 8.98,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Plūdu iela 2, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "2",
+    "addr:street": "Plūdu iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "garage",
+    "house",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 2127,
+   "area": 296.8,
+   "levels": 1,
+   "h": 10.8,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Lauces iela 22, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "22",
+    "addr:street": "Lauces iela",
+    "building": "yes",
+    "building:levels": "1"
+   },
+   "neighbours": [
+    "house",
+    "garage",
+    "shed",
+    "house",
+    "house"
+   ]
+  },
+  {
+   "id": 2171,
+   "area": 100.5,
+   "levels": 3,
+   "h": 8.84,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Oškalna iela 31A, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "31A",
+    "addr:street": "Oškalna iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "shed",
+    "garage",
+    "house",
+    "shed"
+   ]
+  },
+  {
+   "id": 2227,
+   "area": 88.2,
+   "levels": 3,
+   "h": 9.0,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Veidenbauma iela 15A, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "15A",
+    "addr:street": "Veidenbauma iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "house",
+    "shed",
+    "house",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 2241,
+   "area": 125.6,
+   "levels": 3,
+   "h": 9.43,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Blaumaņa iela 10A, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "10A",
+    "addr:street": "Blaumaņa iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "house",
+    "shed"
+   ]
+  },
+  {
+   "id": 2300,
+   "area": 109.1,
+   "levels": 3,
+   "h": 8.57,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Veidenbauma iela 26, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "26",
+    "addr:street": "Veidenbauma iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "shed",
+    "house",
+    "house",
+    "shed"
+   ]
+  },
+  {
+   "id": 2376,
+   "area": 156.5,
+   "levels": 3,
+   "h": 8.66,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Blaumaņa iela 2A, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "2A",
+    "addr:street": "Blaumaņa iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "house",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 2385,
+   "area": 111.0,
+   "levels": 3,
+   "h": 10.22,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Blaumaņa iela 4, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "4",
+    "addr:street": "Blaumaņa iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 2420,
+   "area": 203.4,
+   "levels": 4,
+   "h": 12.11,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Blaumaņa iela 26A, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "26A",
+    "addr:street": "Blaumaņa iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "house",
+    "shed",
+    "shed",
+    "house"
+   ]
+  },
+  {
+   "id": 2437,
+   "area": 121.1,
+   "levels": 3,
+   "h": 7.91,
+   "ridge": false,
+   "aspect": null,
+   "addr": "Ziedu iela 24, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "24",
+    "addr:street": "Ziedu iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "house",
+    "house"
+   ]
+  },
+  {
+   "id": 2473,
+   "area": 140.8,
+   "levels": 3,
+   "h": 8.56,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Blaumaņa iela 2, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "2",
+    "addr:street": "Blaumaņa iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "shed",
+    "house",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 2481,
+   "area": 121.8,
+   "levels": 3,
+   "h": 9.16,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Ķiršu iela 6, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "6",
+    "addr:street": "Ķiršu iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "house",
+    "shed",
+    "shed",
+    "house"
+   ]
+  },
+  {
+   "id": 2513,
+   "area": 126.7,
+   "levels": 3,
+   "h": 7.31,
+   "ridge": false,
+   "aspect": null,
+   "addr": "Pieneņu iela 8, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "8",
+    "addr:street": "Pieneņu iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 2531,
+   "area": 109.6,
+   "levels": 3,
+   "h": 9.87,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Gulbju iela 33, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "33",
+    "addr:street": "Gulbju iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "house",
+    "house",
+    "house",
+    "shed",
+    "house"
+   ]
+  },
+  {
+   "id": 2535,
+   "area": 110.4,
+   "levels": 3,
+   "h": 7.36,
+   "ridge": false,
+   "aspect": null,
+   "addr": "Bišu iela 8, Daugavpils, LV-5418",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "8",
+    "addr:street": "Bišu iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "house",
+    "garage"
+   ]
+  },
+  {
+   "id": 2541,
+   "area": 407.8,
+   "levels": 2,
+   "h": 4.59,
+   "ridge": false,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "house",
+    "house",
+    "house",
+    "house",
+    "garage"
+   ]
+  },
+  {
+   "id": 2584,
+   "area": 94.8,
+   "levels": 3,
+   "h": 7.38,
+   "ridge": false,
+   "aspect": null,
+   "addr": "Gulbju iela 70, Daugavpils, LV-5412",
+   "place": "Daugavpils",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 2593,
+   "area": 99.9,
+   "levels": 3,
+   "h": 8.63,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Vaboļu iela 16, Daugavpils, LV-5412",
+   "place": "Daugavpils",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 2622,
+   "area": 308.9,
+   "levels": 2,
+   "h": 6.94,
+   "ridge": false,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "apartments",
+    "garage",
+    "shed",
+    "house",
+    "shed"
+   ]
+  },
+  {
+   "id": 2630,
+   "area": 86.0,
+   "levels": 3,
+   "h": 7.58,
+   "ridge": false,
+   "aspect": null,
+   "addr": "Kungu iela 6, Daugavpils, LV-5412",
+   "place": "Daugavpils",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "garage",
+    "shed",
+    "house"
+   ]
+  },
+  {
+   "id": 2719,
+   "area": 326.9,
+   "levels": 2,
+   "h": 5.77,
+   "ridge": true,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {
+    "building": "yes"
+   },
+   "neighbours": [
+    "house",
+    "house",
+    "house",
+    "house",
+    "house"
+   ]
+  },
+  {
+   "id": 2814,
+   "area": 135.6,
+   "levels": 3,
+   "h": 8.26,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Antonijas iela 13, Daugavpils, LV-5412",
+   "place": "Daugavpils",
+   "tags": {},
+   "neighbours": [
+    "house",
+    "shed",
+    "house",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 2866,
+   "area": 105.1,
+   "levels": 3,
+   "h": 8.55,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Sliežu iela 48, Daugavpils, LV-5412",
+   "place": "Daugavpils",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "house"
+   ]
+  },
+  {
+   "id": 2888,
+   "area": 204.9,
+   "levels": 3,
+   "h": 8.4,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Tirgoņu iela 8, Daugavpils, LV-5412",
+   "place": "Daugavpils",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "house",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 2912,
+   "area": 138.9,
+   "levels": 3,
+   "h": 7.4,
+   "ridge": false,
+   "aspect": null,
+   "addr": "Kungu iela 7, Daugavpils, LV-5412",
+   "place": "Daugavpils",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "house"
+   ]
+  },
+  {
+   "id": 2936,
+   "area": 112.8,
+   "levels": 3,
+   "h": 7.84,
+   "ridge": false,
+   "aspect": null,
+   "addr": "Tirgoņu iela 5A, Daugavpils, LV-5412",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "5A",
+    "addr:street": "Tirgoņu iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "house"
+   ]
+  },
+  {
+   "id": 2969,
+   "area": 91.2,
+   "levels": 3,
+   "h": 7.95,
+   "ridge": false,
+   "aspect": null,
+   "addr": "Kājnieku iela 17, Daugavpils, LV-5412",
+   "place": "Daugavpils",
+   "tags": {},
+   "neighbours": [
+    "house",
+    "shed",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 2984,
+   "area": 101.3,
+   "levels": 3,
+   "h": 8.55,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Kungu iela 1, Daugavpils, LV-5412",
+   "place": "Daugavpils",
+   "tags": {},
+   "neighbours": [
+    "house",
+    "shed",
+    "shed",
+    "house",
+    "house"
+   ]
+  },
+  {
+   "id": 2986,
+   "area": 88.2,
+   "levels": 3,
+   "h": 8.65,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Mazā Dambja iela 17A, Daugavpils, LV-5412",
+   "place": "Daugavpils",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 3017,
+   "area": 102.7,
+   "levels": 3,
+   "h": 8.75,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Tirgoņu iela 2, Daugavpils, LV-5412",
+   "place": "Daugavpils",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "house",
+    "shed"
+   ]
+  },
+  {
+   "id": 3051,
+   "area": 121.8,
+   "levels": 3,
+   "h": 9.52,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Transporta iela 66, Daugavpils, LV-5412",
+   "place": "Daugavpils",
+   "tags": {},
+   "neighbours": [
+    "house",
+    "shed",
+    "garage",
+    "house",
+    "shed"
+   ]
+  },
+  {
+   "id": 3078,
+   "area": 475.9,
+   "levels": 2,
+   "h": 7.16,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Birķeneļu iela 6, Daugavpils, LV-5412",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "6",
+    "addr:street": "Birķeneļu iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 3170,
+   "area": 87.4,
+   "levels": 3,
+   "h": 7.84,
+   "ridge": false,
+   "aspect": null,
+   "addr": "Kaļķu iela 18, Daugavpils, LV-5412",
+   "place": "Daugavpils",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "house"
+   ]
+  },
+  {
+   "id": 3187,
+   "area": 409.0,
+   "levels": 1,
+   "h": 4.52,
+   "ridge": false,
+   "aspect": null,
+   "addr": "Birķeneļu iela 19A, Daugavpils, LV-5412",
+   "place": "Daugavpils",
+   "tags": {},
+   "neighbours": [
+    "garage",
+    "apartments",
+    "house",
+    "house",
+    "house"
+   ]
+  },
+  {
+   "id": 3212,
+   "area": 129.1,
+   "levels": 3,
+   "h": 8.61,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Tirgoņu iela 88, Daugavpils, LV-5412",
+   "place": "Daugavpils",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "house",
+    "house",
+    "shed"
+   ]
+  },
+  {
+   "id": 3226,
+   "area": 164.9,
+   "levels": 3,
+   "h": 8.43,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Tirgoņu iela 86, Daugavpils, LV-5412",
+   "place": "Daugavpils",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "house",
+    "house",
+    "shed"
+   ]
+  },
+  {
+   "id": 3251,
+   "area": 98.8,
+   "levels": 3,
+   "h": 8.37,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Transporta iela 70, Daugavpils, LV-5412",
+   "place": "Daugavpils",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "house",
+    "house",
+    "shed",
+    "house"
+   ]
+  },
+  {
+   "id": 3275,
+   "area": 317.6,
+   "levels": 2,
+   "h": 7.44,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Birķeneļu iela 7, Daugavpils, LV-5412",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "7",
+    "addr:street": "Birķeneļu iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "house",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 3310,
+   "area": 69.5,
+   "levels": 3,
+   "h": 8.26,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Transporta iela 45, Daugavpils, LV-5412",
+   "place": "Daugavpils",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "house",
+    "shed"
+   ]
+  },
+  {
+   "id": 3377,
+   "area": 331.2,
+   "levels": 2,
+   "h": 6.29,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Birķeneļu iela 4, Daugavpils, LV-5412",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "4",
+    "addr:street": "Birķeneļu iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "garage",
+    "shed",
+    "house",
+    "house",
+    "shed"
+   ]
+  },
+  {
+   "id": 3406,
+   "area": 88.6,
+   "levels": 3,
+   "h": 8.3,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Transporta iela 68A, Daugavpils, LV-5412",
+   "place": "Daugavpils",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 3487,
+   "area": 84.8,
+   "levels": 3,
+   "h": 8.6,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Transporta iela 68, Daugavpils, LV-5412",
+   "place": "Daugavpils",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "house",
+    "house",
+    "house"
+   ]
+  },
+  {
+   "id": 3496,
+   "area": 195.6,
+   "levels": 3,
+   "h": 9.48,
+   "ridge": false,
+   "aspect": null,
+   "addr": "Sliežu iela 80, Daugavpils, LV-5412",
+   "place": "Daugavpils",
+   "tags": {},
+   "neighbours": [
+    "garage",
+    "shed",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 3515,
+   "area": 109.3,
+   "levels": 3,
+   "h": 10.78,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Tirgoņu iela 3, Daugavpils, LV-5412",
+   "place": "Daugavpils",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "house",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 3556,
+   "area": 73.7,
+   "levels": 3,
+   "h": 7.48,
+   "ridge": false,
+   "aspect": null,
+   "addr": "Kājnieku iela 21A, Daugavpils, LV-5412",
+   "place": "Daugavpils",
+   "tags": {},
+   "neighbours": [
+    "house",
+    "house",
+    "shed",
+    "house",
+    "shed"
+   ]
+  },
+  {
+   "id": 3625,
+   "area": 107.6,
+   "levels": 3,
+   "h": 8.32,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Kungu iela 13, Daugavpils, LV-5412",
+   "place": "Daugavpils",
+   "tags": {},
+   "neighbours": [
+    "house",
+    "garage",
+    "shed",
+    "shed",
+    "house"
+   ]
+  },
+  {
+   "id": 3629,
+   "area": 196.6,
+   "levels": 3,
+   "h": 9.55,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Transporta iela 4A, Daugavpils, LV-5412",
+   "place": "Daugavpils",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "house",
+    "shed",
+    "house",
+    "shed"
+   ]
+  },
+  {
+   "id": 3636,
+   "area": 121.9,
+   "levels": 3,
+   "h": 7.67,
+   "ridge": false,
+   "aspect": null,
+   "addr": "Tirgoņu iela 71, Daugavpils, LV-5412",
+   "place": "Daugavpils",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "garage"
+   ]
+  },
+  {
+   "id": 3668,
+   "area": 112.7,
+   "levels": 3,
+   "h": 8.37,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Gulbju iela 63, Daugavpils, LV-5412",
+   "place": "Daugavpils",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "house",
+    "house",
+    "house",
+    "shed"
+   ]
+  },
+  {
+   "id": 3695,
+   "area": 96.7,
+   "levels": 3,
+   "h": 8.76,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Sliežu iela 48A, Daugavpils, LV-5412",
+   "place": "Daugavpils",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "house",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 3746,
+   "area": 77.9,
+   "levels": 3,
+   "h": 7.84,
+   "ridge": false,
+   "aspect": null,
+   "addr": "Tirgoņu iela 72, Daugavpils, LV-5412",
+   "place": "Daugavpils",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "house",
+    "shed"
+   ]
+  },
+  {
+   "id": 3751,
+   "area": 171.7,
+   "levels": 4,
+   "h": 11.43,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Sliežu iela 3, Daugavpils, LV-5412",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "3",
+    "addr:street": "Sliežu iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "house",
+    "shed",
+    "shed",
+    "shed",
+    "garage"
+   ]
+  },
+  {
+   "id": 3776,
+   "area": 192.8,
+   "levels": 3,
+   "h": 8.44,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Sliežu iela 14, Daugavpils, LV-5412",
+   "place": "Daugavpils",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "house",
+    "house",
+    "shed"
+   ]
+  },
+  {
+   "id": 3784,
+   "area": 108.9,
+   "levels": 3,
+   "h": 8.49,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Transporta iela 71, Daugavpils, LV-5412",
+   "place": "Daugavpils",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "house",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 3790,
+   "area": 103.8,
+   "levels": 3,
+   "h": 7.63,
+   "ridge": false,
+   "aspect": null,
+   "addr": "Kungu iela 9, Daugavpils, LV-5412",
+   "place": "Daugavpils",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "house",
+    "house"
+   ]
+  },
+  {
+   "id": 3794,
+   "area": 349.1,
+   "levels": 2,
+   "h": 6.75,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Birķeneļu iela 5, Daugavpils, LV-5412",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "5",
+    "addr:street": "Birķeneļu iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "garage",
+    "garage",
+    "shed",
+    "house"
+   ]
+  },
+  {
+   "id": 3862,
+   "area": 593.0,
+   "levels": 1,
+   "h": 14.54,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Sēlijas iela 25, Daugavpils, LV-5415",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "25",
+    "addr:street": "Sēlijas iela",
+    "building": "yes",
+    "building:levels": "1"
+   },
+   "neighbours": [
+    "shed",
+    "house",
+    "shed",
+    "house",
+    "shed"
+   ]
+  },
+  {
+   "id": 3871,
+   "area": 193.1,
+   "levels": 3,
+   "h": 8.95,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Aiviekstes iela 19A, Daugavpils, LV-5415",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "19A",
+    "addr:street": "Aiviekstes iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "house",
+    "shed",
+    "house",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 3884,
+   "area": 267.0,
+   "levels": 1,
+   "h": 5.8,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Pārdaugavas iela 16, Daugavpils, LV-5415",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "16",
+    "addr:street": "Pārdaugavas iela",
+    "building": "yes",
+    "building:levels": "1"
+   },
+   "neighbours": [
+    "house",
+    "shed",
+    "house",
+    "shed",
+    "house"
+   ]
+  },
+  {
+   "id": 3900,
+   "area": 467.5,
+   "levels": 1,
+   "h": 10.0,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Lielā iela 45, Daugavpils, LV-5415",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "45",
+    "addr:street": "Lielā iela",
+    "building": "yes",
+    "building:levels": "1"
+   },
+   "neighbours": [
+    "house",
+    "house",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 3903,
+   "area": 272.6,
+   "levels": 1,
+   "h": 6.74,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Lielā iela 60, Daugavpils, LV-5415",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "60",
+    "addr:street": "Lielā iela",
+    "building": "yes",
+    "building:levels": "1"
+   },
+   "neighbours": [
+    "shed",
+    "house",
+    "shed",
+    "house",
+    "house"
+   ]
+  },
+  {
+   "id": 3974,
+   "area": 81.0,
+   "levels": 3,
+   "h": 7.64,
+   "ridge": false,
+   "aspect": null,
+   "addr": "Lielā iela 49, Daugavpils, LV-5415",
+   "place": "Daugavpils",
+   "tags": {},
+   "neighbours": [
+    "house",
+    "house",
+    "house",
+    "shed",
+    "house"
+   ]
+  },
+  {
+   "id": 3983,
+   "area": 276.6,
+   "levels": 1,
+   "h": 7.89,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Ņekrasova iela 7, Daugavpils, LV-5415",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "7",
+    "addr:street": "Ņekrasova iela",
+    "building": "yes",
+    "building:levels": "1"
+   },
+   "neighbours": [
+    "shed",
+    "garage",
+    "shed",
+    "house",
+    "house"
+   ]
+  },
+  {
+   "id": 4039,
+   "area": 316.6,
+   "levels": 1,
+   "h": 6.2,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Lielā iela 86, Daugavpils, LV-5415",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "86",
+    "addr:street": "Lielā iela",
+    "building": "yes",
+    "building:levels": "1"
+   },
+   "neighbours": [
+    "shed",
+    "shed",
+    "house",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 4079,
+   "area": 163.6,
+   "levels": 3,
+   "h": 8.56,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Pārdaugavas iela 21, Daugavpils, LV-5415",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "21",
+    "addr:street": "Pārdaugavas iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "shed",
+    "house",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 4187,
+   "area": 69.2,
+   "levels": 3,
+   "h": 8.81,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Pārdaugavas iela 27, Daugavpils, LV-5415",
+   "place": "Daugavpils",
+   "tags": {},
+   "neighbours": [
+    "house",
+    "shed",
+    "garage",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 4235,
+   "area": 289.9,
+   "levels": 1,
+   "h": 9.11,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Aiviekstes iela 3, Daugavpils, LV-5415",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "3",
+    "addr:street": "Aiviekstes iela",
+    "building": "yes",
+    "building:levels": "1"
+   },
+   "neighbours": [
+    "garage",
+    "shed",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 4322,
+   "area": 64.2,
+   "levels": 3,
+   "h": 8.54,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Aiviekstes iela 27, Daugavpils, LV-5415",
+   "place": "Daugavpils",
+   "tags": {},
+   "neighbours": [
+    "house",
+    "shed",
+    "shed",
+    "house",
+    "house"
+   ]
+  },
+  {
+   "id": 4325,
+   "area": 394.0,
+   "levels": 1,
+   "h": 10.71,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Lielā iela 43, Daugavpils, LV-5415",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "43",
+    "addr:street": "Lielā iela",
+    "building": "yes",
+    "building:levels": "1"
+   },
+   "neighbours": [
+    "house",
+    "house",
+    "house",
+    "house",
+    "house"
+   ]
+  },
+  {
+   "id": 4357,
+   "area": 409.6,
+   "levels": 1,
+   "h": 6.5,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Sēlijas iela 18, Daugavpils, LV-5415",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "18",
+    "addr:street": "Sēlijas iela",
+    "building": "yes",
+    "building:levels": "1"
+   },
+   "neighbours": [
+    "shed",
+    "garage",
+    "house",
+    "house",
+    "shed"
+   ]
+  },
+  {
+   "id": 4383,
+   "area": 321.8,
+   "levels": 2,
+   "h": 7.04,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Ķieģeļu iela 25, Daugavpils, LV-5412",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "25",
+    "addr:street": "Ķieģeļu iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "house",
+    "shed",
+    "shed",
+    "shed",
+    "shed"
+   ]
+  },
+  {
+   "id": 4392,
+   "area": 62.2,
+   "levels": 3,
+   "h": 7.86,
+   "ridge": false,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "garage",
+    "industrial",
+    "industrial",
+    "shed",
+    "house"
+   ]
+  },
+  {
+   "id": 4395,
+   "area": 307.8,
+   "levels": 2,
+   "h": 6.13,
+   "ridge": false,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {
+    "building": "yes"
+   },
+   "neighbours": [
+    "house",
+    "industrial",
+    "house",
+    "industrial",
+    "garage"
+   ]
+  },
+  {
+   "id": 4401,
+   "area": 62.5,
+   "levels": 3,
+   "h": 7.63,
+   "ridge": false,
+   "aspect": null,
+   "addr": "Ķieģeļu iela 23B, Daugavpils, LV-5412",
+   "place": "Daugavpils",
+   "tags": {},
+   "neighbours": [
+    "garage",
+    "industrial",
+    "industrial",
+    "shed",
+    "house"
+   ]
+  },
+  {
+   "id": 4405,
+   "area": 272.4,
+   "levels": 1,
+   "h": 4.35,
+   "ridge": false,
+   "aspect": null,
+   "addr": "Ķieģeļu iela 13, Daugavpils, LV-5412",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "13",
+    "addr:street": "Ķieģeļu iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "shed",
+    "apartments",
+    "house",
+    "house"
+   ]
+  },
+  {
+   "id": 4408,
+   "area": 321.9,
+   "levels": 1,
+   "h": null,
+   "ridge": null,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "house",
+    "house",
+    "apartments",
+    "shed"
+   ]
+  },
+  {
+   "id": 4426,
+   "area": 314.1,
+   "levels": 1,
+   "h": 5.44,
+   "ridge": true,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {
+    "building": "yes"
+   },
+   "neighbours": [
+    "industrial",
+    "house",
+    "garage",
+    "apartments",
+    "house"
+   ]
+  },
+  {
+   "id": 4434,
+   "area": 101.6,
+   "levels": 3,
+   "h": 8.86,
+   "ridge": true,
+   "aspect": null,
+   "addr": "Ķieģeļu iela 23, Daugavpils, LV-5412",
+   "place": "Daugavpils",
+   "tags": {
+    "building": "yes"
+   },
+   "neighbours": [
+    "industrial",
+    "garage",
+    "apartments",
+    "shed",
+    "house"
+   ]
+  },
+  {
+   "id": 4436,
+   "area": 57.1,
+   "levels": 3,
+   "h": 7.6,
+   "ridge": false,
+   "aspect": null,
+   "addr": "Ķieģeļu iela 23B, Daugavpils, LV-5412",
+   "place": "Daugavpils",
+   "tags": {},
+   "neighbours": [
+    "garage",
+    "industrial",
+    "shed",
+    "industrial",
+    "apartments"
+   ]
+  },
+  {
+   "id": 4438,
+   "area": 399.5,
+   "levels": 2,
+   "h": 4.69,
+   "ridge": false,
+   "aspect": null,
+   "addr": "Ķieģeļu iela 21, Daugavpils, LV-5412",
+   "place": "Daugavpils",
+   "tags": {
+    "addr:housenumber": "21",
+    "addr:street": "Ķieģeļu iela",
+    "building": "yes"
+   },
+   "neighbours": [
+    "industrial",
+    "garage",
+    "industrial",
+    "house",
+    "house"
+   ]
+  },
+  {
+   "id": 4439,
+   "area": 224.6,
+   "levels": 4,
+   "h": 10.92,
+   "ridge": false,
+   "aspect": null,
+   "addr": "Ķieģeļu iela 19A, Daugavpils, LV-5412",
+   "place": "Daugavpils",
+   "tags": {},
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "shed",
+    "apartments"
+   ]
+  },
+  {
+   "id": 4460,
+   "area": 176.2,
+   "levels": 6,
+   "h": 15.43,
+   "ridge": false,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {},
+   "neighbours": [
+    "apartments",
+    "apartments",
+    "apartments",
+    "apartments",
+    "house"
+   ]
+  },
+  {
+   "id": 4470,
+   "area": 411.1,
+   "levels": 2,
+   "h": 5.98,
+   "ridge": false,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {
+    "building": "yes"
+   },
+   "neighbours": [
+    "shed",
+    "shed",
+    "shed",
+    "apartments",
+    "garage"
+   ]
+  },
+  {
+   "id": 4498,
+   "area": 267.2,
+   "levels": 1,
+   "h": 7.82,
+   "ridge": false,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {
+    "building": "yes",
+    "building:levels": "1"
+   },
+   "neighbours": [
+    "shed",
+    "house",
+    "industrial",
+    "shed",
+    "house"
+   ]
+  },
+  {
+   "id": 4499,
+   "area": 419.8,
+   "levels": 1,
+   "h": 7.82,
+   "ridge": false,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {
+    "building": "yes",
+    "building:levels": "1"
+   },
+   "neighbours": [
+    "house",
+    "shed",
+    "shed",
+    "industrial",
+    "house"
+   ]
+  },
+  {
+   "id": 4506,
+   "area": 599.4,
+   "levels": 1,
+   "h": 7.08,
+   "ridge": false,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {
+    "building": "yes",
+    "building:levels": "1"
+   },
+   "neighbours": [
+    "house",
+    "shed",
+    "shed",
+    "house",
+    "garage"
+   ]
+  },
+  {
+   "id": 4507,
+   "area": 556.0,
+   "levels": 1,
+   "h": 6.88,
+   "ridge": false,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {
+    "building": "yes",
+    "building:levels": "1"
+   },
+   "neighbours": [
+    "house",
+    "shed",
+    "garage",
+    "house",
+    "industrial"
+   ]
+  },
+  {
+   "id": 4508,
+   "area": 519.3,
+   "levels": 1,
+   "h": 10.38,
+   "ridge": true,
+   "aspect": null,
+   "addr": null,
+   "place": null,
+   "tags": {
+    "building": "yes",
+    "building:levels": "1"
+   },
+   "neighbours": [
+    "house",
+    "shed",
+    "house",
+    "house",
+    "house"
+   ]
+  }
+ ]
+}

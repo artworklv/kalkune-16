@@ -63,26 +63,39 @@ export function setupPond({ root, meta, autumn }) {
   const water = root.getObjectByName('pond_water'), leaves = root.getObjectByName('pond_leaves');
 
   // ---------------------------------------------------------------- the water
-  const wm = water.material;
-  wm.transparent = true;
-  wm.depthWrite = true;           // the bottom is drawn before (opaque); rain and smoke under the surface are hidden
-  wm.envMapIntensity = 1.0;       // autumn.patch gives a material without weather the light of a room
-  wm.metalness = 0;
-  water.renderOrder = 1;
-  water.castShadow = false;
-  wm.onBeforeCompile = (shader) => {
+  /**
+   * The water shader on a MeshStandardMaterial. The pond reads the depth of the water from the vertex colour
+   * (build_pond.py); `river` (the water bodies of the territory, town.js) has no vertex colour: the water is deep
+   * everywhere, without duckweed and with few leaves.
+   */
+  function patchWater(wm, river = false) {
+    wm.transparent = true;
+    wm.depthWrite = true;           // the bottom is drawn before (opaque); rain and smoke under the surface are hidden
+    wm.envMapIntensity = 1.0;       // autumn.patch gives a material without weather the light of a room
+    wm.metalness = 0;
+    const prev = wm.onBeforeCompile;
+    wm.onBeforeCompile = (shader, r) => {
+    prev.call(wm, shader, r);
     Object.assign(shader.uniforms, { uPondTime: time, uPondRain: rain, uPondWind: wind });
+    if (river) shader.defines = { ...shader.defines, K16_RIVER: '' };
     shader.vertexShader = 'varying vec3 vPondP;\n' + shader.vertexShader.replace('#include <project_vertex>',
       '#include <project_vertex>\nvPondP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     shader.fragmentShader = WATER_GLSL + shader.fragmentShader
       .replace('#include <color_fragment>', /* glsl */ `
+        #ifdef K16_RIVER
+        float pDepth = 1.0;
+        #else
         float pDepth = vColor.r;                       // metres of water (build_pond.py)
+        #endif
         vec2 pP = vPondP.xz;
         // duckweed (the owner's photo): a mat of fronds over half of the water, more at the shore, with gaps of open
         // water; the fronds are a fine noise that fades out far away (no flicker)
         vec2 pR = mat2(0.8, -0.6, 0.6, 0.8) * pP;            // turned: no edges along the axes of the noise
         float pWeed = 0.55 * pondNoise(pP * 0.42 + 3.1) + 0.3 * pondNoise(pR * 1.3 + 9.4) + 0.15 * pondNoise(pR.yx * 3.7);
         pWeed = smoothstep(0.45, 0.55, pWeed + 0.3 * (1.0 - smoothstep(0.04, 0.45, pDepth)));
+        #ifdef K16_RIVER
+        pWeed = 0.0;
+        #endif
         float pFw = length(fwidth(pP));                       // metres of water in one pixel
         float pFar = smoothstep(0.02, 0.09, pFw);
         float pSpeck = 0.6 * mix(pondNoise(pR * 26.0), 0.5, smoothstep(0.01, 0.03, pFw)) + 0.4 * mix(pondNoise(pP * 61.0), 0.5, smoothstep(0.004, 0.012, pFw));
@@ -91,8 +104,12 @@ export function setupPond({ root, meta, autumn }) {
         pWeed *= mix(smoothstep(0.24, 0.34, pGap), 1.0, pFar);
         vec3 pCol = mix(vec3(0.045, 0.040, 0.022), vec3(0.010, 0.014, 0.008), smoothstep(0.0, 0.5, pDepth));
         pCol = mix(pCol, mix(vec3(0.020, 0.030, 0.007), vec3(0.052, 0.062, 0.016), pSpeck), pWeed);
+        #ifdef K16_RIVER
+        float pLeaf = pondLeaf(pP, 3.1, 0.03 * (1.0 - 0.8 * pFar), pCol);
+        #else
         float pLeaf = pondLeaf(pP, 3.1, (0.12 + 0.25 * (1.0 - smoothstep(0.05, 0.6, pDepth))) * (1.0 - 0.8 * pFar), pCol);
         pLeaf = max(pLeaf, pondLeaf(pP + 0.41, 5.3, 0.1 * (1.0 - pFar), pCol));
+        #endif
         float pFlat = max(pWeed, pLeaf);
         diffuseColor.rgb = pCol;
         diffuseColor.a = smoothstep(0.0, 0.12, pDepth) * mix(0.93, 1.0, pFlat);`)
@@ -110,9 +127,15 @@ export function setupPond({ root, meta, autumn }) {
         g *= 1.0 - pFlat;
         normal = normalize(normal + (viewMatrix * vec4(g.x, 0.0, g.y, 0.0)).xyz);
       }`);
-  };
-  wm.customProgramCacheKey = () => 'k16-pond-water';
-  wm.needsUpdate = true;
+    };
+    wm.customProgramCacheKey = () => (river ? 'k16-river-water' : 'k16-pond-water');
+    wm.needsUpdate = true;
+  }
+  const wm = water.material;
+  patchWater(wm, false);
+  water.renderOrder = 1;
+  water.castShadow = false;
+  let riverMat = null;
 
   // ---------------------------------------------------------------- the willow leaves
   const lm = leaves.material;
@@ -176,6 +199,18 @@ export function setupPond({ root, meta, autumn }) {
       return `<b>Двор</b> · Kalkūnes iela 16, Kalkūni · ${depth(x, z, feet + 0.02) > 0 ? 'в пруду' : 'у пруда'}`;
     },
     depth,
+    /**
+     * The water material of the territory (one shared instance; town.js gives it the patches of the light): the
+     * shader of the pond without duckweed, deep everywhere. Call `autumn.patch` before and `lights.patch` after the
+     * first call, as main.js does for the pond.
+     */
+    waterMaterial() {
+      if (!riverMat) {
+        riverMat = new THREE.MeshStandardMaterial({ name: 'k16_pond_water', color: 0x3b5566, roughness: 0.1, metalness: 0 });
+        patchWater(riverMat, true);
+      }
+      return riverMat;
+    },
     state() {
       // a leaf card is 2 parts with 2 faces each: 8 triangles
       return { water: P.water, rain: rain.value, wind: wind.value, cards: leaves.geometry.index.count / 24, waterTriangles: water.geometry.index.count / 3 };
