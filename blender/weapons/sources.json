@@ -1,0 +1,65 @@
+{
+ "ak_anim_martinez": {
+  "uid": "effd52406532433eaac9454740572c57",
+  "name": "AK-74M Animations (BLENDER)",
+  "author": "LokitoBlu",
+  "username": "martinezequielgorno",
+  "license": "CC Attribution",
+  "url": "https://sketchfab.com/3d-models/ak-74m-animations-blender-effd52406532433eaac9454740572c57",
+  "file": "data/sketchfab/ak_anim_martinez/model.glb"
+ },
+ "ak_creation": {
+  "uid": "8eea0d04d81b4476bb36bf7e6cfc389c",
+  "name": "AK74M Assault Rifle",
+  "author": "creationwasteland",
+  "username": "creationwasteland",
+  "license": "CC Attribution",
+  "url": "https://sketchfab.com/3d-models/ak74m-assault-rifle-8eea0d04d81b4476bb36bf7e6cfc389c",
+  "file": "data/sketchfab/ak_creation/model.glb"
+ },
+ "pistol_anim_martinez": {
+  "uid": "93e5143258aa48b4a20c836177969f34",
+  "name": "Pistol Animations (BLENDER)",
+  "author": "LokitoBlu",
+  "username": "martinezequielgorno",
+  "license": "CC Attribution",
+  "url": "https://sketchfab.com/3d-models/pistol-animations-blender-93e5143258aa48b4a20c836177969f34",
+  "file": "data/sketchfab/pistol_anim_martinez/model.glb"
+ },
+ "pm_anim_ccransh": {
+  "uid": "d02ebd58e3cf44acb7af73e3f156be28",
+  "name": "Makarov PM FPS animations",
+  "author": "Cransh",
+  "username": "ccransh",
+  "license": "CC Attribution",
+  "url": "https://sketchfab.com/3d-models/makarov-pm-fps-animations-d02ebd58e3cf44acb7af73e3f156be28",
+  "file": "data/sketchfab/pm_anim_ccransh/model.glb"
+ },
+ "pm_sirerdees": {
+  "uid": "b5a06d8ebdcb4c228c3298038606f787",
+  "name": "Pistol Makarov PM",
+  "author": "Sir Erdees",
+  "username": "sirerdees",
+  "license": "CC Attribution",
+  "url": "https://sketchfab.com/3d-models/pistol-makarov-pm-b5a06d8ebdcb4c228c3298038606f787",
+  "file": "data/sketchfab/pm_sirerdees/model.glb"
+ },
+ "rpg_anim_parazit": {
+  "uid": "f2bef085e0164a34a4b090c73dcdc3f5",
+  "name": "RPG-7 Animations",
+  "author": "TheParaziT",
+  "username": "TheParaziT",
+  "license": "CC Attribution",
+  "url": "https://sketchfab.com/3d-models/rpg-7-animations-f2bef085e0164a34a4b090c73dcdc3f5",
+  "file": "data/sketchfab/rpg_anim_parazit/model.glb"
+ },
+ "svd_binh": {
+  "uid": "306d7c8a716f411cb73e28dfaaa16581",
+  "name": "SVD_FULL",
+  "author": "binh6675",
+  "username": "binh6675",
+  "license": "CC Attribution",
+  "url": "https://sketchfab.com/3d-models/svd-full-306d7c8a716f411cb73e28dfaaa16581",
+  "file": "data/sketchfab/svd_binh/model.glb"
+ }
+}

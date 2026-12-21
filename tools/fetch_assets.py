@@ -1,10 +1,12 @@
 """Download the CC0 assets of the build scripts.
 
 data/polyhaven/: Poly Haven textures of the entrance and the site (1k JPG colour and OpenGL normal maps), models
-(1k glTF), and the prop textures of the weapons and the vest (2k colour, normal, AO/roughness/metal).
+(1k glTF), and the textures of the vest (2k colour, normal, AO/roughness/metal).
 web/public/soil/: Poly Haven soil layers (1k JPG colour and OpenGL normal maps); the game loads them at run time.
 data/ual/: Quaternius Universal Animation Library (glTF), the character animations.
 data/mpfb/: the MPFB2 Blender extension and the MakeHuman system assets (characters, clothes); not in git.
+data/sketchfab/: the Sketchfab models of the weapons (blender/weapons/sources.json, CC BY); not in git. A download
+needs a Sketchfab API token in SKETCHFAB_TOKEN (https://sketchfab.com/settings/password).
 The build scripts read them from there. Files that exist are kept.
 tools/assets.lock.json (in git) pins the URL and the sha256 of each file: a file that exists must match its lock, a
 missing file is downloaded from the URL of the lock. Delete an entry to take the newest file of the API.
@@ -42,10 +44,8 @@ TEXTURES = {
     'bark_willow': 'the bark of the willows, the stump and the logs at the pond',
     'brown_mud_leaves_01': 'the floor and the low banks of the pond basin: mud with fallen leaves',
 }
-# 2k maps of the weapons (blender/build_props.py) and of the vest (blender/build_chars.py)
+# 2k maps of the vest (blender/build_chars.py)
 PROP_TEXTURES = {
-    'metal_plate': 'blued/parkerized steel micro detail',
-    'ash_veneer': 'SVD and RPG-7 laminated wood (tinted)',
     'rough_linen': 'Cordura weave of the vest',
 }
 # soil layers under the yard, from the top down (web/src/terrain.js, SOIL_LAYERS)
@@ -101,6 +101,30 @@ def save(url, path):
     if entry and entry['sha256'] != digest:
         raise SystemExit(f'{rel}: sha256 {digest}, lock {entry["sha256"]}')
     lock[rel] = dict(url=src, sha256=digest)
+
+
+def sketchfab(key, src):
+    """A model of blender/weapons/sources.json: the lock pins its sha256; the download URL of the API is new each time."""
+    path = os.path.join(ROOT, src['file'])
+    rel = os.path.relpath(path, ROOT)
+    if not os.path.exists(path):
+        token = os.environ.get('SKETCHFAB_TOKEN')
+        if not token:
+            raise SystemExit(f'{rel}: set SKETCHFAB_TOKEN (https://sketchfab.com/settings/password) to download it')
+        req = urllib.request.Request(f'https://api.sketchfab.com/v3/models/{src["uid"]}/download',
+                                     headers={**UA, 'Authorization': f'Token {token}'})
+        url = json.loads(urllib.request.urlopen(req, timeout=60).read())['glb']['url']
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        data = get(url)
+        with open(path, 'wb') as fh:
+            fh.write(data)
+        print(f'{len(data) // 1024:6d} KiB  {rel}')
+    with open(path, 'rb') as fh:
+        digest = hashlib.sha256(fh.read()).hexdigest()
+    entry = lock.get(rel)
+    if entry and entry['sha256'] != digest:
+        raise SystemExit(f'{rel}: sha256 {digest}, lock {entry["sha256"]}')
+    lock[rel] = dict(url=src['url'], sha256=digest)
 
 
 def main():
@@ -159,6 +183,15 @@ def fetch():
                 print(f'failed: {url}: {e}')
         else:
             raise SystemExit(f'cannot download {name}')
+
+    with open(os.path.join(ROOT, 'blender', 'weapons', 'sources.json'), encoding='utf-8') as fh:
+        sources = json.load(fh)
+    for key, src in sources.items():
+        sketchfab(key, src)
+    with open(os.path.join(ROOT, 'data', 'sketchfab', 'LICENSE.txt'), 'w', encoding='utf-8') as fh:
+        fh.write('Sketchfab models of the weapons (blender/weapons/sources.json):\n')
+        for key, src in sources.items():
+            fh.write(f'{key}: "{src["name"]}" by {src["author"]} ({src["url"]}), {src["license"]}\n')
 
 
 if __name__ == '__main__':

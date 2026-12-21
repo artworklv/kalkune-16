@@ -90,17 +90,11 @@ const _c = new THREE.Vector3(), _q = new THREE.Quaternion(), _q2 = new THREE.Qua
 const _m2 = new THREE.Matrix4(), _s = new THREE.Vector3(), _sphere = new THREE.Sphere(), _box = new THREE.Box3();
 const _e = new THREE.Euler(), _q3 = new THREE.Quaternion(), _hipPos = new THREE.Vector3();
 
-// The sight line of each weapon, in the space of the weapon root (three axes, metres; from blender/build_props.py,
-// Blender (x, y, z) mm -> three (x, z, -y)): x, y = the line through the sights along -Z; eye = z of the eye on it;
-// sway = amplitude of the breath sway in the sights (rad); lens = the eye lens of the scope (z, radius);
-// lift = the first-person weapon sits this much higher in the hand (m): the wrist of the aim pose is level with the
-// slide and would hide the sights.
-const SIGHTS = {
-  pm: { x: 0, y: 0.0155, eye: 0.58, sway: 0.0045, lift: 0.04 },                         // front sight top z 15.5 mm
-  ak74m: { x: 0, y: 0.038, eye: 0.15, sway: 0.003 },                                   // front post top z 38 mm
-  svd: { x: -0.004, y: 0.072, eye: 0.218, sway: 0.0035, lens: { z: 0.1505, r: 0.0142 } }, // PSO-1 axis, eye relief 68 mm
-  rpg7: { x: 0, y: 0.056, eye: 0.30, sway: 0.005 },                                    // folding iron sights top z 58 mm
-};
+// The sight line of each weapon (`sights` in loadActors), in the space of the weapon root (three axes, metres), from
+// the empties of weapons.glb: x, y = the line through the sights along -Z (empty `sight`); eye = z of the eye on it
+// (empty `eye`); lens = the eye lens of a scope (empty `lens`: x, y, z, extra r). SWAY = the amplitude of the breath
+// sway in the sights (rad).
+const SWAY = { pm: 0.0045, ak74m: 0.003, svd: 0.0035, rpg7: 0.005 };
 const HOLD_MAX = 4, HOLD_TIRED = 3;     // s: breath held at most; s of heavier sway after it
 
 // ---------------------------------------------------------------- materials
@@ -135,8 +129,160 @@ export function fetchActorFiles(loader) {
     ...['chars_m.glb', 'chars_f.glb', 'weapons.glb'].map((n) => loader.loadAsync(asset(n))),
     fetch(asset('chars_meta.json')).then((r) => r.json()),
     new THREE.ImageLoader().loadAsync(asset('fx/decals.png')),
+    fetch(asset('weapon_anims.json')).then((r) => (r.ok ? r.json() : {})),
   ]);
 }
+
+// The one-shot clips of a weapon (fire, reload, draw) over the base pose of the upper body: the clip comes in over
+// FADE_IN s and goes out over FADE_OUT s before its end; the base pose gets the rest of the weight.
+const FADE_IN = 0.06, FADE_OUT = 0.15;
+// the names of the moving parts of the weapon in hand (setPartNames): the part tracks of all weapons use them
+const PART = { mag: 'k16_mag', bolt: 'k16_bolt' };
+
+/**
+ * The first-person clips of one weapon on one body: { arms, parts, duration, loop, events } for each clip.
+ * `arms`: the bone tracks of the clip FP_<w>_<name> of the body file; `parts`: the tracks of the magazine and the bolt
+ * (weapon_anims.json, the same for all bodies).
+ */
+function weaponClips(clips, id, anims, body) {
+  const A = anims[id];
+  if (!A) return null;
+  const out = {};
+  for (const [name, c] of Object.entries(A.clips)) {
+    const arms = clips[`FP_${id}_${name}`];
+    if (!arms) throw new Error(`body file: no clip FP_${id}_${name}`);
+    const tracks = [];
+    for (const part of ['mag', 'bolt']) {
+      if (!c[part]) continue;
+      const n = c[part].p.length / 3, times = new Float32Array(n);
+      for (let i = 0; i < n; i++) times[i] = i / A.fps;
+      tracks.push(new THREE.VectorKeyframeTrack(`${PART[part]}.position`, times, c[part].p),
+        new THREE.QuaternionKeyframeTrack(`${PART[part]}.quaternion`, times, c[part].q));
+    }
+    out[name] = { arms, parts: tracks.length ? new THREE.AnimationClip(`${id}_${name}_parts`, c.duration, tracks) : null,
+      duration: c.duration, loop: c.loop, events: c.events ?? [], W: c.W?.[body] ?? null, fps: A.fps };
+  }
+  return out;
+}
+
+/** Names the magazine and the bolt of a weapon in hand for the part tracks (`role` extras of weapons.glb). */
+function setPartNames(w) {
+  w.traverse((o) => { if (PART[o.userData.role]) o.name = PART[o.userData.role]; });
+}
+
+/**
+ * The upper body of one character: a base action (the idle clip of the weapon, or its still aim pose) and at most one
+ * one-shot clip over it. `onEvent(name)` gets the events of the clip (mag_out, mag_in, bolt, round_in) as they pass.
+ */
+class Overlay {
+  constructor(mixer) {
+    this.mixer = mixer;
+    this.set = null;
+    this.shot = null;       // { arms, parts, clip, t, dur, armWeight, w }
+    this.onEvent = null;
+    this.held = null;       // { obj, hand, root, pos, quat, moved }: the weapon in hand (bind)
+  }
+
+  /** The weapon in hand `obj` (a child of the bone `hand`) and the character root `root`, at rest. */
+  bind(obj, hand, root) {
+    this.held = obj ? { obj, hand, root, pos: obj.position.clone(), quat: obj.quaternion.clone(), moved: false } : null;
+  }
+
+  /**
+   * After the mixer: a clip in which the right hand leaves the grip (the bolt of a rifle) moves the weapon by its own
+   * track W (the weapon root in the frame of the character root), not with the hand.
+   */
+  place() {
+    const s = this.shot, b = this.held;
+    if (!b) return;
+    const W = s?.clip.W;
+    if (!W) {
+      if (b.moved) {
+        b.obj.position.copy(b.pos);
+        b.obj.quaternion.copy(b.quat);
+        b.moved = false;
+      }
+      return;
+    }
+    const n = W.p.length / 3, f = Math.min(n - 1, s.arms.time * s.clip.fps), i = Math.min(n - 2, Math.floor(f)), k = f - i;
+    _ovP.fromArray(W.p, i * 3).lerp(_ovV.fromArray(W.p, i * 3 + 3), k);
+    _ovQ.fromArray(W.q, i * 4).slerp(_ovR.fromArray(W.q, i * 4 + 4), k);
+    b.root.updateMatrixWorld(true);
+    _ovM.compose(_ovP, _ovQ, _ovS.set(1, 1, 1));
+    _ovM2.copy(b.hand.matrixWorld).invert().multiply(b.root.matrixWorld).multiply(_ovM);
+    _ovM2.decompose(_ovP, _ovQ, _ovS);
+    b.obj.position.lerpVectors(b.pos, _ovP, s.w);
+    b.obj.quaternion.slerpQuaternions(b.quat, _ovQ, s.w);
+    b.moved = true;
+  }
+
+  /** The clips of the weapon in hand (weaponClips), or null. Stops a running clip. */
+  use(set) {
+    this.stop();
+    this.set = set;
+  }
+
+  has(name) { return !!this.set?.[name]; }
+
+  /** Plays clip `name` once in `dur` s (default: its own length). False when the weapon has no such clip. */
+  play(name, dur = 0, armWeight = 1) {
+    const c = this.set?.[name];
+    if (!c) return false;
+    this.stop();
+    const scale = dur > 0 ? c.duration / dur : 1;
+    const start = (clip) => {
+      const a = this.mixer.clipAction(clip);
+      a.setLoop(THREE.LoopOnce, 1);
+      a.clampWhenFinished = true;
+      a.timeScale = scale;
+      a.reset().setEffectiveWeight(0).play();
+      return a;
+    };
+    this.shot = { arms: start(c.arms), parts: c.parts ? start(c.parts) : null, clip: c, t: 0, dur: c.duration / scale, armWeight, w: 0 };
+    return true;
+  }
+
+  stop() {
+    const s = this.shot;
+    if (!s) return;
+    s.arms.stop();
+    if (s.parts) {
+      s.parts.stop();
+      // the parts stay where the clip left them: put them back to rest
+      for (const t of s.clip.parts.tracks) {
+        const node = this.mixer.getRoot().getObjectByName(t.name.split('.')[0]);
+        if (node) t.name.endsWith('position') ? node.position.set(0, 0, 0) : node.quaternion.identity();
+      }
+    }
+    this.shot = null;
+  }
+
+  /**
+   * Before the mixer update: the weight of the clip (0 without one) for the base actions; fires the events that the
+   * clip passes in `dt`. `armWeight` = a scale of the arm motion now (the sights: less).
+   */
+  step(dt, armWeight = 1) {
+    const s = this.shot;
+    if (!s) return 0;
+    const t0 = s.t;
+    s.t += dt;
+    if (this.onEvent) for (const [at, name] of s.clip.events) {
+      const k = at * (s.dur / s.clip.duration);
+      if (k > t0 && k <= s.t) this.onEvent(name);
+    }
+    if (s.t >= s.dur) {
+      this.stop();
+      return 0;
+    }
+    const w = Math.max(0, Math.min(1, s.t / FADE_IN, (s.dur - s.t) / FADE_OUT)) * s.armWeight * armWeight;
+    s.arms.setEffectiveWeight(w);
+    if (s.parts) s.parts.setEffectiveWeight(1);
+    s.w = w;
+    return w;
+  }
+}
+const _ovP = new THREE.Vector3(), _ovV = new THREE.Vector3(), _ovS = new THREE.Vector3(), _ovQ = new THREE.Quaternion();
+const _ovR = new THREE.Quaternion(), _ovM = new THREE.Matrix4(), _ovM2 = new THREE.Matrix4();
 
 /** A clone of a character material with the clothing mask and the wound overlay. */
 function actorMaterial(src, hide) {
@@ -172,7 +318,7 @@ const findNode = (root, role) => {
 
 // ---------------------------------------------------------------- loading
 export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, light, lods, onProgress, files }) {
-  const [m, f, wf, meta, decals] = await files;
+  const [m, f, wf, meta, decals, anims] = await files;
   // chars_m.glb and chars_f.glb contain the same vest, eye and shoe maps: one GPU texture for each content
   const texKey = (t) => {
     const d = t.mipmaps?.[0]?.data;
@@ -219,11 +365,13 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
       const m = /^mesh_\d+(_\d+)?$/.exec(o.name);
       if (m && o.parent?.name && !o.parent.isBone) o.name = o.parent.name + (m[1] ?? '');
     });
-    bodies[key] = { scene: gltf.scene, clips, lower, hits, eye: new THREE.Vector3().fromArray(meta.eye[key]), aim: meta.aim?.[key] ?? {} };
+    const fp = {};
+    for (const id of WEAPON_IDS) fp[id] = weaponClips(clips, id, anims, key);
+    bodies[key] = { scene: gltf.scene, clips, lower, hits, fp, eye: new THREE.Vector3().fromArray(meta.eye[key]), aim: meta.aim?.[key] ?? {} };
   }
 
   // ---- weapons: one root per weapon, forward -Z, with `muzzle`, `grip_r`, `grip_l` empties
-  const weapons = {};
+  const weapons = {}, sights = {};
   for (const id of [...WEAPON_IDS, 'pg7v']) {
     const root = wf.scene.getObjectByName(id === 'pg7v' ? 'pg7v' : `w_${id}`);
     if (!root) throw new Error(`weapons.glb: no ${id}`);
@@ -234,6 +382,12 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
     // A clone keeps the mesh of the file until `lods.add`: the first-person weapon has the mesh of the file.
     root.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = true; lodJobs.push(capLevels(o.geometry, CAPS.hard)); } });
     weapons[id] = root;
+    if (id === 'pg7v') continue;
+    // the sight line from the empties of the file (root at rest: local = weapon space)
+    const sight = findNode(root, 'sight'), eye = findNode(root, 'eye'), lens = findNode(root, 'lens');
+    if (!sight || !eye) throw new Error(`weapons.glb: ${id} has no sight or eye`);
+    const S = sights[id] = { x: sight.position.x, y: sight.position.y, eye: eye.position.z, sway: SWAY[id] };
+    if (lens) S.lens = { x: lens.position.x, y: lens.position.y, z: lens.position.z, r: lens.userData.r };
   }
   const vest = m.scene.getObjectByName('vest_item');
   if (vest) {
@@ -245,15 +399,18 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
   for (const w of Object.values(weapons)) light.patchTree(w);
   if (vest) light.patchTree(vest);
 
-  // first-person muzzle flash: side flame (particles tile 6) along the barrel and the front star (tile 7)
+  // first-person muzzle flash: side flames along the barrel (particles tiles 8..11) and a front star (tiles 12..15) of
+  // fx/particles.png (4 x 4 tiles, blender/build_fx.py). Each shot shows a random variant of each.
   const particleTex = new THREE.TextureLoader().load(asset('fx/particles.png'));
   particleTex.colorSpace = THREE.SRGBColorSpace;
-  const flashMats = [6, 7].map((tile) => {
-    const map = particleTex.clone();
-    map.repeat.set(1 / 4, 1 / 2);
-    map.offset.set((tile % 4) / 4, 1 - (Math.floor(tile / 4) + 1) / 2);
-    return new THREE.MeshBasicMaterial({ map, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
-  });
+  const tileMat = (tile) => {
+    const map = particleTex.clone();      // the clones share one image: one upload
+    map.repeat.set(1 / 4, 1 / 4);
+    map.offset.set((tile % 4) / 4, 1 - (Math.floor(tile / 4) + 1) / 4);
+    // colour 2: the flame is brighter than white in the HDR view
+    return new THREE.MeshBasicMaterial({ map, color: new THREE.Color(2, 2, 2), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+  };
+  const flashMats = { side: [8, 9, 10, 11].map(tileMat), front: [12, 13, 14, 15].map(tileMat) };
   const FLASH_SIZE = { pm: 0.12, ak74m: 0.25, svd: 0.3, rpg7: 0.6 };
   function makeFlash(id) {
     const g = new THREE.Group();
@@ -263,12 +420,28 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
     const uv = plane.attributes.uv;
     for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getY(i), uv.getX(i));      // the flame of the atlas lies along u: turn it along the barrel
     plane.rotateX(-Math.PI / 2).translate(0, 0, -L / 2);
-    for (const rz of [0, Math.PI / 2]) {
-      const side = new THREE.Mesh(plane, flashMats[0]);
+    const sides = [0, Math.PI / 2].map((rz) => {
+      const side = new THREE.Mesh(plane, flashMats.side[0]);
       side.rotation.z = rz;
       g.add(side);
-    }
-    g.add(new THREE.Mesh(new THREE.PlaneGeometry(0.15, 0.15), flashMats[1]));
+      return side;
+    });
+    const s = Math.max(0.12, L * 0.6);
+    const front = new THREE.Mesh(new THREE.PlaneGeometry(s, s), flashMats.front[0]);
+    g.add(front);
+    // a new variant after a pause: the draw of this frame keeps the material of its render list, the next shot has
+    // the new one
+    let last = 0;
+    sides[0].onBeforeRender = () => {
+      const now = performance.now();
+      if (now - last > 80) {
+        const pick = (a) => a[Math.floor(Math.random() * a.length)];
+        sides[0].material = pick(flashMats.side);
+        sides[1].material = pick(flashMats.side);
+        front.material = pick(flashMats.front);
+      }
+      last = now;
+    };
     g.visible = false;
     return g;
   }
@@ -402,6 +575,8 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
       else lods.add(this.group, this.bones.pelvis);
       all.add(this);
       this.mixer = new THREE.AnimationMixer(this.root);
+      this.over = new Overlay(this.mixer);
+      this.over.onEvent = (name) => { if (name === 'round_in' || name === 'mag_in') this.setRound(true); };
       this.base = null;
       this.baseName = '';
       this.aim = null;
@@ -448,6 +623,7 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
       const id = WEAPON_IDS[w] ?? null;
       if (id === this.weapon) return;
       this.unpose();
+      this.over.use(null);
       if (this.weaponObj) this.weaponObj.removeFromParent();
       this.weaponObj = null;
       if (this.aim) this.aim.fadeOut(0.15);
@@ -464,10 +640,16 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
         this.mixer.clipAction(this.B.lower.Idle).reset().play();
         this.mixer.update(0);
         this.weaponObj = attachWeapon(this.bones, this.B, id, this.root);
+        setPartNames(this.weaponObj);
         setCast(this.weaponObj, castShadows);
         if (this.shadowOnly) this.weaponObj.traverse((o) => o.layers.set(SHADOW_LAYER));
         this.mixer.stopAllAction();
-        this.aim.play();
+        // the base of the upper body: the idle clip of the weapon (it starts in the aim pose), else the still aim pose
+        const set = this.B.fp[id];
+        this.over.use(set);
+        this.over.bind(this.weaponObj, this.bones.hand_r, this.root);
+        if (set?.idle) this.aim = this.mixer.clipAction(set.idle.arms);
+        this.aim.reset().setEffectiveWeight(1).play();
         this.base = null;
       }
       this.setBase('Idle', 1);
@@ -524,7 +706,10 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
       // undo the last post-pose turns: the mixer writes a bone only when its animated value changes (a still aim
       // pose never does), so without this the turns would add up every frame
       this.unpose();
+      const w = this.over.step(step);
+      if (this.aim) this.aim.setEffectiveWeight(1 - w);
       this.mixer.update(step);
+      this.over.place();
       this.animClock = 0;
       this.postPose(step);
     }
@@ -702,8 +887,23 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
       a.reset().setEffectiveWeight(W.hitWeight).play();
     }
 
+    /** The magazine of a remote player: `dur` s (the reload time of the weapon); `full` = from an empty magazine. */
+    reloadAnim(full, dur) {
+      if (!this.weapon) return;
+      if (!this.over.play(full ? 'reload_empty' : 'reload', dur)) this.over.play('reload', dur);
+    }
+
+    /** The PG-7V in the tube of the RPG-7 (the `mag` part): off after a shot, on when a reload puts it in. */
+    setRound(on) {
+      if (this.weapon !== 'rpg7' || !this.weaponObj) return;
+      const g = this.weaponObj.getObjectByName(PART.mag);
+      if (g) g.visible = on;
+    }
+
     /** Recoil of a shot of a remote player. */
     fireAnim(w) {
+      this.over.play('fire');
+      if (w === 'rpg7') this.setRound(false);
       const W = WEAPON_FX[w] ?? WEAPON_FX.pm;
       const right = _w.set(-1, 0, 0).applyQuaternion(this.root.getWorldQuaternion(_q2));
       for (const [name, k] of [['spine_03', 2], ['upperarm_r', 1.5]]) {
@@ -823,6 +1023,7 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
       this.alive = true;
       this.springs.clear();
       this.unpose();
+      this.over.use(null);
       this.weapon = null;
       if (this.weaponObj) this.weaponObj.removeFromParent();
       this.weaponObj = null;
@@ -876,27 +1077,36 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
       /** Breath sway of the weapon in the sights (rad): the bullet follows it. */
       this.aimOff = { pitch: 0, yaw: 0 };
       this.lens = null;
-      /** Reload, 0 = at rest .. 1 = the weapon down and turned to change the magazine (game.js sets it). */
-      this.reload = 0;
+      // the arms: the still aim pose (in the sights) and the idle clip (from the hip) under the one-shot clips
+      this.over = new Overlay(this.mixer);
+      this.over.onEvent = (name) => this.onEvent?.(name);
+      /** `onEvent(name)`: an event of a clip passed (mag_out, mag_in, bolt, round_in; game.js sets it). */
+      this.onEvent = null;
+      this.aimAct = null;
+      this.idleAct = null;
+      this.raise = 0;         // 1 .. 0: the weapon comes up from below (a weapon without a draw clip)
     }
 
     setWeapon(w) {
       const id = WEAPON_IDS[w] ?? null;
       if (id === this.weapon) return;
       this.weapon = id;
+      this.over.use(null);
       if (this.weaponObj) this.weaponObj.removeFromParent();
       this.weaponObj = null;
       this.mixer.stopAllAction();
+      this.aimAct = this.idleAct = null;
       this.lens = null;
       if (scope) scope.lens = null;
       if (!id) { this.holder.visible = false; return; }
       // a still pose: the aim over the first idle frame, as the build placed the eye and the grips
-      this.mixer.clipAction(this.B.clips[`Aim_${id}`]).reset().play();
-      this.mixer.clipAction(this.B.lower.Idle).reset().play();
+      // (update() changes the weights of these actions: put them back)
+      this.aimAct = this.mixer.clipAction(this.B.clips[`Aim_${id}`]).reset().setEffectiveWeight(1).play();
+      this.mixer.clipAction(this.B.lower.Idle).reset().setEffectiveWeight(1).play();
       this.mixer.update(0);
       this.weaponObj = attachWeapon(this.bones, this.B, id, this.root);
-      const S = SIGHTS[id];
-      if (S.lift) this.weaponObj.position.add(_a.set(0, S.lift, 0).applyQuaternion(this.weaponObj.quaternion));
+      setPartNames(this.weaponObj);
+      const S = sights[id];
       this.weaponObj.traverse((o) => o.layers.set(fpLayer));
       this.flash = makeFlash(id);
       (findNode(this.weaponObj, 'muzzle') ?? this.weaponObj).add(this.flash);
@@ -912,13 +1122,38 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
       if (S.lens && scope) {
         this.lens = new THREE.Mesh(lensGeo, scope.material);
         this.lens.scale.setScalar(S.lens.r);
-        this.lens.position.set(S.x, S.y, S.lens.z);
+        this.lens.position.set(S.lens.x, S.lens.y, S.lens.z);
         this.lens.layers.set(fpLayer);
         this.lens.renderOrder = 3;
         this.lens.visible = false;
         this.weaponObj.add(this.lens);
       }
       if (scope) scope.lens = this.lens;
+      // the clips of the weapon: idle under the one-shot clips, and the draw (or the weapon comes up from below)
+      const set = this.B.fp[id];
+      this.over.use(set);
+      this.over.bind(this.weaponObj, this.bones.hand_r, this.root);
+      if (set?.idle) this.idleAct = this.mixer.clipAction(set.idle.arms).reset().setEffectiveWeight(0).play();
+      this.raise = this.over.play('draw') ? 0 : 1;
+    }
+
+    /** A reload in `dur` s (the reload time of the weapon); `full` = from an empty magazine (it also works the bolt). */
+    reload(full, dur) {
+      if (!this.weapon) return;
+      if (!this.over.play(full ? 'reload_empty' : 'reload', dur)) this.over.play('reload', dur);
+    }
+
+    /** A reload stops (a weapon change does it too). */
+    stopReload() {
+      const s = this.over.shot;
+      if (s && s.clip !== this.over.set?.fire && s.clip !== this.over.set?.draw) this.over.stop();
+    }
+
+    /** The PG-7V in the tube of the RPG-7 (the `mag` part). */
+    setRound(on) {
+      if (this.weapon !== 'rpg7' || !this.weaponObj) return;
+      const g = this.weaponObj.getObjectByName(PART.mag);
+      if (g) g.visible = on;
     }
 
     setVisible(on) { this.holder.visible = on && !!this.weapon; }
@@ -937,6 +1172,15 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
         this.aimOff.pitch = this.aimOff.yaw = 0;
         return;
       }
+      // the arms: the clip (in the sights only its parts and a little of its arm motion), the idle clip from the hip,
+      // the still aim pose in the sights (it holds the sight line where setWeapon put it)
+      const w = this.over.step(dt, 1 - 0.85 * e);
+      const still = this.idleAct ? e : 1;
+      this.aimAct?.setEffectiveWeight((1 - w) * still);
+      this.idleAct?.setEffectiveWeight((1 - w) * (1 - still));
+      this.mixer.update(dt);
+      this.over.place();
+      this.raise = Math.max(0, this.raise - dt / 0.35);
       // walking bob at the step frequency
       if (move.onFloor && move.speed > 0.3) this.bob += dt * Math.PI * 2 * (move.speed / 1.4) * 0.5;
       const amp = move.onFloor ? Math.min(1, move.speed / 3) : 0;
@@ -973,15 +1217,15 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
         }
       } else this.held = 0;
       this.hold += (hold - this.hold) * Math.min(1, dt * 5);
-      const S = SIGHTS[this.weapon];
+      const S = sights[this.weapon];
       const A = S.sway * (move.crouched ? 0.6 : 1) * (1 + move.speed / 1.5) * this.hold;
       const t = this.t;
       const breathYaw = A * (0.6 * Math.sin(1.3 * t) + 0.4 * Math.sin(0.7 * t + 1));
       const breathPitch = 0.8 * A * (0.6 * Math.sin(1.9 * t + 0.5) + 0.4 * Math.sin(0.9 * t));
-      // reload: the weapon goes down, the muzzle up and the gun rolls to show the magazine well
-      const r = this.reload;
-      _hipPos.set(bx + 0.03 * r, -by - 0.11 * r, k.z + 0.04 * r);
-      const hipPitch = s.y + k.p + 0.32 * r, hipYaw = s.x + k.yw + 0.12 * r, hipRoll = 0.55 * r;
+      // a weapon without a draw clip comes up from below with the muzzle low
+      const r = this.raise * this.raise;
+      _hipPos.set(bx, -by - 0.25 * r, k.z + 0.05 * r);
+      const hipPitch = s.y + k.p - 0.6 * r, hipYaw = s.x + k.yw, hipRoll = 0.3 * r;
       if (e > 0) {
         // the ADS pose turns about the eye
         const qOff = _q2.setFromEuler(_e.set(breathPitch + 0.3 * s.y + k.p, breathYaw + 0.3 * s.x + k.yw, 0));
@@ -1003,10 +1247,13 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
     }
 
     fire() {
+      // from the hip the fire clip moves the arms too: the springs give half the kick then
+      const k = this.over.play('fire') ? 0.5 + 0.5 * this.e : 1;
+      if (this.weapon === 'rpg7') this.setRound(false);
       const W = WEAPON_FX[this.weapon] ?? WEAPON_FX.pm;
-      this.kick.vz += W.recoil[0] * 25;
-      this.kick.vp += W.recoil[1] * 25;
-      this.kick.vyw += (Math.random() * 2 - 1) * W.recoil[2] * 25;
+      this.kick.vz += W.recoil[0] * 25 * k;
+      this.kick.vp += W.recoil[1] * 25 * k;
+      this.kick.vyw += (Math.random() * 2 - 1) * W.recoil[2] * 25 * k;
       if (this.flash) {
         this.flashT = 0.05;
         this.flash.rotation.z = Math.random() * Math.PI * 2;
@@ -1022,7 +1269,7 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
     /** Screen position [x, y] (NDC) of a point 1 m ahead on the sight line, or null without a weapon. */
     sightNdc() {
       if (!this.weaponObj || !this.holder.visible) return null;
-      const S = SIGHTS[this.weapon];
+      const S = sights[this.weapon];
       camera.updateMatrixWorld(true);
       const p = this.weaponObj.localToWorld(new THREE.Vector3(S.x, S.y, -1)).project(camera);
       return [+p.x.toFixed(4), +p.y.toFixed(4)];

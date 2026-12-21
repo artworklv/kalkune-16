@@ -126,12 +126,15 @@ smoothly also on a link with jitter.
 
 ## Weapons, characters, hits and glass
 
-The weapons are models of the Makarov PM, the AK-74M, the SVD (with the PSO-1 scope) and the RPG-7 (PG-7V grenade), built
-from their real dimensions with baked textures (`blender/build_props.py`); the armor is an olive plate carrier. The
-players are MPFB2 humans (MakeHuman, CC0) in 8 looks, animated by retargeted mocap (Quaternius Universal Animation
-Library, CC0): idle, walk, jog, sprint, crouch, jump, an aim pose per weapon, the upper body follows the look pitch
-(`blender/build_chars.py`, `web/src/actors.js`). The own arms and weapon are drawn in first person with bob, sway and
-recoil.
+The weapons are Sketchfab models (CC BY, `web/public/LICENSE_weapons.txt`) of the Makarov PM, the AK-74M, the SVD (with
+the PSO-1 scope) and the RPG-7 (PG-7V grenade), at real size, with one baked texture set each and a moving magazine and
+bolt (`blender/weapons/`, `blender/build_props.py`); the armor is an olive plate carrier. The players are MPFB2 humans
+(MakeHuman, CC0) in 8 looks, animated by retargeted mocap (Quaternius Universal Animation Library, CC0): idle, walk, jog,
+sprint, crouch, jump, an aim pose per weapon, the upper body follows the look pitch (`blender/build_chars.py`,
+`web/src/actors.js`). The first-person clips of the Sketchfab weapon packs (idle, shot, reload, reload of an empty
+magazine, draw) are put on the arms of each character with inverse kinematics: the own arms play them in first person,
+and the other players play the same clips (the server tells them about a reload). The own arms and weapon are drawn in
+first person with bob, sway and recoil.
 
 A bullet leaves a hole that matches the surface (plaster, brick, wood, metal, tile, asphalt) with dust, chips or sparks
 (`web/src/fx.js`). A hit on a player paints a wound into the clothes or the skin, sprays blood (also on the wall behind),
@@ -308,6 +311,8 @@ ground of the scan. The yard falls about 1.5 m from house 16 to the east and ris
    `python3 tools/extract_ground.py` — the ground of the site from the laser scan (`data/ground.json`, `data/ground.bin`;
    the tiles go to `data/lidar/`, 360 MB, not in git). The output is in git: run it only to change the grid.
 2. `python3 tools/fetch_assets.py` — downloads the photo textures and the models of the entrance and the site from Poly Haven (CC0) into `data/polyhaven/`, and the soil layers of the craters into `web/public/soil/`.
+   The Sketchfab weapon models (`blender/weapons/sources.json`) go to `data/sketchfab/` (not in git); this needs a
+   Sketchfab API token: `SKETCHFAB_TOKEN=<token> python3 tools/fetch_assets.py`.
 3. In Blender 5.3 with the Blender MCP add-on, run `blender/build_k16.py`
    (`exec(open(p).read(), {'__file__': p, '__name__': '__main__'})`), or headless: `blender -b -P blender/build_k16.py`.
    It writes the raw `data/glb/k16.glb` (not in git) and `web/public/k16_meta.json`. `blender/Kalkuni16.blend` is the
@@ -327,16 +332,19 @@ ground of the scan. The yard falls about 1.5 m from house 16 to the east and ris
    For a fast check of the pond with the ground (70 s): `blender -b -P blender/build_pond.py -- /tmp/pond_check`.
 4. `/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup --python tools/make_c4.py` — writes
    `data/glb/c4.glb` (the C4 charge and the radio detonator).
-5. `/Applications/Blender.app/Contents/MacOS/Blender -b -P blender/build_props.py` — writes `data/glb/weapons.glb` and
-   the effect atlases `web/public/fx/`.
+5. `/Applications/Blender.app/Contents/MacOS/Blender -b -P blender/build_props.py` — writes `data/glb/weapons.glb` from
+   `blender/weapons/` (the contract: `blender/weapons/README.md`) and the decal atlases `web/public/fx/`. The
+   first-person clip data `blender/weapons/w_<w>_fp.json` is in git; `blender/weapons/w_<w>_fp.py` writes it again
+   from the Sketchfab pack.
    `/Applications/Blender.app/Contents/MacOS/Blender -b -P blender/build_lights.py` — writes `data/glb/lights.glb` (the
    lamps, the wall switch and the electrical panel) and the previews `blender/previews/lights_*.png`.
    `/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P blender/build_curtains.py` — draws the
    fabrics of the curtains into `web/public/curtains/` (13 textures, 1.4 MB; no downloaded images).
 6. `tools/setup_mpfb.sh` (once: MPFB2 and the MakeHuman assets into the project Blender profile `.blender-user/`), then
    `BLENDER_USER_RESOURCES=$PWD/.blender-user /Applications/Blender.app/Contents/MacOS/Blender -b -P blender/build_chars.py` —
-   writes `data/glb/chars_m.glb`, `chars_f.glb` and `web/public/chars_meta.json`. It reads the grips from
-   `data/glb/weapons.glb`.
+   writes `data/glb/chars_m.glb`, `chars_f.glb`, `web/public/chars_meta.json` and `web/public/weapon_anims.json` (the
+   magazine and bolt tracks of the clips). It reads the grips from `data/glb/weapons.glb` and the first-person clips
+   from `blender/weapons/w_<w>_fp.json`.
 7. `tools/pack_glb.sh` — packs each GLB of `data/glb/` into `web/public/` (KTX2 textures, meshopt buffers). It needs
    gltfpack 1.3 (the macOS binary of https://github.com/zeux/meshoptimizer/releases; on `PATH`, in
    `~/.local/bin/`, or `GLTFPACK=<path>`). Run it after each Blender build of steps 3–6.
