@@ -8,7 +8,7 @@
 </head>
 <body>
   <div id="overlay">
-    <div class="panel">
+    <div class="panel" id="menu">
       <h1>Kalkūnes iela 16</h1>
       <p class="sub">Kalkūni, Augšdaugavas novads · дом на четыре подъезда · 60 квартир · 7 уровней<br />Конец октября · погода и время суток меняются</p>
       <div id="progress"><div id="bar"></div></div>
@@ -31,16 +31,7 @@
         <tr><td>P</td><td>меню времени суток и погоды</td></tr>
         <tr><td>Esc</td><td>пауза</td></tr>
       </table>
-      <details id="gfx" class="gfx">
-        <summary>Настройки графики</summary>
-        <label><input type="checkbox" name="ao" /> Затенение в углах (ambient occlusion)</label>
-        <label><input type="checkbox" name="shadows" /> Динамические тени (игроки, предметы, ракеты)</label>
-        <label><input type="checkbox" name="bump" /> Рельеф поверхностей (bump mapping)</label>
-        <label><input type="checkbox" name="bloom" /> Свечение ярких источников (bloom)</label>
-        <label><input type="checkbox" name="rays" /> Лучи света</label>
-        <label><input type="checkbox" name="dof" /> Размытие вне прицела</label>
-        <label><input type="checkbox" name="lod" /> Упрощение дальних объектов (уровни детализации)</label>
-      </details>
+      <button type="button" id="gfxopen">Настройки графики</button>
       <details id="env" class="gfx">
         <summary>Время и погода</summary>
         <label>Время суток <input type="range" id="envhour" min="0" max="23.75" step="0.25" /> <output id="envclock"></output></label>
@@ -69,6 +60,20 @@
         <p id="netstatus"></p>
       </div>
       <button id="resume" hidden>Продолжить</button>
+    </div>
+    <div class="panel" id="gfx" hidden>
+      <h1>Настройки графики</h1>
+      <div class="gfx">
+        <label><input type="checkbox" name="aa" /> Сглаживание краёв (MSAA ×4)</label>
+        <label><input type="checkbox" name="ao" /> Затенение в углах (ambient occlusion)</label>
+        <label><input type="checkbox" name="shadows" /> Динамические тени (игроки, предметы, ракеты)</label>
+        <label><input type="checkbox" name="bump" /> Рельеф поверхностей (bump mapping)</label>
+        <label><input type="checkbox" name="bloom" /> Свечение ярких источников (bloom)</label>
+        <label><input type="checkbox" name="rays" /> Лучи света</label>
+        <label><input type="checkbox" name="dof" /> Размытие вне прицела</label>
+        <label><input type="checkbox" name="lod" /> Упрощение дальних объектов (уровни детализации)</label>
+      </div>
+      <button type="button" id="gfxback">Назад</button>
     </div>
   </div>
   <div id="hud">

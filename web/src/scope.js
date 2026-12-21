@@ -125,6 +125,12 @@ export function createScope() {
       renderer.render(scene, camera);
       renderer.setRenderTarget(prev);
     },
+    /** MSAA of the picture in the scope: 4, or 0 for none (graphics option). */
+    setSamples(samples) {
+      if (rt.samples === samples) return;
+      rt.samples = samples;
+      rt.dispose();
+    },
     /** The texture size follows the height of the drawing buffer. */
     resize(height) {
       const size = Math.min(1024, Math.ceil((height * 0.5) / 64) * 64);

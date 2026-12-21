@@ -662,12 +662,17 @@ export function setupAutumn(renderer, scene, camera, fpCamera, fpLayer) {
   refresh(base.t, 0);
 
   const scope = createScope();
-  const opts = { ao: true, shadows: true, bump: true, bloom: false, rays: true, dof: true };
+  const opts = { ao: true, shadows: true, bump: true, bloom: false, rays: true, dof: true, aa: true };
 
   // The world and the arms are drawn with MSAA into one buffer (`view`): it is resolved 2 times in a frame (after
   // the world with its depth, after the arms). The other passes are full-screen quads: the buffers of the composer
   // have no MSAA and no depth. (Before: 5 MSAA resolves in a frame.)
-  const view = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4, depthTexture: new THREE.DepthTexture(1, 1) });
+  // Without the option `aa` the buffer has no MSAA and nothing is resolved: `depth` is then the depth buffer of
+  // the world itself, and the arms are drawn with a depth buffer of their own (`armsDepth`). Else the arms pass
+  // would clear the depth that its quads read, and a shader must not read the depth buffer that it draws to.
+  const depth = new THREE.DepthTexture(1, 1);
+  const armsDepth = new THREE.DepthTexture(1, 1);
+  const view = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4, depthTexture: depth });
   const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false }));
   const worldPass = new RenderPass(scene, camera);
   const renderScene = worldPass.render.bind(worldPass);
@@ -678,15 +683,14 @@ export function setupAutumn(renderer, scene, camera, fpCamera, fpLayer) {
   composer.addPass(worldPass);
   // depth only: the normals come from the depth, so the holes and the collapse (shader changes) stay correct.
   // The pass only makes the AO texture, at half size (`resize`); `aoQuad` puts it on the picture.
-  const gtao = new GTAOPass(scene, camera, 1, 1, { depthTexture: view.depthTexture },
+  const gtao = new GTAOPass(scene, camera, 1, 1, { depthTexture: depth },
     { radius: 0.5, distanceExponent: 1, thickness: 1, scale: 1, samples: 12, distanceFallOff: 1, screenSpaceRadius: false },
     { lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 8 });
   gtao.output = GTAOPass.OUTPUT.Off;
   gtao.needsSwap = false;
   composer.addPass(gtao);
   // Full-screen quads of the arms pass (layer `fpLayer`), drawn before the arms in the same render call: the light
-  // shafts (added), then the AO (multiplied). They read the depth of the world, which the resolve of the world put
-  // into `view.depthTexture`.
+  // shafts (added), then the AO (multiplied). They read the depth of the world (`depth`).
   const QUAD_VERTEX = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
   const quadGeo = new THREE.PlaneGeometry(2, 2);
   const screenQuad = (material, order) => {
@@ -699,7 +703,7 @@ export function setupAutumn(renderer, scene, camera, fpCamera, fpLayer) {
     return q;
   };
   const rays = screenQuad(new THREE.ShaderMaterial({
-    uniforms: { ...THREE.UniformsUtils.clone(RaysShader.uniforms), tDepth: { value: view.depthTexture } },
+    uniforms: { ...THREE.UniformsUtils.clone(RaysShader.uniforms), tDepth: { value: depth } },
     vertexShader: QUAD_VERTEX, fragmentShader: RaysShader.fragmentShader, depthTest: false, depthWrite: false,
     blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
   }), -1001);
@@ -710,14 +714,18 @@ export function setupAutumn(renderer, scene, camera, fpCamera, fpLayer) {
   }), -1000);
   const fpPass = new RenderPass(scene, fpCamera);
   fpPass.clear = false;
-  fpPass.clearDepth = true;
   // the world is already in the buffer: the arms are drawn without the background
   const renderWorld = fpPass.render.bind(fpPass);
   fpPass.render = (r, writeBuffer, readBuffer, ...rest) => {
     const bg = scene.background;
     scene.background = null;
     view.resolveDepthBuffer = false;      // the depth of the arms goes nowhere
+    if (view.samples === 0) view.depthTexture = armsDepth;
+    // `clearDepth` of the pass clears the target of the pass before it: here the depth must be that of the arms
+    r.setRenderTarget(view);
+    r.clearDepth();
     renderWorld(r, writeBuffer, view, ...rest);
+    view.depthTexture = depth;
     scene.background = bg;
   };
   composer.addPass(fpPass);
@@ -741,6 +749,9 @@ export function setupAutumn(renderer, scene, camera, fpCamera, fpLayer) {
     composer.setSize(innerWidth, innerHeight);
     const res = renderer.getDrawingBufferSize(grade.uniforms.uRes.value);
     view.setSize(res.x, res.y);
+    armsDepth.image.width = res.x;
+    armsDepth.image.height = res.y;
+    armsDepth.dispose();      // three takes a depth buffer of the size of its target only
     gtao.setSize(Math.ceil(res.x / 2), Math.ceil(res.y / 2));
     aimBlur.uniforms.uRes.value.copy(res);
     aimBlur.uniforms.uAspect.value = rays.material.uniforms.uAspect.value = res.x / res.y;
@@ -819,10 +830,16 @@ export function setupAutumn(renderer, scene, camera, fpCamera, fpLayer) {
       aimBlur.uniforms.uOuter.value = scoped ? 0.3 : 0.4;
       aimBlur.enabled = opts.dof && a > 0.01;
     },
-    /** Graphics options: { ao, shadows, bump, bloom, rays, dof } (booleans). */
+    /** Graphics options: { ao, shadows, bump, bloom, rays, dof, aa } (booleans). */
     setGraphics(o) {
       const bump = opts.bump;
       Object.assign(opts, o);
+      const samples = opts.aa ? 4 : 0;
+      if (view.samples !== samples) {
+        view.samples = samples;
+        view.dispose();      // the buffers are made again at the next frame
+      }
+      scope.setSamples(samples);
       gtao.enabled = aoQuad.visible = opts.ao;
       bloom.enabled = opts.bloom;
       if (!opts.rays) rays.visible = false;

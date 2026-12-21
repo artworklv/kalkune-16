@@ -1,8 +1,8 @@
 html, body { margin: 0; height: 100%; overflow: hidden; background: #1b1f22; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; color: #eef1f2; }
 canvas.gl { display: block; }
-#overlay { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(12, 16, 18, 0.72); z-index: 10; }
+#overlay { position: fixed; inset: 0; display: flex; align-items: flex-start; justify-content: center; overflow-y: auto; background: rgba(12, 16, 18, 0.72); z-index: 10; }
 #overlay.hidden { display: none; }
-.panel { width: min(560px, 90vw); background: #1f2a2e; border: 1px solid #355; border-radius: 10px; padding: 26px 30px; box-shadow: 0 10px 40px rgba(0, 0, 0, .5); }
+.panel { width: min(560px, 90vw); margin: auto; background: #1f2a2e; border: 1px solid #355; border-radius: 10px; padding: 26px 30px; box-shadow: 0 10px 40px rgba(0, 0, 0, .5); }
 .panel h1 { margin: 0 0 4px; font-size: 30px; color: #7fd0c0; }
 .panel .sub { margin: 0 0 16px; color: #a9b8bb; font-size: 14px; }
 #progress { height: 6px; background: #12191b; border-radius: 3px; overflow: hidden; }
@@ -11,8 +11,10 @@ canvas.gl { display: block; }
 .keys { width: 100%; border-collapse: collapse; font-size: 14px; margin-bottom: 18px; }
 .keys td { padding: 3px 0; border-bottom: 1px solid #2c3a3e; }
 .keys td:first-child { width: 150px; color: #7fd0c0; font-weight: 600; }
-#play, #spectate, #resume { width: 100%; padding: 12px; font-size: 16px; font-weight: 600; border: 0; border-radius: 6px; background: #2aa18c; color: #fff; cursor: pointer; }
-#spectate { background: #3a5560; }
+#play, #spectate, #resume, #gfxopen, #gfxback { width: 100%; padding: 12px; font-size: 16px; font-weight: 600; border: 0; border-radius: 6px; background: #2aa18c; color: #fff; cursor: pointer; }
+#spectate, #gfxopen { background: #3a5560; }
+#gfxopen { margin-bottom: 16px; }
+#gfx h1 { margin-bottom: 16px; }
 #join .row { display: flex; gap: 10px; }
 #name { box-sizing: border-box; width: 100%; margin-bottom: 10px; padding: 11px 12px; font-size: 16px; border: 1px solid #355; border-radius: 6px; background: #12191b; color: #eef1f2; }
 #netstatus { font-size: 13px; color: #e0a45a; margin: 8px 0 0; min-height: 1em; }

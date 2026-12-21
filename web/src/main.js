@@ -193,6 +193,7 @@ document.addEventListener('pointerlockchange', () => {
   const locked = document.pointerLockElement === document.body;
   overlay.classList.toggle('hidden', locked);
   if (!locked) {
+    showGraphics(false);
     syncEnvMenu();
     restoreBox.hidden = !game?.canRestore;
   }
@@ -274,7 +275,7 @@ let occlusion = null;       // the main view does not draw the cells that walls 
 // ---------------------------------------------------------------- graphics options (start panel), kept in localStorage
 const GFX_KEY = 'k16.gfx';
 // bloom is off by default (owner): in Firefox on Windows it shows a black square now and then
-const gfx = { ao: true, shadows: true, bump: true, bloom: false, rays: true, dof: true, lod: true };
+const gfx = { ao: true, shadows: true, bump: true, bloom: false, rays: true, dof: true, lod: true, aa: true };
 try {
   Object.assign(gfx, JSON.parse(localStorage.getItem(GFX_KEY) || '{}'));
 } catch {
@@ -298,6 +299,14 @@ for (const box of document.querySelectorAll('#gfx input[type=checkbox]')) {
     applyGraphics();
   });
 }
+// the options are a panel of their own: the button of the menu shows it in place of the menu, `Назад` returns
+const menuPanel = $('menu'), gfxPanel = $('gfx');
+function showGraphics(on) {
+  menuPanel.hidden = on;
+  gfxPanel.hidden = !on;
+}
+$('gfxopen').addEventListener('click', () => showGraphics(true));
+$('gfxback').addEventListener('click', () => showGraphics(false));
 applyGraphics();
 
 function progress(p, text) {
