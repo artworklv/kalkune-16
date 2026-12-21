@@ -9,7 +9,7 @@
 # `docker compose up -d`. Order of a release: this script (the new tiles online), then the server, then the client.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-HOST=${K16_HOST:-root@70.34.221.126}
+HOST=${K16_HOST:-vult}        # the ssh alias of the host (root@70.34.221.126)
 if [ "${1:-}" = "--help" ]; then sed -n 2,10p "$0"; exit 0; fi
 v=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['version'])" "$ROOT/web/public/town_meta.json")
 dir="$ROOT/data/town/dist/$v"
