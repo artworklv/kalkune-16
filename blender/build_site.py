@@ -168,7 +168,7 @@ def levels(k, k18, k14, wt):
     print(f'ground: house 20 pads {fmt(on20)}; its 1st floor at game y {K20_Y:+.2f}')
     print(f'ground: house 18 pads {fmt(on18)}; its level 0.00 at game y {k18.DZ:+.2f} (1st floor {k18.FLOOR["F1"] + k18.DZ:+.2f})')
     print(f'ground: house 14 pads {fmt(on14)}; its 1st floor at game y {k14.DZ:+.2f} (roof {k14.ROOF_TOP + k14.DZ + f1:.2f} m)')
-    print(f'ground: water tower yard {fmt(onwt)}; its ground at game y {wt.DY:+.2f} (top of the concrete {wt.TOP_OUT + wt.DY + f1:.2f} m)')
+    print(f'ground: water tower yard {fmt(onwt)}; its ground at game y {wt.DY:+.2f} (top of the concrete {wt.HOOD[4] + wt.DY + f1:.2f} m)')
 
     xs = SCAN['x0'] + np.arange(SCAN['nx']) * SCAN['cell']
     zs = SCAN['z0'] + np.arange(SCAN['nz']) * SCAN['cell']

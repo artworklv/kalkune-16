@@ -228,8 +228,9 @@ goes behind the house. `AGENTS.md`, section 2f, has the decisions.
 
 The water tower "Ūdenstornis" (Artēziskā aka 3, Randene; VZD 44600040591003, 1987, 225 m³) stands 190 m west of
 house 16, at the place of the cadastral polygon of the owner's package (`data/randene/`): its 3 points are the axes of
-the 3 concrete pylons. The laser scan gives its ground and its heights (concrete 31 m, mast 40.7 m). Between the pylons
-hang 9 tanks of 25 m³ in 3 offset columns, under a platform at 28.4 m. Pylon 0 is hollow: a steel door at the ground
+the 3 concrete pylons. The laser scan gives its ground and its heights (concrete 31 m, mast 40.7 m). On the inner side
+of each pylon stand 3 red, rusty tanks on each other (the owner's photos and sketch: a cone, a belt, a cone), under a
+concrete hood and a platform at 28.2 m. Pylon 0 is hollow: a steel door at the ground
 and a vertical ladder with a cage up to a doorway onto the platform. On the platform stands the mast of the owner's
 photo: a red and white lattice, 3 panel antennas, dishes, guy wires and a red obstruction light that is on at night.
 At its foot: the equipment booth of the owner's photo (light grey steel, arched roof, louvres, on concrete blocks),

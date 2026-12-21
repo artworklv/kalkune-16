@@ -42,18 +42,29 @@ R_IN, R_OUT, R_UP = 3.3, 7.0, 5.2       # the lower pylon from R_IN, the upper p
 HALF, CHAMFER, CHAMFER_IN = 1.2, 0.3, 0.4
 FOOT = -0.6                             # the pylons go this deep into the ground
 STEP = 15.6                             # top of the wide lower parts: the steps under the lowest tanks
-TOP_IN, TOP_OUT = 30.7, 31.0            # the bevelled tops of the pylons (laser scan: 31.0)
-DECK, DECK_T = 28.4, 0.3                # the platform between the pylons
+PYLON_TOP = 30.25                       # the flat top of a pylon, under its hood
+RING = 3.6                              # height of the precast elements of the pylons (owner's photo: joints each ~3.6 m)
+# The hood on each pylon (owner's photos): a hipped concrete roof on a fascia, out over the inner face of the pylon
+# above its column of tanks. (r0, r1, half width, top of the fascia, ridge; laser scan: the concrete ends at 31.0).
+HOOD = (3.6, R_OUT + 0.15, HALF + 0.15, 30.37, 31.0)
+DECK, DECK_T = 28.2, 0.3                # the platform between the pylons, over the tanks
 SHAFT = (5.4, -0.9, 6.8, 0.9)           # pylon 0: the shaft of the ladder (r0, t0, r1, t1)
 SHAFT_DOOR = (5.72, 6.58, 2.05)         # its door in the -t face: r0, r1, height
 SHAFT_FLOOR = 0.05
 CABLE_LADDER = (6.12, 6.42)             # r of the 2 rails of the cable ladder on the -t face, over the door
 DOORWAY = (0.45, 2.0)                   # the opening to the platform in the inner wall: half width, height
-# The tanks: 9 x 25 m3 = 225 m3 (VZD). 3 columns between the pylons; the columns are 1.1 m apart in height, as the
-# photo of the package shows. A tank: a bowl that narrows to the bottom, a short belt, a convex cap.
-TANK_D, TANK_R, BOWL, BELT, CAP = 2.35, 1.9, 1.7, 0.7, 0.75
-TANK_BASE, PITCH, STAGGER = 16.0, 3.3, 1.1
-TANK_ANG = [60.0, 180.0, 300.0]
+# The tanks: 9 (VZD: 225 m3; the owner's photo gives larger tanks, about 40 m3 each). One column of 3 tanks on the
+# inner side of each pylon (owner's photo from a gap: 2 columns side by side, the third behind them), under its hood.
+# A tank (owner's sketch): a flat top, a convex cone down to a cylindrical belt, a convex cone down to a flat bottom;
+# both flat ends are END x the diameter. The tanks of a column stand on each other, flat end on flat end, without
+# fixings. The bottom of the lowest tank is at the step of its pylon and rests on its edge, with a short hub under it
+# (owner's photo).
+TANK_D, TANK_R = 2.65, 2.1
+TANK_H = 4.05
+TOP_C, BELT, BOT_C, END = 0.33, 0.40, 0.27, 0.40     # parts of TANK_H; END = radius of a flat end / TANK_R
+BULGE = 0.12                                         # the cones are convex by this much (metres)
+HUB = (0.5, 0.35)                                    # radius and height of the hub under the lowest tank
+TANK_ANG = [0.0, 120.0, 240.0]
 # The mast (laser scan): a lattice on the platform, a pole with the antennas, the red obstruction light on top.
 MAST = (-0.66, -0.73)
 LATTICE_TOP, POLE_TOP, ROD_TOP = 36.2, 39.65, 40.7
@@ -112,20 +123,16 @@ def textures(k, T):
     def grey(px):
         return px.mean(2, keepdims=True).repeat(3, 2)
 
-    # Concrete of the pylons: 2.4 x 2.4 m; a joint of the precast rings each 1.2 m (rows 0 and 512, the image is
-    # upside down: row 0 is v = 0); vertical streaks of water and rust that run down over the whole tile.
+    # Concrete of the pylons: 2.4 m wide, RING high; the joint of the precast elements at v = 0 (row 0: the image is
+    # upside down); vertical streaks of water and rust that run down over the whole tile, dirt under the joint.
     px, pn = photo('concrete_wall_008')
     S = px.shape[0]
-    c = tint(px, '#b9b6a8')
-    v = np.arange(S)[:, None] / S * 2.4                      # metres up in the tile
-    joint = np.zeros((S, S))
-    for z in (0.0, 1.2):
-        d = np.abs(((v - z + 1.2) % 2.4) - 1.2)
-        joint = np.maximum(joint, np.clip(1 - d / 0.012, 0, 1))
-    under = np.zeros((S, S))
-    for z in (0.0, 1.2):
-        dz = (z - v) % 2.4                                   # below the joint (metres)
-        under = np.maximum(under, np.exp(-dz / 0.25) * (dz < 1.0))
+    c = tint(px, '#c2bfb2')
+    v = np.arange(S)[:, None] / S * RING                     # metres up in the tile
+    d = np.minimum(v, RING - v)
+    joint = np.broadcast_to(np.clip(1 - d / 0.02, 0, 1), (S, S))
+    dz = (RING - v) % RING                                   # below the joint (metres)
+    under = np.broadcast_to(np.exp(-dz / 0.35) * (dz < 1.4), (S, S))
     streak = np.zeros((S, S))
     rust = np.zeros((S, S))
     xs = np.arange(S)[None, :]
@@ -133,8 +140,8 @@ def textures(k, T):
         x0, w = rng.random() * S, 3 + rng.random() ** 2 * 26
         dx = np.minimum(np.abs(xs - x0), S - np.abs(xs - x0))
         col = np.clip(1 - dx / w, 0, 1) ** 1.5 * (0.35 + 0.65 * rng.random())
-        top, length = rng.random() * 2.4, 0.4 + rng.random() * 2.0
-        down = (top - v) % 2.4
+        top, length = rng.random() * RING, 0.4 + rng.random() * 2.6
+        down = (top - v) % RING
         fade = np.clip(1 - down / length, 0, 1) * (down < length)
         if rng.random() < 0.3:
             rust = np.maximum(rust, col * fade)
@@ -159,17 +166,37 @@ def textures(k, T):
     paint = grey(px)
     paint = 0.75 * paint.mean() + 0.25 * paint             # flatter paint
 
-    def painted(colour, keep, streaks=0.0):
+    def painted(colour, keep, streaks=0.0, stain=None):
+        """Paint of `colour` with the rust spots of the photo (`keep` of them) and streaks that run down; `stain`:
+        the streaks are dirt of this colour, not rust."""
         base = tint(paint, colour)
-        m = rustmask
+        m = rustmask * keep
         if streaks:
             run = k.fbm(S, S, 6, 4, aniso=(1, 16))
-            m = np.maximum(m, np.clip((run - 0.62) * 4.0, 0, 1) * streaks)
-        m = (m * keep)[..., None]
+            run = np.clip((run - 0.62) * 4.0, 0, 1) * streaks
+            if stain:
+                base = base * (1 - run[..., None]) + k.rgb(stain)[None, None, :] * run[..., None]
+            else:
+                m = np.maximum(m, run * keep)
+        m = m[..., None]
         return np.clip(base * (1 - m) + tint(px, '#7b4b2c') * m, 0, 1)
 
-    T['wt_tank'] = k.save_image('wt_tank', painted('#dcdad0', 0.3, 0.35), jpeg=1024)
-    T['wt_tank_low'] = k.save_image('wt_tank_low', painted('#5f5d4b', 0.6, 0.6), jpeg=1024)
+    # The tanks (owner's request and photo): red paint, faded by the sun in patches, with rust spots and rust that
+    # runs down from them; the lower cones darker and more rusty.
+    def red_paint(colour, faded, rusty, runs):
+        base = tint(paint, colour)
+        fade = np.clip((k.fbm(S, S, 3, 5) - 0.45) * 2.5, 0, 1)[..., None]
+        base = base * (1 - fade * 0.55) + k.rgb(faded)[None, None, :] * fade * 0.55
+        chalk = k.fbm(S, S, 24, 4)[..., None]
+        base *= 0.92 + 0.16 * chalk
+        spots = np.clip(rustmask * rusty + np.clip((k.fbm(S, S, 10, 5) - 0.68) * 5.0, 0, 1) * rusty, 0, 1)
+        run = np.clip((k.fbm(S, S, 7, 4, aniso=(1, 18)) - 0.55) * 3.0, 0, 1) * runs
+        base = base * (1 - run[..., None] * 0.6) + k.rgb('#5e2c1c')[None, None, :] * run[..., None] * 0.6
+        m = spots[..., None]
+        return np.clip(base * (1 - m) + tint(px, '#6f3a20') * m, 0, 1)
+
+    T['wt_tank'] = k.save_image('wt_tank', red_paint('#a85646', '#c58a7a', 0.45, 0.45), jpeg=1024)
+    T['wt_tank_low'] = k.save_image('wt_tank_low', red_paint('#8c4436', '#a8705f', 0.7, 0.8), jpeg=1024)
     T['wt_tank_n'] = k.save_image('wt_tank_normal', pn, True, jpeg=512)
     # the booth: 2.5 x 2.5 m, v = 0 at the floor of the booth, v = 1 at the top of the walls: grime runs down from the
     # roof edge
@@ -272,17 +299,18 @@ class Builder:
     def g(self, kind='solid', block='T1'):
         return self.geo[(kind, block)]
 
-    def wall(self, g, p, q, h0, h1, mat, out, holes=(), s0=0.0, tile=2.4, top=None):
+    def wall(self, g, p, q, h0, h1, mat, out, holes=(), s0=0.0, tile=2.4, top=None, vtile=None):
         """The vertical face of the frame segment p -> q from h0 to h1, split at the cell levels, without the
         rectangles `holes` (u0, u1, z0, z1; u from p). `out` = a frame direction out of the face. `top` = (hp, hq):
-        a slanted top edge for the last band (no holes there). UV: u = (s0 + u) / tile, v = h / tile."""
+        a slanted top edge for the last band (no holes there). UV: u = (s0 + u) / tile, v = h / vtile (= tile)."""
         L = math.hypot(q[0] - p[0], q[1] - p[1])
         if L < 1e-4:
             return
         ux, uz = (q[0] - p[0]) / L, (q[1] - p[1]) / L
         nh = Vn(*out)
         pt = lambda u, h: P(p[0] + ux * u, p[1] + uz * u, h)
-        uv = lambda u, h: ((s0 + u) / tile, h / tile)
+        vt = vtile or tile
+        uv = lambda u, h: ((s0 + u) / tile, h / vt)
         hs = splits(h0, h1)
         for i, (za, zb) in enumerate(zip(hs, hs[1:])):
             if top and i == len(hs) - 2:
@@ -361,11 +389,6 @@ UPPER = [(R_UP, -HALF), (R_OUT - CHAMFER, -HALF), (R_OUT, -HALF + CHAMFER), (R_O
          (R_OUT - CHAMFER, HALF), (R_UP, HALF)]
 
 
-def top_at(r):
-    """The bevelled top of a pylon: TOP_IN at its inner face, TOP_OUT at its outer end."""
-    return TOP_IN + (r - R_UP) / (R_OUT - R_UP) * (TOP_OUT - TOP_IN)
-
-
 def build_pylon(b, i):
     th = PYLONS[i]
     g = b.g('solid')
@@ -373,31 +396,28 @@ def build_pylon(b, i):
     uoff = 0.83 * i                            # the streaks of each pylon at another place of the texture
     door = i == 0
 
-    def ring(outline, h0, h1, holes, slanted):
+    def ring(outline, h0, h1, holes):
         pts = [rt(th, r, t) for r, t in outline]
         cx = sum(p[0] for p in pts) / len(pts)
         cz = sum(p[1] for p in pts) / len(pts)
         s = 0.0
         for j in range(len(outline) - (0 if outline is LOWER else 1)):
-            (ra, ta), (rb, tb) = outline[j], outline[(j + 1) % len(outline)]
             p, q = pts[j], pts[(j + 1) % len(pts)]
             out = ((p[0] + q[0]) / 2 - cx, (p[1] + q[1]) / 2 - cz)
-            top = (top_at(ra), top_at(rb)) if slanted else None
-            b.wall(g, p, q, h0, h1, mat, out, holes.get(j, ()), s0=s + uoff * 2.4, top=top)
+            b.wall(g, p, q, h0, h1, mat, out, holes.get(j, ()), s0=s + uoff * 2.4, vtile=RING)
             s += math.hypot(q[0] - p[0], q[1] - p[1])
         return pts
 
     # The lower part: the whole outline to STEP. Pylon 0: the door of the shaft in the face -t (edge 1 -> 2).
     holes = {1: [(SHAFT_DOOR[0] - (R_IN + CHAMFER_IN), SHAFT_DOOR[1] - (R_IN + CHAMFER_IN), 0.0, SHAFT_DOOR[2])]} if door else {}
-    ring(LOWER, FOOT, STEP, holes, False)
-    # The upper part: the outer part to the bevelled top. Its inner face (the last edge R_UP, HALF -> R_UP, -HALF)
-    # stands on the step; pylon 0 has the doorway to the platform there.
-    pts = ring(UPPER, STEP, TOP_IN, {}, True)
+    ring(LOWER, FOOT, STEP, holes)
+    # The upper part: the outer part up to the hood. Its inner face (the last edge R_UP, HALF -> R_UP, -HALF)
+    # stands on the step; pylon 0 has the doorway to the platform there. The hood closes the top.
+    ring(UPPER, STEP, PYLON_TOP, {})
     inner_holes = [(HALF - DOORWAY[0], HALF + DOORWAY[0], DECK, DECK + DOORWAY[1])] if door else []
     p, q = rt(th, R_UP, HALF), rt(th, R_UP, -HALF)
-    b.wall(g, p, q, STEP, TOP_IN, mat, rt(th, -1, 0), inner_holes, s0=uoff * 2.4)
-    # the bevelled top
-    g.poly([P(x, z, top_at(r)) for (x, z), (r, t) in zip(pts, UPPER)], 'concrete', (0, 0, 1))
+    b.wall(g, p, q, STEP, PYLON_TOP, mat, rt(th, -1, 0), inner_holes, s0=uoff * 2.4, vtile=RING)
+    build_hood(b, th)
     # the step: the top of the lower part inside the upper part
     step = [(R_IN, -HALF + CHAMFER_IN), (R_IN + CHAMFER_IN, -HALF), (R_UP, -HALF), (R_UP, HALF), (R_IN + CHAMFER_IN, HALF), (R_IN, HALF - CHAMFER_IN)]
     b.flat(g, [rt(th, r, t) for r, t in step], STEP, 'concrete', tile=2.5)
@@ -413,6 +433,39 @@ def build_pylon(b, i):
         build_shaft(b)
 
 
+def build_hood(b, th):
+    """The hipped concrete hood on the pylon at the angle th: a fascia from PYLON_TOP to the eaves, a soffit under
+    it, 4 roof faces up to a short ridge along the axis of the pylon (45 degrees in plan)."""
+    g = b.g('solid')
+    r0, r1, w, eave, ridge = HOOD
+    corners = [(r0, -w), (r1, -w), (r1, w), (r0, w)]
+    pts = [rt(th, r, t) for r, t in corners]
+    c = rt(th, (r0 + r1) / 2, 0)
+    s = 0.0
+    for j in range(4):
+        p, q = pts[j], pts[(j + 1) % 4]
+        b.wall(g, p, q, PYLON_TOP, eave, 'wt_concrete', ((p[0] + q[0]) / 2 - c[0], (p[1] + q[1]) / 2 - c[1]), s0=s, vtile=RING)
+        s += math.hypot(q[0] - p[0], q[1] - p[1])
+    b.flat(g, pts, PYLON_TOP, 'wt_concrete', up=False, tile=2.4)
+    ra, rb = rt(th, r0 + w, 0), rt(th, r1 - w, 0)
+    E = [P(x, z, eave) for x, z in pts]
+    A, B = P(ra[0], ra[1], ridge), P(rb[0], rb[1], ridge)
+    rise = ridge - eave
+
+    def face(vs, out):
+        # the slope: normal = out (a frame direction) tilted up by the pitch
+        n = Vn(out[0] * rise, out[1] * rise, w)
+        uv = [((v[0] - OX) / 2.4, (v[2] - DY) / 2.4 + (v[1] + OZ) / 2.4) for v in vs]
+        g.poly(vs, 'wt_concrete', n, uv)
+
+    ax = rt(th, 1, 0)
+    side = rt(th, 0, 1)
+    face([E[0], E[1], B, A], (-side[0], -side[1]))           # the long side -t
+    face([E[1], E[2], B], ax)                                # the outer end
+    face([E[2], E[3], A, B], side)                           # the long side +t
+    face([E[3], E[0], A], (-ax[0], -ax[1]))                  # the inner end, over the tanks
+
+
 def build_shaft(b):
     """The shaft of pylon 0 (on the +x axis of the frame: r = x, t = z): its inner faces, the door and the doorway
     reveals, the vertical ladder with a cage (AGENTS.md 2g)."""
@@ -420,7 +473,7 @@ def build_shaft(b):
     d = b.g('deco')
     r0, t0, r1, t1 = SHAFT
     top = DECK + DOORWAY[1]
-    ceil = TOP_IN - 0.3
+    ceil = PYLON_TOP - 0.05
     mat = 'concrete'
     # inner faces (normals into the shaft); the floor 2 cm over the apron round the foot
     b.wall(g, (r0, t1), (r0, t0), 0.0, ceil, mat, (1, 0), [(t1 - DOORWAY[0], t1 + DOORWAY[0], DECK, top)], tile=2.5)
@@ -467,40 +520,49 @@ def build_shaft(b):
     b.obox(d, (r1 - 0.05, 0.0), (1, 0), (0.05, 0.12), 2.4, 2.6, 'wt_rru')
     # the cable ladder down the -t face outside, from the top of the pylon to the ice bridge (over the door)
     for r in CABLE_LADDER:
-        b.vtube(d, r, -HALF - 0.06, 2.45, TOP_OUT - 0.4, 0.02, 'galvanized', 4, caps=False)
+        b.vtube(d, r, -HALF - 0.06, 2.45, PYLON_TOP - 0.1, 0.02, 'galvanized', 4, caps=False)
     h = 2.6
-    while h < TOP_OUT - 0.4:
+    while h < PYLON_TOP - 0.1:
         b.tube(d, P(CABLE_LADDER[0], -HALF - 0.06, h), P(CABLE_LADDER[1], -HALF - 0.06, h), 0.01, 'galvanized', 4)
         h += 0.4
     for f in (0.3, 0.5, 0.7):
         r = CABLE_LADDER[0] + (CABLE_LADDER[1] - CABLE_LADDER[0]) * f
-        b.vtube(d, r, -HALF - 0.1, 2.45, TOP_OUT - 0.4, 0.012, 'wt_cable', 5, caps=False)
+        b.vtube(d, r, -HALF - 0.1, 2.45, PYLON_TOP - 0.1, 0.012, 'wt_cable', 5, caps=False)
 
 
 def tank_profile():
-    """(r, z) of a tank from the bottom of the bowl up, and the material of the band above each point."""
-    out = []
-    for a in range(0, 91, 15):
-        s = math.radians(a)
-        out.append((TANK_R * math.sin(s), BOWL * (1 - math.cos(s)), 'wt_tank_low'))
-    out.append((TANK_R, BOWL + BELT, 'wt_tank'))
-    rs = (TANK_R ** 2 + CAP ** 2) / (2 * CAP)
-    zc = BOWL + BELT + CAP - rs
-    b0 = math.asin(TANK_R / rs)
-    for i in range(1, 6):
-        s = b0 * (1 - i / 5)
-        out.append((rs * math.sin(s), zc + rs * math.cos(s), 'wt_tank'))
+    """(r, z) of a tank from the middle of its bottom up, and the material of the band above each point: the flat
+    bottom, the lower cone (convex), the belt, the upper cone (convex), the flat top (owner's sketch)."""
+    R, re = TANK_R, TANK_R * END
+    z1, z2 = BOT_C * TANK_H, (BOT_C + BELT) * TANK_H
+
+    def cone(p, q, mat, n=6):
+        # p -> q along a straight cone, pushed out by BULGE * sin(pi s) at a right angle to it
+        (ra, za), (rb, zb) = p, q
+        L = math.hypot(rb - ra, zb - za)
+        nr, nz = (zb - za) / L, -(rb - ra) / L
+        if nr < 0:
+            nr, nz = -nr, -nz
+        return [(ra + (rb - ra) * s + nr * BULGE * math.sin(math.pi * s), za + (zb - za) * s + nz * BULGE * math.sin(math.pi * s), mat)
+                for s in (i / n for i in range(n))]
+
+    out = [(0.0, 0.0, 'wt_tank_low')]
+    out += cone((re, 0.0), (R, z1), 'wt_tank_low')
+    out += [(R, z1, 'wt_tank'), (R + 0.02, z1 + 0.03, 'wt_tank'), (R, z1 + 0.06, 'wt_tank'), (R, z2 - 0.06, 'wt_tank'),
+            (R + 0.02, z2 - 0.03, 'wt_tank')]
+    out += cone((R, z2), (re, TANK_H), 'wt_tank')
+    out += [(re, TANK_H, 'wt_tank'), (0.0, TANK_H, 'wt_tank')]
     return out
 
 
 def build_tank(b, cx, cz, hb):
     g = b.g('solid')
     prof = tank_profile()
-    n = 28
+    n = 32
     arc = [0.0]
     for (ra, za, _), (rb, zb, _) in zip(prof, prof[1:]):
         arc.append(arc[-1] + math.hypot(rb - ra, zb - za))
-    mid = hb + 1.6
+    mid = hb + TANK_H * 0.45
     for shell, off, mat_in in ((1, 0.0, None), (-1, -0.012, 'wt_rust')):
         for j in range(len(prof) - 1):
             (ra, za, ma), (rb, zb, _) = prof[j], prof[j + 1]
@@ -523,28 +585,25 @@ def build_tank(b, cx, cz, hb):
                 if shell < 0:
                     nh = tuple(-v for v in nh)
                 g.poly(pts, mat, nh, uv)
-    # a seam ring at the top of the belt and the outlet down to the riser
-    b.vtube(g, cx, cz, hb - 0.35, hb + 0.02, 0.09, 'wt_rust', 8, caps=False)
-    d = math.hypot(cx, cz)
-    b.tube(g, P(cx, cz, hb - 0.35), P(cx / d * 0.2, cz / d * 0.2, hb - 0.35), 0.08, 'wt_rust', 8)
+
+
+def tank_bottoms():
+    """[(angle, frame x, frame z, height of the bottom, tier)] of the 9 tanks: 3 on each other from the step."""
+    out = []
+    for ang in TANK_ANG:
+        cx, cz = TANK_D * math.cos(math.radians(ang)), TANK_D * math.sin(math.radians(ang))
+        for tier in range(3):
+            out.append((ang, cx, cz, STEP + tier * TANK_H, tier))
+    return out
 
 
 def build_tanks(b):
     g = b.g('solid')
-    for j, ang in enumerate(TANK_ANG):
-        cx, cz = TANK_D * math.cos(math.radians(ang)), TANK_D * math.sin(math.radians(ang))
-        for tier in range(3):
-            hb = TANK_BASE + j * STAGGER + tier * PITCH
-            build_tank(b, cx, cz, hb)
-            # two steel brackets from the belt to the pylons on both sides of the column
-            for th in (ang - 60.0, ang + 60.0):
-                px, pz = rt(th, 5.7, 0)
-                dx, dz = px - cx, pz - cz
-                L = math.hypot(dx, dz)
-                h = hb + BOWL + 0.05
-                b.k.beam(g, P(cx + dx / L * (TANK_R - 0.05), cz + dz / L * (TANK_R - 0.05), h), P(px, pz, h), 0.16, 0.24, 'wt_rust')
-    # the riser in the middle, from the ground to the platform
-    b.vtube(g, 0.0, 0.0, FOOT, DECK - DECK_T, 0.2, 'wt_rust', 10)
+    for ang, cx, cz, hb, tier in tank_bottoms():
+        build_tank(b, cx, cz, hb)
+        if tier == 0:
+            # the hub under the bottom of the lowest tank, beside the step of the pylon
+            b.vtube(g, cx, cz, hb - HUB[1], hb, HUB[0], 'wt_tank_low', 16)
 
 
 def deck_outline():
@@ -634,8 +693,8 @@ def build_mast(b):
     b.vtube(d, mx, mz, BEACON_H + 0.11, ROD_TOP, 0.012, 'galvanized', 4)
     # guy wires from the mast to the tops of the pylons
     for th in PYLONS:
-        x, z = rt(th, R_UP + 0.25, 0)
-        b.tube(d, P(mx, mz, 34.6), P(x, z, top_at(R_UP + 0.25) + 0.02), 0.009, 'metal_dark', 4)
+        x, z = rt(th, HOOD[0] + 0.15, 0)
+        b.tube(d, P(mx, mz, 34.6), P(x, z, HOOD[3] + 0.14), 0.009, 'metal_dark', 4)
     # the cables over the deck to the shaft of pylon 0
     b.k.beam(d, P(mx, mz, DECK + 0.03), P(R_UP - 0.1, -0.6, DECK + 0.03), 0.12, 0.05, 'wt_cable')
 
@@ -974,13 +1033,13 @@ def meta():
     for i, th in enumerate(PYLONS):
         if i == 0:
             walls.append([*rt(th, R_IN, 0), *rt(th, SHAFT[0], 0), 2 * HALF, 0.0, STEP])
-            walls.append([*rt(th, R_OUT - 0.1, -HALF), *rt(th, R_OUT - 0.1, HALF), 0.2, 0.0, TOP_OUT])
+            walls.append([*rt(th, R_OUT - 0.1, -HALF), *rt(th, R_OUT - 0.1, HALF), 0.2, 0.0, PYLON_TOP])
             for t in (-1.05, 1.05):
-                walls.append([*rt(th, SHAFT[0], t), *rt(th, R_OUT - 0.2, t), 0.3, 0.0, TOP_IN])
-            walls.append([*rt(th, R_UP + 0.1, -HALF), *rt(th, R_UP + 0.1, HALF), 0.2, STEP, TOP_IN])
+                walls.append([*rt(th, SHAFT[0], t), *rt(th, R_OUT - 0.2, t), 0.3, 0.0, PYLON_TOP])
+            walls.append([*rt(th, R_UP + 0.1, -HALF), *rt(th, R_UP + 0.1, HALF), 0.2, STEP, PYLON_TOP])
         else:
             walls.append([*rt(th, R_IN, 0), *rt(th, R_UP, 0), 2 * HALF, 0.0, STEP])
-            walls.append([*rt(th, R_UP, 0), *rt(th, R_OUT, 0), 2 * HALF, 0.0, TOP_IN])
+            walls.append([*rt(th, R_UP, 0), *rt(th, R_OUT, 0), 2 * HALF, 0.0, PYLON_TOP])
     a, u, v, W, D = booth_axes()
     bc = [bpt(BOOTH_T / 2, BOOTH_T / 2), bpt(W - BOOTH_T / 2, BOOTH_T / 2), bpt(W - BOOTH_T / 2, D - BOOTH_T / 2), bpt(BOOTH_T / 2, D - BOOTH_T / 2)]
     for j in range(4):
@@ -1003,11 +1062,11 @@ def meta():
         boxes=pylons + [core, booth],
         blocks={'T1': bbox([p for th in PYLONS for p in (rt(th, R_OUT, -HALF), rt(th, R_OUT, HALF))] + [(x, z) for x, z in [(-4.3, -3.7), (3.3, 3.7)]]), 'T2': booth},
         cells=dict(y=CELL_Y, levels=LEVELS),
-        storeys=dict(y0=CELL_Y, h=[r3(b - a) for a, b in zip(CELL_Y, CELL_Y[1:] + [TOP_OUT])], crushed=[1.6, 1.4, 1.6, 1.8]),
+        storeys=dict(y0=CELL_Y, h=[r3(b - a) for a, b in zip(CELL_Y, CELL_Y[1:] + [HOOD[4]])], crushed=[1.6, 1.4, 1.6, 1.8]),
         walls=walls,
         count=8.0,
         shaft=[r3(SHAFT[0]), r3(SHAFT[1]), r3(SHAFT[2]), r3(SHAFT[3])],
-        deck=DECK, deck_t=DECK_T, step=STEP, top=TOP_OUT, mast=ROD_TOP, floor=BOOTH_FLOOR,
+        deck=DECK, deck_t=DECK_T, step=STEP, top=HOOD[4], mast=ROD_TOP, floor=BOOTH_FLOOR,
         deck_rect=[-2.4, -2.6, 2.6, 2.6],
         ladder=ladder,
         beacon=[r3(MAST[0]), BEACON_H, r3(MAST[1])],
@@ -1076,6 +1135,15 @@ def _check(out_dir):
     cam.rotation_euler = (Vector((-161, -151.5, DY + 1.5)) - cam.location).to_track_quat('-Z', 'Y').to_euler()
     scene.render.filepath = os.path.join(out_dir, 'wt_booth.png')
     bpy.ops.render.render(write_still=True)
+    # the view of the owner's photo of the tanks (blender/ref/randene/tanks.png): from the gap between pylons 1
+    # and 2, low, looking up
+    for name, (dist, h, lens) in dict(photo=(26.0, 1.7, 38), photo_far=(60.0, 1.7, 70)).items():
+        cam.location = Vector(P(-dist, 0.0, h))
+        cam.data.lens = lens
+        cam.rotation_euler = (Vector(P(0.0, 0.0, 25.0)) - cam.location).to_track_quat('-Z', 'Y').to_euler()
+        scene.render.filepath = os.path.join(out_dir, f'wt_{name}.png')
+        bpy.ops.render.render(write_still=True)
+    cam.data.lens = 50
     # the top: deck, mast
     mx, mz = to_game(*MAST)
     cam.location = Vector((mx + 9, -mz - 9, DY + 33))
