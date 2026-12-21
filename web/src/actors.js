@@ -594,7 +594,12 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
       all.add(this);
       this.mixer = new THREE.AnimationMixer(this.root);
       this.over = new Overlay(this.mixer);
-      this.over.onEvent = (name) => { if (name === 'round_in' || name === 'mag_in') this.setRound(true); };
+      this.over.onEvent = (name) => {
+        if (name === 'round_in' || name === 'mag_in') this.setRound(true);
+        this.onEvent?.(name);
+      };
+      /** `onEvent(name)`: an event of a clip passed (mag_out, mag_in, bolt, round_in; game.js sets it). */
+      this.onEvent = null;
       this.base = null;
       this.baseName = '';
       this.aim = null;

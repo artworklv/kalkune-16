@@ -353,11 +353,18 @@ ground of the scan. The yard falls about 1.5 m from house 16 to the east and ris
 
 ## Sounds
 
-`web/src/audio.js` plays the sound effects of `web/public/sfx/` (135 files, mono Ogg Vorbis, 1.9 MB, all CC0).
+`web/src/audio.js` plays the sound effects of `web/public/sfx/` (187 files, mono Ogg Vorbis, 2.8 MB, all CC0).
 A sound of another player comes from its place. The page loads the sounds together with the model.
 
-- Weapons: the shot of each weapon (pistol: Walther PPQ, assault rifle: AK-47, rifle: Mosin Nagant), the falling case, the
-  click of an empty weapon, the launch, the flight and the blast of a rocket, a new weapon in the hand, a taken item.
+- The way of a sound: it arrives later with the distance (343 m/s), the air takes its high tones, a wall between it
+  and the ears muffles it, and the room or the yard of the ears adds its echo (a far sound is mostly echo).
+- Weapons: the shot of each weapon from 3 recordings that blend by the distance to the shooter (near, mid, far; PM:
+  Walther PPQ and Bersa .380, AK-74M: AK-47 and SKS, SVD: Mosin Nagant), heard up to 700–1200 m; the magazine and the
+  action of each weapon at the moments of the reload clip (also of other players); the falling case (soft on grass),
+  the click of an empty weapon, the launch, the flight (with Doppler) and the blast of a rocket (near and far
+  recordings), a new weapon in the hand, a taken item.
+- Hearing: a loud shot near the ears or in a room and a near blast dull the hearing for some seconds; a near blast
+  makes the ears ring.
 - C4: the charge on the wall, the beep of its timer, the button of the detonator, a defused charge, the blast, the
   storeys of the house that fall on each other.
 - Bullets: the hit on a body, on a vest, on a wall, on wood, on glass and on metal (from the material of the model),

@@ -4,6 +4,13 @@ import { asset } from './assets.js';
 // Sound effects. tools/fetch_sounds.py makes the files in public/sfx/ and the list of them (index.json).
 // A sound with a position is heard from that place (PannerNode). A sound without a position is a sound of the
 // own player: it has no direction.
+//
+// The way of a sound with a position to the ears (`route`): it arrives distance / 343 m/s later; the air takes its
+// high tones away with the distance (`airCut`); a wall between it and the ears muffles it (`occlusion`); a part goes
+// into the reverb of the place of the ears (a room or the yard between the houses, `REVERB`), and that part falls off
+// slower than the direct sound, so a far sound is mostly echo. A shot is a blend of 3 recordings by the distance to
+// the shooter (`SHOT_LAYERS`). Loud sounds near the ears dull the hearing for some seconds, and a near blast makes
+// the ears ring (`deafen`).
 
 // Surface class of each building material that does not sound like a wall.
 const SURFACES = {
@@ -24,14 +31,34 @@ export function surfaceOf(materialName = '') {
 // Sound of a bullet on a surface, and of a foot on a floor. A surface that is not here is a wall or concrete.
 const IMPACT = { flesh: 'hit_flesh', armor: 'hit_armor', wood: 'hit_wood', glass: 'hit_glass', metal: 'hit_metal' };
 const STEP = { wood: 'step_wood', soft: 'step_wood', grass: 'step_grass', metal: 'step_ladder' };
-const SHOT = ['pistol', 'ak', 'rifle', 'rocket_launch'];     // weapon index of game.js
+// The shot of each weapon index of game.js: the recording near the shooter, at mid distance and far away; the
+// volume and the speed of the far recording (a pistol is lighter, the SVD deeper); the dulling of the own ears.
+const SHOT_LAYERS = [
+  { near: 'pistol', mid: 'pistol_mid', far: 'shot_far', farGain: 0.55, farRate: 1.15, expose: 0.05 },
+  { near: 'ak', mid: 'ak_mid', far: 'shot_far', farGain: 0.85, farRate: 1, expose: 0.06 },
+  { near: 'rifle', mid: 'rifle_mid', far: 'shot_far', farGain: 1, farRate: 0.9, expose: 0.12 },
+  { near: 'rocket_launch', mid: 'rocket_launch', far: 'explosion_far', farGain: 0.6, farRate: 1.25, expose: 0.35 },
+];
+const NEAR_END = [15, 50];      // m: the near recording fades out between these distances
+const FAR_START = [90, 250];    // m: the far recording fades in between these distances
+// The sounds of the magazine and the action at the events of the first-person clips (actors.js), for each weapon.
+const FOLEY = {
+  pm: { mag_out: 'pm_mag_out', mag_in: 'pm_mag_in', bolt: 'pm_slide' },
+  ak74m: { mag_out: 'ak_mag_out', mag_in: 'ak_mag_in', bolt: 'ak_bolt' },
+  svd: { mag_out: 'ak_mag_out', mag_in: 'ak_mag_in', bolt: 'ak_bolt' },
+  rpg7: { round_in: 'rpg_round_in', mag_in: 'rpg_seat' },
+};
+const FOLEY_RATE = { svd: 0.9 };      // the heavier parts of the SVD sound lower
 
 // name: [volume, distance with the full volume (m), distance where the sound is not played (m)]
 const MIX = {
-  pistol: [0.9, 12, 160], ak: [0.9, 14, 180], rifle: [1, 16, 220],
-  rocket_launch: [0.9, 10, 120], rocket_fly_loop: [0.5, 4, 60], explosion: [1, 25, 300],
-  c4_blast: [1, 40, 400], c4_beep: [0.35, 1.5, 25], collapse: [1, 40, 500],
-  dry_fire: [0.5, 1, 10], shell: [0.2, 1, 8], weapon_pickup: [0.6, 2, 15], weapon_switch: [0.45, 1.5, 12], armor_pickup: [0.6, 2, 15],
+  pistol: [0.9, 10, 700], ak: [0.9, 12, 900], rifle: [1, 14, 1200],
+  pistol_mid: [0.9, 10, 700], ak_mid: [0.9, 12, 900], rifle_mid: [1, 14, 1200], shot_far: [0.35, 14, 1500],
+  rocket_launch: [0.9, 12, 1200], rocket_fly_loop: [0.6, 6, 600], explosion: [1, 25, 2500], explosion_far: [0.6, 25, 3000],
+  c4_blast: [1, 40, 2500], c4_beep: [0.35, 1.5, 25], collapse: [1, 40, 1500], ear_ring: [0.35, 0, 0],
+  pm_mag_out: [0.6, 1.5, 20], pm_mag_in: [0.65, 1.5, 20], pm_slide: [0.7, 1.5, 25],
+  ak_mag_out: [0.6, 1.5, 20], ak_mag_in: [0.7, 1.5, 25], ak_bolt: [0.7, 1.5, 25], rpg_round_in: [0.6, 1.5, 20], rpg_seat: [0.6, 1.5, 20],
+  dry_fire: [0.5, 1, 10], shell: [0.25, 1, 10], weapon_pickup: [0.6, 2, 15], weapon_switch: [0.45, 1.5, 12], armor_pickup: [0.6, 2, 15],
   hit_flesh: [0.8, 3, 40], hit_armor: [0.8, 3, 40], hit_wall: [0.7, 3, 50], wall_debris: [0.4, 2, 25], hit_wood: [0.7, 3, 50],
   hit_glass: [0.7, 3, 50], glass_break: [0.9, 5, 70], glass_shards: [0.6, 3, 40], glass_crunch: [0.4, 1.5, 12],
   hit_metal: [0.7, 4, 60], ricochet: [0.55, 4, 70], bullet_whiz: [0.8, 1, 12], bullet_crack: [0.9, 1.5, 40],
@@ -43,12 +70,60 @@ const MIX = {
   rain_loop: [0.25, 0, 0], ui_hit: [0.5, 0, 0], ui_kill: [0.5, 0, 0], ui_click: [0.4, 0, 0],
 };
 const HRTF_RANGE = 40;      // m; a sound farther than this uses the cheap panner
-const SOUND_SPEED = 343;    // m/s; a faster bullet cracks
+const SOUND_SPEED = 343;    // m/s; the delay of a sound, and a faster bullet cracks
+const AIR = 200;            // m; the air takes the high tones: the cut-off falls by e for each AIR m
+const AIR_MIN = 500;        // Hz; the lowest cut-off of the air
+const OCC_RANGE = 120;      // m; nearer sounds test the line to the ears (one ray); farther: indoors or not
+const OCC_CUT = 700;        // Hz; the cut-off of a sound behind a wall
+const OCC_GAIN = 0.45;      // its volume
+const REVERB = { room: { wet: 0.55, own: 0.35 }, yard: { wet: 0.3, own: 0.18 } };     // sends of the 2 places of the ears
+const DOPPLER_MAX = 0.5;    // s/s; the fastest change of the delay of a moving loop: the pitch stays in 0.67 .. 2
+const DEAF_TAU = 4;         // s; the dulled hearing comes back with this time constant
+const DEAF_CUT = 350;       // Hz; the cut-off of the hearing at full dulling
+const RING_AT = 0.32;       // a dulling step above this makes the ears ring (a blast, the own RPG-7 in a room)
+const SHOT_DEAF_MAX = 0.55; // shots alone dull the hearing at most this much: long fire stays audible
 const FLYBY_CRACK = 12;     // m; the crack of a bullet that passes the ears nearer than this
 const FLYBY_WHIZ = 4;       // m; the whiz of a bullet that passes nearer than this
 const FLYBY_SWEEP = 3;      // m; the whiz moves this far before and after the nearest point
 const RICO_SWEEP = 15;      // m; the whine of a ricochet moves this far along the new path
 const RAIN_INDOORS = 0.3;   // part of the rain volume that comes through the walls
+
+const smooth = (a, b, x) => THREE.MathUtils.smoothstep(x, a, b);
+const airCut = (d) => Math.max(AIR_MIN, 20000 * Math.exp(-d / AIR));
+
+/**
+ * An impulse response for a ConvolverNode (2 channels): `early` = [[time s, gain]] reflections (the facades of the
+ * yard, the walls of a room), then a diffuse tail that falls 60 dB in `rt60` s and loses its high tones (`damp`
+ * per s). Normalised to unit energy. Deterministic: a fixed seed.
+ */
+function impulse(ctx, seconds, rt60, early, tail, damp) {
+  const sr = ctx.sampleRate, n = Math.ceil(seconds * sr);
+  const buf = ctx.createBuffer(2, n, sr);
+  let seed = 0x2545f491;
+  const rand = () => {
+    seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5;
+    return (seed >>> 0) / 4294967296 * 2 - 1;
+  };
+  for (let ch = 0; ch < 2; ch++) {
+    const data = buf.getChannelData(ch);
+    let lp = 0, energy = 0;
+    for (let i = 0; i < n; i++) {
+      const t = i / sr;
+      const fc = 9000 * Math.exp(-t * damp) + 300;
+      const a = Math.exp(-2 * Math.PI * fc / sr);
+      lp = lp * a + rand() * (1 - a);
+      data[i] = lp * tail * 10 ** (-3 * t / rt60) * Math.min(1, t / 0.008);
+    }
+    for (const [t, g] of early) {
+      const i0 = Math.floor((t + ch * 0.0007 * (1 + rand())) * sr);      // the two ears hear a wall a little apart
+      for (let k = 0; k < 96 && i0 + k < n; k++) data[i0 + k] += g * rand() * Math.exp(-k / 18);
+    }
+    for (let i = 0; i < n; i++) energy += data[i] * data[i];
+    const s = 1 / Math.sqrt(energy);
+    for (let i = 0; i < n; i++) data[i] *= s;
+  }
+  return buf;
+}
 
 /**
  * @param {object} o
@@ -57,6 +132,9 @@ const RAIN_INDOORS = 0.3;   // part of the rain volume that comes through the wa
  */
 export function setupAudio({ camera, doors }) {
   let ctx = null, master = null, rainGain = null, rainFilter = null;
+  let dry = null, wetIn = null, places = null, hearCut = null, hearGain = null, ringBus = null;
+  let deaf = 0, lastUpdate = 0, place = 'yard';     // place: the reverb of the place of the ears (REVERB)
+  const pendingDeaf = [];        // [time of arrival, step]: a blast dulls the ears when its sound arrives
   let quiet = false;      // the warm-up of the loading (game.warmStart): its blasts make no sound
   let rainLevel = 0, wetness = 0, rainMix = -1, rainInside = false;      // the weather of autumn.js: `weather(rain, wet)`
   const buffers = new Map();     // name -> AudioBuffer of each take
@@ -79,9 +157,25 @@ export function setupAudio({ camera, doors }) {
   async function load() {
     ctx = new AudioContext({ latencyHint: 'interactive' });
     // many shots at one time must not clip
-    const limiter = new DynamicsCompressorNode(ctx, { threshold: -10, knee: 6, ratio: 8, attack: 0.002, release: 0.15 });
+    const limiter = new DynamicsCompressorNode(ctx, { threshold: -6, knee: 3, ratio: 12, attack: 0.002, release: 0.15 });
     master = new GainNode(ctx, { gain: 0.8 });
-    master.connect(limiter).connect(ctx.destination);
+    // the hearing: all sounds but the ringing of the ears go through it (dulled after a loud sound)
+    hearCut = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 20000, Q: 0.5 });
+    hearGain = new GainNode(ctx, { gain: 1 });
+    master.connect(hearCut).connect(hearGain).connect(limiter).connect(ctx.destination);
+    ringBus = new GainNode(ctx, { gain: 1 });
+    ringBus.connect(limiter);
+    dry = master;
+    // the reverb of the place of the ears: a room (short, dense) or the yard (echoes of the facades, long tail)
+    wetIn = new GainNode(ctx, { gain: 1 });
+    places = {
+      room: { conv: new ConvolverNode(ctx, { buffer: impulse(ctx, 1.4, 0.75, [[0.004, 0.5], [0.009, 0.4], [0.013, 0.35], [0.021, 0.3], [0.029, 0.2]], 1, 3), disableNormalization: true }) },
+      yard: { conv: new ConvolverNode(ctx, { buffer: impulse(ctx, 2.8, 1.7, [[0.045, 0.9], [0.08, 0.7], [0.13, 0.55], [0.2, 0.45], [0.29, 0.3], [0.41, 0.2]], 0.35, 1.2), disableNormalization: true }) },
+    };
+    for (const [k, p] of Object.entries(places)) {
+      p.gain = new GainNode(ctx, { gain: k === place ? 1 : 0 });
+      wetIn.connect(p.gain).connect(p.conv).connect(master);
+    }
     const index = await (await fetch(asset('sfx/index.json'))).json();      // name -> number of takes
     await Promise.all(Object.entries(index).map(async ([name, count]) => {
       buffers.set(name, await Promise.all(Array.from({ length: count }, async (_, i) => {
@@ -104,24 +198,62 @@ export function setupAudio({ camera, doors }) {
     });
   }
 
+  // 1 = a wall is between `at` and the ears, 0 = the line is free. Farther than OCC_RANGE: a sound indoors heard
+  // outdoors (or the other way) is behind a wall.
+  const _oray = new THREE.Ray();
+  function occlusion(at, d) {
+    if (!house || d < 0.6) return 0;
+    if (d > OCC_RANGE) return indoors(at) !== indoors(camera.position) ? 1 : 0;
+    _oray.origin.copy(camera.position);
+    _oray.direction.subVectors(at, camera.position).divideScalar(d);
+    return house.world.rayDistance(_oray, d - 0.3) < d - 0.3 ? 1 : 0;      // the muzzle or the hit is at a surface
+  }
+
+  /**
+   * The way from `at` to the ears for the node `out` (the gain of a take): the cut of the air, a wall, the panner
+   * to the dry bus, and the send to the reverb of the place of the ears (it falls off slower than the panner, so a
+   * far sound is mostly echo). Returns the delay of the sound on its way (s) and its filter and send (for a loop).
+   */
+  function route(out, at, ref, far) {
+    const d = at.distanceTo(camera.position);
+    const air = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: airCut(d), Q: 0.5 });
+    let node = out.connect(air);
+    if (occlusion(at, d)) {
+      node = node.connect(new BiquadFilterNode(ctx, { type: 'lowpass', frequency: OCC_CUT, Q: 0.5 }))
+        .connect(new GainNode(ctx, { gain: OCC_GAIN }));
+    }
+    const pan = panner(at, ref, far);
+    node.connect(pan).connect(dry);
+    const send = new GainNode(ctx, { gain: REVERB[place].wet * ref / (ref + 0.3 * d) });
+    node.connect(send).connect(wetIn);
+    return { d, pan, air, send };
+  }
+
   /**
    * Plays one take of the sound `name`. `at` (Vector3) = the place; null = a sound of the own player.
-   * `delay` in seconds. With `to` (Vector3) the sound moves from `at` to `to` while the take plays.
-   * Does nothing before the sounds are loaded, and for a place that is too far.
+   * `delay` in seconds (the way to the ears adds its own). With `to` (Vector3) the sound moves from `at` to `to` while
+   * the take plays. `rate` = the speed of the take (a deeper or higher sound). Does nothing before the sounds are
+   * loaded, and for a place that is too far.
    */
-  function play(name, at = null, volume = 1, delay = 0, to = null) {
+  function play(name, at = null, volume = 1, delay = 0, to = null, rate = 1) {
     const takes = buffers.get(name);
-    if (!takes || quiet || ctx.state !== 'running') return;
+    if (!takes || quiet || ctx.state !== 'running' || volume <= 0) return;
     const [gain, ref, far] = MIX[name];
     if (at && at.distanceToSquared(camera.position) > far * far) return;
     let i = Math.floor(Math.random() * takes.length);
     if (i === lastTake.get(name)) i = (i + 1) % takes.length;      // not the same take two times in sequence
     lastTake.set(name, i);
-    const source = new AudioBufferSourceNode(ctx, { buffer: takes[i], playbackRate: 0.95 + Math.random() * 0.1 });
+    const source = new AudioBufferSourceNode(ctx, { buffer: takes[i], playbackRate: rate * (0.95 + Math.random() * 0.1) });
     const out = source.connect(new GainNode(ctx, { gain: gain * volume }));
-    const pan = at && panner(at, ref, far);
-    (pan ? out.connect(pan) : out).connect(master);
-    const t0 = ctx.currentTime + delay;
+    let pan = null, t0 = ctx.currentTime + delay;
+    if (at) {
+      const way = route(out, at, ref, far);
+      pan = way.pan;
+      t0 += way.d / SOUND_SPEED;
+    } else {
+      out.connect(dry);
+      if (ref > 0) out.connect(new GainNode(ctx, { gain: REVERB[place].own })).connect(wetIn);      // not the HUD
+    }
     if (pan && to) {
       const t1 = t0 + takes[i].duration / source.playbackRate.value;
       for (const [param, a, b] of [[pan.positionX, at.x, to.x], [pan.positionY, at.y, to.y], [pan.positionZ, at.z, to.z]]) {
@@ -133,29 +265,116 @@ export function setupAudio({ camera, doors }) {
     played[name] = (played[name] ?? 0) + 1;
   }
 
-  /** Starts a loop at `at`. Returns { move(at), stop() }, or null before the sounds are loaded. */
+  /**
+   * Starts a loop at `at` that moves (a rocket). Its sound comes over a delay line of distance / 343 m/s: a source
+   * that comes near is heard higher, one that goes away lower (Doppler; the change of the delay is limited to
+   * DOPPLER_MAX s/s). Returns { move(at), stop() }, or null before the sounds are loaded.
+   */
   function loop(name, at) {
     const takes = buffers.get(name);
-    if (!takes) return null;
+    if (!takes || quiet) return null;
     const [gain, ref, far] = MIX[name];
     const source = new AudioBufferSourceNode(ctx, { buffer: takes[0], loop: true });
-    const pan = panner(at, ref, far);
-    source.connect(new GainNode(ctx, { gain })).connect(pan).connect(master);
+    const line = new DelayNode(ctx, { maxDelayTime: 4 });
+    const way = route(source.connect(new GainNode(ctx, { gain })).connect(line), at, ref, far);
+    let delay = Math.min(3.9, way.d / SOUND_SPEED), t = ctx.currentTime;
+    line.delayTime.value = delay;
     source.start();
     return {
       move(p) {
-        pan.positionX.value = p.x;
-        pan.positionY.value = p.y;
-        pan.positionZ.value = p.z;
+        const now = ctx.currentTime, dt = Math.max(1e-3, now - t), d = p.distanceTo(camera.position);
+        t = now;
+        delay = THREE.MathUtils.clamp(Math.min(3.9, d / SOUND_SPEED), delay - DOPPLER_MAX * dt, delay + DOPPLER_MAX * dt);
+        line.delayTime.setTargetAtTime(delay, now, 0.02);
+        way.air.frequency.setTargetAtTime(airCut(d), now, 0.05);
+        way.send.gain.setTargetAtTime(REVERB[place].wet * ref / (ref + 0.3 * d), now, 0.05);
+        way.pan.positionX.value = p.x;
+        way.pan.positionY.value = p.y;
+        way.pan.positionZ.value = p.z;
       },
-      stop() { source.stop(); },
+      stop() { source.stop(ctx.currentTime + delay); },      // the sound on its way still arrives
     };
   }
 
-  /** A shot of weapon `w` (0..3). `at` = the muzzle of another player; null = the own shot. */
+  /**
+   * The hearing dulls by `step` (0..1, at the time `at` of the AudioContext): the high tones go and the volume falls,
+   * and come back in DEAF_TAU s. A step above RING_AT makes the ears ring for some seconds.
+   */
+  function deafen(step, at = 0, max = 1) {
+    if (step <= 0 || quiet) return;
+    if (at > ctx.currentTime + 0.01) {
+      pendingDeaf.push([at, step, max]);
+      return;
+    }
+    if (deaf < max) deaf = Math.min(max, deaf + step * (1 - deaf));      // each step dulls less of what is left
+    if (step < RING_AT) return;
+    const now = ctx.currentTime, len = 3 + 8 * Math.min(1, step);
+    const g = new GainNode(ctx, { gain: 0 });
+    g.gain.setTargetAtTime(Math.min(1, step) * MIX.ear_ring[0] * 0.25, now, 0.05);
+    g.gain.setTargetAtTime(0, now + 0.4, len / 4);
+    g.connect(ringBus);
+    // a high whistle that drifts a little, with the recording of a ringing over it
+    for (const [f, a] of [[3900 + Math.random() * 600, 1], [7900 + Math.random() * 800, 0.25]]) {
+      const osc = new OscillatorNode(ctx, { type: 'sine', frequency: f });
+      osc.frequency.linearRampToValueAtTime(f * 0.97, now + len);
+      osc.connect(new GainNode(ctx, { gain: a })).connect(g);
+      osc.start(now);
+      osc.stop(now + len + 1);
+    }
+    const takes = buffers.get('ear_ring');
+    if (takes) {
+      const s = new AudioBufferSourceNode(ctx, { buffer: takes[0] });
+      s.connect(new GainNode(ctx, { gain: Math.min(1, step) * MIX.ear_ring[0] })).connect(ringBus);
+      s.start(now);
+    }
+  }
+
+  /**
+   * A shot of weapon `w` (0..3). `at` = the muzzle of another player; null = the own shot. A shot of another player
+   * blends its 3 recordings by the distance; a shot near the ears dulls them (the own shot more in a room).
+   */
   function shot(w, at = null) {
-    play(SHOT[w], at);
-    if (!at && w < 3) play('shell', null, 1, 0.35 + Math.random() * 0.2);      // the case falls on the floor
+    const L = SHOT_LAYERS[w];
+    if (!L) return;
+    if (!at) {
+      play(L.near);
+      if (w < 3) {      // the case falls on the floor: loud on wood and stone, soft on grass and carpets
+        _x.copy(camera.position).y -= 1.55;
+        const floor = house ? floorAt(_x) : 'plaster';
+        play('shell', null, floor === 'grass' || floor === 'soft' ? 0.25 : 1, 0.35 + Math.random() * 0.2);
+      }
+      deafen(L.expose * (place === 'room' ? 2.5 : 1), 0, SHOT_DEAF_MAX);
+      return;
+    }
+    const d = at.distanceTo(camera.position);
+    const near = 1 - smooth(NEAR_END[0], NEAR_END[1], d), far = smooth(FAR_START[0], FAR_START[1], d);
+    if (near > 0) play(L.near, at, near);
+    if (L.mid !== L.near) play(L.mid, at, Math.max(0, 1 - near - far));
+    else if (near < 1) play(L.near, at, 1 - near - far);
+    if (far > 0) play(L.far, at, far * L.farGain, 0, null, L.farRate);
+    if (d < 5) deafen(L.expose * 0.6 * (1 - d / 5), ctx.currentTime + d / SOUND_SPEED, SHOT_DEAF_MAX);
+  }
+
+  /**
+   * A blast (`kind` 'rocket' or 'c4') at `at`: the near and the far recording by the distance, and the ears dull
+   * (and ring) when the sound arrives: more for C4, less behind a wall.
+   */
+  function blast(kind, at) {
+    if (!ctx || quiet) return;
+    const d = at.distanceTo(camera.position);
+    const far = smooth(60, 220, d), c4 = kind === 'c4';
+    play('explosion', at, 1 - 0.7 * far);
+    if (c4) play('c4_blast', at, 1 - 0.5 * far);
+    if (far > 0) play('explosion_far', at, far * (c4 ? 1 : 0.75));
+    const R = c4 ? 30 : 14;
+    const step = THREE.MathUtils.clamp(R / Math.max(d, 1) - 0.25, 0, 1.2) * (occlusion(at, d) ? 0.4 : 1);
+    deafen(step, ctx.currentTime + d / SOUND_SPEED);
+  }
+
+  /** The sound of the magazine or the action of weapon `id` (pm, ak74m, svd, rpg7) at the clip event `event`. */
+  function foley(id, event, at = null) {
+    const name = FOLEY[id]?.[event];
+    if (name) play(name, at, 1, 0, null, FOLEY_RATE[id] ?? 1);
   }
 
   /** A bullet hits `surface` (a class of surfaceOf, 'flesh' or 'armor') at `at`; null = the own body. */
@@ -344,6 +563,22 @@ export function setupAudio({ camera, doors }) {
       l.setOrientation(_v.x, _v.y, _v.z, _w.x, _w.y, _w.z);
     }
     const inside = indoors(p);
+    // the reverb of the place of the ears
+    const where = inside ? 'room' : 'yard';
+    if (where !== place) {
+      place = where;
+      for (const [k, v] of Object.entries(places)) v.gain.gain.setTargetAtTime(k === place ? 1 : 0, now, 0.25);
+    }
+    // a blast dulls the ears when its sound arrives; the hearing comes back
+    for (let i = pendingDeaf.length - 1; i >= 0; i--) {
+      if (pendingDeaf[i][0] > now) continue;
+      deafen(pendingDeaf[i][1], 0, pendingDeaf[i][2]);
+      pendingDeaf.splice(i, 1);
+    }
+    deaf *= Math.exp(-Math.max(0, now - lastUpdate) / DEAF_TAU);
+    lastUpdate = now;
+    hearCut.frequency.setTargetAtTime(20000 * (DEAF_CUT / 20000) ** deaf, now, 0.03);
+    hearGain.gain.setTargetAtTime(1 - 0.7 * deaf, now, 0.03);
     const mix = rainLevel > 0 ? (0.65 + rainLevel) * (inside ? RAIN_INDOORS : 1) : 0;
     if (Math.abs(mix - rainMix) > 0.01 || inside !== rainInside) {
       rainMix = mix;
@@ -355,7 +590,7 @@ export function setupAudio({ camera, doors }) {
   }
 
   return {
-    load, scan, update, play, loop, shot, impact, flyby, ricochet, glance, walker,
+    load, scan, update, play, loop, shot, blast, foley, impact, flyby, ricochet, glance, walker,
     /**
      * House 18 (`k18` of k16_meta.json): `boxes`, `loggias`, `roof`, `floors`. House 20: its frame (house20.js).
      * House 14 (`k14` of k16_meta.json): `boxes`, `roof`.
@@ -375,7 +610,7 @@ export function setupAudio({ camera, doors }) {
       rainLevel = rain;
       wetness = wet;
     },
-    state: () => ({ context: ctx?.state ?? 'none', sounds: buffers.size, floors: floors.length, raining: rainLevel > 0, played: { ...played } }),
+    state: () => ({ context: ctx?.state ?? 'none', sounds: buffers.size, floors: floors.length, raining: rainLevel > 0, played: { ...played }, deaf, place }),
     /** `on` = `play` makes no sound (the warm-up of the loading). */
     silent(on) { quiet = on; },
   };
