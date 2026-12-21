@@ -287,6 +287,10 @@
   "url": "https://sketchfab.com/3d-models/ak74m-assault-rifle-8eea0d04d81b4476bb36bf7e6cfc389c",
   "sha256": "a31f3b4d37b6e32cece3ee1cb02dfa5e51a5d7a9ef1f6f47d28e896860c4647c"
  },
+ "data/sketchfab/arms_ovelar/model.glb": {
+  "url": "https://sketchfab.com/3d-models/ak74u-free-animation-2ab66220c48b465e9501067667965569",
+  "sha256": "33d0f8ed95e4f88a5e0dcc5c0f064ee2a256a3fdce0c987f42d16ab7f0784441"
+ },
  "data/sketchfab/pistol_anim_martinez/model.glb": {
   "url": "https://sketchfab.com/3d-models/pistol-animations-blender-93e5143258aa48b4a20c836177969f34",
   "sha256": "012592691cc42257310d57c90625d85c082242c9da9f23fbb954a25a4bf3a11f"
