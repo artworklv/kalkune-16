@@ -38,6 +38,9 @@ TEXTURES = {
     'rusty_metal_02': 'painted steel with rust: the tanks, the equipment booth, the steel doors',
     'rust_coarse_01': 'rusty steel: the fence posts, the gate frame, beams and pipes',
     'worn_corrugated_iron': 'the galvanized arched roof of the equipment booth',
+    # the pond in the yard of house 16 and its willows (blender/build_pond.py), after the owner's photo
+    'bark_willow': 'the bark of the willows, the stump and the logs at the pond',
+    'brown_mud_leaves_01': 'the floor and the low banks of the pond basin: mud with fallen leaves',
 }
 # 2k maps of the weapons (blender/build_props.py) and of the vest (blender/build_chars.py)
 PROP_TEXTURES = {
@@ -68,6 +71,7 @@ MODELS = {
     'water_manhole_cover': 'manhole on the pad',
     'shrub_04': 'bush east of the bench',
     'nettle_plant': 'nettles west of the porch',
+    'dry_branches_medium_01': 'the brush pile under the big willow at the pond',
 }
 
 

@@ -212,7 +212,12 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
       hits[name] = THREE.AnimationUtils.makeClipAdditive(c);
     }
     gltf.scene.traverse((o) => {
-      if (o.isMesh && o.geometry.attributes._feature_id_0) o.geometry.setAttribute('k16mask', o.geometry.attributes._feature_id_0);
+      if (!o.isMesh) return;
+      if (o.geometry.attributes._feature_id_0) o.geometry.setAttribute('k16mask', o.geometry.attributes._feature_id_0);
+      // a mesh of 2 or more materials (the vest) is a group of primitives: gltfpack keeps the name of the node (the
+      // group), not that of the mesh, so GLTFLoader names the primitives mesh_<n>. The part rules below use the name.
+      const m = /^mesh_\d+(_\d+)?$/.exec(o.name);
+      if (m && o.parent?.name && !o.parent.isBone) o.name = o.parent.name + (m[1] ?? '');
     });
     bodies[key] = { scene: gltf.scene, clips, lower, hits, eye: new THREE.Vector3().fromArray(meta.eye[key]), aim: meta.aim?.[key] ?? {} };
   }

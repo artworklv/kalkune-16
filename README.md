@@ -259,6 +259,18 @@ court to the towers of A, and through the passage. The house breaks as the other
 `blender/build_k22.py` and `blender/k22_geometry.py` (the generator of the package) build it inside `build_k16.py`;
 AGENTS.md, section 2h, has the details.
 
+## The pond
+
+In front of the drive of house 16, at the owner's point (55.846247, 26.485586), is a small pond in a basin of the
+laser scan, as on the owner's photo (`blender/ref/pond/photo.png`): murky water with duckweed and floating leaves,
+a dry floor of fallen leaves beside it, grassy banks. Willows stand round it: 2 big white willows of 18–20 m (one with
+4 stems on the bank at the path), a smaller one that leans over the dry floor, and willow bushes on the far bank. A
+stump and a log lie at the edge of the water; a brush pile, a bench and a pole with a wire stand by the path. The
+textures are Poly Haven photos (`bark_willow`, `brown_mud_leaves_01`, the model `dry_branches_medium_01`); the willow
+leaves are drawn by the build. A player can wade into the water (slower, wet steps); the wind and the rain move the
+water and the leaves. `blender/build_pond.py` builds it inside `build_k16.py`; `web/src/pond.js` draws the water;
+AGENTS.md, section 2i, has the details.
+
 ## Curtains
 
 Each window of a room and of a kitchen in the four houses has curtains, as in Soviet flats of the 1970s and 1980s
@@ -312,6 +324,7 @@ ground of the scan. The yard falls about 1.5 m from house 16 to the east and ris
    For a fast check of the water tower alone (15 s): `blender -b -P blender/build_randene.py -- /tmp/wt_check`.
    For a fast check of house 22 alone (15 s): `blender -b -P blender/build_k22.py -- /tmp/k22_check` (needs the texture
    files of the owner's package in `data/k22/textures/`).
+   For a fast check of the pond with the ground (70 s): `blender -b -P blender/build_pond.py -- /tmp/pond_check`.
 4. `/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup --python tools/make_c4.py` — writes
    `data/glb/c4.glb` (the C4 charge and the radio detonator).
 5. `/Applications/Blender.app/Contents/MacOS/Blender -b -P blender/build_props.py` — writes `data/glb/weapons.glb` and

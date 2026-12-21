@@ -1,0 +1,191 @@
+import * as THREE from 'three';
+
+// The pond in the yard of house 16 and its willows (blender/build_pond.py; k16_meta.json `pond`).
+//
+// The build exports the water surface (`pond_water`: a grid at the water level, its vertex colour is the depth of the
+// water) and the leaf cards of the willows (`pond_leaves`: 2 faces for each card, one for each side, with the
+// normals of a round crown). The bark, the stump, the logs and the bench are static cells of the yard
+// (solid__K0_pond): they collide and take bullet holes as the rest of the yard.
+//
+// The water: a dark, murky late-October pond. Its colour and its alpha come from the depth (clear at the shore), with
+// patches of duckweed (thicker at the shore) and floating willow leaves. The wind moves small ripples; the rain makes
+// rings. The sky is reflected through the environment map (roughness 0.035). The water does not collide: a player
+// wades on the bottom, slower (`slow`), and the steps sound wet (`wading`).
+//
+// The willow leaves: alpha-tested cards. The alpha grows with the mip level (as trees.js), so that a far crown keeps
+// its leaves. The lower end of a card sways in the wind (vertex shader; the shadow maps keep the cards at rest).
+
+const LEAF_COVER = 0.22;      // more alpha for each mip level of the leaf atlas
+const WADE_SLOW = 0.55;       // the speed of a player in water up to the knees is this part lower
+const WADE_FULL = 0.6;        // m of water at which the speed is lowest
+
+const WATER_GLSL = /* glsl */ `
+uniform float uPondTime;
+uniform float uPondRain;
+uniform float uPondWind;
+varying vec3 vPondP;
+float pondHash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float pondNoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(pondHash(i), pondHash(i + vec2(1.0, 0.0)), f.x), mix(pondHash(i + vec2(0.0, 1.0)), pondHash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+vec2 pondGrad(vec2 p) {
+  const float e = 0.07;
+  return vec2(pondNoise(p + vec2(e, 0.0)) - pondNoise(p - vec2(e, 0.0)), pondNoise(p + vec2(0.0, e)) - pondNoise(p - vec2(0.0, e))) / (2.0 * e);
+}
+// one floating leaf per cell: a narrow willow leaf or a rounder leaf of the yard, turned at random; 1 inside it
+float pondLeaf(vec2 p, float scale, float density, inout vec3 col) {
+  vec2 q = p * scale, c = floor(q), f = fract(q) - (vec2(pondHash(c + 3.1), pondHash(c + 7.7)) * 0.5 + 0.25);
+  float a = pondHash(c + 11.3) * 6.2832, narrow = step(0.35, pondHash(c + 2.9));
+  vec2 d = mat2(cos(a), -sin(a), sin(a), cos(a)) * f;
+  d.y *= mix(1.8, 4.2, narrow);
+  float m = step(1.0 - density, pondHash(c)) * (1.0 - smoothstep(0.13, 0.17, length(d)));
+  float t = pondHash(c + 1.3);
+  vec3 lc = t < 0.45 ? vec3(0.40, 0.30, 0.035) : t < 0.75 ? vec3(0.22, 0.13, 0.03) : vec3(0.12, 0.10, 0.03);
+  col = mix(col, lc, m);
+  return m;
+}
+`;
+
+/**
+ * @param {object} o
+ * @param {THREE.Object3D} o.root      the scene of k16.glb (the nodes `pond_water` and `pond_leaves`)
+ * @param {object} o.meta              k16_meta.json: `pond` {water, poly, box, depth}
+ * @param {object} o.autumn            autumn.js: `state()` (the rain)
+ * @returns {{ update(dt: number): void, slow(x: number, feet: number, z: number): number, wading(feet: THREE.Vector3): boolean,
+ *   where(x: number, z: number, feet: number): (string | null), depth(x: number, z: number, feet: number): number, state(): object, aa: boolean }}
+ */
+export function setupPond({ root, meta, autumn }) {
+  const P = meta.pond, poly = P.poly;
+  const [bx0, bz0, bx1, bz1] = P.box;
+  const time = { value: 0 }, rain = { value: 0 }, wind = { value: 0.4 };
+  const water = root.getObjectByName('pond_water'), leaves = root.getObjectByName('pond_leaves');
+
+  // ---------------------------------------------------------------- the water
+  const wm = water.material;
+  wm.transparent = true;
+  wm.depthWrite = true;           // the bottom is drawn before (opaque); rain and smoke under the surface are hidden
+  wm.envMapIntensity = 1.0;       // autumn.patch gives a material without weather the light of a room
+  wm.metalness = 0;
+  water.renderOrder = 1;
+  water.castShadow = false;
+  wm.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, { uPondTime: time, uPondRain: rain, uPondWind: wind });
+    shader.vertexShader = 'varying vec3 vPondP;\n' + shader.vertexShader.replace('#include <project_vertex>',
+      '#include <project_vertex>\nvPondP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    shader.fragmentShader = WATER_GLSL + shader.fragmentShader
+      .replace('#include <color_fragment>', /* glsl */ `
+        float pDepth = vColor.r;                       // metres of water (build_pond.py)
+        vec2 pP = vPondP.xz;
+        // duckweed (the owner's photo): a mat of fronds over half of the water, more at the shore, with gaps of open
+        // water; the fronds are a fine noise that fades out far away (no flicker)
+        vec2 pR = mat2(0.8, -0.6, 0.6, 0.8) * pP;            // turned: no edges along the axes of the noise
+        float pWeed = 0.55 * pondNoise(pP * 0.42 + 3.1) + 0.3 * pondNoise(pR * 1.3 + 9.4) + 0.15 * pondNoise(pR.yx * 3.7);
+        pWeed = smoothstep(0.45, 0.55, pWeed + 0.3 * (1.0 - smoothstep(0.04, 0.45, pDepth)));
+        float pFw = length(fwidth(pP));                       // metres of water in one pixel
+        float pFar = smoothstep(0.02, 0.09, pFw);
+        float pSpeck = 0.6 * mix(pondNoise(pR * 26.0), 0.5, smoothstep(0.01, 0.03, pFw)) + 0.4 * mix(pondNoise(pP * 61.0), 0.5, smoothstep(0.004, 0.012, pFw));
+        // small gaps of open water in the mat
+        float pGap = 0.6 * pondNoise(pR * 4.3 + 4.0) + 0.4 * pondNoise(pR.yx * 9.1 + 1.7);
+        pWeed *= mix(smoothstep(0.24, 0.34, pGap), 1.0, pFar);
+        vec3 pCol = mix(vec3(0.045, 0.040, 0.022), vec3(0.010, 0.014, 0.008), smoothstep(0.0, 0.5, pDepth));
+        pCol = mix(pCol, mix(vec3(0.020, 0.030, 0.007), vec3(0.052, 0.062, 0.016), pSpeck), pWeed);
+        float pLeaf = pondLeaf(pP, 3.1, (0.12 + 0.25 * (1.0 - smoothstep(0.05, 0.6, pDepth))) * (1.0 - 0.8 * pFar), pCol);
+        pLeaf = max(pLeaf, pondLeaf(pP + 0.41, 5.3, 0.1 * (1.0 - pFar), pCol));
+        float pFlat = max(pWeed, pLeaf);
+        diffuseColor.rgb = pCol;
+        diffuseColor.a = smoothstep(0.0, 0.12, pDepth) * mix(0.93, 1.0, pFlat);`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(0.035, 0.92, pFlat);')
+      .replace('#include <normal_fragment_maps>', /* glsl */ `#include <normal_fragment_maps>
+      {
+        // ripples that the wind drives, rain rings; none on the duckweed and the leaves
+        float t = uPondTime;
+        vec2 g = (pondGrad(pP * 1.4 + vec2(t * 0.30, t * 0.17)) * 0.6 + pondGrad(pP * 3.7 - vec2(t * 0.45, -t * 0.21)) * 0.4) * 0.05 * uPondWind;
+        vec2 rp = pP * 2.4, rc = floor(rp);
+        vec2 dv = fract(rp) - (vec2(pondHash(rc), pondHash(rc + 17.0)) * 0.6 + 0.2);
+        float ph = fract(t * 0.9 + pondHash(rc + 5.0)), r = length(dv);
+        float ring = sin((r - ph * 0.42) * 75.0) * (1.0 - ph) * (1.0 - smoothstep(0.0, 0.07, abs(r - ph * 0.42)));
+        g += dv / max(r, 1e-4) * ring * 0.25 * uPondRain;
+        g *= 1.0 - pFlat;
+        normal = normalize(normal + (viewMatrix * vec4(g.x, 0.0, g.y, 0.0)).xyz);
+      }`);
+  };
+  wm.customProgramCacheKey = () => 'k16-pond-water';
+  wm.needsUpdate = true;
+
+  // ---------------------------------------------------------------- the willow leaves
+  const lm = leaves.material;
+  lm.side = THREE.FrontSide;      // each card has a face for each side (build_pond.py `cards`)
+  lm.envMapIntensity = 1.0;
+  const size = lm.map.image ? [lm.map.image.width, lm.map.image.height] : [1024, 1024];
+  const prev = lm.onBeforeCompile, prevKey = lm.customProgramCacheKey();
+  lm.onBeforeCompile = (shader, r) => {
+    prev.call(lm, shader, r);
+    Object.assign(shader.uniforms, { uPondTime: time, uPondWind: wind });
+    shader.vertexShader = 'uniform float uPondTime;\nuniform float uPondWind;\n' + shader.vertexShader.replace('#include <begin_vertex>', /* glsl */ `#include <begin_vertex>
+      {
+        // the tip of a card (uv.y 1) sways, its top (uv.y 0, at the twig) stays
+        float hang = uv.y * uv.y;
+        float ph = dot(position.xz, vec2(0.37, 0.61));
+        float s = sin(uPondTime * 1.3 + ph) * 0.6 + sin(uPondTime * 2.9 + ph * 1.7) * 0.25;
+        transformed.xz += vec2(0.8, 0.6) * (s * uPondWind * 0.28 * hang);
+        transformed.y += abs(s) * uPondWind * 0.04 * hang;
+      }`);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <alphatest_fragment>', /* glsl */ `
+      {
+        vec2 k16td = fwidth(vMapUv * vec2(${size[0]}.0, ${size[1]}.0));
+        diffuseColor.a *= 1.0 + max(0.0, log2(max(max(k16td.x, k16td.y), 1e-6))) * ${LEAF_COVER.toFixed(2)};
+      }
+      #include <alphatest_fragment>`);
+  };
+  lm.customProgramCacheKey = () => `${prevKey}|k16-pond-leaves`;
+  lm.needsUpdate = true;
+
+  // ---------------------------------------------------------------- the water for the player
+  const inPoly = (x, z) => {
+    let hit = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const [ax, az] = poly[i], [bx, bz] = poly[j];
+      if ((az > z) !== (bz > z) && x < ax + (z - az) / (bz - az) * (bx - ax)) hit = !hit;
+    }
+    return hit;
+  };
+  /** Water above a game point at the height `feet`: metres (0 outside the water). */
+  const depth = (x, z, feet) => (x > bx0 && x < bx1 && z > bz0 && z < bz1 && inPoly(x, z) ? Math.max(0, P.water - feet) : 0);
+  const smooth = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+  return {
+    update(dt) {
+      time.value += dt;
+      const env = autumn.state();
+      rain.value = env.rain;
+      wind.value = 0.35 + 0.65 * env.rain;
+    },
+    /** The factor of the walking speed at a game point: lower in deep water. */
+    slow(x, feet, z) {
+      return 1 - WADE_SLOW * smooth(0, WADE_FULL, depth(x, z, feet));
+    },
+    /** A foot (game point) in the water: the steps sound wet (audio.js). */
+    wading(feet) {
+      return depth(feet.x, feet.z, feet.y + 0.02) > 0;
+    },
+    /** The HUD text at a game point in the basin of the pond (in the pond, at the pond), else null. */
+    where(x, z, feet) {
+      if (x < bx0 || x > bx1 || z < bz0 || z > bz1) return null;
+      return `<b>Двор</b> · Kalkūnes iela 16, Kalkūni · ${depth(x, z, feet + 0.02) > 0 ? 'в пруду' : 'у пруда'}`;
+    },
+    depth,
+    state() {
+      // a leaf card is 2 parts with 2 faces each: 8 triangles
+      return { water: P.water, rain: rain.value, wind: wind.value, cards: leaves.geometry.index.count / 24, waterTriangles: water.geometry.index.count / 3 };
+    },
+    /** Graphics option `aa` (4 × MSAA): the leaf cards use alpha to coverage, smoother edges. */
+    get aa() { return lm.alphaToCoverage; },
+    set aa(on) {
+      if (lm.alphaToCoverage === !!on) return;
+      lm.alphaToCoverage = !!on;
+      lm.needsUpdate = true;
+    },
+  };
+}

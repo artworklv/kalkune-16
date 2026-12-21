@@ -7,11 +7,11 @@ import { asset } from './assets.js';
 
 // Surface class of each building material that does not sound like a wall.
 const SURFACES = {
-  wood: ['door_planks', 'bench_wood', 'parquet', 'boards', 'door_white', 'door_apartment', 'handrail', 'frame', 'sash', 'k18_door', 'k14_door', 'furn_veneer', 'furn_laminate', 'door_leather'],
+  wood: ['door_planks', 'bench_wood', 'parquet', 'boards', 'door_white', 'door_apartment', 'handrail', 'frame', 'sash', 'k18_door', 'k14_door', 'furn_veneer', 'furn_laminate', 'door_leather', 'pond_bark', 'pond_cut'],
   metal: ['galvanized', 'grate', 'drip', 'metal_dark', 'flashing', 'vent', 'sign', 'k18_gutter', 'wt_tank', 'wt_tank_low', 'wt_rust', 'wt_booth', 'wt_roof', 'wt_door', 'wt_mesh', 'wt_red', 'wt_white', 'wt_rru', 'wt_dish', 'wt_louvre', 'wt_rack', 'wt_beacon', 'furn_enamel', 'furn_metal', 'door_brass'],
   soft: ['linoleum', 'mat', 'furn_fabric', 'furn_bedding', 'furn_carpet'],
   glass: ['glass', 'stair_glass', 'basement_glass', 'furn_dark'],
-  grass: ['grass', 'dirt', 'soil', 'leaf', 'petal'],
+  grass: ['grass', 'dirt', 'soil', 'leaf', 'petal', 'pond_mud', 'pond_willow'],
 };
 const SURFACE_OF = new Map();
 for (const [s, names] of Object.entries(SURFACES)) for (const n of names) SURFACE_OF.set(n, s);
@@ -64,6 +64,7 @@ export function setupAudio({ camera, doors }) {
   const played = {};             // name -> number of sounds started
   const floors = [];             // floor finishes: { tri, y, x0, x1, z0, z1, surface }
   let house = null;              // destruction.js: `world` (collision, triangles carry `surface`)
+  let water = null;              // pond.js `wading`: a foot in the water of the pond
   let doorAngles = new Float32Array(0);
 
   const _ray = new THREE.Ray(new THREE.Vector3(), new THREE.Vector3(0, -1, 0)), _below = { tri: null };
@@ -294,7 +295,7 @@ export function setupAudio({ camera, doors }) {
       if (walked < 0.7 + 0.16 * speed) return;      // the stride becomes longer with the speed
       walked = 0;
       const surface = floorAt(feet);
-      const wet = wetness > 0.5 && !indoors(feet) && !onLoggia(feet) && surface !== 'wood' && surface !== 'grass';
+      const wet = water?.(feet) || (wetness > 0.5 && !indoors(feet) && !onLoggia(feet) && surface !== 'wood' && surface !== 'grass');
       play(wet ? 'step_wet' : STEP[surface] ?? 'step_concrete', at, THREE.MathUtils.clamp(speed / 5, 0.3, 1) * (crouched ? 0.5 : 1));
     };
   }
@@ -364,6 +365,10 @@ export function setupAudio({ camera, doors }) {
       k20 = frame20;
       k14 = house14;
       k22 = house22;
+    },
+    /** `fn(feet)`: a foot (game point) in the water of the pond (pond.js `wading`): the step sounds wet. */
+    water(fn) {
+      water = fn;
     },
     /** The weather: `rain` 0..1 sets the volume of the rain, `wet` above 0.5 makes the steps on the street wet. */
     weather(rain, wet) {
