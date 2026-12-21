@@ -6,14 +6,14 @@ import { asset } from './assets.js';
 // Atlases from blender/build_props.py: fx/decals.png + fx/decals_n.png (4 x 4 tiles), fx/particles.png (4 x 2 tiles).
 
 const SURFACES = {
-  plaster: ['plaster', 'whitewash', 'ceiling', 'wallpaper', 'wallpaper_hall', 'kitchen_paint', 'stairpaint', 'insert', 'screen', 'stone', 'plinth', 'concrete', 'porch', 'moss', 'curb', 'terrazzo', 'roof', 'insulation', 'seam', 'k18_panel', 'k18_infill', 'k18_shield', 'k14_panel', 'k14_infill', 'k14_side', 'k14_base'],
+  plaster: ['plaster', 'whitewash', 'ceiling', 'wallpaper', 'wallpaper_hall', 'kitchen_paint', 'stairpaint', 'insert', 'screen', 'stone', 'plinth', 'concrete', 'porch', 'moss', 'curb', 'terrazzo', 'roof', 'insulation', 'seam', 'k18_panel', 'k18_infill', 'k18_shield', 'k14_panel', 'k14_infill', 'k14_side', 'k14_base', 'wt_concrete', 'wt_radome'],
   brick: ['brick', 'k18_brick', 'k14_brick'],
   wood: ['door_planks', 'bench_wood', 'parquet', 'boards', 'door_white', 'door_apartment', 'handrail', 'frame', 'frame_door', 'k18_door', 'k14_door'],
-  metal: ['galvanized', 'grate', 'drip', 'metal_dark', 'flashing', 'vent', 'sign', 'k18_gutter'],
+  metal: ['galvanized', 'grate', 'drip', 'metal_dark', 'flashing', 'vent', 'sign', 'k18_gutter', 'wt_tank', 'wt_tank_low', 'wt_rust', 'wt_booth', 'wt_roof', 'wt_door', 'wt_mesh', 'wt_red', 'wt_white', 'wt_rru', 'wt_dish', 'wt_louvre', 'wt_rack', 'wt_beacon'],
   tile: ['tile_floor', 'tile_wall', 'kitchen_floor'],
   soft: ['linoleum', 'mat'],
   asphalt: ['asphalt'],
-  grass: ['grass', 'soil', 'leaf', 'petal_purple', 'petal_violet', 'petal_magenta', 'petal_pink', 'petal_white'],
+  grass: ['grass', 'dirt', 'soil', 'leaf', 'petal_purple', 'petal_violet', 'petal_magenta', 'petal_pink', 'petal_white'],
 };
 const SURFACE_OF = new Map();
 for (const [s, names] of Object.entries(SURFACES)) for (const n of names) SURFACE_OF.set(n, s);

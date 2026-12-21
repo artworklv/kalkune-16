@@ -1,5 +1,6 @@
 // The plan of a house for the wall holes and the collapse (destruction.js), in the frame of the house (houses.js).
-// Houses 16 and 20 have the plan '16', house 18 has the plan '18', house 14 has the plan '14'. A plan gives:
+// Houses 16 and 20 have the plan '16', house 18 has the plan '18', house 14 has the plan '14', the water tower has
+// the plan 'WT'. A plan gives:
 //
 // - `out`: the rectangles [x0, z0, x1, z1] of the outer wall faces (the footprint is their union);
 // - `stairs`: the stair halls inside their walls (nothing is cut there), `keeps`: the same a little wider (the
@@ -16,8 +17,9 @@
 // - `walls`, `slabs`, `balconies` for the liners, the rebar and the balconies that break off;
 // - `field`: the box of the hole field (0.25 m cells);
 // - `heap`: the rectangle [x0, z0, width, depth] of the rubble heap mesh, `scatter`: [x0, z0, width, depth, count] of
-//   the chunks on it; `brick`: the name of the brick material of the liners; `drive`: the drive in front of the house
-//   (the soil under it has asphalt on crushed stone).
+//   the chunks on it; `brick`: the name of the brick material of the liners; `brickShare` (optional, 1 if not given):
+//   the part of the heap in the colour of broken brick; `drive`: the drive in front of the house (the soil under it has
+//   asphalt on crushed stone).
 //
 // The rules `keepHorizontal`, `inStair`, `slabCuttable` and `inside` have twins in GLSL (`planGlsl`: the same numbers
 // as constants in the shader). They must give the same result: else the player collides with walls that are not
@@ -262,6 +264,69 @@ export function plan14(k) {
       const i = blockAt(x, z), [, z0, , z1] = k.stairs[i];
       return [blocks[i].x0 - 9, (z0 + z1) / 2, -Math.PI / 2];
     },
+  });
+}
+
+/**
+ * The plan of the water tower of Randene (`k` = `wt` of k16_meta.json, build_randene.py `meta`), in its frame
+ * (houses.js): 3 concrete pylons round the origin with 9 tanks between them and a platform on top (block T1), the
+ * equipment booth beside them (block T2). Its heights are above the ground of the tower. The storeys are bands of the
+ * tower (`storeys` of the meta); the collapse crushes them as the storeys of a house. A pylon is one thick wall: the
+ * liners of a hole show its concrete. Nothing is cut in the shaft of the ladder (`shaft`), as in a stair hall.
+ */
+export function planWT(k) {
+  const LEVELS = k.cells.levels, cellY = k.cells.y;     // G0 | L1 | L2 | L3 | L4
+  const booth = k.blocks.T2;
+  const blockAt = (x, z) => (inRects([booth], x, z, 0.05) ? 1 : 0);
+  const levelAt = (y) => {
+    let l = 0;
+    for (const c of cellY) if (y >= c - 0.07) l++;
+    return l;
+  };
+  // the walls of the meta in one part for each cell level that they reach (the liners move with their cell)
+  const walls = [];
+  for (const [x0, z0, x1, z1, t, yb, yt] of k.walls) {
+    for (let li = 0; li < LEVELS.length; li++) {
+      const lo = Math.max(yb, li ? cellY[li - 1] : -Infinity), hi = Math.min(yt, li < cellY.length ? cellY[li] : Infinity);
+      if (hi - lo < 0.05) continue;
+      const wall = wallOf([x0, z0, x1, z1, t], lo, hi, blockAt((x0 + x1) / 2, (z0 + z1) / 2) * LEVELS.length + li);
+      if (wall) walls.push({ ...wall, brick: false });
+    }
+  }
+  const [dx0, dz0, dx1, dz1] = k.deck_rect;
+  const slabs = [{ x0: dx0, x1: dx1, z0: dz0, z1: dz1, yt: k.deck, yb: k.deck - k.deck_t, stair: false }];
+  const b = boundsOf(k.boxes);
+  const min = [Math.floor(b[0]) - 3, -1, Math.floor(b[1]) - 3];
+  const [sx0, sz0, sx1, sz1] = k.shaft;
+  const rect = ([x0, z0, x1, z1]) => ({ x0, z0, x1, z1, cx: (x0 + x1) / 2, cz: (z0 + z1) / 2 });
+  return finish({
+    key: 'WT',
+    out: k.boxes,
+    stairs: [[sx0 + 0.03, sz0 + 0.03, sx1 - 0.03, sz1 - 0.03]],
+    keeps: [[sx0 - 0.25, sz0 - 0.35, sx1 + 0.25, sz1 + 0.35]],
+    planes: [k.ladder.Z0, k.deck, k.deck - k.deck_t, k.step, k.floor, k.floor - 0.1],
+    yFloor: 0.04,
+    yOut: 0.3,
+    levels: LEVELS,
+    blockAt,
+    levelAt,
+    // the tower leans about its axis, not about the middle of its box
+    blocks: [{ ...rect(k.blocks.T1), cx: 0, cz: 0, long: 'x', pos: 0 }, { ...rect(booth), long: 'x', pos: 1 }],
+    storeys: k.storeys,
+    walls,
+    slabs,
+    balconies: [],
+    field: { min, n: [Math.ceil((b[2] + 3 - min[0]) / 0.25), Math.ceil((k.top + 2.5 - min[1]) / 0.25), Math.ceil((b[3] + 3 - min[2]) / 0.25)] },
+    ground: 0,
+    footing: -0.6,
+    heap: [min[0] - 1, min[2] - 1, Math.ceil(b[2] - min[0]) + 5, Math.ceil(b[3] - min[2]) + 5],
+    scatter: [b[0] - 2, b[1] - 2, b[2] - b[0] + 4, b[3] - b[1] + 4, 500],
+    brick: 'k16_wt_concrete',
+    brickShare: 0.2,          // the heap is concrete with some rusty steel, not brick
+    drive: null,
+    ride: (x, z) => inRects(k.boxes, x, z, 0.3),
+    // outside the gate, looking at the tower
+    street: () => k.street,
   });
 }
 

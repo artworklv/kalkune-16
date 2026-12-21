@@ -60,7 +60,7 @@ const SUN_LOW = new THREE.Color(0xff9a5a), SUN_HIGH = new THREE.Color(0xf1dfc2),
 // (k16_meta.json).
 // House 20 is the first place in the frame of house 20: `uK20Dry` = its game point (x, z) and the cosine and the sine
 // of its turn (house20.js), `uK20DryUp` = the height of its 1st floor. Before the model is loaded this point is far away.
-const DRY_MAX = 24;
+const DRY_MAX = 26;
 const DRY = {
   uK16Dry: { value: Array.from({ length: DRY_MAX }, () => new THREE.Vector4()) },
   uK16DryTop: { value: new Array(DRY_MAX).fill(0) },
@@ -138,6 +138,7 @@ const WEATHER = {
   k16_mat: { wet: 0.6 },
   k16_asphalt: { wet: 1, puddles: 1, leaves: 0.3 },
   k16_grass: { wet: 0.8, leaves: 1, grass: 1 },
+  k16_dirt: { wet: 1, puddles: 1, leaves: 0.4 },
   // house 18
   k16_k18_brick: { wet: 0.7 },
   k16_k18_door: { wet: 0.4 },
@@ -152,6 +153,16 @@ const WEATHER = {
   k16_k14_infill: { wet: 0.8 },
   k16_k14_side: { wet: 0.8 },
   k16_k14_base: { wet: 1 },
+  // the water tower of Randene
+  k16_wt_concrete: { wet: 1 },
+  k16_wt_tank: { wet: 1 },
+  k16_wt_tank_low: { wet: 1 },
+  k16_wt_rust: { wet: 1 },
+  k16_wt_booth: { wet: 1 },
+  k16_wt_roof: { wet: 1 },
+  k16_wt_door: { wet: 0.8 },
+  k16_wt_red: { wet: 0.8 },
+  k16_wt_white: { wet: 0.8 },
 };
 const INTERIOR_ENV = 0.35;
 
@@ -514,8 +525,8 @@ export function setupAutumn(renderer, scene, camera, fpCamera, fpLayer) {
   // one directional light: the sun by day, the moon by night
   const sun = new THREE.DirectionalLight(0xf1dfc2, 1.1);
   for (const l of [hemi, ambient, sun]) l.layers.enable(fpLayer);
-  // the light looks at the middle of the four houses; its shadow camera covers the region of all (`fitShadow`): no
-  // corner of a region is more than 134 m from this point
+  // the light looks at the middle of the regions near the camera (`fitShadow`): no corner of a region that is on is
+  // more than 134 m from this point
   const center = new THREE.Vector3(55, 0, 20);
   const SUN_DIST = 160;             // from `center` to the light: more than the way to the farthest corner + `near`
   sun.target.position.copy(center);
@@ -542,25 +553,40 @@ export function setupAutumn(renderer, scene, camera, fpCamera, fpLayer) {
   // `dir` = the direction to the light; the axes of the shadow camera are x = up × dir and y = dir × x.
   const SHADOW_ON = 80, SHADOW_OFF = 95;
   // `corner(a, b)` = the game point (x, z) of the corner a, b (0 or 1); `dist(p)` = from a point to the box on the ground;
-  // `dy` lifts the box (house 20)
-  const shadowRegion = (corner, dist, dy = 0) => {
+  // `dy` lifts the box (house 20), `top` = its top above y 0 (the water tower)
+  const shadowRegion = (corner, dist, dy = 0, top = 17) => {
     const pts = [];
     for (let i = 0; i < 8; i++) {
       const [x, z] = corner(i & 1, i >> 2);
-      pts.push(new THREE.Vector3(x, (i & 2 ? 17 : -3) + dy, z).sub(center));
+      pts.push(new THREE.Vector3(x, (i & 2 ? top : -3) + dy, z));
     }
     return { pts, dist, on: true };
   };
-  const shadowBox = (x0, z0, x1, z1) => shadowRegion((a, b) => [a ? x1 : x0, b ? z1 : z0],
-    (p) => Math.hypot(Math.max(x0 - p.x, 0, p.x - x1), Math.max(z0 - p.z, 0, p.z - z1)));
+  const shadowBox = (x0, z0, x1, z1, top = 17) => shadowRegion((a, b) => [a ? x1 : x0, b ? z1 : z0],
+    (p) => Math.hypot(Math.max(x0 - p.x, 0, p.x - x1), Math.max(z0 - p.z, 0, p.z - z1)), 0, top);
   // house 16, house 18, house 14 with its road
   const shadowRegions = [shadowBox(-14, -14, 78, 24), shadowBox(70, -14, 114, 78), shadowBox(-30, -82, 8, -8)];
-  const _sx = new THREE.Vector3(), _sy = new THREE.Vector3();
+  const fixed = shadowRegions.length;
+  const _sx = new THREE.Vector3(), _sy = new THREE.Vector3(), _sp = new THREE.Vector3();
+  // the middle of the regions that are on: the light looks at it (the water tower is 190 m from the houses)
+  function recenter() {
+    let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+    for (const r of shadowRegions) {
+      if (!r.on) continue;
+      for (const p of r.pts) {
+        x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x);
+        z0 = Math.min(z0, p.z); z1 = Math.max(z1, p.z);
+      }
+    }
+    center.set((x0 + x1) / 2, 0, (z0 + z1) / 2);
+    sun.target.position.copy(center);
+    sun.target.updateMatrixWorld();
+  }
   function fitShadow(dir) {
-    let nearest = null, least = Infinity, any = false;
+    let nearest = null, least = Infinity, any = false, changed = false;
     for (const r of shadowRegions) {
       const d = r.dist(camera.position), on = d < (r.on ? SHADOW_OFF : SHADOW_ON);
-      if (on !== r.on) sun.shadow.needsUpdate = true;      // other bounds: the map of the old bounds is wrong
+      if (on !== r.on) changed = sun.shadow.needsUpdate = true;      // other bounds: the map of the old bounds is wrong
       r.on = on;
       any ||= on;
       if (d < least) {
@@ -568,7 +594,11 @@ export function setupAutumn(renderer, scene, camera, fpCamera, fpLayer) {
         nearest = r;
       }
     }
-    if (!any) nearest.on = true;
+    if (!any) {
+      changed ||= !nearest.on;
+      nearest.on = true;
+    }
+    if (changed) recenter();
     const cam = sun.shadow.camera;
     _sx.set(dir.z, 0, -dir.x).normalize();
     _sy.crossVectors(dir, _sx);
@@ -576,7 +606,8 @@ export function setupAutumn(renderer, scene, camera, fpCamera, fpLayer) {
     cam.right = cam.top = -Infinity;
     for (const r of shadowRegions) {
       if (!r.on) continue;
-      for (const p of r.pts) {
+      for (const q of r.pts) {
+        const p = _sp.subVectors(q, center);
         const x = p.dot(_sx), y = p.dot(_sy);
         cam.left = Math.min(cam.left, x);
         cam.right = Math.max(cam.right, x);
@@ -776,12 +807,14 @@ export function setupAutumn(renderer, scene, camera, fpCamera, fpLayer) {
   return {
     scope,
     /**
-     * The dry places of houses 18 and 14 (`places`) and of house 20: see `addDry`. House 20 becomes a region of the
-     * sun shadow (`fitShadow`).
+     * The dry places of houses 18 and 14 and of the water tower (`places`) and of house 20: see `addDry`. House 20
+     * and the boxes `more` ([x0, z0, x1, z1, top] of the game frame: the water tower) become regions of the sun shadow
+     * (`fitShadow`).
      */
-    setDry(places, frame20) {
+    setDry(places, frame20, more = []) {
       addDry(places, frame20);
-      shadowRegions.length = 3;
+      shadowRegions.length = fixed;
+      for (const [x0, z0, x1, z1, top] of more) shadowRegions.push(shadowBox(x0, z0, x1, z1, top));
       const X0 = -12, Z0 = -14, X1 = 76, Z1 = 22;      // house 20 with its yard, in its own frame
       shadowRegions.push(shadowRegion((a, b) => frame20.world(a ? X1 : X0, b ? Z1 : Z0), (p) => {
         const dx = p.x - frame20.x, dz = p.z - frame20.z;

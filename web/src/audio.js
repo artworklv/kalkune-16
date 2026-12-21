@@ -8,10 +8,10 @@ import { asset } from './assets.js';
 // Surface class of each building material that does not sound like a wall.
 const SURFACES = {
   wood: ['door_planks', 'bench_wood', 'parquet', 'boards', 'door_white', 'door_apartment', 'handrail', 'frame', 'frame_door', 'k18_door', 'k14_door'],
-  metal: ['galvanized', 'grate', 'drip', 'metal_dark', 'flashing', 'vent', 'sign', 'k18_gutter'],
+  metal: ['galvanized', 'grate', 'drip', 'metal_dark', 'flashing', 'vent', 'sign', 'k18_gutter', 'wt_tank', 'wt_tank_low', 'wt_rust', 'wt_booth', 'wt_roof', 'wt_door', 'wt_mesh', 'wt_red', 'wt_white', 'wt_rru', 'wt_dish', 'wt_louvre', 'wt_rack', 'wt_beacon'],
   soft: ['linoleum', 'mat'],
   glass: ['glass', 'stair_glass', 'basement_glass'],
-  grass: ['grass', 'soil', 'leaf', 'petal_purple', 'petal_violet', 'petal_magenta', 'petal_pink', 'petal_white'],
+  grass: ['grass', 'dirt', 'soil', 'leaf', 'petal_purple', 'petal_violet', 'petal_magenta', 'petal_pink', 'petal_white'],
 };
 const SURFACE_OF = new Map();
 for (const [s, names] of Object.entries(SURFACES)) for (const n of names) SURFACE_OF.set(n, s);

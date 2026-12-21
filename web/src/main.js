@@ -5,7 +5,7 @@ import { Capsule } from 'three/addons/math/Capsule.js';
 import { setupAutumn, WEATHERS } from './autumn.js';
 import { setupLights } from './lights.js';
 import { setupGame } from './game.js';
-import { setupDestruction, setCell } from './destruction.js';
+import { setupDestruction, setCell, SITE } from './destruction.js';
 import { house20, BOX16 } from './house20.js';
 import { createHouses } from './houses.js';
 import { setupAudio } from './audio.js';
@@ -19,6 +19,7 @@ import { setupShadows } from './shadows.js';
 import { setupProps } from './props.js';
 import { createLods, capLevels, CAPS, ready as lodReady } from './lod.js';
 import { setupOcclusion } from './occlusion.js';
+import { setupBeacon } from './beacon.js';
 
 // World: three x = along the building (0..64 m, sections A..D), y = up, z = plan depth
 // (0 = entrance facade axis, 9.8 = rear facade axis), as exported by blender/build_k16.py.
@@ -271,6 +272,7 @@ let curtains = null;        // curtains at the windows (curtains.js)
 let props = null;           // the plants and manholes at the entrances, with levels of detail (props.js)
 let lods = null;            // the levels of detail of players, weapons, items, rockets and charges (lod.js)
 let occlusion = null;       // the main view does not draw the cells that walls hide (occlusion.js)
+let beacon = null;          // the red light on the mast of the water tower (beacon.js)
 
 // ---------------------------------------------------------------- graphics options (start panel), kept in localStorage
 const GFX_KEY = 'k16.gfx';
@@ -326,6 +328,13 @@ async function load() {
     const dy = house ? house.y : 0;
     return { ...l, Z0: l.Z0 + dy, Z1: l.Z1 + dy, house, cx, cz, yaw: house ? house.yaw : 0 };
   }));
+  // The water tower: its ladder in the shaft of pylon 0 (rungs on the inner wall of the shaft, -x of its frame: the
+  // climber looks to -x and steps off forward through the doorway to the platform).
+  wt = house20(meta.wt);
+  {
+    const l = meta.wt.ladder, [cx, cz] = wt.world((l.X0 + l.X1) / 2, (l.Y0 + l.Y1) / 2);
+    ladders.push({ ...l, Z0: l.Z0 + wt.y, Z1: l.Z1 + wt.y, house: wt, cx, cz, yaw: wt.yaw - Math.PI / 2, tower: true });
+  }
   // houses 18, 20 and 14: no rain and no wet surfaces under their roofs, the sound of a room inside their walls
   const boundsOf = (rects) => [Math.min(...rects.map((b) => b[0])), Math.min(...rects.map((b) => b[1])), Math.max(...rects.map((b) => b[2])), Math.max(...rects.map((b) => b[3]))];
   rects18 = [...meta.k18.boxes, ...meta.k18.loggias];
@@ -333,7 +342,12 @@ async function load() {
   bounds14 = boundsOf(meta.k14.boxes);
   // house 14: the roof of the body, the higher roofs of its 3 stair towers
   const [body14, ...towers14] = meta.k14.boxes;
-  autumn.setDry([{ rects: rects18, roof: meta.k18.roof }, { rects: [body14], roof: meta.k14.roof }, { rects: towers14, roof: meta.k14.top }], k20);
+  // the water tower: the shaft of the ladder and the booth, as rectangles of the game frame round them
+  const gameBox = ([x0, z0, x1, z1]) => boundsOf([[x0, z0], [x1, z0], [x1, z1], [x0, z1]].map(([x, z]) => { const [gx, gz] = wt.world(x, z); return [gx, gz, gx, gz]; }));
+  autumn.setDry([{ rects: rects18, roof: meta.k18.roof }, { rects: [body14], roof: meta.k14.roof }, { rects: towers14, roof: meta.k14.top },
+    { rects: [gameBox(meta.wt.shaft)], roof: wt.y + meta.wt.deck + 2 }, { rects: [gameBox(meta.wt.blocks.T2)], roof: wt.y + 3.3 }], k20,
+  // the sun shadow of the water tower with its yard, up to the top of the mast
+  [[meta.wt.fence[0] - 4, meta.wt.fence[1] - 4, meta.wt.fence[2] + 4, meta.wt.fence[3] + 4, wt.y + meta.wt.mast + 0.5]]);
   audio.shelter(meta.k18, k20, meta.k14);
   lights ??= setupLights({ renderer, scene, camera, meta, fpLayer: FP_LAYER, autumn, shadows });
   const loader = new GLTFLoader();
@@ -360,9 +374,9 @@ async function load() {
     const base = name.split('__')[0];      // static cells are exported as solid__B_F2, deco__A_site, ...
     const helper = base === 'col';         // invisible collision helpers: col (house 16), col__K18, col__K20, col__K14
     const collide = base === 'solid' || helper;
-    // the tag of the collision triangles (destruction.js): the index of the house, + 4 for the yard (the ground of the
-    // site and the `_site` cells of each house: never cut, they stay when the house is a ruin)
-    const tag = (house ? house.id : 0) + (!house || /_site$/.test(name) ? 4 : 0);
+    // the tag of the collision triangles (destruction.js): the index of the house, + SITE for the yard (the ground of
+    // the site and the `_site` cells of each house: never cut, they stay when the house is a ruin)
+    const tag = (house ? house.id : 0) + (!house || /_site$/.test(name) ? SITE : 0);
     // breakable panes (pane__<i>, also inside door nodes) collide through glass.js and cast no shadow. They receive
     // shadows: else a lamp behind a wall makes a highlight on the glass.
     node.traverse((o) => {
@@ -374,9 +388,18 @@ async function load() {
       if (house) o.material = house.material(o.material);
       const mat = o.material;
       if (mat.map) mat.map.anisotropy = maxAniso;
+      // The chain-link mesh of the fence of the water tower (alpha MASK in k16.glb): blended, so that its mipmaps fade
+      // to a thin veil far away (a test at 0.5 drops all wires beyond 15 m). Its shadow would be the full panel: none.
+      // Bullets, rockets and the aim go through it (`seeThrough`: world.rayDistance skips it); players collide with it.
+      const veil = mat.name === 'k16_wt_mesh';
+      if (veil && !mat.transparent) {
+        mat.alphaTest = 0;
+        mat.transparent = true;
+        mat.userData.seeThrough = true;
+      }
       if (mat.transparent) { mat.depthWrite = false; o.renderOrder = 2; }
       const pane = base === 'pane' || paneIndex(o) >= 0;
-      o.castShadow = !pane && !helper;
+      o.castShadow = !pane && !helper && !veil;
       o.receiveShadow = true;
     });
     if (helper) node.visible = false;
@@ -416,6 +439,7 @@ async function load() {
     });
   }
   batchDoors();
+  beacon = setupBeacon({ scene, camera, meta, house: houses[4], destruction });
   props = await setupProps({ nodes: propNodes, houses, camera, renderer, cellBase: (h) => destruction.house(h).plan.cells, zoom });
   props.lod = gfx.lod;
   batches.push(...props.batches);
@@ -453,7 +477,8 @@ function buildOctree(root) {
     for (let i = 0; i < n; i += 3) {
       const tri = new THREE.Triangle(corner(i), corner(i + 1), corner(i + 2));
       tri.surface = surface;
-      tri.k16h = obj.userData.k16h ?? 4;
+      tri.k16h = obj.userData.k16h ?? SITE;
+      if (obj.material.userData.seeThrough) tri.seeThrough = true;
       octree.addTriangle(tri);
     }
   });
@@ -543,16 +568,18 @@ function batchDoors() {
     inv.copy(door.node.matrixWorld).invert();
     door.node.traverse((o) => {
       if (!o.isMesh || o.userData.pane !== undefined) return;      // the glass of a leaf breaks: glass.js draws it
-      const key = `${door.house}|${o.material.uuid}|${Object.keys(o.geometry.attributes).sort()}`;
-      if (!groups.has(key)) groups.set(key, { house: door.house, parent: door.node.parent, material: o.material, parts: [] });
+      // a gate stays when its house is a ruin: its leaves have batches of their own
+      const gate = door.kind === 'gate';
+      const key = `${door.house}|${gate}|${o.material.uuid}|${Object.keys(o.geometry.attributes).sort()}`;
+      if (!groups.has(key)) groups.set(key, { house: door.house, gate, parent: door.node.parent, material: o.material, parts: [] });
       // a facade leaf swings out of the box of its cell: occlusion.js never hides it
-      const cell = door.kind === 'entrance' || door.kind === 'basement' || door.kind === 'balcony' ? -1 : door.cell;
+      const cell = door.kind === 'entrance' || door.kind === 'basement' || door.kind === 'balcony' || gate ? -1 : door.cell;
       const part = { mesh: o, rel: new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld), batch: null, id: -1, cell, small: o.material.name === 'k16_drip' };
       groups.get(key).parts.push(part);
       door.parts.push(part);
     });
   }
-  for (const { house, parent, material, parts } of groups.values()) {
+  for (const { house, gate, parent, material, parts } of groups.values()) {
     let vertices = 0, indices = 0;
     for (const { mesh } of parts) {
       vertices += mesh.geometry.attributes.position.count;
@@ -576,7 +603,7 @@ function batchDoors() {
     batch.customDepthMaterial = first.customDepthMaterial;
     batch.customDistanceMaterial = first.customDistanceMaterial;
     batches.push(batch);
-    doorBatches.push({ batch, house });
+    doorBatches.push({ batch, house, gate });
     parent.add(batch);
   }
   for (const door of doors) placeDoor(door);
@@ -827,7 +854,7 @@ function step(dt) {
 }
 
 // Spectator: free flight through the walls.
-const FLY_MIN = new THREE.Vector3(-60, -3, -60), FLY_MAX = new THREE.Vector3(185, 60, 155);
+const FLY_MIN = new THREE.Vector3(-210, -5, -100), FLY_MAX = new THREE.Vector3(185, 70, 185);
 function fly(dt) {
   const cp = Math.cos(pitch);
   fwd.set(-Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp);
@@ -877,7 +904,7 @@ function updateAim() {
       : p.broken ? `Счётчик разбит: нет света ${where}` : `E — ${p.off ? 'включить' : 'отключить'} свет ${where}`;
     hintEl.style.display = 'block';
   } else if (aimed) {
-    const what = { entrance: 'дверь в подъезд', basement: 'дверь в подвал', apt_door: 'дверь квартиры', balcony: 'балконную дверь', door: 'дверь' }[aimed.kind] || 'дверь';
+    const what = { entrance: 'дверь в подъезд', basement: 'дверь в подвал', apt_door: 'дверь квартиры', balcony: 'балконную дверь', door: 'дверь', gate: 'ворота' }[aimed.kind] || 'дверь';
     hintEl.textContent = `E — ${aimed.target ? 'закрыть' : 'открыть'} ${what}`;
     hintEl.style.display = 'block';
   } else hintEl.style.display = 'none';
@@ -1031,6 +1058,21 @@ function locK14(x, z, feet) {
   return `${html} · ${r.name === 'Площадка' ? 'лестничная клетка' : r.name}`;
 }
 
+// The water tower of Randene (`wt` of k16_meta.json): its frame is turned (houses.js); `wt` = that frame. The text in
+// the fenced yard and within 30 m of the tower; null at each other place.
+let wt = null;
+function locWT(x, z, feet) {
+  const k = meta.wt, [lx, lz] = wt.local(x, z), h = feet - wt.y;
+  const [fx0, fz0, fx1, fz1] = k.fence;
+  const yard = x > fx0 && x < fx1 && z > fz0 && z < fz1;
+  if (!yard && Math.hypot(lx, lz) > 30) return null;
+  const html = `<b>${k.name}</b>`;
+  if (inRect(k.shaft, lx, lz, 0.1) && h < k.deck + 2.2) return `${html} · ствол опоры${h > 1 ? ` · высота ${Math.round(h)} м` : ''}`;
+  if (h > k.deck - 0.4) return `${html} · верхняя площадка · высота ${Math.round(h)} м`;
+  if (inRect(k.blocks.T2, lx, lz) && h > 0.2) return `${html} · аппаратная будка`;
+  return yard ? `${html} · за оградой` : `${html} · у ограды`;
+}
+
 // The location text in a house of the project of house 16 and in its yard. (x, z) = the point in the frame of this
 // house; `house` = the name of the house before the entrance ('' for house 16); `street` = its address.
 function locK16(x, z, feet, house, street) {
@@ -1067,10 +1109,12 @@ function updateHud() {
   const x = player.start.x, z = player.start.z, feet = player.start.y - RADIUS;
   // house 18, house 14, house 20 and the yards near them have their own text
   const [x20, z20] = k20.local(x, z);
-  let html = locK18(x, z, feet) ?? locK14(x, z, feet);
+  let html = locWT(x, z, feet) ?? locK18(x, z, feet) ?? locK14(x, z, feet);
   if (html === null && inRect(YARD20, x20, z20)) html = locK16(x20, z20, feet - k20.y, 'Дом 20', k20.name);
+  // west of house 14 and of the yard of house 16: the fields of Randene and the track to the water tower
+  if (html === null && x < -48) html = '<b>Randene</b> · Kalkūnes pagasts';
   html ??= x > 70 ? `<b>Двор</b> · ${meta.k18.name}, Kalkūni` : locK16(x, z, feet, '', 'Kalkūnes iela 16');
-  if (onLadder) html += ' · лестница к люку';
+  if (onLadder) html += ladder?.tower ? ' · вертикальная лестница' : ' · лестница к люку';
   if (html !== lastLoc) { locEl.innerHTML = html; lastLoc = html; }
 }
 
@@ -1265,6 +1309,7 @@ function frame(now = performance.now()) {
     autumn.update(dt);
     const env = autumn.state();
     audio.weather(env.rain, env.wet);
+    beacon.update(dt, env.day);
     if (active && canAct()) updateAim();      // also over the ruins of house 16: the doors of house 18 stay
     else {
       aimed = aimedSwitch = aimedCurtain = null;
@@ -1281,12 +1326,15 @@ function frame(now = performance.now()) {
     hudTimer -= dt;
     if (hudTimer <= 0) { updateHud(); updateMaps(); hudTimer = 0.1; }
     // the leaves of a house that is a ruin are gone with its walls
-    for (const { batch, house } of doorBatches) batch.visible = !destruction.house(house).ruined;
+    for (const { batch, house, gate } of doorBatches) batch.visible = gate || !destruction.house(house).ruined;
     cullTimer -= dt;
     if (cullTimer <= 0) {
       // The node of a door far away is not visible: its glass is not drawn (the leaf is in a batch), and a bullet
       // does not stop at it. Facade doors stay.
-      for (const d of doors) d.node.visible = !destruction.house(d.house).ruined && (d.kind === 'entrance' || d.kind === 'basement' || d.kind === 'balcony' || d.at.distanceToSquared(camera.position) < 45 * 45);
+      for (const d of doors) {
+        d.node.visible = (d.kind === 'gate' || !destruction.house(d.house).ruined)
+          && (d.kind === 'entrance' || d.kind === 'basement' || d.kind === 'balcony' || d.kind === 'gate' || d.at.distanceToSquared(camera.position) < 45 * 45);
+      }
       // the small parts of the far houses
       const k = gfx.lod ? 1 / zoom() : 0;      // 0 = all parts are drawn
       for (const d of doors) {
@@ -1412,7 +1460,7 @@ const loadWorld = () => loading ??= load().then(async () => {
     // scripted play for automated checks: k16.place(x, feetY, z, yaw), k16.keys.KeyW = true, k16.state()
     window.k16 = {
       keys, doors, octree, world, destruction, player, THREE, velocity, collide, collideDoors, step, controls, renderer, scene, camera,
-      fx, glass, physics, houses, curtains, shadows, props, occlusion, lod: lods,
+      fx, glass, physics, houses, curtains, shadows, props, occlusion, lod: lods, beacon,
       place: placePlayer,
       look: (y, p = 0) => { yaw = y; pitch = p; },
       interact: () => { updateAim(); interact(); },

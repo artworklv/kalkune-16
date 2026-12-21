@@ -224,6 +224,20 @@ The road in front of house 14 is the drive of house 16, which goes on to the wes
 it meets the road to Kalkūnes iela, the road to the garages, the road to the west and the drive to house 12; a path
 goes behind the house. `AGENTS.md`, section 2f, has the decisions.
 
+## The water tower of Randene
+
+The water tower "Ūdenstornis" (Artēziskā aka 3, Randene; VZD 44600040591003, 1987, 225 m³) stands 190 m west of
+house 16, at the place of the cadastral polygon of the owner's package (`data/randene/`): its 3 points are the axes of
+the 3 concrete pylons. The laser scan gives its ground and its heights (concrete 31 m, mast 40.7 m). Between the pylons
+hang 9 tanks of 25 m³ in 3 offset columns, under a platform at 28.4 m. Pylon 0 is hollow: a steel door at the ground
+and a vertical ladder with a cage up to a doorway onto the platform. On the platform stands the mast of the owner's
+photo: a red and white lattice, 3 panel antennas, dishes, guy wires and a red obstruction light that is on at night.
+At its foot: the equipment booth of the owner's photo (light grey steel, arched roof, louvres, on concrete blocks),
+an ice bridge from the pylon to the booth, and a rusty chain-link fence on steel posts with a gate of 2 leaves (E opens
+a leaf). A dirt track goes from the road in front of house 14 along the tracks of OpenStreetMap to the gate.
+The tower breaks as the houses (holes; the legs of the pylons count for the collapse; the fence stays).
+`blender/build_randene.py` builds it inside `build_k16.py`; AGENTS.md, section 2g, has the details.
+
 ## Curtains
 
 Each window of a room and of a kitchen in the four houses has curtains, as in Soviet flats of the 1970s and 1980s
@@ -269,6 +283,7 @@ ground of the scan. The yard falls about 1.5 m from house 16 to the east and ris
    `python3 tools/points.py ../kalkune-16/web/public/k16_meta.json` (it writes `data/points.json` and
    `data/ground.json`). Then run the server tests and deploy the server and the client at the same time.
    For a fast check of house 14 alone (15 s): `blender -b -P blender/build_k14.py -- /tmp/k14_check`.
+   For a fast check of the water tower alone (15 s): `blender -b -P blender/build_randene.py -- /tmp/wt_check`.
 4. `/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup --python tools/make_c4.py` — writes
    `web/public/c4.glb` (the C4 charge and the radio detonator).
 5. `/Applications/Blender.app/Contents/MacOS/Blender -b -P blender/build_props.py` — writes `web/public/weapons.glb` and

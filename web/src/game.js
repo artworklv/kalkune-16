@@ -238,8 +238,8 @@ export function setupGame(ctx) {
     let text = '';
     if (welcomed && collapseRule) {
       // the house that the player is in, or the nearest one
-      const at = ctx.feet(), house = destruction.nearest(at.x, at.z), h = house.id, name = `Дом ${house.site.key}`;
-      if (collapseAt[h]) text = `${name} обрушен · восстановление через ${Math.max(1, Math.ceil(collapseRule.rebuild - (now - collapseAt[h])))} с`;
+      const at = ctx.feet(), house = destruction.nearest(at.x, at.z), h = house.id, name = house.site.title;
+      if (collapseAt[h]) text = `${name} ${house.site.fem ? 'обрушена' : 'обрушен'} · восстановление через ${Math.max(1, Math.ceil(collapseRule.rebuild - (now - collapseAt[h])))} с`;
       else if (ruin[h] > 0) text = `${name} · разрушено стен: ${Math.floor(ruin[h] * 100)}% · обрушение при ${Math.round(collapseRule.goal * 100)}%`;
     }
     if (text !== ruinText) ui.ruin.textContent = ruinText = text;
@@ -443,11 +443,12 @@ export function setupGame(ctx) {
     if (_tri.tri) info.surface = _tri.tri.surface ?? 'plaster';
     rc.set(o, d);
     rc.far = info.dist;
-    const door = rc.intersectObjects(ctx.doorMeshes, false).find((h) => h.object.userData.pane === undefined && doorStands(h));
+    // the wire mesh of a gate does not stop a shot; the leaves of the water tower are steel
+    const door = rc.intersectObjects(ctx.doorMeshes, false).find((h) => h.object.userData.pane === undefined && !h.object.material.userData.seeThrough && doorStands(h));
     if (door) {
       info.dist = door.distance;
       info.door = door.object.userData.door;
-      info.surface = 'wood';
+      info.surface = /^k16_(wt_|drip|galvanized)/.test(door.object.material.name) ? 'metal' : 'wood';
       info.normal.copy(door.face.normal).transformDirection(door.object.matrixWorld);
       if (info.normal.dot(d) > 0) info.normal.negate();
     }
@@ -1400,13 +1401,13 @@ export function setupGame(ctx) {
       }
       case 'collapse': {
         // house `h` falls. The server removed the charges at this house before (`defused`); the items are in house 16.
-        const h = ev.h ?? 0, name = destruction.house(h).site.key;
+        const h = ev.h ?? 0, site = destruction.house(h).site;
         if (h === 0) for (const id of [...items.keys()]) removeItem(id);
         collapseAt[h] = clock();
         destruction.house(h).collapse(ev.seed, 0);
         ctx.onCollapse(h, 0);
-        feed(`${nameOf(ev.by)} обрушил дом ${name}`);
-        toast(`Дом ${name} обрушился!`);
+        feed(`${nameOf(ev.by)} обрушил ${site.acc}`);
+        toast(`${site.title} ${site.fem ? 'обрушилась' : 'обрушился'}!`);
         showStats();
         break;
       }
@@ -1428,7 +1429,7 @@ export function setupGame(ctx) {
           for (const it of ev.items ?? []) addItem(it);
         }
         glass.mendHouse(h);
-        if (ev.by == null) toast(`Дом ${house.site.key} отстроен заново`);
+        if (ev.by == null) toast(`${house.site.title} ${house.site.fem ? 'отстроена' : 'отстроен'} заново`);
         else {
           for (const id of [...charges.keys()]) removeCharge(id);
           if (h === 0) {

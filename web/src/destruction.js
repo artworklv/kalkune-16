@@ -3,7 +3,7 @@ import { Octree } from 'three/addons/math/Octree.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { NOISE_GLSL, valueNoise, jag, rng } from './noise.js';
 import { createTerrain, TERRAIN_GLSL, LOW_UP } from './terrain.js';
-import { plan14, plan16, plan18, planGlsl } from './plans.js';
+import { plan14, plan16, plan18, planWT, planGlsl } from './plans.js';
 
 // Destructible walls and the collapse of the houses.
 //
@@ -42,7 +42,7 @@ import { plan14, plan16, plan18, planGlsl } from './plans.js';
 const DECO = 1000;                        // cell code offset: cut every face of the cell (deco, glass), not only walls
 const NOCUT = 2000;                       // cell code offset: follow the cell at a collapse, never cut (rebar)
 const SLAB_CUT = -0.35;                   // a hole cuts slabs only this deep inside its sphere (metres)
-const SITE = 4;                           // triangle tag `k16h`: house index, + SITE for the yard (never cut, stays in a ruin)
+export const SITE = 8;                    // triangle tag `k16h`: house index, + SITE for the yard (never cut, stays in a ruin)
 const FALL_HOLES = 16;                    // the holes that a broken-off balcony takes with it (the nearest)
 
 // ---------------------------------------------------------------- hole field
@@ -348,7 +348,7 @@ class Growable {
  * @param {{ value: THREE.Color }} o.ambient   light on smoke and dust (autumn.js `light`)
  */
 export function setupDestruction({ renderer, scene, camera, root, octree, meta, houses, doors, audio, physics = null, light, ambient }) {
-  const plans = { 14: plan14(meta.k14), 16: plan16(meta), 18: plan18(meta.k18) };
+  const plans = { 14: plan14(meta.k14), 16: plan16(meta), 18: plan18(meta.k18), WT: planWT(meta.wt) };
 
   // ---------------------------------------------------------------- materials found in the building
   const mats = {};
@@ -363,7 +363,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
 
   // ---------------------------------------------------------------- craters and soil (terrain.js)
   const terrain = createTerrain({
-    scene, light, ground: meta.ground,
+    scene, light, ground: meta.ground, grids: [meta.wt.ground],
     houses: houses.map((h) => {
       const plan = plans[h.plan];
       return { x: h.x, y: h.y, z: h.z, cos: h.cos, sin: h.sin, turned: h.group !== root, group: h.group, out: plan.out, ground: plan.ground, footing: plan.footing, drive: plan.drive };
@@ -397,7 +397,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     return false;
   }
   // a low site face outside its house (grass, asphalt, curb, porch, bench): it goes where the ground changed
-  const groundGone = (t, x, z) => insts[t.k16h & 3].lowSite(t) && terrain.dugAt(x, z);
+  const groundGone = (t, x, z) => insts[t.k16h & 7].lowSite(t) && terrain.dugAt(x, z);
   const SOIL = { surface: 'grass' };     // `hit.tri` of a ray that hits the soil
   const _n1 = new THREE.Vector3();
 
@@ -501,7 +501,8 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     /**
      * Distance to the first triangle on the ray, not more than `max`; both sides count (window glass has one side).
      * `normal` (optional) receives the normal of that triangle, turned against the ray; `hit` (optional) gets the
-     * triangle in `hit.tri` (null when nothing is in reach; `{ surface: 'grass' }` for the soil).
+     * triangle in `hit.tri` (null when nothing is in reach; `{ surface: 'grass' }` for the soil). A wire mesh
+     * (`seeThrough`, main.js) does not stop a ray.
      */
     rayDistance(ray, max, normal, hit) {
       _tris.length = 0;
@@ -509,6 +510,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
       let best = max * max, bestTri = null;
       const cut = changed(null), dig = terrain.count > 0;
       for (const t of _tris) {
+        if (t.seeThrough) continue;
         const tag = t.k16h;
         if (cut && tag < SITE && insts[tag].ruined) continue;
         if (!ray.intersectTriangle(t.a, t.b, t.c, false, _hit)) continue;
@@ -562,7 +564,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
      * hole the pieces go down to 0.2 m, and the pieces in the cut go away. A ruined house has no triangles.
      */
     staticParts(t, box, out) {
-      const tag = t.k16h, H = insts[tag & 3];
+      const tag = t.k16h, H = insts[tag & 7];
       let cut = false, depth = NaN;
       if (tag < SITE) {
         if (H.ruined) return;
@@ -1152,7 +1154,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
         if (sx > 0) _v.copy(p);
         _w.multiplyScalar(4 + Math.random() * 9 * Math.sqrt(power));
         _w.y += 2 + Math.random() * 3;
-        spawnChunk(debrisSets[Math.random() < 0.55 ? 0 : 1], _v, _w, 0.04 + Math.random() ** 2 * 0.22 * Math.sqrt(power), true, owner);
+        spawnChunk(debrisSets[Math.random() < 0.55 * (owner?.plan.brickShare ?? 1) ? 0 : 1], _v, _w, 0.04 + Math.random() ** 2 * 0.22 * Math.sqrt(power), true, owner);
       }
     }
     addShake(p, power);
@@ -2307,7 +2309,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
         toGame(_v.set(x, y + Math.random() * 1.5, z));
         smoke.add(_v, _w, 12 + Math.random() * 14, 2 + Math.random() * 2, 10 + Math.random() * 14,
           DUST0, DUST1, 0.5, 0.4, 0.22, 1);
-        if (i % 3 === 0) spawnChunk(debrisSets[i % 4 === 0 ? 0 : 1], _v, _w.multiplyScalar(0.8), 0.08 + Math.random() ** 2 * 0.45, true, H);
+        if (i % 3 === 0) spawnChunk(debrisSets[i % 4 === 0 && Math.random() < (plan.brickShare ?? 1) ? 0 : 1], _v, _w.multiplyScalar(0.8), 0.08 + Math.random() ** 2 * 0.45, true, H);
       }
       toGame(_v.set(b.cx, y, b.cz));
       addShake(_v, 2.5 * power);
@@ -2334,7 +2336,8 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     }
 
     // Doors are separate nodes below the group of the house: they follow the transform of their cell.
-    const doorRest = doors.filter((d) => d.house === id).map((d) => {
+    // (a gate stands in the fence of the yard: it does not fall with the house)
+    const doorRest = doors.filter((d) => d.house === id && d.kind !== 'gate').map((d) => {
       const p = d.node.position;
       return { door: d, cell: plan.cellAt(p.x, p.y, p.z) };
     });
@@ -2374,7 +2377,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
         p.setY(i, g0 + Math.max(0, (top - g0) * k + lumps * k) - (k === 0 ? 0.05 : 0));
         uv.setXY(i, x * 0.45, z * 0.45);
         // concrete dust, broken brick, soot
-        const b = THREE.MathUtils.smoothstep(valueNoise(x * 0.9, 3, z * 0.9), 0.55, 0.75);
+        const b = THREE.MathUtils.smoothstep(valueNoise(x * 0.9, 3, z * 0.9), 0.55, 0.75) * (plan.brickShare ?? 1);
         const d = THREE.MathUtils.smoothstep(valueNoise(x * 0.6, 7, z * 0.6), 0.62, 0.85) * 0.7;
         c.copy(grey).lerp(brick, b).lerp(dark, d).multiplyScalar(0.85 + valueNoise(x * 6, 1, z * 6) * 0.3);
         c.toArray(col, i * 3);
@@ -2408,7 +2411,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
         const y = heapY(x, z);
         if (y < groundAt(x, z) + 0.02) continue;      // no heap here
         const size = 0.08 + r() ** 2.5 * 0.9;
-        spawnChunk(debrisSets[r() < 0.45 ? 0 : 1], toGame(_v.set(x, y + size * 0.1, z)), _w.set(0, 0, 0), size, false, H);
+        spawnChunk(debrisSets[r() < 0.45 * (plan.brickShare ?? 1) ? 0 : 1], toGame(_v.set(x, y + size * 0.1, z)), _w.set(0, 0, 0), size, false, H);
       }
       ruined = true;
       for (const { door } of doorRest) door.node.visible = false;
@@ -2490,9 +2493,9 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
        * its yard (nothing cuts or moves these vertices).
        */
       cellCode(name) {
-        const m = /^(solid|deco|glass)__([KJ]\d|[A-D])_(\w+)$/.exec(name);
+        const m = /^(solid|deco|glass)__([KJT]\d|[A-D])_(\w+)$/.exec(name);
         if (!m) return -1;
-        // houses 18 and 14: blocks K1.. and J1..; house 20: K6..K9
+        // houses 18 and 14: blocks K1.. and J1..; house 20: K6..K9; the water tower: T1 (the tower), T2 (the booth)
         const block = m[2].length === 1 ? 'ABCD'.indexOf(m[2]) : plan.key === '16' ? +m[2][1] - 6 : +m[2][1] - 1;
         const level = plan.levels.indexOf(m[3]);
         if (level < 0 || block < 0 || block >= BLOCKS.length) return -1;
@@ -2590,7 +2593,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     world,
     /** Patches a material for the house `material.userData.house` (house 16 without it). */
     patch: (material, options) => insts[material.userData.house ?? 0].patch(material, options),
-    /** The instance of house `h` (0 = house 16, 1 = house 18, 2 = house 20, 3 = house 14). */
+    /** The instance of house `h` (0 = house 16, 1 = house 18, 2 = house 20, 3 = house 14, 4 = the water tower). */
     house: (h) => insts[h],
     houses: insts,
     /** The house (instance) at a game point, inside its outer walls or `pad` m outside them; else null. */

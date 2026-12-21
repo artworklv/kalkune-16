@@ -55,8 +55,16 @@ BLEND = 8.0                 # metres from a platform to the ground of the scan
 # NZ × CELL). The server has a copy (data/ground.json of the server).
 CRATER_MAP = (-48, -92, 192, 164)       # the whole site: craters at the 4 houses
 # Distance between the vertices of the ground mesh: 1 m on the crater map (the crater mesh of the game meets the
-# ground there), 2 m in NEAR, 8 m beyond.
-NEAR = (-80.0, -130.0, 200.0, 170.0)
+# ground there), 2 m in the rectangles of NEAR (the houses; the water tower of Randene, build_randene.py
+# GROUND_GRID), 8 m beyond.
+NEAR = [(-80.0, -130.0, 200.0, 170.0), (-200.0, 110.0, -130.0, 180.0)]
+# The dirt track from the road in front of house 14 to the gate of the water tower (OpenStreetMap, data/randene/
+# osm_tower.json): track 716932385 from the road, track 716932426 to the junction north-west of the tower, the drive
+# 716932427 to the tower; its last point is the gate (build_randene.py).
+TRACK_WT = [(-21.16, -10.1), (-45.45, -10.03), (-74.73, -13.97), (-81.87, -13.08), (-86.25, -9.54), (-90.49, 15.97),
+            (-99.19, 35.16), (-102.65, 47.48), (-102.69, 62.78), (-102.37, 78.39), (-120.31, 155.05), (-115.46, 161.61),
+            (-142.57, 158.08)]
+TRACK_W = 3.5
 TILE = 64.0                 # the ground goes to the game in tiles of this size (frustum culling)
 
 H = None                    # the ground of the game: game heights on the nodes of the scan grid (`levels`)
@@ -120,10 +128,11 @@ def _weight(d):
     return 1 - t * t * (3 - 2 * t)
 
 
-def levels(k, k18, k14):
-    """Puts the 4 houses on the ground of the laser scan and makes the ground of the game (H). Sets K20_Y (the game
-    height of the 1st floor of house 20), k18.DZ (the game height of the level 0.00 of house 18) and k14.DZ (the game
-    height of the 1st floor of house 14)."""
+def levels(k, k18, k14, wt):
+    """Puts the 4 houses and the water tower on the ground of the laser scan and makes the ground of the game (H).
+    Sets K20_Y (the game height of the 1st floor of house 20), k18.DZ (the game height of the level 0.00 of house 18),
+    k14.DZ (the game height of the 1st floor of house 14) and wt.DY (the game height of the ground of the water tower:
+    the median of the scan in its fenced yard)."""
     global H, K20_Y
     raw = np.fromfile(os.path.join(ROOT, 'data', SCAN['file']), '<i2').reshape(SCAN['nz'], SCAN['nx']) / 1000.0 + SCAN['base']
 
@@ -146,17 +155,20 @@ def levels(k, k18, k14):
     on20 = ground_at(pads16, lambda x, z: (K20_X + x * c + z * s, K20_Z - x * s + z * c))
     on18 = ground_at([(X0, -Y1, X1, -Y0) for X0, X1, Y0, Y1 in k18.pads()])
     on14 = ground_at([(X0, -Y1, X1, -Y0) for X0, X1, Y0, Y1 in k14.pads()])
+    onwt = ground_at([tuple(wt.FENCE)])
     street16, street20, street18, street14 = (sum(v) / len(v) for v in (on16, on20, on18, on14))
     f1 = street16 - STREET16                    # the absolute height of game y 0
     K20_Y = round(street20 - street16, 3)
     k18.DZ = round(street18 - f1 - k18.GROUND, 3)
     k14.DZ = round(street14 - f1 - k14.GROUND, 3)
-    LEVELS.update(f1=round(f1, 3), k20=K20_Y, k18=k18.DZ, k14=k14.DZ)
+    wt.DY = round(onwt[0] - f1, 3)
+    LEVELS.update(f1=round(f1, 3), k20=K20_Y, k18=k18.DZ, k14=k14.DZ, wt=wt.DY)
     fmt = lambda v: ' '.join(f'{x:.2f}' for x in v)
     print(f'ground: house 16 pads {fmt(on16)}; 1st floor of house 16 at {f1:.2f} m (LAS-2000.5)')
     print(f'ground: house 20 pads {fmt(on20)}; its 1st floor at game y {K20_Y:+.2f}')
     print(f'ground: house 18 pads {fmt(on18)}; its level 0.00 at game y {k18.DZ:+.2f} (1st floor {k18.FLOOR["F1"] + k18.DZ:+.2f})')
     print(f'ground: house 14 pads {fmt(on14)}; its 1st floor at game y {k14.DZ:+.2f} (roof {k14.ROOF_TOP + k14.DZ + f1:.2f} m)')
+    print(f'ground: water tower yard {fmt(onwt)}; its ground at game y {wt.DY:+.2f} (top of the concrete {wt.TOP_OUT + wt.DY + f1:.2f} m)')
 
     xs = SCAN['x0'] + np.arange(SCAN['nx']) * SCAN['cell']
     zs = SCAN['z0'] + np.arange(SCAN['nz']) * SCAN['cell']
@@ -166,7 +178,8 @@ def levels(k, k18, k14):
     houses = [(_weight(_rect_dist([PLATFORM16], X, Z)), STREET16),
               (_weight(_rect_dist([PLATFORM16], lx, lz)), K20_Y + STREET16),
               (_weight(_rect_dist(k18.platform(), X, Z)), k18.GROUND + k18.DZ),
-              (_weight(_rect_dist(k14.platform(), X, Z)), k14.GROUND + k14.DZ)]
+              (_weight(_rect_dist(k14.platform(), X, Z)), k14.GROUND + k14.DZ),
+              (_weight(_rect_dist(wt.platform(), X, Z)), wt.DY)]
     W = sum(w for w, _ in houses)
     grid = T + sum(w * (p - T) for w, p in houses) / np.maximum(1.0, W)
     H = np.round(grid * 1000) / 1000           # mm, as in k16_meta.json
@@ -181,6 +194,15 @@ def ground_meta():
     sub = H[k0:k0 + nz, i0:i0 + nx]
     return dict(x0=x0, z0=z0, cell=SCAN['cell'], nx=nx, nz=nz, f1=LEVELS['f1'],
                 h=[int(v) for v in np.round(sub * 1000).ravel()])
+
+
+def ground_grid(rect, cell):
+    """The ground of the game on a game rectangle (x0, z0, x1, z1), in the form of `ground_meta` (heights in mm, one row
+    of nx values for each z), with nodes `cell` metres apart."""
+    x0, z0, x1, z1 = rect
+    nx, nz = round((x1 - x0) / cell) + 1, round((z1 - z0) / cell) + 1
+    xs, zs = np.meshgrid(x0 + np.arange(nx) * cell, z0 + np.arange(nz) * cell)
+    return dict(x0=x0, z0=z0, cell=cell, nx=nx, nz=nz, h=[int(v) for v in np.round(bilinear(H, xs, zs) * 1000).ravel()])
 
 
 # ----------------------------------------------------------------------------- roads and ground mesh
@@ -243,6 +265,16 @@ def roads(k18, k14):
     return out
 
 
+def tracks(wt):
+    """The dirt of the site: polygons of game (x, z). The track to the water tower (TRACK_WT, to its gate) and the
+    paths in its fenced yard (build_randene.py `paths`)."""
+    gx, gz = wt.GATE_MID
+    out = strip(TRACK_WT + [(gx + 0.6, gz)], TRACK_W)
+    for line in wt.paths():
+        out += strip(line, 1.4)
+    return out
+
+
 def _inside(poly, x, y):
     """Points (numpy arrays x, y) inside the polygon."""
     hit = np.zeros(np.shape(x), bool)
@@ -271,7 +303,10 @@ def _mesh_points(holes):
     X, Z = np.meshgrid(xs, zs)
     within = lambda r: (X >= r[0]) & (X <= r[2]) & (Z >= r[1]) & (Z <= r[3])
     xi, zi = np.round(X).astype(int), np.round(Z).astype(int)
-    step = np.where(within(CRATER_MAP), 1, np.where(within(NEAR), 2, 8))
+    near = np.zeros(X.shape, bool)
+    for r in NEAR:
+        near |= within(r)
+    step = np.where(within(CRATER_MAP), 1, np.where(near, 2, 8))
     keep = (xi % step == 0) & (zi % step == 0)
     keep &= (X > GROUND[0]) & (X < GROUND[2]) & (Z > GROUND[1]) & (Z < GROUND[3])
     bx, by = X[keep], -Z[keep]
@@ -292,17 +327,18 @@ def _curb(k, g, X0, X1, Y0, Y1, step=1.0):
         g.poly([(x, Y0, h - 0.05), (x, Y1, h - 0.05), (x, Y1, h + 0.05), (x, Y0, h + 0.05)], 'curb', (n, 0, 0))
 
 
-def ground(k, k18, k14):
-    """The ground of the site: grass and asphalt in one surface on the heights of `levels`, without overlaps (two
+def ground(k, k18, k14, wt):
+    """The ground of the site: grass, asphalt and dirt in one surface on the heights of `levels`, without overlaps (two
     faces in one plane flicker), open over the basements of the 4 houses, in tiles of TILE metres (solid__K0_<i>_<j>).
     The curbs of the two drives stand on it (in the last tile object)."""
     blender = lambda poly: [(x, -z) for x, z in poly]
     holes = [rect(*HOUSE)] + [rect(X0, -Y1, X1, -Y0) for X0, X1, Y0, Y1 in k18.ground_holes()] + [[at20(*p) for p in rect(*HOUSE)]]
     holes = [blender(p) for p in holes + k14.ground_holes()]
     paved = [blender(p) for p in roads(k18, k14)]
+    dirty = [blender(p) for p in tracks(wt)]
     outer = blender(rect(*GROUND))
     verts, faces = [], []
-    for poly in [outer] + holes + paved:
+    for poly in [outer] + holes + paved + dirty:
         pts = [Vector(p) for p in poly]
         if sum(a.x * b.y - b.x * a.y for a, b in zip(pts, pts[1:] + pts[:1])) < 0:
             pts.reverse()
@@ -316,6 +352,7 @@ def ground(k, k18, k14):
     cy = np.array([V[f, 1].mean() for f in out_faces])
     keep = _inside(outer, cx, cy) & ~_in_any(holes, cx, cy)
     asphalt = _in_any(paved, cx, cy)
+    dirt = _in_any(dirty, cx, cy)
     tiles = {}
     for fi in np.nonzero(keep)[0]:
         f = list(out_faces[fi])
@@ -327,7 +364,7 @@ def ground(k, k18, k14):
             g.smooth = True
             tiles[key] = (g, {})
         g, index = tiles[key]
-        mat = 'asphalt' if asphalt[fi] else 'grass'
+        mat = 'asphalt' if asphalt[fi] else 'dirt' if dirt[fi] else 'grass'
         pts = [(V[i, 0], V[i, 1], Hv[i]) for i in f]
         for i, p in zip(f, pts):
             if i not in index:

@@ -148,8 +148,10 @@ function edgeDist(s, x, z) {
  * @param {object[]} o.houses    the footprint of each house in its frame (see `makeSite`)
  * @param {{x0: number, z0: number, cell: number, nx: number, nz: number, h: number[]}} o.ground   the base ground
  *   (k16_meta.json `ground`): game heights in mm on a grid, one row of nx values for each z
+ * @param {object[]} [o.grids]   more grids of the base ground in the same form, for points outside `ground` (the
+ *   water tower: `wt.ground`). Craters stay on `ground` (the server has only that grid).
  */
-export function createTerrain({ scene, light, houses, ground }) {
+export function createTerrain({ scene, light, houses, ground, grids = [] }) {
   const sites = houses.map(makeSite);
   // the base ground: bilinear between the grid nodes, clamped at the edges (the server samples it in the same way)
   const gh = Float64Array.from(ground.h, (v) => v / 1000);
@@ -158,12 +160,18 @@ export function createTerrain({ scene, light, houses, ground }) {
     if (v > top) top = v;
     if (v < bottom) bottom = v;
   }
+  const more = grids.map((g) => ({ g, h: Float64Array.from(g.h, (v) => v / 1000) }));
+  const covers = (g, x, z) => x >= g.x0 && x <= g.x0 + (g.nx - 1) * g.cell && z >= g.z0 && z <= g.z0 + (g.nz - 1) * g.cell;
+  function bilinear(g, h, x, z) {
+    const fx = Math.min(g.nx - 1.000001, Math.max(0, (x - g.x0) / g.cell));
+    const fz = Math.min(g.nz - 1.000001, Math.max(0, (z - g.z0) / g.cell));
+    const i = Math.floor(fx), k = Math.floor(fz), tx = fx - i, tz = fz - k, a = k * g.nx + i;
+    return (h[a] * (1 - tx) + h[a + 1] * tx) * (1 - tz) + (h[a + g.nx] * (1 - tx) + h[a + g.nx + 1] * tx) * tz;
+  }
   /** Height of the base ground (the yard without craters) at (x, z). */
   function baseY(x, z) {
-    const fx = Math.min(ground.nx - 1.000001, Math.max(0, (x - ground.x0) / ground.cell));
-    const fz = Math.min(ground.nz - 1.000001, Math.max(0, (z - ground.z0) / ground.cell));
-    const i = Math.floor(fx), k = Math.floor(fz), tx = fx - i, tz = fz - k, a = k * ground.nx + i;
-    return (gh[a] * (1 - tx) + gh[a + 1] * tx) * (1 - tz) + (gh[a + ground.nx] * (1 - tx) + gh[a + ground.nx + 1] * tx) * tz;
+    if (!covers(ground, x, z)) for (const m of more) if (covers(m.g, x, z)) return bilinear(m.g, m.h, x, z);
+    return bilinear(ground, gh, x, z);
   }
   // the map: made at the first crater (21 MB)
   let baseH = null;            // the base ground at the texel centres

@@ -218,6 +218,7 @@ PHOTO_TEX = [
     ('curb', 'brushed_concrete', (1.0, 1.0, 1.0), 512),
     ('bench_wood', 'rough_pine_door', (0.95, 0.52, 0.45), 512),     # red-brown paint of the bench boards
     ('grass', 'leafy_grass', (0.9, 1.06, 0.82), 1024),            # greener, as the lawn in the photo
+    ('dirt', 'stony_dirt_path', (1.5, 1.55, 1.65), 1024),         # the dirt track to the water tower: grey-brown
 ]
 
 # ----------------------------------------------------------------------------- materials
@@ -277,6 +278,7 @@ MATDEF = {
     'roof': ('roof', (2.0, 2.0), 0.9, 0, None, None),
     'grass': ('grass', (2.5, 2.5), 1.0, 0, 'grass_n', None),
     'asphalt': ('asphalt', (2.1, 2.1), 0.95, 0, 'asphalt_n', None),
+    'dirt': ('dirt', (3.0, 3.0), 1.0, 0, 'dirt_n', None),
     'insulation': ('insulation', (1.0, 1.0), 1.0, 0, None, None),
 }
 
@@ -292,8 +294,10 @@ def load_part(name):
 K18 = load_part('build_k18')        # Kalkūnes iela 18, the second house on the site
 SITE = load_part('build_site')      # the ground, the roads and house 20 (a copy of house 16)
 K14 = load_part('build_k14')        # Kalkūnes iela 14, the fourth house
+WT = load_part('build_randene')     # the water tower of Randene, the fifth structure (house index 4)
 MATDEF.update(K18.MATDEF)
 MATDEF.update(K14.MATDEF)
+MATDEF.update(WT.MATDEF)
 
 
 def srgb_to_linear(c):
@@ -307,10 +311,11 @@ def make_materials(T):
         m.use_nodes = True
         nt = m.node_tree
         bsdf = next(n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED')
+        colour = None
         if tex.startswith('#'):
             bsdf.inputs['Base Color'].default_value = (*srgb_to_linear(rgb(tex)), 1.0)
         else:
-            tn = nt.nodes.new('ShaderNodeTexImage')
+            tn = colour = nt.nodes.new('ShaderNodeTexImage')
             tn.image = T[tex]
             nt.links.new(tn.outputs['Color'], bsdf.inputs['Base Color'])
         bsdf.inputs['Roughness'].default_value = rough
@@ -321,7 +326,18 @@ def make_materials(T):
             nm = nt.nodes.new('ShaderNodeNormalMap')
             nt.links.new(tn.outputs['Color'], nm.inputs['Color'])
             nt.links.new(nm.outputs['Normal'], bsdf.inputs['Normal'])
-        if alpha is not None:
+        if alpha == 'clip':
+            # the alpha of the colour map, cut at 0.5: glTF alphaMode MASK (a Math node 'Round' before Alpha)
+            cut = nt.nodes.new('ShaderNodeMath')
+            cut.operation = 'ROUND'
+            nt.links.new(colour.outputs['Alpha'], cut.inputs[0])
+            nt.links.new(cut.outputs['Value'], bsdf.inputs['Alpha'])
+            try:
+                m.surface_render_method = 'DITHERED'
+            except (AttributeError, TypeError):
+                m.blend_method = 'CLIP'
+            m.use_backface_culling = False
+        elif alpha is not None:
             bsdf.inputs['Alpha'].default_value = alpha
             try:
                 m.surface_render_method = 'BLENDED'
@@ -483,13 +499,14 @@ DOORS = []          # (name, Geo, hinge world, open angle, kind, fixed swing)
 # Breakable glass: dict(pts=[4 world points: sill-left, sill-right, top-right, top-left], mat, door=None|door name, uv)
 PANES = []
 DOOR_HINGE = {}     # door name -> hinge (Blender world), filled in main()
+DOOR_TURN = {}      # door name -> turn of its object about Z (a leaf that the build made along X; the water tower)
 PROPS = []          # (Poly Haven model id, X, Y, Z, rotation about Z, scale) for place_props
 FACADE_OPEN = defaultdict(list)   # 'front' | 'rear' -> [(X0, X1, Z0, Z1)]
 LADDERS = []
 # Houses 16, 18, 20 and 14 (the index of a house in the game and in the server): the number of doors, panes and other
 # numbered parts of each house, for k16_meta.json (`houses`). The numbers of a kind go on from house to house in this
 # order: house 16 has the first numbers, then house 18, then house 20, then house 14.
-HOUSES = [dict(key='16'), dict(key='18'), dict(key='20'), dict(key='14')]
+HOUSES = [dict(key='16'), dict(key='18'), dict(key='20'), dict(key='14'), dict(key='WT')]
 # Balconies (game world: x, height y, z = plan y): the client breaks a balcony off when blasts destroy its slab
 BALCONIES = []
 WALL_KEYS = set()
@@ -1853,6 +1870,8 @@ def write_meta():
         k18=K18.meta(),
         k20=SITE.meta(),
         k14=K14.meta(),
+        # the water tower, with the ground round it on a 2 m grid (outside the crater map of `ground`)
+        wt={**WT.meta(), 'ground': SITE.ground_grid(WT.GROUND_GRID, 2.0)},
         houses=HOUSES,
         curtains=CURTAINS,
         ground=SITE.ground_meta(),
@@ -1872,6 +1891,7 @@ def main():
     T = make_textures()
     K18.textures(types.SimpleNamespace(**globals()), T)
     K14.textures(types.SimpleNamespace(**globals()), T)
+    WT.textures(types.SimpleNamespace(**globals()), T)
     mats = make_materials(T)
     collect_rooms()
     for lvl in LEVELS:
@@ -1891,10 +1911,10 @@ def main():
     col.hide_render = True
     # house 20 is a copy of house 16: the doors and the panes that are in the lists now
     own_doors, own_panes = [d[0] for d in DOORS], len(PANES)
-    # the ground of the laser scan: the heights of houses 18, 20 and 14 (K18.DZ, SITE.K20_Y, K14.DZ) before they are
-    # built
-    SITE.levels(k, K18, K14)
-    for name, g in SITE.ground(k, K18, K14):
+    # the ground of the laser scan: the heights of houses 18, 20 and 14 and of the water tower (K18.DZ, SITE.K20_Y,
+    # K14.DZ, WT.DY) before they are built
+    SITE.levels(k, K18, K14, WT)
+    for name, g in SITE.ground(k, K18, K14, WT):
         make_object(name, g, coll, mats)
     # house 18: its own cells (solid__K1_F2, ...) and collision helper; its doors and panes are in DOORS and PANES
     K18.build(k)
@@ -1906,6 +1926,7 @@ def main():
         """The objects of the doors and of the panes from these numbers of DOORS and PANES on."""
         for name, g, hinge, angle, kind, fixed in DOORS[first_door:]:
             door_obs[name] = make_object(name, g, coll, mats, hinge, {'open': angle, 'kind': kind, **({'fixed': 1} if fixed else {})})
+            door_obs[name].rotation_euler[2] = DOOR_TURN.get(name, 0.0)
             DOOR_HINGE[name] = hinge
         # breakable panes: one object each; a door pane is a child of its leaf (the door object sits at the hinge,
         # unrotated, so the pane keeps its world position)
@@ -1937,6 +1958,14 @@ def main():
     HOUSES[3].update(doors=len(DOORS) - first['doors'], panes=len(PANES) - first['panes'], lamps=len(LAMPS) - first['lamps'],
                      switches=len(SWITCHES) - first['switches'], panels=len(PANELS) - first['panels'],
                      meters=4 * (len(PANELS) - first['panels']))
+    # the water tower after house 14: its doors (the shaft, the booth, the 2 leaves of the gate) come last. It has no
+    # panes, lamps, switches, panels or curtains.
+    first = len(DOORS)
+    WT.build(k)
+    for name, g in WT.objects(k):
+        make_object(name, g, coll, mats)
+    door_objects(first, len(PANES))
+    HOUSES[4].update(doors=len(DOORS) - first, panes=0, lamps=0, switches=0, panels=0, meters=0, curtains=0)
     apts = write_meta()
     out = os.path.join(PUB, 'k16.glb')
     bpy.ops.export_scene.gltf(filepath=out, export_format='GLB', use_selection=False, export_extras=True,

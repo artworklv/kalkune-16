@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { house20, BOX16 } from './house20.js';
 
-// The houses of the site. Index 0 = house 16, 1 = house 18, 2 = house 20, 3 = house 14: the server uses the same
-// numbers.
+// The houses of the site. Index 0 = house 16, 1 = house 18, 2 = house 20, 3 = house 14, 4 = the water tower of
+// Randene (`wt` of the meta, blender/build_randene.py): the server uses the same numbers. The water tower is a house
+// for the wall holes, the collapse and the doors; it has no flats, lamps or curtains.
 //
 // Each house has a frame: the game point of its own origin and its turn about the vertical axis. The frame of houses
 // 16 and 18 is the game frame. House 20 has the project of house 16 (`plan`): in its frame, each point of it has the
@@ -22,7 +23,9 @@ import { house20, BOX16 } from './house20.js';
 /**
  * @param {object} meta             k16_meta.json
  * @param {THREE.Object3D} root     the loaded model (gltf.scene)
- * @returns {object[]} `{ id, key, name, plan, group, x, y, z, yaw, cos, sin, local, world, inside, owns, material, panes }`
+ * @returns {object[]} `{ id, key, name, title, acc, fem, plan, group, x, y, z, yaw, cos, sin, local, world, inside, owns,
+ *   material, panes }`: `title` = the name in the HUD ("Дом 16"), `acc` = the same as an object ("дом 16"), `fem` =
+ *   a feminine noun (the form of the verbs)
  */
 export function createHouses(meta, root) {
   // the first pane of each house, and the end of the last range
@@ -30,14 +33,18 @@ export function createHouses(meta, root) {
   for (const h of meta.houses) paneStart.push(paneStart[paneStart.length - 1] + h.panes);
   const same = { x: 0, y: 0, z: 0, yaw: 0, cos: 1, sin: 0, local: (x, z) => [x, z], world: (x, z) => [x, z] };
   const inRects = (rects, x, z, pad) => rects.some(([x0, z0, x1, z1]) => x > x0 - pad && x < x1 + pad && z > z0 - pad && z < z1 + pad);
+  const wt = house20(meta.wt);
   const defs = [
-    { key: '16', name: 'Kalkūnes iela 16', plan: '16', frame: same, nodes: /^((solid|deco|glass)__[A-D]_|col$|door_(?![KJ])|prop_(?!K20_))/,
+    { key: '16', name: 'Kalkūnes iela 16', plan: '16', frame: same, nodes: /^((solid|deco|glass)__[A-D]_|col$|door_(?![KJT])|prop_(?!K20_))/,
       inside: (x, z, pad = 0) => inRects([BOX16], x, z, pad) },
     { key: '18', name: meta.k18.name, plan: '18', frame: same, nodes: /^((solid|deco|glass)__K[1-5]_|col__K18$|door_K[1-5]_)/,
       inside: (x, z, pad = 0) => inRects(meta.k18.boxes, x, z, pad) },
     { key: '20', name: meta.k20.name, plan: '16', frame: house20(meta.k20), nodes: /^((solid|deco|glass)__K[6-9]_|col__K20$|door_K20_|prop_K20_)/ },
     { key: '14', name: meta.k14.name, plan: '14', frame: same, nodes: /^((solid|deco|glass)__J[1-3]_|col__K14$|door_J[1-3]_)/,
       inside: (x, z, pad = 0) => inRects(meta.k14.boxes, x, z, pad) },
+    { key: 'WT', name: meta.wt.name, plan: 'WT', frame: wt, nodes: /^((solid|deco|glass)__T[12]_|door_T[12]_)/,
+      title: 'Водонапорная башня', acc: 'водонапорную башню', fem: true,
+      inside: (x, z, pad = 0) => inRects(meta.wt.boxes, ...wt.local(x, z), pad) },
   ];
   return defs.map((d, id) => {
     const f = d.frame;
@@ -53,7 +60,7 @@ export function createHouses(meta, root) {
     const copies = new Map();
     const panes = [paneStart[id], paneStart[id + 1]];
     return {
-      id, key: d.key, name: d.name, plan: d.plan, group,
+      id, key: d.key, name: d.name, title: d.title ?? `Дом ${d.key}`, acc: d.acc ?? `дом ${d.key}`, fem: !!d.fem, plan: d.plan, group,
       x: f.x, y: f.y, z: f.z, yaw: f.yaw, cos: f.cos, sin: f.sin, local: f.local, world: f.world,
       /** A game point inside the outer walls of the house (`pad` m wider). */
       inside: d.inside ?? f.inside,

@@ -26,6 +26,12 @@ TEXTURES = {
     'brushed_concrete': 'curb stones, bench blocks, light-well rims',
     'rough_pine_door': 'bench boards (tinted red-brown)',
     'leafy_grass': 'lawn',
+    # the water tower of Randene (blender/build_randene.py), tinted after the owner's photos and the package
+    'stony_dirt_path': 'the dirt track to the water tower',
+    'concrete_wall_008': 'the concrete pylons of the water tower',
+    'rusty_metal_02': 'painted steel with rust: the tanks, the equipment booth, the steel doors',
+    'rust_coarse_01': 'rusty steel: the fence posts, the gate frame, beams and pipes',
+    'worn_corrugated_iron': 'the galvanized arched roof of the equipment booth',
 }
 # 2k maps of the weapons (blender/build_props.py) and of the vest (blender/build_chars.py)
 PROP_TEXTURES = {
