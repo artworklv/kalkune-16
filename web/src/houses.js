@@ -2,8 +2,9 @@ import * as THREE from 'three';
 import { house20, BOX16 } from './house20.js';
 
 // The houses of the site. Index 0 = house 16, 1 = house 18, 2 = house 20, 3 = house 14, 4 = the water tower of
-// Randene (`wt` of the meta, blender/build_randene.py): the server uses the same numbers. The water tower is a house
-// for the wall holes, the collapse and the doors; it has no flats, lamps or curtains.
+// Randene (`wt` of the meta, blender/build_randene.py), 5 = house 22 (`k22` of the meta, blender/build_k22.py): the
+// server uses the same numbers. The water tower is a house for the wall holes, the collapse and the doors; it has no
+// flats, lamps or curtains. House 22 is an unfinished shell: no flats, doors, panes, lamps or curtains.
 //
 // Each house has a frame: the game point of its own origin and its turn about the vertical axis. The frame of houses
 // 16 and 18 is the game frame. House 20 has the project of house 16 (`plan`): in its frame, each point of it has the
@@ -45,6 +46,8 @@ export function createHouses(meta, root) {
     { key: 'WT', name: meta.wt.name, plan: 'WT', frame: wt, nodes: /^((solid|deco|glass)__T[12]_|door_T[12]_)/,
       title: 'Водонапорная башня', acc: 'водонапорную башню', fem: true,
       inside: (x, z, pad = 0) => inRects(meta.wt.boxes, ...wt.local(x, z), pad) },
+    { key: '22', name: meta.k22.name, plan: '22', frame: same, nodes: /^(solid|deco|glass)__N[1-5]_/,
+      inside: (x, z, pad = 0) => inRects(meta.k22.boxes, x, z, pad) },
   ];
   return defs.map((d, id) => {
     const f = d.frame;

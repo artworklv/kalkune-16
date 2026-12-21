@@ -1,0 +1,68 @@
+{
+  "Silicate": {
+    "size_m": [
+      3.12,
+      2.4
+    ],
+    "resolution": [
+      2048,
+      1536
+    ],
+    "roughness": 0.9
+  },
+  "RainBrick": {
+    "size_m": [
+      3.12,
+      2.4
+    ],
+    "resolution": [
+      2048,
+      1536
+    ],
+    "roughness": 0.94
+  },
+  "WashedStone": {
+    "size_m": [
+      1.72,
+      1.72
+    ],
+    "resolution": [
+      1536,
+      1536
+    ],
+    "roughness": 0.88
+  },
+  "Cast": {
+    "size_m": [
+      2,
+      2
+    ],
+    "resolution": [
+      1024,
+      1024
+    ],
+    "roughness": 0.92
+  },
+  "Closure": {
+    "size_m": [
+      2,
+      2
+    ],
+    "resolution": [
+      1024,
+      1024
+    ],
+    "roughness": 0.91
+  },
+  "Bitumen": {
+    "size_m": [
+      4,
+      4
+    ],
+    "resolution": [
+      1024,
+      1024
+    ],
+    "roughness": 0.96
+  }
+}

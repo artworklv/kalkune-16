@@ -344,11 +344,15 @@ async function load() {
   const [body14, ...towers14] = meta.k14.boxes;
   // the water tower: the shaft of the ladder and the booth, as rectangles of the game frame round them
   const gameBox = ([x0, z0, x1, z1]) => boundsOf([[x0, z0], [x1, z0], [x1, z1], [x0, z1]].map(([x, z]) => { const [gx, gz] = wt.world(x, z); return [gx, gz, gx, gz]; }));
+  // house 22: the roofs of the wings and of their stair towers, the lower roof of the link
+  const k22 = meta.k22, b22 = boundsOf(k22.boxes);
   autumn.setDry([{ rects: rects18, roof: meta.k18.roof }, { rects: [body14], roof: meta.k14.roof }, { rects: towers14, roof: meta.k14.top },
-    { rects: [gameBox(meta.wt.shaft)], roof: wt.y + meta.wt.deck + 2 }, { rects: [gameBox(meta.wt.blocks.T2)], roof: wt.y + 3.3 }], k20,
-  // the sun shadow of the water tower with its yard, up to the top of the mast
-  [[meta.wt.fence[0] - 4, meta.wt.fence[1] - 4, meta.wt.fence[2] + 4, meta.wt.fence[3] + 4, wt.y + meta.wt.mast + 0.5]]);
-  audio.shelter(meta.k18, k20, meta.k14);
+    { rects: [gameBox(meta.wt.shaft)], roof: wt.y + meta.wt.deck + 2 }, { rects: [gameBox(meta.wt.blocks.T2)], roof: wt.y + 3.3 },
+    { rects: [k22.wings.A, k22.wings.B, ...k22.boxes.slice(3)], roof: k22.roof }, { rects: [k22.wings.J], roof: k22.link_roof }], k20,
+  // the sun shadow of the water tower with its yard, up to the top of the mast, and of house 22 with its court
+  [[meta.wt.fence[0] - 4, meta.wt.fence[1] - 4, meta.wt.fence[2] + 4, meta.wt.fence[3] + 4, wt.y + meta.wt.mast + 0.5],
+    [b22[0] - 6, b22[1] - 6, b22[2] + 6, b22[3] + 6, k22.top + 0.5]]);
+  audio.shelter(meta.k18, k20, meta.k14, k22);
   lights ??= setupLights({ renderer, scene, camera, meta, fpLayer: FP_LAYER, autumn, shadows });
   const loader = new GLTFLoader();
   const c4 = loader.loadAsync(asset('c4.glb'));
@@ -1058,6 +1062,22 @@ function locK14(x, z, feet) {
   return `${html} · ${r.name === 'Площадка' ? 'лестничная клетка' : r.name}`;
 }
 
+// House 22 (`k22` of k16_meta.json), the unfinished shell: its frame is the game frame. The text in the house, on its
+// roofs and in its yard (YARD22); null at each other place.
+const YARD22 = [-105, -12, -30, 80];       // west of the yards of houses 14 and 16
+function locK22(x, z, feet) {
+  const k = meta.k22, f = k.floors;
+  if (!inRect(YARD22, x, z)) return null;
+  if (feet > k.top + 0.3 || !k.boxes.some((b) => inRect(b, x, z))) return `<b>Двор</b> · ${k.name}, Kalkūni · недострой`;
+  const wing = inRect(k.wings.J, x, z) ? 'переход' : inRect(k.wings.B, x, z, 1.3) && z < k.wings.J[1] ? 'крыло B' : 'крыло A';
+  const roof = wing === 'переход' ? k.link_roof : k.roof;
+  // the 1st floor of the link is the passage at the ground
+  const level = feet > roof - 0.3 ? 'RF' : feet > f.AT - 0.6 ? 'AT' : feet < k.ground - 0.4 ? 'B1'
+    : ['F5', 'F4', 'F3', 'F2'].find((l) => feet >= f[l] - 0.6) ?? (wing === 'переход' ? 'pass' : feet < f.F1 - 0.4 ? 'B1' : 'F1');
+  const html = `<b>${k.name} · ${wing}</b> · ${level === 'pass' ? 'сквозной проход' : LEVEL_NAMES[level]}`;
+  return level !== 'RF' && level !== 'pass' && k.stairs.some((b) => inRect(b, x, z, 0.1)) ? `${html} · лестничная клетка` : html;
+}
+
 // The water tower of Randene (`wt` of k16_meta.json): its frame is turned (houses.js); `wt` = that frame. The text in
 // the fenced yard and within 30 m of the tower; null at each other place.
 let wt = null;
@@ -1109,7 +1129,7 @@ function updateHud() {
   const x = player.start.x, z = player.start.z, feet = player.start.y - RADIUS;
   // house 18, house 14, house 20 and the yards near them have their own text
   const [x20, z20] = k20.local(x, z);
-  let html = locWT(x, z, feet) ?? locK18(x, z, feet) ?? locK14(x, z, feet);
+  let html = locWT(x, z, feet) ?? locK22(x, z, feet) ?? locK18(x, z, feet) ?? locK14(x, z, feet);
   if (html === null && inRect(YARD20, x20, z20)) html = locK16(x20, z20, feet - k20.y, 'Дом 20', k20.name);
   // west of house 14 and of the yard of house 16: the fields of Randene and the track to the water tower
   if (html === null && x < -48) html = '<b>Randene</b> · Kalkūnes pagasts';

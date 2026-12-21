@@ -56,11 +56,11 @@ const HEMI_OVER = new THREE.Color(0xa9b3ba), HEMI_GROUND = new THREE.Color(0x5f5
 const SUN_LOW = new THREE.Color(0xff9a5a), SUN_HIGH = new THREE.Color(0xf1dfc2), MOON = new THREE.Color(0x9db4d8);
 
 // Dry places: under the roof of a house no rain falls and no surface is wet. A place is a rectangle (x0, z0, x1, z1)
-// and the height of its roof. The first place is house 16; `addDry` adds the rectangles of houses 18 and 14
-// (k16_meta.json).
+// and the height of its roof. The first place is house 16; `addDry` adds the rectangles of houses 18, 14 and 22 and of
+// the water tower (k16_meta.json).
 // House 20 is the first place in the frame of house 20: `uK20Dry` = its game point (x, z) and the cosine and the sine
 // of its turn (house20.js), `uK20DryUp` = the height of its 1st floor. Before the model is loaded this point is far away.
-const DRY_MAX = 26;
+const DRY_MAX = 32;
 const DRY = {
   uK16Dry: { value: Array.from({ length: DRY_MAX }, () => new THREE.Vector4()) },
   uK16DryTop: { value: new Array(DRY_MAX).fill(0) },
@@ -153,6 +153,14 @@ const WEATHER = {
   k16_k14_infill: { wet: 0.8 },
   k16_k14_side: { wet: 0.8 },
   k16_k14_base: { wet: 1 },
+  // house 22
+  k16_k22_silicate: { wet: 0.7 },
+  k16_k22_rainbrick: { wet: 0.7 },
+  k16_k22_stone: { wet: 0.8 },
+  k16_k22_cast: { wet: 0.9 },
+  k16_k22_foundation: { wet: 1 },
+  k16_k22_closure: { wet: 0.8 },
+  k16_k22_bitumen: { wet: 1, puddles: 1 },
   // the water tower of Randene
   k16_wt_concrete: { wet: 1 },
   k16_wt_tank: { wet: 1 },
