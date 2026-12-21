@@ -660,6 +660,46 @@ def beam(g, p0, p1, w, h, mat):
     hexa(g, c, mat)
 
 
+# A hatch (owner request): a lid that opens upward, on the edge `hinge`, and a vertical steel ladder below it.
+# Blender world: Y = -game z. A side of a rectangle is '-x', '+x', '-y' or '+y' (Blender axes).
+HATCH_TURN = {'-y': 0.0, '+y': math.pi, '-x': -math.pi / 2, '+x': math.pi / 2}
+LADDER_LOOK = {'+y': 0.0, '-y': math.pi, '-x': math.pi / 2, '+x': -math.pi / 2}     # the yaw of a climber who faces that side
+
+
+def hatch_lid(name, X0, X1, Y0, Y1, z0, z1, hinge, open_deg=85.0, mat='metal_dark'):
+    """A hatch lid that the game opens and closes: a door of the kind 'hatch' (main.js turns it about the local x axis
+    of its node, three.js `rotation.x`). Closed, it fills the Blender world box X0..X1, Y0..Y1, z0..z1; its hinge is
+    on the top edge of the side `hinge`; it opens upward by `open_deg`. The leaf is built along the local x axis at the
+    hinge; its object has the turn (DOOR_TURN). A handle on both faces at the free edge."""
+    th = HATCH_TURN[hinge]
+    W, L = (X1 - X0, Y1 - Y0) if hinge in ('-y', '+y') else (Y1 - Y0, X1 - X0)
+    hx, hy = {'-y': (X0, Y0), '+y': (X1, Y1), '-x': (X0, Y1), '+x': (X1, Y0)}[hinge]
+    g = Geo()
+    box(g, hx, hx + W, hy, hy + L, z0, z1, mat)
+    hm = hx + W / 2
+    box(g, hm - 0.08, hm + 0.08, hy + L - 0.09, hy + L - 0.07, z1, z1 + 0.025, 'drip')
+    box(g, hm - 0.08, hm + 0.08, hy + L - 0.09, hy + L - 0.07, z0 - 0.025, z0, 'drip')
+    DOORS.append((name, g, (hx, hy, z1), math.radians(open_deg), 'hatch', True))
+    DOOR_TURN[name] = th
+
+
+def ladder(g, X0, X1, Y0, Y1, side, z0, z1, off, h=0):
+    """A vertical steel ladder in the opening X0..X1, Y0..Y1 (Blender world) on its side `side`: 2 rails 0.12 m from
+    the ends, 0.06 m from the edge, from the floor z0 to z1 (below the closed lid), rungs each 0.3 m. The climber steps
+    off at the feet height `off`. Adds the ladder zone to LADDERS (game frame of house `h`)."""
+    along_x = side in ('-y', '+y')
+    a0, a1 = (X0, X1) if along_x else (Y0, Y1)
+    e = {'-y': Y0 + 0.06, '+y': Y1 - 0.06, '-x': X0 + 0.06, '+x': X1 - 0.06}[side]
+    P = (lambda a, z: (a, e, z)) if along_x else (lambda a, z: (e, a, z))
+    for a in (a0 + 0.12, a1 - 0.12):
+        x, y, _ = P(a, 0)
+        box(g, x - 0.02, x + 0.02, y - 0.02, y + 0.02, z0, z1, 'metal_dark')
+    for z in np.arange(z0 + 0.3, z1 - 0.05, 0.3):
+        beam(g, P(a0 + 0.12, z), P(a1 - 0.12, z), 0.025, 0.025, 'metal_dark')
+    LADDERS.append(dict(X0=round(X0, 3), X1=round(X1, 3), Y0=round(-Y1, 3), Y1=round(-Y0, 3), Z0=round(z0, 3),
+                        Z1=round(off + 0.45, 3), look=round(LADDER_LOOK[side], 4), h=h))
+
+
 def cylinder(g, cx, cy, z0, z1, r, mat, n=12):
     pts = [(cx + r * math.cos(2 * math.pi * i / n), cy + r * math.sin(2 * math.pi * i / n)) for i in range(n)]
     rn = lambda p: ((p[0] - cx) / r, (p[1] - cy) / r, 0.0)      # smooth side normals
@@ -714,6 +754,9 @@ DOOR_HINGE = {}     # door name -> hinge (Blender world), filled in main()
 DOOR_TURN = {}      # door name -> turn of its object about Z (a leaf that the build made along X; the water tower)
 PROPS = []          # (Poly Haven model id, X, Y, Z, rotation about Z, scale) for place_props
 FACADE_OPEN = defaultdict(list)   # 'front' | 'rear' -> [(X0, X1, Z0, Z1)]
+# Ladder zones of all houses (main.js `ladders`), game coordinates in the frame of the house: X0..X1, Y0..Y1 the
+# opening (x, z), Z0 the floor at the foot, Z1 = the feet height where the climber steps off + 0.45, `look` the game
+# yaw of a climber who faces the rungs, `h` the house (0 = house 16; house 20 uses the entries of house 16).
 LADDERS = []
 # Houses 16, 18, 20, 14, the water tower and house 22 (the index of a house in the game and in the server): the number
 # of doors, panes and other numbered parts of each house, for k16_meta.json (`houses`). The numbers of a kind go on
@@ -1671,6 +1714,23 @@ def hatch_local(sec):
     return [x0, h[1], x1, h[3]]
 
 
+# The roof hatch of each stair hall (an agent choice: the sheets show no exit to the roof): in the attic, in front of
+# the attic hatch (-plan y), 0.88 x 0.90 m, clear of the vent shaft at x_w 9.7. A curb of ROOF_CURB_T stands round it
+# up to ROOF_CURB; the roof slab is open over the hatch and its curb (build_envelope).
+ROOF_CURB, ROOF_CURB_T = 15.62, 0.08
+
+
+def roof_hatch_local(sec):
+    hx0, hy0, hx1, hy1 = hatch_local(sec)
+    return [hx0, hy0 - 1.16, hx1, hy0 - 0.26]
+
+
+def roof_z(y):
+    """The underside of the roof slab at plan y (two slopes from the parapet to the middle)."""
+    y = min(y, DEPTH - y)
+    return ROOF_EDGE + (ROOF_MID - ROOF_EDGE) * (y - 0.15) / (DEPTH / 2 - 0.15)
+
+
 def build_stairs(sec):
     off, sign, src = SECTIONS[sec]
     t = Tr(off, sign)
@@ -1795,27 +1855,50 @@ def build_stairs(sec):
     for p in fac['posts']:
         X, Y, _ = t.P((p[0] + p[2]) / 2, -2.45, 0)
         cylinder(gs, X, Y, EL['entry'], cz0, 0.06, 'galvanized', 16)
-    # ladder to the attic hatch (sheet 09): at the far edge of the hatch
+    # The attic hatch (sheet 09) with its lid, and the ladder at the edge of the hatch over the rail of the 5th floor
+    # landing (owner: as in the real house, at the rail, not in the middle of the landing). The climber faces the rail
+    # (-plan y) and steps off forward onto the attic floor. The lid is hinged on the far edge (+plan y): open, it
+    # stands clear of the way to the roof hatch.
     hx0, hy0, hx1, hy1 = hatch_local(sec)
-    ly = hy1 - 0.06
-    for xr in (hx0 + 0.12, hx1 - 0.12):
-        t.box(gd, xr - 0.02, xr + 0.02, ly - 0.02, ly + 0.02, EL['F5'], EL['AT'] + 0.9, 'metal_dark')
-    for z in np.arange(EL['F5'] + 0.3, EL['AT'] + 0.6, 0.3):
-        t.beam(gd, (hx0 + 0.12, ly, z), (hx1 - 0.12, ly, z), 0.025, 0.025, 'metal_dark')
     a, b = sorted((t.X(hx0), t.X(hx1)))
-    LADDERS.append(dict(X0=a, X1=b, Y0=hy0, Y1=hy1, Z0=EL['F5'], Z1=EL['AT'] + 0.4))
+    hatch_lid(f'door_{sec}_AT_hatch', a + 0.01, b - 0.01, -hy1 + 0.01, -hy0 - 0.01, EL['AT'] - 0.04, EL['AT'], '-y')
+    ladder(gd, a, b, -hy1, -hy0, '+y', EL['F5'], EL['AT'] - 0.1, EL['AT'] + 0.1)     # the insulation is 0.15 thick
+    # the roof hatch in the attic, in front of the attic hatch (`roof_hatch_local`): a ladder from the attic floor up
+    # through the roof slab and its curb; the lid lies on the curb, hinged on its +plan y edge
+    rx0, ry0, rx1, ry1 = roof_hatch_local(sec)
+    a, b = sorted((t.X(rx0), t.X(rx1)))
+    o = ROOF_CURB_T
+    hatch_lid(f'door_{sec}_RF_hatch', a - o - 0.02, b + o + 0.02, -ry1 - o - 0.02, -ry0 + o + 0.02, ROOF_CURB, ROOF_CURB + 0.04,
+              '-y', 105.0, 'galvanized')
+    ladder(gd, a, b, -ry1, -ry0, '+y', EL['AT'] + 0.15, ROOF_CURB - 0.06, ROOF_CURB + 0.05)
 
 
 def build_envelope():
     gs, gd = GEO['solid'], GEO['deco']
-    # roof: two slopes toward the middle, inside the parapet
+    # roof: two slopes toward the middle, inside the parapet, open over the roof hatch of each stair hall and its curb
     x0, x1 = 0.15, LEN - 0.15
+    o = ROOF_CURB_T
+    holes = []
+    for sec, (off, sign, _) in SECTIONS.items():
+        t = Tr(off, sign)
+        rx0, ry0, rx1, ry1 = roof_hatch_local(sec)
+        a, b = sorted((t.X(rx0), t.X(rx1)))
+        holes.append((a - o, b + o, ry0 - o, ry1 + o))
+        # the curb: 4 walls on the slab round the opening, from the underside of the slab to ROOF_CURB
+        for xa, xb, ya, yb in ((a - o, b + o, ry0 - o, ry0), (a - o, b + o, ry1, ry1 + o), (a - o, a, ry0, ry1), (b, b + o, ry0, ry1)):
+            hexa(gs, [(xa, -ya, roof_z(ya)), (xb, -ya, roof_z(ya)), (xb, -yb, roof_z(yb)), (xa, -yb, roof_z(yb)),
+                      (xa, -ya, ROOF_CURB), (xb, -ya, ROOF_CURB), (xb, -yb, ROOF_CURB), (xa, -yb, ROOF_CURB)],
+                 lambda k, cc, n: 'flashing' if k == '+z' else 'concrete')
+    xs = sorted({x0, x1, *[h[0] for h in holes], *[h[1] for h in holes]})
     for ya, yb in ((0.15, DEPTH / 2), (DEPTH / 2, DEPTH - 0.15)):
-        za = ROOF_EDGE if ya < 1 else ROOF_MID
-        zb = ROOF_MID if ya < 1 else ROOF_EDGE
-        c = [(x0, -ya, za), (x1, -ya, za), (x1, -yb, zb), (x0, -yb, zb),
-             (x0, -ya, za + ROOF_T), (x1, -ya, za + ROOF_T), (x1, -yb, zb + ROOF_T), (x0, -yb, zb + ROOF_T)]
-        hexa(gs, c, lambda k, cc, n: 'roof' if k == '+z' else 'concrete')
+        for xa, xb in zip(xs, xs[1:]):
+            cut = [h for h in holes if h[0] < (xa + xb) / 2 < h[1] and ya < h[2] < yb]
+            ys = [ya] + [v for h in cut for v in (h[2], h[3])] + [yb]
+            for y0, y1 in zip(ys[::2], ys[1::2]):
+                z0, z1 = roof_z(y0), roof_z(y1)
+                c = [(xa, -y0, z0), (xb, -y0, z0), (xb, -y1, z1), (xa, -y1, z1),
+                     (xa, -y0, z0 + ROOF_T), (xb, -y0, z0 + ROOF_T), (xb, -y1, z1 + ROOF_T), (xa, -y1, z1 + ROOF_T)]
+                hexa(gs, c, lambda k, cc, n: 'roof' if k == '+z' else 'concrete')
     # inter-window inserts on the entrance facade. The owner's photo of an entrance shows no inserts next to the
     # 1st-floor windows on either side of the canopy; it shows an insert on each side of the lowest stair window.
     # The seams stop at the inserts like at the openings.
@@ -1928,7 +2011,9 @@ FLAT_LIGHTS = [
     ('R', 'Душ',       (11.45, 2.73),  [(10.85, 12.05, 1.9, 3.56)],                     (11.02, 3.601, 0, 1)),
     ('R', 'Кухня',     (11.275, 0.95), [(9.6, 12.95, 0, 1.9)],                          (11.92, 1.859, 0, -1)),
 ]
-STAIR_BULB = (6.89, 4.829, 0, -1)     # on the rear wall of the landing, between the door straight ahead and the west flat door
+# on the rear wall of the landing, between the door straight ahead and the east flat door: on the left of the door
+# straight ahead for a player on the landing (owner's photo); the panel below it
+STAIR_BULB = (9.06, 4.829, 0, -1)
 BULB_H, PANEL_H = 2.20, 1.40          # the bulb; the centre of the panel
 LAMPS, SWITCHES, PANELS = [], [], []  # index order is a network contract with the game server
 
@@ -2000,7 +2085,7 @@ def place_lights():
             PANELS.append(dict(p=p3(X0 + bx, z + PANEL_H, by), r=round(math.atan2(nx, ny), 3)))
             # collision, 5 mm clear of the wall face (plan y 4.83): the body of the panel. Its leaves open and close
             # in the game (lights.js): they have no static collision.
-            box(gc, X0 + 6.52, X0 + 7.26, -4.825, -4.715, z + 0.94, z + 1.86, 'metal_dark')
+            box(gc, X0 + bx - 0.37, X0 + bx + 0.37, -4.825, -4.715, z + 0.94, z + 1.86, 'metal_dark')
     for si in range(len(SECTIONS)):      # under the canopy of each entrance
         lamp('bulkhead', 16.0 * si + 8.06, 1.45, -1.0, 0.0, 'F1', None, 'Подъезд', [], -1, out=True)
     for X in (16.0, 48.0):               # street lamps on poles behind the drive
@@ -2299,11 +2384,14 @@ def main():
         make_object(name, g, coll, mats)
     door_objects(first, len(PANES))
     HOUSES[4].update(doors=len(DOORS) - first, panes=0, lamps=0, switches=0, panels=0, meters=0, curtains=0)
-    # house 22 after the water tower: an unfinished shell without doors, panes, lamps, switches, panels or curtains
+    # house 22 after the water tower: an unfinished shell without panes, lamps, switches, panels or curtains; its only
+    # doors are the lids of its roof hatches (door_N<n>_…)
+    first = len(DOORS)
     K22.build(k)
     for name, g in K22.objects(k):
         make_object(name, g, coll, mats)
-    HOUSES[5].update(doors=0, panes=0, lamps=0, switches=0, panels=0, meters=0, curtains=0)
+    door_objects(first, len(PANES))
+    HOUSES[5].update(doors=len(DOORS) - first, panes=0, lamps=0, switches=0, panels=0, meters=0, curtains=0)
     sky_factors()      # after all solid cells exist: the sky factor of the room of each lamp (lights.js `sky`)
     # n: the number order of the doors in a house (main.js sorts by house, then n). It is the node order of the export
     # of Blender, which gave the numbers before: the names in natural order, case-insensitive. gltfpack can reorder the

@@ -152,8 +152,7 @@ export function setupGame(ctx) {
 
   // An event of a first-person clip: the sounds of the magazine and the bolt, the grenade in the tube.
   function clipEvent(name) {
-    if (name === 'mag_out') audio.play('weapon_pickup');
-    else audio.play('weapon_switch');
+    audio.foley(fp?.weapon, name);
     if (name === 'round_in') fp?.setRound(true);
   }
 
@@ -276,10 +275,13 @@ export function setupGame(ctx) {
   function addPlayer(id, name, look = 0) {
     const tag = nameSprite(name);
     scene.add(tag);
-    players.set(id, {
+    const pl = {
       id, name, look, actor: actors.create(look), tag, alive: false, crouched: false, weapon: NO_WEAPON, armored: false,
       track: new Track(), pos: new THREE.Vector3(), vel: new THREE.Vector3(), yaw: 0, pitch: 0, walk: audio.walker(false),
-    });
+    };
+    // the magazine and the action of a remote reload, at the hands
+    pl.actor.onEvent = (ev) => audio.foley(pl.actor.weapon, ev, _p.copy(pl.pos).setY(pl.pos.y + 1.3));
+    players.set(id, pl);
   }
 
   /** The player stands at this place (a spawn, a dummy): no walk from the last place. */
@@ -784,7 +786,7 @@ export function setupGame(ctx) {
       pl.actor.fireAnim(WEAPONS[w]?.id ?? 'pm');
       from = pl.actor.muzzleWorld(new THREE.Vector3());
     }
-    if (o.distanceToSquared(camera.position) < 3600) audio.shot(w, o);
+    audio.shot(w, o);      // heard far away: audio.js blends the recordings by the distance
     if (!BULLETS[w]) return;
     addBullet(false, s, shooter, w, o, d, from);
     muzzleLight(w, from ?? o, d, o);
@@ -1359,7 +1361,7 @@ export function setupGame(ctx) {
         for (const i of ev.l ?? []) ctx.lights.breakLamp(i, null);
         for (const i of ev.m ?? []) ctx.lights.breakMeter(i, null);
         lastBlast = { p, t: clock() };
-        audio.play('explosion', p);
+        audio.blast('rocket', p);
         if (ev.hole > 0) audio.play('wall_debris', p, 1, 0.3);
         break;
       }
@@ -1383,8 +1385,7 @@ export function setupGame(ctx) {
         for (const i of wreck.lamps) ctx.lights.breakLamp(i, null);
         for (const i of wreck.meters) ctx.lights.breakMeter(i, null);
         lastBlast = { p, t: clock() };
-        audio.play('explosion', p);
-        audio.play('c4_blast', p);
+        audio.blast('c4', p);
         if (ev.hole > 0) audio.play('wall_debris', p, 1, 0.3);
         showStats();
         break;

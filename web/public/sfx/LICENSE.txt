@@ -4,18 +4,66 @@ tools/fetch_sounds.py made them from these sources (cut, mono, level).
 pistol_1.ogg            Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (X_39P.wav)
 pistol_2.ogg            Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (X_39P.wav)
 pistol_3.ogg            Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (X_39P.wav)
+pistol_4.ogg            Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (F_47P.wav)
+pistol_5.ogg            Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (F_47P.wav)
 ak_1.ogg                Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (C_28P.wav)
 ak_2.ogg                Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (C_28P.wav)
 ak_3.ogg                Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (C_28P.wav)
 ak_4.ogg                Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (C_28P.wav)
+ak_5.ogg                serøutōnin--deprivəd, "An AK-47 being shot // has distinctive metallic kalashnikov-esque report", https://freesound.org/s/855841/
+ak_6.ogg                serøutōnin--deprivəd, "An AK-47 being shot // has distinctive metallic kalashnikov-esque report // punchy sounding", https://freesound.org/s/855842/
 rifle_1.ogg             Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (M_21P.wav)
 rifle_2.ogg             Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (M_21P.wav)
 rifle_3.ogg             Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (M_21P.wav)
-rocket_launch.ogg       Jarusca, "Rocket Launch", https://freesound.org/s/521377/
-rocket_fly_loop.ogg     Kenney, https://kenney.nl/assets/sci-fi-sounds (thrusterFire_000.ogg)
+rifle_4.ogg             Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (M_21P.wav)
+pistol_mid_1.ogg        Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (X_31P.wav)
+pistol_mid_2.ogg        Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (X_31P.wav)
+pistol_mid_3.ogg        Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (F_41P.wav)
+pistol_mid_4.ogg        Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (F_41P.wav)
+ak_mid_1.ogg            Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (C_31P.wav)
+ak_mid_2.ogg            Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (C_31P.wav)
+ak_mid_3.ogg            Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (U_19P.wav)
+ak_mid_4.ogg            Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (U_19P.wav)
+ak_mid_5.ogg            Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (U_19P.wav)
+rifle_mid_1.ogg         Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (M_26P.wav)
+rifle_mid_2.ogg         Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (M_26P.wav)
+rifle_mid_3.ogg         Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (M_26P.wav)
+shot_far_1.ogg          morganpurkis, "Distant Gunshot 4 (Mono).wav", https://freesound.org/s/384714/
+shot_far_2.ogg          morganpurkis, "Distant Gunshot 3.wav", https://freesound.org/s/384715/
+shot_far_3.ogg          morganpurkis, "Distant Gunshot 2 (Mono).wav", https://freesound.org/s/384716/
+shot_far_4.ogg          morganpurkis, "Distant Gunshot 1.wav", https://freesound.org/s/384717/
+shot_far_5.ogg          SignatureSoundsOrg, "Gun_Shot_85", https://freesound.org/s/876004/
+shot_far_6.ogg          SignatureSoundsOrg, "Gun_Shot_87", https://freesound.org/s/876006/
+rocket_launch_1.ogg     Jarusca, "Rocket Launch", https://freesound.org/s/521377/
+rocket_launch_2.ogg     qubodup, "Rocket Launch", https://freesound.org/s/840511/
+rocket_fly_loop.ogg     TheLittleCrow, "Rocket Launch Boost and Burning (Version A)", https://freesound.org/s/774245/
 explosion_1.ogg         Joth, https://opengameart.org/content/chunky-explosion
 explosion_2.ogg         tommccann, "Explosion_01.wav", https://freesound.org/s/235968/
 explosion_3.ogg         rubberduck, https://opengameart.org/content/25-cc0-bang-firework-sfx (cannon_02.ogg)
+explosion_4.ogg         Kinoton, "Explosion, Medium Blast", https://freesound.org/s/516914/
+explosion_5.ogg         florianreichelt, "Explosion.mp3", https://freesound.org/s/563010/
+explosion_far_1.ogg     Mr_KeybOred, "Distant Explosion", https://freesound.org/s/372086/
+explosion_far_2.ogg     Opticreep, "verydistantexplosion.wav", https://freesound.org/s/255527/
+explosion_far_3.ogg     danlucaz, "Distant Explosion", https://freesound.org/s/517747/
+explosion_far_4.ogg     ecfike, "Distant Explosion.wav", https://freesound.org/s/132861/
+explosion_far_5.ogg     Kostrava, "distant explosion", https://freesound.org/s/324277/
+ear_ring.ogg            dbdarby, "Ear Ringing (After explosion)", https://freesound.org/s/365956/
+pm_mag_out_1.ogg        serøutōnin--deprivəd, "Makarov 9mm Handgun being reloaded while empty. Full sequence", https://freesound.org/s/693124/
+pm_mag_out_2.ogg        serøutōnin--deprivəd, "A small pistol's magazine being removed", https://freesound.org/s/719243/
+pm_mag_in_1.ogg         serøutōnin--deprivəd, "Makarov 9mm Handgun being reloaded while empty. Full sequence", https://freesound.org/s/693124/
+pm_mag_in_2.ogg         Russian_Man, "PM (Makarov pistol) magazine", https://freesound.org/s/871580/
+pm_slide_1.ogg          serøutōnin--deprivəd, "Makarov 9mm Handgun being reloaded while empty. Full sequence", https://freesound.org/s/693124/
+pm_slide_2.ogg          serøutōnin--deprivəd, "A small pistol's slide being released \\ bright sounding", https://freesound.org/s/854486/
+ak_mag_out.ogg          serøutōnin--deprivəd, "AK-47 Assault Rifle being unloaded and reloaded", https://freesound.org/s/674742/
+ak_mag_in_1.ogg         serøutōnin--deprivəd, "AK-47 Assault Rifle being unloaded and reloaded", https://freesound.org/s/674742/
+ak_mag_in_2.ogg         serøutōnin--deprivəd, "A gun's magazine being hit once", https://freesound.org/s/719244/
+ak_bolt_1.ogg           serøutōnin--deprivəd, "AK-47 assault rifle being cocked 3x", https://freesound.org/s/675008/
+ak_bolt_2.ogg           serøutōnin--deprivəd, "AK-47 assault rifle being cocked 3x", https://freesound.org/s/675008/
+ak_bolt_3.ogg           serøutōnin--deprivəd, "AK-47 assault rifle being cocked 3x", https://freesound.org/s/675008/
+rpg_round_in_1.ogg      serøutōnin--deprivəd, "Inserting a rocket into an RPG-7 rocket launcher; full sequence", https://freesound.org/s/725401/
+rpg_round_in_2.ogg      serøutōnin--deprivəd, "Inserting a rocket into an RPG-7 rocket launcher; full sequence", https://freesound.org/s/725401/
+rpg_seat_1.ogg          serøutōnin--deprivəd, "Inserting a rocket into an RPG-7 rocket launcher; full sequence", https://freesound.org/s/725401/
+rpg_seat_2.ogg          serøutōnin--deprivəd, "Inserting a rocket into an RPG-7 rocket launcher; full sequence", https://freesound.org/s/725401/
 c4_blast_1.ogg          Kenney, https://kenney.nl/assets/sci-fi-sounds (lowFrequency_explosion_000.ogg)
 c4_blast_2.ogg          Kenney, https://kenney.nl/assets/sci-fi-sounds (lowFrequency_explosion_001.ogg)
 c4_beep.ogg             Kenney, https://kenney.nl/assets/interface-sounds (select_001.ogg)
@@ -26,7 +74,11 @@ collapse_4.ogg          Kenney, https://kenney.nl/assets/sci-fi-sounds (explosio
 collapse_5.ogg          Kenney, https://kenney.nl/assets/sci-fi-sounds (explosionCrunch_004.ogg)
 dry_fire_1.ogg          serøutōnin--deprivəd, "9mm Handgun Being Dry Fired", https://freesound.org/s/674568/
 dry_fire_2.ogg          serøutōnin--deprivəd, "A rifle being dry fired once", https://freesound.org/s/725402/
-shell.ogg               NicJonesAudio, "Shell Casing 7.wav", https://freesound.org/s/347603/
+shell_1.ogg             NicJonesAudio, "Shell Casing 7.wav", https://freesound.org/s/347603/
+shell_2.ogg             GrayJoy, "Brass bullet shell casing drop onto concrete, multiple takes", https://freesound.org/s/210102/
+shell_3.ogg             GrayJoy, "Brass bullet shell casing drop onto concrete, multiple takes", https://freesound.org/s/210102/
+shell_4.ogg             GrayJoy, "Brass bullet shell casing drop onto concrete, multiple takes", https://freesound.org/s/210102/
+shell_5.ogg             GrayJoy, "Brass bullet shell casing drop onto concrete, multiple takes", https://freesound.org/s/210102/
 weapon_pickup.ogg       pcmac, "Gun_Pickup.wav", https://freesound.org/s/464529/
 weapon_switch.ogg       nebulasnails, "Pistol Cock.wav", https://freesound.org/s/405538/
 armor_pickup.ogg        Kenney, https://kenney.nl/assets/rpg-audio (clothBelt.ogg)

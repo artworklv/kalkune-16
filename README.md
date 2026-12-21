@@ -15,8 +15,10 @@ bun install
 bunx vite            # http://localhost:5173
 ```
 
-WASD move, mouse look, Shift run, Space jump, C/Ctrl crouch, E door, curtain, light switch, stair panel or meter, M floor plan,
-W/S on the ladder at the 5th floor hatch.
+WASD move, mouse look, Shift run, Space jump, C/Ctrl crouch, E door, hatch, curtain, light switch, stair panel or meter,
+M floor plan. W/S on a ladder: look at the rungs and hold W to climb, W at the top steps off. Each stair hall of each house
+has a vertical ladder from its top landing through hatches up to the roof; E opens and closes a hatch lid (all players
+see the same lids).
 P opens the time and weather menu in the pause panel: a slider and 6 buttons (dawn, morning, day, sunset, evening, night)
 for the time of day, and a list of the 7 kinds of weather. A living player sets them for all players.
 The player with the name `SuperEdgar` has the block `Карта` in the pause panel: `Восстановить карту` rebuilds the 3
@@ -373,11 +375,18 @@ then `tools/publish_town.sh` (the owner: ssh to the host).
 
 ## Sounds
 
-`web/src/audio.js` plays the sound effects of `web/public/sfx/` (135 files, mono Ogg Vorbis, 1.9 MB, all CC0).
+`web/src/audio.js` plays the sound effects of `web/public/sfx/` (187 files, mono Ogg Vorbis, 2.8 MB, all CC0).
 A sound of another player comes from its place. The page loads the sounds together with the model.
 
-- Weapons: the shot of each weapon (pistol: Walther PPQ, assault rifle: AK-47, rifle: Mosin Nagant), the falling case, the
-  click of an empty weapon, the launch, the flight and the blast of a rocket, a new weapon in the hand, a taken item.
+- The way of a sound: it arrives later with the distance (343 m/s), the air takes its high tones, a wall between it
+  and the ears muffles it, and the room or the yard of the ears adds its echo (a far sound is mostly echo).
+- Weapons: the shot of each weapon from 3 recordings that blend by the distance to the shooter (near, mid, far; PM:
+  Walther PPQ and Bersa .380, AK-74M: AK-47 and SKS, SVD: Mosin Nagant), heard up to 700–1200 m; the magazine and the
+  action of each weapon at the moments of the reload clip (also of other players); the falling case (soft on grass),
+  the click of an empty weapon, the launch, the flight (with Doppler) and the blast of a rocket (near and far
+  recordings), a new weapon in the hand, a taken item.
+- Hearing: a loud shot near the ears or in a room and a near blast dull the hearing for some seconds; a near blast
+  makes the ears ring.
 - C4: the charge on the wall, the beep of its timer, the button of the detonator, a defused charge, the blast, the
   storeys of the house that fall on each other.
 - Bullets: the hit on a body, on a vest, on a wall, on wood, on glass and on metal (from the material of the model),
@@ -408,7 +417,8 @@ Lamps (`web/src/lights.js`, models `blender/build_lights.py` from the owner's ph
 has a Soviet lamp with warm light — a brass chandelier with 5 tulip shades and crystal drops, two fluorescent ceiling
 lamps (amber with wooden ends; flat with a prismatic diffuser), a bare bulb in a black carbolite socket, a "tablet"
 plafond, a silk lampshade with a fringe — and a wall switch at the door (E). Each stair landing has an electrical panel
-with 4 meters and breakers behind 2 leaves, and a bulb above it; each canopy has a lamp, and 2 street lamps stand across
+with 4 meters and breakers behind 2 leaves, and a bulb above it (houses 16 and 20: on the left of the door straight
+ahead, as in the owner's photo); each canopy has a lamp, and 2 street lamps stand across
 the drive. At night the lamps of the flats go on and off by a schedule that is the same for all players (rooms in the
 evening, kitchens in the evening and in the morning, about 1 flat in 4 dark); the stair halls and the yard are lit from
 16:40 to 07:20; the basement only by its switch at the stairs. A switch that a player used wins until the schedule changes
