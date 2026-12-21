@@ -662,7 +662,7 @@ export function setupAutumn(renderer, scene, camera, fpCamera, fpLayer) {
   refresh(base.t, 0);
 
   const scope = createScope();
-  const opts = { ao: true, shadows: true, bump: true, bloom: false, rays: true, dof: true, aa: true };
+  const opts = { ao: true, shadows: true, bump: true, bloom: false, rays: false, dof: true, aa: false };
 
   // The world and the arms are drawn with MSAA into one buffer (`view`): it is resolved 2 times in a frame (after
   // the world with its depth, after the arms). The other passes are full-screen quads: the buffers of the composer
@@ -672,7 +672,7 @@ export function setupAutumn(renderer, scene, camera, fpCamera, fpLayer) {
   // would clear the depth that its quads read, and a shader must not read the depth buffer that it draws to.
   const depth = new THREE.DepthTexture(1, 1);
   const armsDepth = new THREE.DepthTexture(1, 1);
-  const view = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4, depthTexture: depth });
+  const view = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: opts.aa ? 4 : 0, depthTexture: depth });
   const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false }));
   const worldPass = new RenderPass(scene, camera);
   const renderScene = worldPass.render.bind(worldPass);

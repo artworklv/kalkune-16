@@ -48,12 +48,12 @@ chance), keeps 70 % of its speed and tumbles; at most 2 glances. Glass always fi
 
 ## Graphics options
 
-The button `Настройки графики` of the start and pause panel opens the options (saved in `localStorage` `k16.gfx`, all
-on by default but the bloom): anti-aliasing of the edges (4 × MSAA of the world, the arms and the scope picture), ambient
-occlusion (GTAO), dynamic shadows of players, items and rockets (the sun shadow map is drawn each frame), bump mapping
-of the interior finishes from their colour maps, bloom, light shafts toward the sun, the blur of the view edge in
-the sights, and the levels of detail of the far objects. The bloom is off by default: in Firefox on Windows it shows a
-black square now and then. A saved choice stays as it is.
+The button `Настройки графики` of the start and pause panel opens the options (saved in `localStorage` `k16.gfx`; on by
+default but the anti-aliasing, the bloom and the light shafts): anti-aliasing of the edges (4 × MSAA of the world, the
+arms and the scope picture), ambient occlusion (GTAO), dynamic shadows of players, items and rockets (the sun shadow
+map is drawn each frame), bump mapping of the interior finishes from their colour maps, bloom, light shafts toward the
+sun, the blur of the view edge in the sights, and the levels of detail of the far objects. The bloom is off by default
+because in Firefox on Windows it shows a black square now and then. A saved choice stays as it is.
 
 ## What a frame draws
 

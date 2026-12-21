@@ -93,7 +93,7 @@ const LensShader = {
 
 export function createScope() {
   const camera = new THREE.PerspectiveCamera(FIELD, 1, 0.05, 600);
-  const rt = new THREE.WebGLRenderTarget(512, 512, { type: THREE.HalfFloatType, samples: 4 });
+  const rt = new THREE.WebGLRenderTarget(512, 512, { type: THREE.HalfFloatType });
   const material = new THREE.ShaderMaterial({
     uniforms: { tScene: { value: rt.texture }, tReticle: { value: reticleTexture() }, uEye: { value: new THREE.Vector3() } },
     vertexShader: LensShader.vertexShader,

@@ -274,8 +274,9 @@ let occlusion = null;       // the main view does not draw the cells that walls 
 
 // ---------------------------------------------------------------- graphics options (start panel), kept in localStorage
 const GFX_KEY = 'k16.gfx';
-// bloom is off by default (owner): in Firefox on Windows it shows a black square now and then
-const gfx = { ao: true, shadows: true, bump: true, bloom: false, rays: true, dof: true, lod: true, aa: true };
+// off by default (owner): the bloom (in Firefox on Windows it shows a black square now and then), the light shafts
+// and the anti-aliasing
+const gfx = { ao: true, shadows: true, bump: true, bloom: false, rays: false, dof: true, lod: true, aa: false };
 try {
   Object.assign(gfx, JSON.parse(localStorage.getItem(GFX_KEY) || '{}'));
 } catch {
