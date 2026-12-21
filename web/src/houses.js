@@ -36,7 +36,7 @@ export function createHouses(meta, root) {
   const inRects = (rects, x, z, pad) => rects.some(([x0, z0, x1, z1]) => x > x0 - pad && x < x1 + pad && z > z0 - pad && z < z1 + pad);
   const wt = house20(meta.wt);
   const defs = [
-    { key: '16', name: 'Kalkūnes iela 16', plan: '16', frame: same, nodes: /^((solid|deco|glass)__[A-D]_|col$|door_(?![KJT])|prop_(?!K20_))/,
+    { key: '16', name: 'Kalkūnes iela 16', plan: '16', frame: same, nodes: /^((solid|deco|glass)__[A-D]_|col$|door_(?![KJTN])|prop_(?!K20_))/,
       inside: (x, z, pad = 0) => inRects([BOX16], x, z, pad) },
     { key: '18', name: meta.k18.name, plan: '18', frame: same, nodes: /^((solid|deco|glass)__K[1-5]_|col__K18$|door_K[1-5]_)/,
       inside: (x, z, pad = 0) => inRects(meta.k18.boxes, x, z, pad) },
@@ -46,7 +46,7 @@ export function createHouses(meta, root) {
     { key: 'WT', name: meta.wt.name, plan: 'WT', frame: wt, nodes: /^((solid|deco|glass)__T[12]_|door_T[12]_)/,
       title: 'Водонапорная башня', acc: 'водонапорную башню', fem: true,
       inside: (x, z, pad = 0) => inRects(meta.wt.boxes, ...wt.local(x, z), pad) },
-    { key: '22', name: meta.k22.name, plan: '22', frame: same, nodes: /^(solid|deco|glass)__N[1-5]_/,
+    { key: '22', name: meta.k22.name, plan: '22', frame: same, nodes: /^((solid|deco|glass)__N[1-5]_|door_N[1-5]_)/,
       inside: (x, z, pad = 0) => inRects(meta.k22.boxes, x, z, pad) },
   ];
   return defs.map((d, id) => {
