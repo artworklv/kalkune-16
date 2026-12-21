@@ -191,7 +191,7 @@ const THIN_LIGHT = ['float dotNL = saturate( dot( geometryNormal, directLight.di
  * @param {THREE.WebGLRenderer} o.renderer
  * @param {object} o.meta          k16_meta.json (`curtains`, `houses`)
  * @param {object[]} o.houses      houses.js
- * @param {object} o.destruction   destruction.js: wall holes and collapse (`patch`, `cellAt`, the shadow materials)
+ * @param {object} o.destruction   destruction.js: wall holes (`patch`, `house(h)`: `cellAt`, the shadow materials)
  * @param {object} o.world         `sdf(x, y, z)`: the distance to the nearest wall hole (game point)
  * @param {object} o.lights        lights.js: `patch(material)`
  * @param {object} o.glass         glass.js: `firstPane(origin, direction, max)`
@@ -202,13 +202,10 @@ export function setupCurtains({ renderer, meta, houses, destruction, world, ligh
   const counts = houses.map((_, h) => meta.houses[h].curtains ?? 0);
   const first = counts.map((_, h) => counts.slice(0, h).reduce((a, b) => a + b, 0));      // first number of each house
 
-  // The wall holes and the collapse of a house (destruction.js). `destruction.house(h)` is the instance of house `h`;
-  // a destruction module without it knows house 16 only: the curtains of the other houses then have no cell.
-  // A curtain is decoration of its cell (code 1000 + cell): each face is cut by a hole, and it moves with the cell.
-  // The point is in the frame of the house (x, height, z).
-  const wreck = (h) => destruction.house?.(h) ?? (h === 0 ? destruction : null);
-  const cellCode = (h, x, y, z) => (wreck(h) ? 1000 + wreck(h).cellAt(x, y, z) : -1);
-  const gone = (h) => !!wreck(h) && (wreck(h).ruined || wreck(h).collapsing);
+  // The wall holes of a house (destruction.js). `destruction.house(h)` is the instance of house `h`. A curtain is
+  // decoration of its cell (code 1000 + cell): each face is cut by a hole. The point is in the frame of the house
+  // (x, height, z).
+  const cellCode = (h, x, y, z) => 1000 + destruction.house(h).cellAt(x, y, z);
 
   // ---------------------------------------------------------------- materials: one thick and one thin for each house
   const anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
@@ -243,7 +240,7 @@ export function setupCurtains({ renderer, meta, houses, destruction, world, ligh
       }
     };
     m.customProgramCacheKey = () => (thin ? 'k16c-thin' : 'k16c-thick');
-    destruction.patch(m);       // cut by wall holes, moved by the collapse
+    destruction.patch(m);       // cut by wall holes
     lights.patch(m);            // the light of the lamps; no weather patch: a curtain is never wet
     return m;
   }
@@ -385,7 +382,7 @@ export function setupCurtains({ renderer, meta, houses, destruction, world, ligh
       batch.receiveShadow = true;
       batch.sortObjects = thin;
       batch.renderOrder = thin ? 1 : 0;
-      const w = wreck(h) ?? destruction;
+      const w = destruction.house(h);
       batch.customDepthMaterial = w.depthMaterial;
       batch.customDistanceMaterial = w.distanceMaterial;
       house.group.add(batch);
@@ -458,7 +455,7 @@ export function setupCurtains({ renderer, meta, houses, destruction, world, ligh
       }
       if (!on) continue;
       _p.copy(ray.origin).addScaledVector(ray.direction, t);
-      if (gone(c.h) || world.sdf(_p.x, _p.y, _p.z) < 0.05) continue;
+      if (world.sdf(_p.x, _p.y, _p.z) < 0.05) continue;
       best = c;
       dist = t;
     }

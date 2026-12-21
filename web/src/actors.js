@@ -871,6 +871,8 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
       /** Breath sway of the weapon in the sights (rad): the bullet follows it. */
       this.aimOff = { pitch: 0, yaw: 0 };
       this.lens = null;
+      /** Reload, 0 = at rest .. 1 = the weapon down and turned to change the magazine (game.js sets it). */
+      this.reload = 0;
     }
 
     setWeapon(w) {
@@ -971,18 +973,21 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
       const t = this.t;
       const breathYaw = A * (0.6 * Math.sin(1.3 * t) + 0.4 * Math.sin(0.7 * t + 1));
       const breathPitch = 0.8 * A * (0.6 * Math.sin(1.9 * t + 0.5) + 0.4 * Math.sin(0.9 * t));
-      _hipPos.set(bx, -by, k.z);
+      // reload: the weapon goes down, the muzzle up and the gun rolls to show the magazine well
+      const r = this.reload;
+      _hipPos.set(bx + 0.03 * r, -by - 0.11 * r, k.z + 0.04 * r);
+      const hipPitch = s.y + k.p + 0.32 * r, hipYaw = s.x + k.yw + 0.12 * r, hipRoll = 0.55 * r;
       if (e > 0) {
         // the ADS pose turns about the eye
         const qOff = _q2.setFromEuler(_e.set(breathPitch + 0.3 * s.y + k.p, breathYaw + 0.3 * s.x + k.yw, 0));
         _a.copy(this.adsPos).applyQuaternion(qOff).add(_b.set(0.15 * bx, -0.15 * by, 0.6 * k.z));
         _q3.copy(qOff).multiply(this.adsQuat);
-        _q.setFromEuler(_e.set(s.y + k.p, s.x + k.yw, 0));
+        _q.setFromEuler(_e.set(hipPitch, hipYaw, hipRoll));
         this.holder.position.lerpVectors(_hipPos, _a, e);
         this.holder.quaternion.slerpQuaternions(_q, _q3, e);
       } else {
         this.holder.position.copy(_hipPos);
-        this.holder.rotation.set(s.y + k.p, s.x + k.yw, 0);
+        this.holder.rotation.set(hipPitch, hipYaw, hipRoll);
       }
       this.aimOff.pitch = breathPitch * e;
       this.aimOff.yaw = breathYaw * e;

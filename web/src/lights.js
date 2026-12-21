@@ -179,7 +179,7 @@ function shaders(k) {
     const b = G.body, [y0, y1] = G.bodyY;
     const all = [Math.min(...b.map((r) => r[0])), Math.min(...b.map((r) => r[1])), Math.max(...b.map((r) => r[2])), Math.max(...b.map((r) => r[3]))];
     return /* glsl */ `
-  if (k16LHouse.${'xyzw'[G.id]} > 0.5) {      // house ${G.key}: first the box of all its parts, then each part
+  {      // house ${G.key}: first the box of all its parts, then each part
     s = k16LSpan(a, b, vec3(${gl(all[0])}, ${gl(y0)}, ${gl(all[1])}), vec3(${gl(all[2])}, ${gl(y1)}, ${gl(all[3])}));
     if (s.x < s.y && s.x < 1.0 && s.y > 0.0) {
       bool into = false;
@@ -243,7 +243,6 @@ uniform vec4 k16LFxCol[${FX_MAX}];      // light; w: 1 = it is in the open air, 
 uniform vec4 k16LFxZone[${FX_MAX}];     // the lamps (id of the grid) of the rooms that it is in
 uniform int k16LFxN;
 uniform int k16LOutN;                  // the lamps of the yard: the slots from this one on are off
-uniform vec4 k16LHouse;                 // 1 = the house stands: x = house 16, y = house 18, z = house 20, w = house 14
 ${k.grids.map((G) => vec4s(`k16LBody${G.key}`, G.body)).join('\n')}
 const vec3 k16LBodyMin = vec3(${BODY16.slice(0, 3).map(gl).join(', ')});
 const vec3 k16LBodyMax = vec3(${BODY16.slice(3).map(gl).join(', ')});
@@ -256,18 +255,14 @@ vec2 k16LSpan(vec3 a, vec3 b, vec3 lo, vec3 hi) {
   vec3 tn = min(t0, t1), tf = max(t0, t1);
   return vec2(max(max(tn.x, tn.y), tn.z), min(min(tf.x, tf.y), tf.z));
 }
-// The segment from the light a to the surface b (game points) goes into the body of a standing house. A light in a
-// house hides nothing behind that house.
+// The segment from the light a to the surface b (game points) goes into the body of a house. A light in a house
+// hides nothing behind that house.
 bool k16Behind(vec3 a, vec3 b) {
-  vec2 s;
-  if (k16LHouse.x > 0.5) {
-    s = k16LSpan(a, b, k16LBodyMin, k16LBodyMax);
-    if (s.x < s.y && s.x > 0.0 && s.x < 1.0) return true;
-  }
-  if (k16LHouse.z > 0.5) {      // house 20: the body of house 16 in the frame of house 20
-    s = k16LSpan(${to20('a')}, ${to20('b')}, k16LBodyMin, k16LBodyMax);
-    if (s.x < s.y && s.x > 0.0 && s.x < 1.0) return true;
-  }
+  vec2 s = k16LSpan(a, b, k16LBodyMin, k16LBodyMax);
+  if (s.x < s.y && s.x > 0.0 && s.x < 1.0) return true;
+  // house 20: the body of house 16 in the frame of house 20
+  s = k16LSpan(${to20('a')}, ${to20('b')}, k16LBodyMin, k16LBodyMax);
+  if (s.x < s.y && s.x > 0.0 && s.x < 1.0) return true;
 ${k.grids.map(kBehind).join('')}
   return false;
 }
@@ -475,9 +470,6 @@ export function setupLights({ renderer, scene, camera, meta, fpLayer, autumn, sh
       id, plan, group, matrix: group.matrix, x: f?.x ?? 0, y: f?.y ?? 0, z: f?.z ?? 0, cos: f?.cos ?? 1, sin: f?.sin ?? 0,
       lamps: [], switches: [], panels: [], meters: [], units: [], outs: [], batches: [], anim: new Set(), meterOf: new Map(),
       box: [Infinity, Infinity, -Infinity, -Infinity],
-      dark: false,       // the house falls: no power
-      mode: 0,           // 0 = the house stands, 1 = it falls (the fixtures follow their cells), 2 = ruins (no fixtures)
-      told: 0,           // the last state that destruction.js gave (as `mode`)
       holes: 0, near: true, next: -Infinity, seen: -Infinity,
     };
   });
@@ -886,10 +878,9 @@ void main() {
   const fxZone = Array.from({ length: FX_MAX }, () => new THREE.Vector4());
   const fxCount = { value: 0 };
   const outCount = { value: 0 };
-  const stands = { value: new THREE.Vector4(1, 1, 1, 1) };      // 1 = the house stands (x, y, z, w = houses 16, 18, 20, 14)
   const uniforms = {
     k16LGrid: { value: gridTex }, k16LData: { value: dataTex }, k16LOutPos: { value: outPos }, k16LOutCol: { value: outCol },
-    k16LFxPos: { value: fxPos }, k16LFxCol: { value: fxCol }, k16LFxZone: { value: fxZone }, k16LFxN: fxCount, k16LOutN: outCount, k16LHouse: stands,
+    k16LFxPos: { value: fxPos }, k16LFxCol: { value: fxCol }, k16LFxZone: { value: fxZone }, k16LFxN: fxCount, k16LOutN: outCount,
     ...autumn.FOG,      // the height fog (autumn.js): fog_fragment reads these uniforms
   };
   const { pars: PARS_GLSL, main: MAIN_GLSL, cell: CELL_GLSL } = shaders({ outs: outPos.length, k20: houses[2], off20, grids });
@@ -937,7 +928,7 @@ void main() {
   // One BatchedMesh for each mesh of a model and each house, a child of the group of the house: a house that is far
   // away has no draw call. An entry = one instance: { batch, id, part, m (rest matrix in the frame of the house) }.
   const KEY_TILT = THREE.MathUtils.degToRad(7);
-  const _m = new THREE.Matrix4(), _tilt = new THREE.Matrix4();
+  const _tilt = new THREE.Matrix4();
 
   function addModel(glb, kind, list) {
     if (!list.length) return;
@@ -987,8 +978,7 @@ void main() {
   // `tier` of a fixture: 0 = all parts, 1 = only the glass that shines (far away), 2 = nothing (behind floors)
   function partVisible(o, part) {
     if (o.hid) return false;      // occlusion.js: walls hide the cell of the fixture
-    const mode = o.house.mode;
-    if (o.gone || o.tier === 2 || (mode && (mode === 2 || o.k === 'bulkhead')) && o.k !== 'street') return false;
+    if (o.gone || o.tier === 2) return false;
     if (o.tier === 1) return part === 'glowOn' && o.level > 0.3;
     if (part.startsWith('mglass')) return !meters[o.i * 4 + Number(part[6])].broken;
     if (!o.def) return true;         // a switch, a panel
@@ -1005,7 +995,7 @@ void main() {
     for (const e of s.parts) {
       if (e.part !== 'key') continue;
       e.m.multiplyMatrices(s.rest, e.rel).multiply(_tilt.makeRotationX(on ? -KEY_TILT : KEY_TILT));
-      if (s.house.mode === 0) e.batch.setMatrixAt(e.id, e.m);
+      e.batch.setMatrixAt(e.id, e.m);
     }
   }
   // the leaves of a panel: turned by `angle` about the hinge
@@ -1013,13 +1003,12 @@ void main() {
     for (const e of pn.parts) {
       if (e.part !== 'door') continue;
       e.m.multiplyMatrices(pn.rest, e.rel).multiply(_tilt.makeRotationY(pn.angle));
-      if (pn.house.mode === 0) e.batch.setMatrixAt(e.id, e.m);
+      e.batch.setMatrixAt(e.id, e.m);
     }
   }
   const swinging = new Set();      // the panels whose leaves move
   function swingPanels(dt) {
     for (const pn of swinging) {
-      if (pn.house.mode) continue;
       const target = pn.open ? PANEL_OPEN : 0;
       const s = Math.sign(target - pn.angle) * dt * PANEL_SPEED;
       pn.angle = Math.abs(target - pn.angle) <= Math.abs(s) ? target : pn.angle + s;
@@ -1043,7 +1032,7 @@ void main() {
   // `anim` of a house: the lamps whose light changes in each frame (a tube that starts, a street lamp that warms)
   function relight(l, silent = false) {
     const H = l.house;
-    const on = l.on && !l.broken && !l.dead && !l.gone && !H.dark && !(l.meter && (l.meter.off || l.meter.broken));
+    const on = l.on && !l.broken && !l.dead && !l.gone && !(l.meter && (l.meter.off || l.meter.broken));
     if (on !== l.lit) {
       const calm = silent || !H.near;      // nobody sees a tube start in a house that is far away
       l.lit = on;
@@ -1438,7 +1427,7 @@ void main() {
     const shone = l.lit;
     l.broken = true;
     relight(l);
-    if (quiet || !fx || l.house.mode) return;
+    if (quiet || !fx) return;
     fx.particles({ n: 10, p: l.pos, v: _v.copy(dir ?? DOWN).multiplyScalar(1.5), spread: 2, tile: 4, color: 0xf2f2f0, size: 0.012, life: 0.9, gravity: 1, drag: 0.6, spin: 14, hold: true });
     if (shone) {
       fx.electric(l.pos, l.def.at[2] ? l.normal : DOWN, { power: 0.7, life: 0.6, size: 0.8 });
@@ -1463,11 +1452,10 @@ void main() {
   function breakMeter(i, dir, quiet = false) {
     const m = meters[i];
     if (!m || m.broken) return;
-    const H = m.panel.house;
     m.broken = true;
     show(m.panel);
     repower(m);
-    if (quiet || !fx || H.mode || H.dark) return;
+    if (quiet || !fx) return;
     const n = m.panel.normal;
     fx.particles({ n: 8, p: m.pos, v: _v.copy(dir ?? n).multiplyScalar(-1).add(n).multiplyScalar(1.2), spread: 1.2, tile: 4, color: 0xf2f2f0, size: 0.01, life: 0.9, gravity: 1, drag: 0.6, spin: 14, hold: true });
     fx.electric(m.pos, n, { power: 1.2, life: 1.6, size: 1 });
@@ -1543,7 +1531,7 @@ void main() {
     const c = Array.isArray(p) ? _bp.fromArray(p) : _bp.copy(p);
     const out = { lamps: [], meters: [] };
     for (const H of houses) {
-      if (H.mode || away(H, c.x, c.z) > reach) continue;
+      if (away(H, c.x, c.z) > reach) continue;
       const x = localX(H, c.x, c.z), z = localZ(H, c.x, c.z);
       for (const l of H.lamps) {
         if (l.broken || l.gone || out.lamps.length >= maxLamps) continue;
@@ -1595,7 +1583,7 @@ void main() {
   function aimSwitch(ray, reach = 1.6) {
     let best = null;
     for (const H of houses) {
-      if (H.mode || away(H, ray.origin.x, ray.origin.z) > reach + 0.5) continue;
+      if (away(H, ray.origin.x, ray.origin.z) > reach + 0.5) continue;
       for (const s of H.switches) {
         if (s.gone) continue;
         _v.subVectors(s.pos, ray.origin);
@@ -1622,7 +1610,7 @@ void main() {
   function aimPanel(ray, reach = 1.6) {
     let best = Infinity, panel = -1, meter = -1;
     for (const H of houses) {
-      if (H.mode || away(H, ray.origin.x, ray.origin.z) > reach + 1) continue;
+      if (away(H, ray.origin.x, ray.origin.z) > reach + 1) continue;
       for (const pn of H.panels) {
         if (pn.gone || pn.pos.distanceToSquared(ray.origin) > (reach + 0.6) ** 2) continue;
         _lo.copy(ray.origin).applyMatrix4(pn.inv);
@@ -1672,7 +1660,7 @@ void main() {
     let found = false;
     _push.depth = 0;
     for (const H of houses) {
-      if (H.mode || !H.near) continue;
+      if (!H.near) continue;
       for (const pn of H.panels) {
         if (!pn.angle || pn.gone) continue;
         if (Math.abs(pn.pos.x - cap.start.x) > 1.2 || Math.abs(pn.pos.z - cap.start.z) > 1.2 || cap.start.y > pn.pos.y + 1 || cap.end.y < pn.pos.y - 1) continue;
@@ -1724,10 +1712,8 @@ void main() {
     return u.on;
   }
 
-  // ---------------------------------------------------------------- holes, collapse
-  // The only place that reads destruction.js: the state of house `h` ({ ruined, collapsing, holes, cellAt,
-  // cellMatrix }, the last 2 in the frame of the house). Before destruction.js has `house(h)`, only house 16 has one.
-  const wreck = (h) => (destruction.house ? destruction.house(h) : h === 0 ? destruction : null);
+  // ---------------------------------------------------------------- holes
+  // The only place that reads destruction.js: `house(h)` ({ holes, cellAt }, the last in the frame of the house).
   function findGone(H) {
     for (const list of owners(H)) {
       for (const o of list) {
@@ -1741,12 +1727,14 @@ void main() {
   }
   /** occlusion.js: `hidden(cell)` = the main view does not see this cell of house `h`: its fixtures are not drawn. */
   function occlude(h, hidden) {
-    const H = houses[h], D = destruction && wreck(h);
-    if (!H || !D?.cellAt) return;
+    const H = houses[h];
+    if (!H || !destruction) return;
+    const D = destruction.house(h);
     for (const list of owners(H)) {
       for (const o of list) {
         if (o.out) continue;
-        o.occ ??= D.cellAt(o.p[0], H.plan.floor(o.li) + 1, o.p[2]);      // as `setMode`
+        // the cell of the room of the fixture: 1 m above its floor (a ceiling lamp is at the edge of 2 cells)
+        o.occ ??= D.cellAt(o.p[0], H.plan.floor(o.li) + 1, o.p[2]);
         const hid = hidden(o.occ);
         if (hid === !!o.hid) continue;
         o.hid = hid;
@@ -1754,44 +1742,11 @@ void main() {
       }
     }
   }
-  // `D` = the state of the house in destruction.js. A falling house without cells for its fixtures: no fixtures.
-  function setMode(H, next, D = null) {
-    if (next === 1 && !(D?.cellAt && D.cellMatrix)) next = 2;
-    H.mode = next;
-    stands.value.setComponent(H.id, next === 0 ? 1 : 0);      // a falling house and its ruins hide no light
-    for (const b of H.batches) b.frustumCulled = next === 0;      // the bounds of a batch are those of the standing house
-    for (const list of owners(H)) {
-      for (const o of list) {
-        // the cell of the room of the fixture: 1 m above its floor (a ceiling lamp is at the edge of 2 cells)
-        if (next === 1) o.cell = o.out ? -1 : D.cellAt(o.p[0], H.plan.floor(o.li) + 1, o.p[2]);
-        show(o);
-      }
-    }
-  }
-  // the fixtures move with the cell of their room
-  function follow(H, D) {
-    for (const list of owners(H)) {
-      for (const o of list) {
-        const cell = o.cell >= 0 ? D.cellMatrix(o.cell) : null;
-        if (!cell) continue;
-        for (const e of o.parts) e.batch.setMatrixAt(e.id, _m.multiplyMatrices(cell, e.m));
-      }
-    }
-  }
-  /** House `h` falls: no power. */
-  function collapse(h = 0) {
-    const H = houses[h];
-    if (!H || H.dark) return;
-    H.dark = true;
-    for (const l of H.lamps) relight(l, true);
-    if (!destruction || !wreck(h)) setMode(H, 2);      // nothing tells how the house falls: no fixtures until `rebuild`
-  }
   /** House `h` is new: all lamps and meters whole, all panels closed, no used switch. */
   function rebuild(h = 0) {
     const H = houses[h];
     if (!H) return;
     T = autumn.state().abs;
-    H.dark = false;
     for (const pn of H.panels) {
       pn.open = false;
       pn.angle = 0;
@@ -1801,12 +1756,11 @@ void main() {
     for (const m of H.meters) m.off = m.broken = false;
     for (const list of owners(H)) for (const o of list) {
       o.gone = false;
-      for (const e of o.parts) e.batch.setMatrixAt(e.id, e.m);
+      show(o);
     }
     for (const u of H.units) u.override = null;
     for (const l of H.lamps) l.broken = false;
-    H.holes = H.told = 0;
-    setMode(H, 0);
+    H.holes = 0;
     schedule(H, true, true);
     for (const l of H.lamps) relight(l, true);
   }
@@ -1825,7 +1779,7 @@ void main() {
     if (slow <= 0) {
       slow = 0.5;
       for (const H of houses) {
-        if (!H.dark) schedule(H);
+        schedule(H);
         // a house that is far away: only the glass of its lit lamps is drawn, and its fixtures have no work
         const near = away(H, cam.x, cam.z) < FAR;
         if (near !== H.near) {
@@ -1858,19 +1812,11 @@ void main() {
     }
     if (destruction) {
       for (const H of houses) {
-        const D = wreck(H.id);
-        if (!D) continue;
-        const holes = D.holes?.length ?? 0;
+        const holes = destruction.house(H.id).holes.length;
         if (holes !== H.holes) {
           H.holes = holes;
           findGone(H);
         }
-        const next = D.ruined ? 2 : D.collapsing ? 1 : 0;
-        if (next !== H.told) {
-          H.told = next;
-          setMode(H, next, D);
-        }
-        if (H.mode === 1) follow(H, D);
       }
     }
     for (const H of houses) if (H.near && H.anim.size) animate(H, dt);
@@ -1956,7 +1902,7 @@ void main() {
     patch, patchTree, unpatched, addFixtures,
     /** `world` and `destruction` of destruction.js, audio.js, fx.js. */
     attach(o) { ({ world, destruction, audio, fx } = o); },
-    update, lampAt, checkCells, rayLamps, breakLamp, mend, setServer, setOverride, aimSwitch, toggle, collapse, rebuild, flash,
+    update, lampAt, checkCells, rayLamps, breakLamp, mend, setServer, setOverride, aimSwitch, toggle, rebuild, flash,
     rayMeters, breakMeter, mendMeters, setMeter, setPanel, aimPanel, usePanel, useMeter, blastHits, flare, collide, occlude,
     /** The warm-up of the loading: [Vector3] = the free real lights draw their shadow maps there and at a lamp of each house; null = the end. */
     warm,
@@ -1969,7 +1915,7 @@ void main() {
       yard: outLamps.filter((l) => l.lit).map((l) => l.i),
       houses: houses.map((H) => ({
         lamps: H.lamps.length, lit: H.lamps.reduce((n, l) => n + l.lit, 0), switches: H.switches.length, panels: H.panels.length,
-        meters: H.meters.length, first: H.lamps[0]?.i ?? -1, near: H.near, mode: H.mode, dark: H.dark,
+        meters: H.meters.length, first: H.lamps[0]?.i ?? -1, near: H.near,
         draws: H.batches.reduce((n, b) => n + b.visible, 0),
       })),
     }),

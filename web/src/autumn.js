@@ -963,7 +963,7 @@ export function setupAutumn(renderer, scene, camera, fpCamera, fpLayer) {
   };
   composer.addPass(depthDown);
 
-  // depth only: the normals come from the depth, so the holes and the collapse (shader changes) stay correct.
+  // depth only: the normals come from the depth, so the holes (a shader cut) stay correct.
   // The pass only makes the AO texture, at half size (`resize`), from the half-size depth; `aoQuad` puts it on the picture.
   const gtao = new GTAOPass(scene, camera, 1, 1, { depthTexture: halfDepth.texture },
     { radius: 0.5, distanceExponent: 1, thickness: 1, scale: 1, samples: 8, distanceFallOff: 1, screenSpaceRadius: false },

@@ -2,7 +2,7 @@
 
 Browser game: a multiplayer first-person shooter in the apartment houses at Kalkūnes iela 16, 18 and 20 (Kalkūni,
 Latvia). House 16 comes from `Kalkuni16_plans.pdf` (4 sections, 60 flats, basement, 5 floors, attic); house 18 comes
-from the owner's package `data/k18/`; house 20 has the project of house 16. Walls break, houses collapse, blasts dig
+from the owner's package `data/k18/`; house 20 has the project of house 16. Walls and balconies break, blasts dig
 craters; the site has a clock, weather, lamps and curtains that all players share.
 
 ## Play
@@ -20,10 +20,14 @@ W/S on the ladder at the 5th floor hatch.
 P opens the time and weather menu in the pause panel: a slider and 6 buttons (dawn, morning, day, sunset, evening, night)
 for the time of day, and a list of the 7 kinds of weather. A living player sets them for all players.
 The player with the name `SuperEdgar` has the block `Карта` in the pause panel: `Восстановить карту` rebuilds the 3
-houses and the yard for all players at once (no holes, craters, broken glass and lamps; new items).
-5 C4, T C4 fuse (radio or timer 5–30 s), F radio detonator, E on a charge defuses it.
-Shift+G cheat menu: a number key gives a weapon with full ammo (1–5), full armor (6) or everything (7); 8 moves the
-clock of all players 3 hours on, 9 selects the next weather. The kill feed shows each use to all players.
+houses and the yard for all players at once (no holes, craters, broken glass and lamps; new armor items).
+Weapons: 1 ПМ, 2 АК-74М, 3 СВД, 4 РПГ-7, 5 C4; the mouse wheel selects the next or the previous weapon. The middle mouse
+button opens the weapon wheel (`web/src/wheel.js`, as in GTA V): one sector for each weapon with its icon, its number
+key and the rounds in its magazine (or `перезарядка…`). Hold the button, point at a sector and release it; or click
+once, then the left or the middle button selects the sector under the pointer, the right button or Esc closes the
+wheel. While the wheel is open, the mouse moves its pointer, not the view, and the weapon does not fire.
+R reloads. An empty magazine reloads by itself; a weapon change stops a reload (the magazine keeps its rounds).
+T C4 fuse (radio or timer 5–30 s), F radio detonator, E on a charge defuses it.
 Right mouse button aims down the sights (the SVD shows its PSO-1 scope); in the sights Shift holds the breath (up to 4 s).
 
 ## Shooting
@@ -104,9 +108,10 @@ player to come back. A fault in the warm-up does not stop the loading.
 On entry the page asks for a name (`Играть`) and a look (`Внешность`: 5 men and 3 women in different clothes), or starts
 the spectator mode (`Только наблюдать`). The model is loaded and
 the collision data is built only after this choice (`?debug` loads at once). Up to 100 players share
-the site. A player starts at a random point of the yard round house 16 with 100 HP and no weapon. Weapons (ПМ, АК-74М, СВД,
-РПГ-7, C4) and armor vests lie in random flats of house 16; walk over one to take it. Left mouse button fires, 1–5 or the wheel select a weapon.
-A dead player loses weapons and armor and returns after 5 s. The plan (M) and the minimap show the items of the floor.
+the site. A player starts at a random point of the yard round house 16 with 100 HP and all 5 weapons (ПМ, АК-74М, СВД,
+РПГ-7, C4) with full magazines; the reserve has no end. Magazines: ПМ 8, АК-74М 30, СВД 10, РПГ-7 1, C4 3 charges.
+Armor vests lie in random flats of house 16; walk over one to take it. Left mouse button fires.
+A dead player loses the armor and returns after 5 s with all weapons. The plan (M) and the minimap show the items of the floor.
 A spectator flies through the walls (WASD, Space up, C down, Shift fast), is not visible and cannot shoot or open doors.
 
 The server is the private repo `kalkune-16-server` (Rust, WebSocket), at `wss://k16.70-34-221-126.sslip.io/ws`.
@@ -145,10 +150,10 @@ white-hot metal that goes on through the new hole to the far wall of the room (a
 more sparks back from the wall, a flat ring of dark smoke round the hit and a puff back along the flight. C4 keeps the
 ball of fire.
 
-## Destruction and collapse
+## Destruction
 
-The four houses (16, 18, 20 and 14) break in the same way: each house has its own holes, its own count of destroyed
-walls and its own collapse. House 18 has no balconies that break off: the slabs of its loggias break as floors. House 14
+The four houses (16, 18, 20 and 14) break in the same way: each house has its own holes. A house does not collapse.
+House 18 has no balconies that break off: the slabs of its loggias break as floors. House 14
 has no balconies.
 
 A rocket blast makes a hole of 1.5 m radius in the walls, a C4 blast one of 4.5 m (`web/src/destruction.js`). The holes
@@ -170,12 +175,7 @@ basement walls, 2.65 m). A hole in a basement wall shows the earth behind it, an
 crater walls show the layers: humus (0–0.3 m), brown loam (to 1.2 m), wet sand (to 2.5 m), red-brown moraine loam with
 stones below; under the drive 7 cm of asphalt on 30 cm of crushed stone. Players, bullets, rockets, debris and the
 rigid bodies move in the craters. Craters are possible on the whole site, also next to houses 18 and 20. The server
-keeps the list of craters (`welcome.craters`); the yard next to a house is level again when that house is rebuilt. The
-HUD shows the destroyed part of the wall area of the house that the player is in or nearest to. At 60 % that house
-collapses: in each section (house 18: in each block) the
-storey with the most holes fails first, the storeys above it fall on the storeys below (progressive "pancake" collapse),
-the sections follow one another, and a cloud of dust spreads. All players in the house die. The ruins are a heap of
-rubble for 60 s; then the house stands again (house 16 with new items). The other houses stay as they are.
+keeps the list of craters (`welcome.craters`); `Восстановить карту` makes the yard level again.
 
 C4 (slot 5): the left mouse button plants a charge on the wall, floor or ceiling in front of the player (up to 2 m).
 T selects the fuse for the next charges: radio or a timer of 5, 10, 20 or 30 s. The timer charge shows the countdown on its
@@ -192,7 +192,7 @@ flat on the left has 3 rooms, the flat straight ahead 1 room and the flat on the
 on the side away from the entrances; the basement store rooms have the numbers of the inventory (1–62).
 The walls and doors come from the sheets AR-2, AR-3 and AR-4 of the owner's package (`data/k18/`):
 `tools/extract_k18.py` writes `data/k18/plan.json`, `blender/build_k18.py` builds the house inside `build_k16.py`.
-House 18 has wall holes, a collapse and craters as house 16; it has no items. `AGENTS.md`, section 2b, has the decisions.
+House 18 has wall holes and craters as house 16; it has no items. `AGENTS.md`, section 2b, has the decisions.
 
 ## The third house: Kalkūnes iela 20, and the roads
 
@@ -200,7 +200,7 @@ House 20 has the project of house 16: 5 floors, 4 entrances, the same flats. It 
 41° to house 16; its entrance facade looks north-east to its parking place. The place and the angle come from the
 satellite image (the 4 entrance canopies) and agree with the footprint of OpenStreetMap.
 `blender/build_site.py` makes house 20 as linked copies of the objects of house 16, so `k16.glb` has each mesh once.
-House 20 has wall holes, balconies that break off, a collapse and craters as house 16; it has no items.
+House 20 has wall holes, balconies that break off and craters as house 16; it has no items.
 
 The same file builds the ground of the site with the roads: the drive in front of house 16 on to the junction and to
 Kalkūnes iela, the road between houses 16 and 18, the path past the end of house 18, the parking place and the drive in
@@ -219,7 +219,7 @@ the 1st floor a passage leads to the flight down to the basement with its stores
 The walls, doors and windows are those of the plans of the owner's package (`data/k14/`: `model/linework_m.json`,
 `K14_Guide.pdf`): `blender/build_k14.py` reads the lines of each level and builds the house inside `build_k16.py`,
 with the tools of `build_k18.py`. One door of each side flat is 0.29 m from its place on the plan, where the plan puts
-it across the end of a wall. House 14 has lamps, curtains, wall holes, a collapse and craters as the other houses; it
+it across the end of a wall. House 14 has lamps, curtains, wall holes and craters as the other houses; it
 has no items.
 
 The road in front of house 14 is the drive of house 16, which goes on to the west and turns north along the entrances
@@ -239,7 +239,7 @@ photo: a red and white lattice, 3 panel antennas, dishes, guy wires and a red ob
 At its foot: the equipment booth of the owner's photo (light grey steel, arched roof, louvres, on concrete blocks),
 an ice bridge from the pylon to the booth, and a rusty chain-link fence on steel posts with a gate of 2 leaves (E opens
 a leaf). A dirt track goes from the road in front of house 14 along the tracks of OpenStreetMap to the gate.
-The tower breaks as the houses (holes; the legs of the pylons count for the collapse; the fence stays).
+The tower breaks as the houses (holes; the fence stays).
 `blender/build_randene.py` builds it inside `build_k16.py`; AGENTS.md, section 2g, has the details.
 
 ## The unfinished house: Kalkūnes iela 22
@@ -252,7 +252,7 @@ basement and 14 open service channels. The laser scan and OpenStreetMap give its
 scan shows them, and the link stands where the scan has it, between the end of B and the court face of A (it has the
 passage, the walkway A–J–B at 1st-floor level and the photographed openings of the package). The way in is the passage:
 doors open from it into both wings. Dirt paths go from the track to the water tower to the street doors of B, into the
-court to the towers of A, and through the passage. The house breaks as the others (holes, collapse, craters).
+court to the towers of A, and through the passage. The house breaks as the others (holes, craters).
 `blender/build_k22.py` and `blender/k22_geometry.py` (the generator of the package) build it inside `build_k16.py`;
 AGENTS.md, section 2h, has the details.
 
