@@ -1072,13 +1072,14 @@ function locK18(x, z, feet) {
 
 // House 14 (`k14` of k16_meta.json). Its frame is the game frame, as that of house 18.
 let bounds14 = null;                     // the bounds of its outer walls
-// The stair halls have a floor at the street door, 7 risers below the 1st floor. Each other place below the 1st floor
-// is the basement, also the flight that goes down to it.
+// The stair halls have a floor at the street door, 5 risers below the 1st floor. The corridor of the 1st floor goes
+// 3 risers down to the yard door: that part is the 1st floor. Each other place below the 1st floor is the basement,
+// also the flight that goes down to it.
 function levelAt14(x, z, feet) {
   const k = meta.k14, f = k.floors;
   if (feet > k.roof - 0.3) return 'RF';
   if (feet > f.AT - 0.6) return 'AT';
-  if (feet < f.F1 - 0.4) return feet > k.ground - 0.4 && k.stairs.some((b) => inRect(b, x, z, 0.3)) ? 'entry' : 'B1';
+  if (feet < f.F1 - 0.6) return feet > k.ground - 0.4 && k.stairs.some((b) => inRect(b, x, z, 0.3)) ? 'entry' : 'B1';
   return ['F5', 'F4', 'F3', 'F2'].find((l) => feet >= f[l] - 0.6) ?? 'F1';
 }
 const PLAN14 = { B1: 'B1', entry: 'F1', F1: 'F1', F2: 'F2', F3: 'F3', F4: 'F4', F5: 'F5', AT: 'F5', RF: 'F5' };     // the plan drawn for each level
@@ -1098,8 +1099,10 @@ function locK14(x, z, feet) {
     if (x < k.boxes[0][0] && inRect(bounds14, 0, z)) html += ` · у подъезда ${sec}`;
     return html;
   }
+  if (feet > k.ground - 0.4 && feet < k.floors.F1 + 1 && k.niches.some((b) => inRect(b, x, z))) return `<b>${k.name} · Подъезд ${sec}</b> · вход со двора`;
   const level = levelAt14(x, z, feet);
   let html = `<b>${k.name} · Подъезд ${sec}</b> · ${LEVEL_NAMES[level]}`;
+  if (level !== 'B1' && k.loggias.some((b) => inRect(b, x, z))) return `${html} · лоджия`;
   const r = level === 'RF' || level === 'AT' ? null : roomAt(PLAN14[level], x, z, k.levels);
   // the part of a stair hall in its tower is not a room of the plan
   if (!r) return level !== 'RF' && level !== 'AT' && k.stairs.some((b) => inRect(b, x, z, 0.3)) ? `${html} · лестничная клетка` : html;

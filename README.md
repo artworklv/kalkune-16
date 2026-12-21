@@ -154,7 +154,7 @@ ball of fire.
 
 The four houses (16, 18, 20 and 14) break in the same way: each house has its own holes. A house does not collapse.
 House 18 has no balconies that break off: the slabs of its loggias break as floors. House 14
-has no balconies.
+has loggias in its yard facade: their slabs break as floors.
 
 A rocket blast makes a hole of 1.5 m radius in the walls, a C4 blast one of 4.5 m (`web/src/destruction.js`). The holes
 cut walls, sills, windows and doors. Floor slabs, ceilings, balcony slabs and the roof are harder: a hole cuts them
@@ -210,22 +210,25 @@ front of house 20, the track from its north-west end, and the road from the park
 ## The fourth house: Kalkūnes iela 14
 
 House 14 stands in front of the west end of house 16, at a right angle to it, at the place that the laser scan gives
-for the house with this address. It has 5 floors, a basement, a cold attic and 3 sections (S1–S3). Each section has a
-brick stair tower in front of the entrance facade, with one street door at the level of the ground. The entrance
-facade looks to the road in front of the house. From the street, flat `L` of a landing is on the left hand and flat `R`
-on the right hand. The 1st floor has 2 flats of 3 rooms in each section; the floors 2–5 have 3 flats of 2 rooms (the
-middle flat looks to the rear side): 42 flats, with the flat numbers of the register in the HUD. Behind the landing of
-the 1st floor a passage leads to the flight down to the basement with its stores.
-The walls, doors and windows are those of the plans of the owner's package (`data/k14/`: `model/linework_m.json`,
-`K14_Guide.pdf`): `blender/build_k14.py` reads the lines of each level and builds the house inside `build_k16.py`,
-with the tools of `build_k18.py`. One door of each side flat is 0.29 m from its place on the plan, where the plan puts
-it across the end of a wall. House 14 has lamps, curtains, wall holes and craters as the other houses; it
-has no items.
+for the house with this address. It has 5 floors, a basement, a cold attic and 3 sections (S1–S3). The entrance facade
+looks to the road in front of the house. Each section has a through entrance: the street door D1 in the brick stair
+tower in front of the entrance facade (at the level of the ground, 5 risers up to the 1st floor), and the yard door D2
+at the back of a brick niche of 1.30 m in the yard facade (3 risers down from the corridor of the 1st floor, 2 risers
+down from the niche to the yard). The corridor goes from the landing of the 1st floor to the yard door, past the refuse
+room, the store and the flight down to the basement. From the street, flat `L` of a landing is on the left hand and
+flat `R` on the right hand. The 1st floor has 2 flats of 3 rooms in each section; the floors 2–5 have 3 flats of 2
+rooms (the middle flat looks to the yard): 42 flats, with the flat numbers of the register in the HUD. The yard facade
+has 6 loggias on each floor at the section edges (1 + 2 + 2 + 1); the rear room of each side flat has the loggia door.
+The walls, doors and windows are those of the owner's plans `Kalkunes14_Plans.pdf` (edition 02 of 21.12.2026):
+`tools/extract_k14.py` reads the lines of the floor plans (sheets 03–07 and 10) into `data/k14/plan.json`, and
+`blender/build_k14.py` builds the house from them inside `build_k16.py`, with the tools of `build_k18.py`. One door of
+each side flat is 0.29 m from its place on the plan, where the plan puts it across the end of a wall. House 14 has
+lamps, curtains, wall holes and craters as the other houses; it has no items.
 
 The road in front of house 14 is the drive of house 16, which goes on to the west and turns north along the entrances
 (OpenStreetMap), with an asphalt pad from each street door to the road, without a step. At the north end of the house
 it meets the road to Kalkūnes iela, the road to the garages, the road to the west and the drive to house 12; a path
-goes behind the house. `AGENTS.md`, section 2f, has the decisions.
+goes behind the house, with an asphalt pad from each yard door to it. `AGENTS.md`, section 2f, has the decisions.
 
 ## The water tower of Randene
 
@@ -315,7 +318,9 @@ ground of the scan. The yard falls about 1.5 m from house 16 to the east and ris
    lamps, switches, panels or curtains, write the server data again, in the server repository:
    `python3 tools/points.py ../kalkune-16/web/public/k16_meta.json` (it writes `data/points.json` and
    `data/ground.json`). Then run the server tests and deploy the server and the client at the same time.
-   For a fast check of house 14 alone (15 s): `blender -b -P blender/build_k14.py -- /tmp/k14_check`.
+   For a fast check of house 14 alone (15 s): `blender -b -P blender/build_k14.py -- /tmp/k14_check`. After a new
+   edition of the owner's plans of house 14 (`data/k14/Kalkunes14_Plans.pdf`, not in git), write
+   `data/k14/plan.json` again with `tools/extract_k14.py` (it needs PyMuPDF: see the head of the file).
    For a fast check of the water tower alone (15 s): `blender -b -P blender/build_randene.py -- /tmp/wt_check`.
    For a fast check of house 22 alone (15 s): `blender -b -P blender/build_k22.py -- /tmp/k22_check` (needs the texture
    files of the owner's package in `data/k22/textures/`).
@@ -398,8 +403,8 @@ stairs and in the store rooms that lead to other store rooms, all on one switch 
 each of its 5 canopies. `blender/build_k18.py` (`place_lights`) finds these places from the walls and doors of the
 sheets. The grid of house 18 has cells of 10 cm.
 House 14 has lamps by the same rules (`blender/build_k14.py`, `place_lights`): a lamp and a switch in each room of each
-flat, a bulb and a panel on each landing, a bulb in the passage to the basement, bulbs in the basement on one switch at
-the foot of the stairs, a lamp under each of its 3 canopies.
+flat, a bulb and a panel on each landing, a lamp in the corridor from the landing of the 1st floor to the yard door,
+bulbs in the basement on one switch at the foot of the stairs, a lamp under each of its 3 canopies.
 
 ## House 16: flats and entrances
 
