@@ -9,12 +9,12 @@ import { FX_LAYER, SOFT, FOG } from './autumn.js';
 const SURFACES = {
   plaster: ['plaster', 'whitewash', 'ceiling', 'wallpaper', 'wallpaper_hall', 'kitchen_paint', 'stairpaint', 'insert', 'screen', 'stone', 'plinth', 'concrete', 'porch', 'moss', 'curb', 'terrazzo', 'roof', 'insulation', 'seam', 'k18_panel', 'k18_infill', 'k18_shield', 'k14_panel', 'k14_infill', 'k14_side', 'k14_base', 'wt_concrete', 'wt_radome', 'k22_stone', 'k22_cast', 'k22_foundation', 'k22_closure', 'k22_bitumen'],
   brick: ['brick', 'k18_brick', 'k14_brick', 'k22_silicate', 'k22_rainbrick'],
-  wood: ['door_planks', 'bench_wood', 'parquet', 'boards', 'door_white', 'door_apartment', 'handrail', 'frame', 'sash', 'k18_door', 'k14_door', 'furn_veneer', 'furn_laminate'],
+  wood: ['door_planks', 'bench_wood', 'parquet', 'boards', 'door_white', 'door_apartment', 'handrail', 'frame', 'sash', 'k18_door', 'k14_door', 'furn_veneer', 'furn_laminate', 'pond_bark', 'pond_cut'],
   metal: ['galvanized', 'grate', 'drip', 'metal_dark', 'flashing', 'vent', 'sign', 'k18_gutter', 'wt_tank', 'wt_tank_low', 'wt_rust', 'wt_booth', 'wt_roof', 'wt_door', 'wt_mesh', 'wt_red', 'wt_white', 'wt_rru', 'wt_dish', 'wt_louvre', 'wt_rack', 'wt_beacon', 'furn_enamel', 'furn_metal', 'door_brass'],
   tile: ['tile_floor', 'tile_wall', 'kitchen_floor', 'furn_dark'],
   soft: ['linoleum', 'mat', 'furn_fabric', 'furn_bedding', 'furn_carpet', 'door_leather'],
   asphalt: ['asphalt'],
-  grass: ['grass', 'dirt', 'soil', 'leaf', 'petal'],
+  grass: ['grass', 'dirt', 'soil', 'leaf', 'petal', 'pond_mud', 'pond_willow'],
 };
 const SURFACE_OF = new Map();
 for (const [s, names] of Object.entries(SURFACES)) for (const n of names) SURFACE_OF.set(n, s);

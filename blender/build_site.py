@@ -187,6 +187,7 @@ def levels(k, k18, k14, wt, k22):
               (_weight(_rect_dist(k22.platform(), X, Z)), k22.DY)]
     W = sum(w for w, _ in houses)
     grid = T + sum(w * (p - T) for w, p in houses) / np.maximum(1.0, W)
+    grid = k.POND.carve(grid, X, Z)            # the basin of the pond in the yard of house 16 (build_pond.py)
     H = np.round(grid * 1000) / 1000           # mm, as in k16_meta.json
 
 
@@ -343,10 +344,11 @@ def ground(k, k18, k14, wt, k22):
     holes = [rect(*HOUSE)] + [rect(X0, -Y1, X1, -Y0) for X0, X1, Y0, Y1 in k18.ground_holes()] + [[at20(*p) for p in rect(*HOUSE)]]
     holes = [blender(p) for p in holes + k14.ground_holes() + k22.ground_holes()]
     paved = [blender(p) for p in roads(k18, k14)]
-    dirty = [blender(p) for p in tracks(wt, k22)]
+    dirty = [blender(p) for p in tracks(wt, k22) + k.POND.paths(k)]
+    muddy = [blender(k.POND.mud_poly(k))]          # the floor of the pond basin: mud and fallen leaves (build_pond.py)
     outer = blender(rect(*GROUND))
     verts, faces = [], []
-    for poly in [outer] + holes + paved + dirty:
+    for poly in [outer] + holes + paved + dirty + muddy:
         pts = [Vector(p) for p in poly]
         if sum(a.x * b.y - b.x * a.y for a, b in zip(pts, pts[1:] + pts[:1])) < 0:
             pts.reverse()
@@ -361,10 +363,11 @@ def ground(k, k18, k14, wt, k22):
     keep = _inside(outer, cx, cy) & ~_in_any(holes, cx, cy)
     asphalt = _in_any(paved, cx, cy)
     dirt = _in_any(dirty, cx, cy)
-    # distance of each vertex to the nearest border of two surfaces (grass / asphalt / dirt), in the vertex colour:
-    # min(d / 2 m, 1). autumn.js blends a soft verge there. Border points each 0.2 m in a KD tree.
+    mud = ~asphalt & ~dirt & _in_any(muddy, cx, cy)
+    # distance of each vertex to the nearest border of two surfaces (grass / asphalt / dirt / mud), in the vertex
+    # colour: min(d / 2 m, 1). autumn.js blends a soft verge there. Border points each 0.2 m in a KD tree.
     from mathutils.kdtree import KDTree
-    mid = np.where(asphalt, 0, np.where(dirt, 1, 2))
+    mid = np.where(asphalt, 0, np.where(dirt, 1, np.where(mud, 3, 2)))
     edge = {}
     for fi in np.nonzero(keep)[0]:
         f = list(out_faces[fi])
@@ -395,7 +398,7 @@ def ground(k, k18, k14, wt, k22):
             g.C = []
             tiles[key] = (g, {})
         g, index = tiles[key]
-        mat = 'asphalt' if asphalt[fi] else 'dirt' if dirt[fi] else 'grass'
+        mat = 'asphalt' if asphalt[fi] else 'dirt' if dirt[fi] else 'pond_mud' if mud[fi] else 'grass'
         pts = [(V[i, 0], V[i, 1], Hv[i]) for i in f]
         for i, p in zip(f, pts):
             if i not in index:
@@ -510,7 +513,7 @@ def place_trees(k, k18, k14, wt, k22):
     rng = np.random.default_rng(2016)
     plats = [PLATFORM16] + [tuple(r) for r in k18.platform() + k14.platform() + k22.platform()]
     wt_plats = [tuple(r) for r in wt.platform()]
-    paved, dirty = roads(k18, k14), tracks(wt, k22)
+    paved, dirty = roads(k18, k14), tracks(wt, k22) + k.POND.paths(k)
     ring = [(0.0, 0.0)] + [(math.cos(a), math.sin(a)) for a in np.arange(8) * math.pi / 4]
 
     def free(x, z):
@@ -518,6 +521,7 @@ def place_trees(k, k18, k14, wt, k22):
         ok &= _rect_dist([PLATFORM16], *local20(x, z)) >= BLEND
         ok &= _rect_dist(wt_plats, x, z) >= 10.0
         ok &= _rect_dist(SPAWN_BANDS, x, z) >= 1.5
+        ok &= k.POND.clear_of(x, z, 2.0)      # the pond and its willows (build_pond.py)
         for cx, cz in ring:
             ok &= ~_in_any(paved, x + 2.5 * cx, z + 2.5 * cz)
             ok &= ~_in_any(dirty, x + 2.0 * cx, z + 2.0 * cz)

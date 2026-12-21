@@ -184,6 +184,11 @@ const WEATHER = {
   k16_asphalt: { macro: 0.2, wet: 1, puddles: 1, leaves: 0.3 },
   k16_grass: { macro: 0.2, wet: 0.8, leaves: 1, grass: 1 },
   k16_dirt: { macro: 0.2, wet: 1, puddles: 1, leaves: 0.4 },
+  // the pond in the yard of house 16 (build_pond.py; the water has its own shader: pond.js)
+  k16_pond_mud: { macro: 0.2, wet: 1, puddles: 1, leaves: 0.7 },
+  k16_pond_bark: { wet: 0.8 },
+  k16_pond_cut: { wet: 0.8 },
+  k16_pond_willow: { wet: 0.5 },
   // house 18
   k16_k18_brick: { macro: 0.16, wet: 0.7 },
   k16_k18_door: { wet: 0.4 },

@@ -23,6 +23,7 @@ import { setupTrees } from './trees.js';
 import { addToCells, walkCells, segDist2, cellKey } from './grid2.js';
 import { setupOcclusion } from './occlusion.js';
 import { setupBeacon } from './beacon.js';
+import { setupPond } from './pond.js';
 
 // World: three x = along the building (0..64 m, sections A..D), y = up, z = plan depth
 // (0 = entrance facade axis, 9.8 = rear facade axis), as exported by blender/build_k16.py.
@@ -286,6 +287,7 @@ let lods = null;            // the levels of detail of players, weapons, items, 
 let occlusion = null;       // the main view does not draw the cells that walls hide (occlusion.js)
 let beacon = null;          // the red light on the mast of the water tower (beacon.js)
 let trees = null;           // billboard trees of the yard and the horizon (trees.js)
+let pond = null;            // the pond in the yard of house 16 and its willows (pond.js)
 
 // ---------------------------------------------------------------- graphics options (start panel), kept in localStorage
 const GFX_KEY = 'k16.gfx';
@@ -308,6 +310,7 @@ function applyGraphics() {
   if (props) props.lod = gfx.lod;
   actors?.setHairCoverage(gfx.aa);
   if (trees) trees.aa = gfx.aa;
+  if (pond) pond.aa = gfx.aa;
   res.max = gfx.scale / 100;
   res.enabled = gfx.dynres;
   cullTimer = 0;      // the small parts of the far houses: at once
@@ -449,6 +452,10 @@ async function load() {
   doors.sort((a, b) => a.house - b.house || a.node.userData.n - b.node.userData.n);      // n: the export order of Blender (build_k16.py main)
   gridDoors();
   autumn.patch(gltf.scene);
+  // the water and the willow leaves of the pond: after the weather patch, before the light of the lamps
+  pond = setupPond({ root: gltf.scene, meta, autumn });
+  pond.aa = gfx.aa;
+  audio.water(pond.wading);
   // the light of the lamps: after the weather patch (it does not keep earlier patches)
   lights.patchTree(gltf.scene);
   lights.patchTree(c4Scene);
@@ -836,8 +843,9 @@ function controls(dt) {
   side.set(fwd.z, 0, -fwd.x).negate();
   // no sprint with the weapon at the eye (Shift then holds the breath); slower in the sights
   const sprint = (keys.ShiftLeft || keys.ShiftRight) && !game?.aiming;
-  const accel = (onFloor || onLadder ? 1 : 0.25) * (crouched ? 9 : sprint ? 30 : 17) * (game?.moveFactor ?? 1);
   const feet = player.start.y - RADIUS;
+  // slower in the water of the pond
+  const accel = (onFloor || onLadder ? 1 : 0.25) * (crouched ? 9 : sprint ? 30 : 17) * (game?.moveFactor ?? 1) * pond.slow(player.start.x, feet, player.start.z);
   const atTop = onLadder && feet > ladder.Z1 - 0.45;
   const wish = _wish.set(0, 0, 0);
   // on the ladder W/S climb; at the top W steps off forward
@@ -1170,7 +1178,7 @@ function updateHud() {
   if (html === null && inRect(YARD20, x20, z20)) html = locK16(x20, z20, feet - k20.y, 'Дом 20', k20.name);
   // west of house 14 and of the yard of house 16: the fields of Randene and the track to the water tower
   if (html === null && x < -48) html = '<b>Randene</b> · Kalkūnes pagasts';
-  html ??= x > 70 ? `<b>Двор</b> · ${meta.k18.name}, Kalkūni` : locK16(x, z, feet, '', 'Kalkūnes iela 16');
+  html ??= x > 70 ? `<b>Двор</b> · ${meta.k18.name}, Kalkūni` : pond.where(x, z, feet) ?? locK16(x, z, feet, '', 'Kalkūnes iela 16');
   if (onLadder) html += ladder?.tower ? ' · вертикальная лестница' : ' · лестница к люку';
   if (html !== lastLoc) { locEl.innerHTML = html; lastLoc = html; }
 }
@@ -1385,6 +1393,7 @@ function frame(now = performance.now()) {
     for (const c of curtains.moving) if (c.cast && c.pos.distanceToSquared(camera.position) < 900) occlusion.hold();
     props.update(dt);
     trees.update(dt);
+    pond.update(dt);
     physics.step(dt);
     glass.update(dt);
     fx.update(dt);
@@ -1561,7 +1570,7 @@ const loadWorld = () => loading ??= load().then(async () => {
     // scripted play for automated checks: k16.place(x, feetY, z, yaw), k16.keys.KeyW = true, k16.state()
     window.k16 = {
       keys, doors, octree, world, destruction, player, THREE, velocity, collide, collideDoors, step, controls, renderer, scene, camera,
-      fx, glass, physics, houses, curtains, shadows, props, occlusion, lod: lods, beacon, res, trees, doorsOn, doorMeshes,
+      fx, glass, physics, houses, curtains, shadows, props, occlusion, lod: lods, beacon, res, trees, pond, doorsOn, doorMeshes,
       place: placePlayer,
       look: (y, p = 0) => { yaw = y; pitch = p; },
       interact: () => { updateAim(); interact(); },
