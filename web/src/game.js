@@ -147,6 +147,14 @@ export function setupGame(ctx) {
     if (fp && fp.look === look) return;
     fp?.dispose();
     fp = actors.createFirstPerson(look);
+    fp.onEvent = clipEvent;
+  }
+
+  // An event of a first-person clip: the sounds of the magazine and the bolt, the grenade in the tube.
+  function clipEvent(name) {
+    if (name === 'mag_out') audio.play('weapon_pickup');
+    else audio.play('weapon_switch');
+    if (name === 'round_in') fp?.setRound(true);
   }
 
   // The own player has a body: it walks (also on the start panel of ?debug) and is not a spectator.
@@ -237,6 +245,7 @@ export function setupGame(ctx) {
     const w = testWeapon >= 0 ? testWeapon : alive && cur >= 0 && cur < C4 ? cur : -1;
     fp.setWeapon(w);
     fp.setVisible(w >= 0);
+    if (w === BAZOOKA) fp.setRound(testWeapon >= 0 || ammo[BAZOOKA] > 0);
   }
 
   const nameOf = (id) => (id === myId ? myName : players.get(id)?.name) ?? `Игрок ${id}`;
@@ -736,19 +745,25 @@ export function setupGame(ctx) {
     const now = clock();
     reload = { w, t0: now, end: now + rules[w].reload };
     net.send({ t: 'reload', w });
-    audio.play('weapon_pickup');      // the empty magazine out
+    if (w === C4) audio.play('weapon_pickup');      // a new charge out of the bag
+    else {
+      // the clip of the weapon gives the sounds of the magazine (clipEvent); the shadow body does the same
+      fp?.reload(ammo[w] === 0, rules[w].reload);
+      shade?.reloadAnim(ammo[w] === 0, rules[w].reload);
+    }
     showStats();
   }
 
   function endReload(now) {
     if (!reload || now < reload.end) return;
     ammo[reload.w] = rules[reload.w].mag;
+    if (reload.w === C4) audio.play('weapon_switch');
+    if (reload.w === BAZOOKA) fp?.setRound(true);
     reload = null;
-    audio.play('weapon_switch');      // the new magazine in, the bolt forward
     showStats();
   }
 
-  // 0 at rest .. 1 in the middle of a reload: the weapon goes down and turns, and comes back up.
+  // 0 at rest .. 1 in the middle of a reload of C4: a new charge comes out of the bag.
   function reloadDip(now) {
     if (!reload) return 0;
     const k = Math.min(1, (now - reload.t0) / (reload.end - reload.t0));
@@ -1313,6 +1328,11 @@ export function setupGame(ctx) {
       case 'rocket':
         addRocket(ev, clock());
         break;
+      case 'reload': {      // another player changes the magazine
+        const pl = players.get(ev.id);
+        if (pl?.alive && rules?.[ev.w]) pl.actor.reloadAnim(!!ev.full, rules[ev.w].reload);
+        break;
+      }
       case 'deflect': {
         const p = new THREE.Vector3().fromArray(ev.p);
         const d = new THREE.Vector3().fromArray(ev.d).normalize();
@@ -1647,6 +1667,17 @@ export function setupGame(ctx) {
       showWeapon();
     },
     /**
+     * Plays clip `name` (fire, reload, reload_empty, draw) of the first-person weapon (`dur` s, default its own
+     * length); with `id` the clip of an offline player (dummy). False when the weapon has no such clip.
+     */
+    clip(name, dur = 0, id = null) {
+      if (id !== null) {
+        const a = players.get(id)?.actor;
+        return a ? (name === 'fire' ? (a.fireAnim(a.weapon), true) : a.over.play(name, dur)) : false;
+      }
+      return fp ? fp.over.play(name, dur) : false;
+    },
+    /**
      * The local bullet of weapon `w` (0..2) along the view, without spread, sway, network and ammo. It flies to its
      * end at once (steps of 1/240 s).
      */
@@ -1956,7 +1987,6 @@ export function setupGame(ctx) {
       }
       endReload(now);
       const dip = reloadDip(now);
-      if (fp) fp.reload = dip;
       kick = Math.max(0, kick - 0.4 * dt);
       hand.position.z = -0.45 + kick;
       hand.position.y = -0.2 - 0.22 * (cur === C4 ? dip : 0);      // a new charge out of the bag

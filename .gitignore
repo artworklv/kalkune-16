@@ -34,3 +34,6 @@ data/k22/drawings/*.svg
 data/k22/model/
 data/k22/textures/*.jpg
 data/k22/views/
+
+# Sketchfab sources of the weapons (tools/fetch_assets.py, SKETCHFAB_TOKEN)
+data/sketchfab/

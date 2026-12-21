@@ -87,18 +87,6 @@
   "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/water_manhole_cover/water_manhole_cover_1k.gltf",
   "sha256": "9d692740cb6e70cee977a6ccb54a270271b81250b47468e9ef6387bd58215cf9"
  },
- "data/polyhaven/textures/ash_veneer_arm_2k.jpg": {
-  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/ash_veneer/ash_veneer_arm_2k.jpg",
-  "sha256": "6736cfa47295ae767b3f08c361e65f5f523bac2d899731c523f7d9fa6e722ead"
- },
- "data/polyhaven/textures/ash_veneer_diff_2k.jpg": {
-  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/ash_veneer/ash_veneer_diff_2k.jpg",
-  "sha256": "00abb70f86bdfe49aa6e09f350af9e8e1605ccf13171f9be46ceb6018846c06b"
- },
- "data/polyhaven/textures/ash_veneer_nor_gl_2k.jpg": {
-  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/ash_veneer/ash_veneer_nor_gl_2k.jpg",
-  "sha256": "64bbd775ba2978aa12108ecd58419c333eb0c194b52cbc8e1d2bea02252020af"
- },
  "data/polyhaven/textures/asphalt_01_diff_1k.jpg": {
   "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/asphalt_01/asphalt_01_diff_1k.jpg",
   "sha256": "99b6f6bdfbd09279f3f550ac9593336df541aa2319537566eeb3e737d8512010"
@@ -207,18 +195,6 @@
   "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/leafy_grass/leafy_grass_rough_1k.jpg",
   "sha256": "0c2a1d91aacb8e54a496051b59854e51e456fe858abeade778e308359ef16463"
  },
- "data/polyhaven/textures/metal_plate_arm_2k.jpg": {
-  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/metal_plate/metal_plate_arm_2k.jpg",
-  "sha256": "3b944444e12815f96c6850b385ba0e8f2f805338d8ad9e750907474b494f1ebe"
- },
- "data/polyhaven/textures/metal_plate_diff_2k.jpg": {
-  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/metal_plate/metal_plate_diff_2k.jpg",
-  "sha256": "864c9a653acd1f5034c9bbe7f955b18cc9687a81bbdfa805e7a2319939676910"
- },
- "data/polyhaven/textures/metal_plate_nor_gl_2k.jpg": {
-  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/metal_plate/metal_plate_nor_gl_2k.jpg",
-  "sha256": "146f8c00874a584bcc4a184643e72f160da2a7568d469198e02b26c9ff93cf43"
- },
  "data/polyhaven/textures/rough_linen_arm_2k.jpg": {
   "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rough_linen/rough_linen_arm_2k.jpg",
   "sha256": "c5f29705fc1843c15f48ca187bec1d8b61bccb5859cbbf9a8b793eb172f0593b"
@@ -302,6 +278,34 @@
  "data/polyhaven/textures/worn_corrugated_iron_rough_1k.jpg": {
   "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/worn_corrugated_iron/worn_corrugated_iron_rough_1k.jpg",
   "sha256": "aad215f1b076f763e2d239b5312a80d9fee3d2f4b39768abec8bb1b667e9e86c"
+ },
+ "data/sketchfab/ak_anim_martinez/model.glb": {
+  "url": "https://sketchfab.com/3d-models/ak-74m-animations-blender-effd52406532433eaac9454740572c57",
+  "sha256": "3a7e35c2f73079247634902b67d5fa92f74fc562cdf62eb18fcabf4472b38c0a"
+ },
+ "data/sketchfab/ak_creation/model.glb": {
+  "url": "https://sketchfab.com/3d-models/ak74m-assault-rifle-8eea0d04d81b4476bb36bf7e6cfc389c",
+  "sha256": "a31f3b4d37b6e32cece3ee1cb02dfa5e51a5d7a9ef1f6f47d28e896860c4647c"
+ },
+ "data/sketchfab/pistol_anim_martinez/model.glb": {
+  "url": "https://sketchfab.com/3d-models/pistol-animations-blender-93e5143258aa48b4a20c836177969f34",
+  "sha256": "012592691cc42257310d57c90625d85c082242c9da9f23fbb954a25a4bf3a11f"
+ },
+ "data/sketchfab/pm_anim_ccransh/model.glb": {
+  "url": "https://sketchfab.com/3d-models/makarov-pm-fps-animations-d02ebd58e3cf44acb7af73e3f156be28",
+  "sha256": "7f64032d5f424a7d09434ebae7e295635507e8dafa8ee5055684beb9509598ad"
+ },
+ "data/sketchfab/pm_sirerdees/model.glb": {
+  "url": "https://sketchfab.com/3d-models/pistol-makarov-pm-b5a06d8ebdcb4c228c3298038606f787",
+  "sha256": "71cdde2f16cbbf971db89fd7917e6d170582f85f0ee3e5cbf7fdf30f0b9115b8"
+ },
+ "data/sketchfab/rpg_anim_parazit/model.glb": {
+  "url": "https://sketchfab.com/3d-models/rpg-7-animations-f2bef085e0164a34a4b090c73dcdc3f5",
+  "sha256": "c31ccfe560e8c2a4c296371aa860c1007272b432b4acb55bb3fe1d392a81a0a8"
+ },
+ "data/sketchfab/svd_binh/model.glb": {
+  "url": "https://sketchfab.com/3d-models/svd-full-306d7c8a716f411cb73e28dfaaa16581",
+  "sha256": "cccdb63c08b8960e8ccea67014edbf6a30aeb815dd9951f6a5d9721996475af5"
  },
  "data/ual/AnimationLibrary_Godot_Standard.bin": {
   "url": "https://raw.githubusercontent.com/J-Ponzo/gltf-universal-animation-library/main/glTF/AnimationLibrary_Godot_Standard.bin",

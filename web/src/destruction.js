@@ -5,6 +5,7 @@ import { createTerrain, TERRAIN_GLSL, LOW_UP } from './terrain.js';
 import { plan14, plan16, plan18, plan22, planWT, planGlsl } from './plans.js';
 import { Capsule } from 'three/addons/math/Capsule.js';
 import { FX_LAYER, SOFT, FOG } from './autumn.js';
+import { BOOK_GLSL, volumesTexture } from './fx.js';
 
 // Destructible walls of the houses.
 //
@@ -901,8 +902,13 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
   }
 
   // ---------------------------------------------------------------- particles: fire, smoke, dust (billboards)
+  const BOOK_FILL = [1, 1.8, 1.8];      // the size of the quad / the size of the cloud of a book
+  // A particle is a flipbook of fx/volumes.png (BOOK_GLSL of fx.js: 0 fireball, 1 smoke, 2 dust; its frame follows the
+  // age) or, with the book -1, a soft disc (the flash). The fire layer blends premultiplied: the flame adds its light,
+  // the smoke of the fireball covers what is behind it. Smoke and dust blend as normal.
+  const volTex = volumesTexture();
   class Particles {
-    constructor(cap, additive) {
+    constructor(cap, fireLayer) {
       this.cap = cap;
       this.n = 0;
       this.live = 0;      // records with t < life
@@ -910,75 +916,129 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
       const geo = new THREE.InstancedBufferGeometry();
       geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0]), 3));
       geo.setIndex([0, 1, 2, 0, 2, 3]);
-      this.off = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(THREE.DynamicDrawUsage);
-      this.col = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(THREE.DynamicDrawUsage);
+      const attr = () => new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(THREE.DynamicDrawUsage);
+      this.off = attr();
+      this.col = attr();
+      this.bk = attr();
       geo.setAttribute('aOff', this.off);
       geo.setAttribute('aCol', this.col);
+      geo.setAttribute('aBook', this.bk);
       geo.instanceCount = 0;
       this.mat = new THREE.ShaderMaterial({
         transparent: true,
         depthWrite: false,
-        blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
         fog: true,
-        // smoke and dust take the light of the day and of the lamps; fire shines by itself
-        uniforms: { ...THREE.UniformsUtils.merge([THREE.UniformsLib.fog]), ...FOG, k16Amb: additive ? { value: new THREE.Color(1, 1, 1) } : ambient,
-          k16Depth: SOFT.k16Depth, k16Soft: SOFT.k16Soft, uSoft: { value: additive ? 0.2 : 0.4 } },
+        defines: fireLayer ? { FIRE: '' } : {},
+        // smoke and dust take the light of the day and of the lamps; the flame shines by itself
+        uniforms: { ...THREE.UniformsUtils.merge([THREE.UniformsLib.fog]), ...FOG, k16Amb: ambient, vol: { value: volTex },
+          k16Depth: SOFT.k16Depth, k16Soft: SOFT.k16Soft, uSoft: { value: fireLayer ? 0.2 : 0.4 } },
         vertexShader: /* glsl */ `
           attribute vec4 aOff;   // centre, size
           attribute vec4 aCol;   // colour, alpha
+          attribute vec4 aBook;  // book (-1: a disc), age / life, turn (rad), mirror (+-1)
           varying vec4 vCol;
           varying vec2 vUv;
+          varying vec4 vUv2;
+          varying float vBlend, vBook, vSize;
           varying float vK16Z;
+          ${BOOK_GLSL}
           #include <fog_pars_vertex>
           void main() {
+            vSize = aOff.w;
             vec4 mvPosition = modelViewMatrix * vec4(aOff.xyz, 1.0);
-            float a = aOff.x * 1.7 + aOff.z * 2.3;     // a fixed turn per particle
+            float a = aBook.z;
             vec2 c = mat2(cos(a), -sin(a), sin(a), cos(a)) * position.xy;
             mvPosition.xy += c * aOff.w;
             vK16Z = -mvPosition.z;
             gl_Position = projectionMatrix * mvPosition;
             vCol = aCol;
             vUv = position.xy + 0.5;
+            vBook = aBook.x;
+            if (vBook > -0.5) k16Book(vBook, aBook.y, vec2(0.5 + position.x * aBook.w, vUv.y), vUv2, vBlend);
             #include <fog_vertex>
           }`,
         fragmentShader: /* glsl */ `
           #include <packing>
           uniform vec3 k16Amb;
+          uniform sampler2D vol;
           uniform highp sampler2D k16Depth;
           uniform vec3 k16Soft;
           uniform float uSoft;
           varying float vK16Z;
           varying vec4 vCol;
           varying vec2 vUv;
+          varying vec4 vUv2;
+          varying float vBlend, vBook, vSize;
+          ${BOOK_GLSL}
           #include <fog_pars_fragment>
           void main() {
-            vec2 d = vUv - 0.5;
-            float r = length(d) * 2.0;
-            // lumpy edge: a cloud, not a disc
-            float lump = 0.82 + 0.18 * sin(atan(d.y, d.x) * 5.0 + vCol.a * 7.0);
-            float a = vCol.a * smoothstep(1.0, 0.25, r / lump);
+            // premultiplied: pm = the light that the particle adds, a = the part of the background that it covers
+            vec3 pm;
+            float a;
+            if (vBook < -0.5) {     // a disc of light (a flash): a hot centre, a soft edge
+              float r = length(vUv - 0.5) * 2.0;
+              float k = vCol.a * exp(-7.0 * r * r) * (1.0 - smoothstep(0.6, 1.0, r));
+              #ifdef FIRE
+              pm = vCol.rgb * k;
+              a = 0.0;
+              #else
+              pm = vCol.rgb * k16Amb * k;
+              a = k;
+              #endif
+            } else {
+              vec3 s = k16BookSample(vol, vUv2, vBlend);       // heat, light x opacity, opacity
+              #ifdef FIRE
+              // the flame: the heat of the book has hot clumps and cooler gaps (build_fx.py); the colour goes from dark
+              // red over deep orange to yellow white with the heat; the strength is heat squared x vCol (above 1 in the
+              // hot clumps; a stronger flame turns pale in the tone mapping). The soot of the fireball is near black.
+              // The flame fades where the cloud thins out: the outline of a frame does not show as a bright ring.
+              pm = (k16HeatColor(s.x) * (s.x * s.x * smoothstep(0.05, 0.6, s.z)) * vCol.rgb
+                + vec3(0.05, 0.042, 0.036) * k16Amb * (0.3 * s.z + s.y)) * vCol.a;
+              #else
+              pm = vCol.rgb * k16Amb * (0.3 * s.z + 0.7 * s.y) * vCol.a;
+              #endif
+              a = s.z * vCol.a;
+            }
             // soft particles: fade where the world is near behind (the depth test is off then: this also hides them)
             if (k16Soft.x > 0.5) {
               float sz = -perspectiveDepthToViewZ(texelFetch(k16Depth, ivec2(gl_FragCoord.xy), 0).r, k16Soft.y, k16Soft.z);
-              a *= clamp((sz - vK16Z) / uSoft, 0.0, 1.0);
+              // a large particle fades over a longer way: no hard line where it meets the ground or a wall
+              float f = clamp((sz - vK16Z) / max(uSoft, 0.2 * vSize), 0.0, 1.0);
+              pm *= f;
+              a *= f;
             }
-            if (a < 0.004) discard;
-            gl_FragColor = vec4(vCol.rgb * k16Amb, a);
+            if (a < 0.004 && dot(pm, vec3(1.0)) < 0.004) discard;
+            gl_FragColor = vec4(0.0, 0.0, 0.0, a);
             #include <fog_fragment>
+            #ifdef USE_FOG
+            gl_FragColor.rgb = pm * (1.0 - fogFactor) + gl_FragColor.rgb * a;     // the fog in front of the particle
+            #else
+            gl_FragColor.rgb = pm;
+            #endif
           }`,
       });
+      this.mat.blending = THREE.CustomBlending;
+      this.mat.blendSrc = this.mat.blendSrcAlpha = THREE.OneFactor;
+      this.mat.blendDst = this.mat.blendDstAlpha = THREE.OneMinusSrcAlphaFactor;
       this.mesh = new THREE.Mesh(geo, this.mat);
       this.mesh.frustumCulled = false;
-      this.mesh.renderOrder = 6;
+      this.mesh.renderOrder = fireLayer ? 7 : 6;      // a fireball has its own smoke: it shows over the smoke puffs
       this.mesh.layers.set(FX_LAYER);
       this.mesh.onBeforeRender = (r, s, cam, g, m) => { m.depthTest = SOFT.k16Soft.value.x < 0.5; };
       scene.add(this.mesh);
     }
-    /** `c0`, `c1`: colour at birth and at death; `a0`: alpha at birth; sizes in metres. */
-    add(p, v, life, s0, s1, c0, c1, a0, drag = 1.5, lift = 0, grow = 0.5) {
+    /**
+     * `c0`, `c1`: colour at birth and at death (fire: the strength of the flame); `a0`: alpha at birth; sizes in
+     * metres (of the cloud: a frame of a smoke or dust book shows its cloud smaller than the quad, BOOK_FILL);
+     * `book`: the flipbook (-1 = a soft disc); `from`: the part of the book that is already over at birth.
+     */
+    add(p, v, life, s0, s1, c0, c1, a0, drag = 1.5, lift = 0, grow = 0.5, book = -1, from = 0) {
+      const fill = BOOK_FILL[book] ?? 1;
+      s0 *= fill;
+      s1 *= fill;
       let q;
       if (this.list.length < this.cap) {
-        q = { p: new THREE.Vector3(), v: new THREE.Vector3(), t: 0, life: 0, s0: 0, s1: 0, c0: null, c1: null, a0: 0, drag: 0, lift: 0, grow: 0 };
+        q = { p: new THREE.Vector3(), v: new THREE.Vector3(), t: 0, life: 0, s0: 0, s1: 0, c0: null, c1: null, a0: 0, drag: 0, lift: 0, grow: 0, book: -1, from: 0, turn: 0, flip: 1 };
         this.list.push(q);
         this.live++;
       } else {
@@ -986,7 +1046,11 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
         if (q.t >= q.life) this.live++;
       }
       q.p.copy(p); q.v.copy(v); q.t = 0; q.life = life; q.s0 = s0; q.s1 = s1; q.c0 = c0; q.c1 = c1; q.a0 = a0;
-      q.drag = drag; q.lift = lift; q.grow = grow;
+      q.drag = drag; q.lift = lift; q.grow = grow; q.book = book; q.from = from;
+      // a smoke or dust book is lit from above: it turns only a little; a fireball shines by itself (more turn, so
+      // the outline of its frames does not repeat); each book can be mirrored left to right
+      q.turn = (Math.random() * 2 - 1) * (book < 0 ? Math.PI : book === FIREBALL ? 1.2 : 0.3);
+      q.flip = Math.random() < 0.5 ? -1 : 1;
     }
     update(dt) {
       if (!this.live) {
@@ -994,7 +1058,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
         return;
       }
       let n = 0;
-      const off = this.off.array, col = this.col.array;
+      const off = this.off.array, col = this.col.array, bk = this.bk.array;
       for (const q of this.list) {
         if (q.t >= q.life) continue;
         q.t += dt;
@@ -1003,26 +1067,34 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
         q.v.multiplyScalar(Math.exp(-q.drag * dt));
         q.v.y += q.lift * dt;
         q.p.addScaledVector(q.v, dt);
-        off[n * 4] = q.p.x; off[n * 4 + 1] = q.p.y; off[n * 4 + 2] = q.p.z;
-        off[n * 4 + 3] = q.s0 + (q.s1 - q.s0) * k ** q.grow;
-        col[n * 4] = q.c0.r + (q.c1.r - q.c0.r) * k;
-        col[n * 4 + 1] = q.c0.g + (q.c1.g - q.c0.g) * k;
-        col[n * 4 + 2] = q.c0.b + (q.c1.b - q.c0.b) * k;
-        col[n * 4 + 3] = q.a0 * (1 - k) * Math.min(1, q.t * 12);
+        const o = n * 4;
+        off[o] = q.p.x; off[o + 1] = q.p.y; off[o + 2] = q.p.z;
+        off[o + 3] = q.s0 + (q.s1 - q.s0) * k ** q.grow;
+        col[o] = q.c0.r + (q.c1.r - q.c0.r) * k;
+        col[o + 1] = q.c0.g + (q.c1.g - q.c0.g) * k;
+        col[o + 2] = q.c0.b + (q.c1.b - q.c0.b) * k;
+        // a flipbook thins out by itself: it fades later than a disc; a puff of smoke from the first frame comes in
+        // in 0.15 s (the fireball shows first); a disc (a flash) is at full light in its first frame
+        col[o + 3] = q.book < 0 ? q.a0 * (1 - k) : q.a0 * (1 - k * k) * Math.min(1, q.t * (q.book === PUFF && !q.from ? 6.5 : 12));
+        bk[o] = q.book; bk[o + 1] = q.from + (1 - q.from) * k; bk[o + 2] = q.turn; bk[o + 3] = q.flip;
         n++;
       }
       this.mesh.geometry.instanceCount = n;
       if (n) {
-        for (const a of [this.off, this.col]) { a.clearUpdateRanges(); a.addUpdateRange(0, n * 4); a.needsUpdate = true; }
+        for (const a of [this.off, this.col, this.bk]) { a.clearUpdateRanges(); a.addUpdateRange(0, n * 4); a.needsUpdate = true; }
       }
     }
     clear() { this.list.length = 0; this.live = 0; this.n = 0; }
   }
   const fire = new Particles(500, true);
   const smoke = new Particles(3200, false);
+  const FIREBALL = 0, PUFF = 1, DUST = 2;      // the books
 
   const C = (hex, k = 1) => new THREE.Color(hex).multiplyScalar(k);
   const FIRE0 = C(0xffc070, 9), FIRE1 = C(0xa02808, 1.2), SMOKE0 = C(0x4a4642), SMOKE1 = C(0x8d8984);
+  // the strength of the flame of a fireball: above 1, but the tone mapping (AgX) makes a stronger orange pale
+  const BALL0 = C(0xffffff, 3.5), BALL1 = C(0xffffff, 1.6);
+  const BLACK0 = C(0x1f1a16), BLACK1 = C(0x4e4842);           // the soot of a blast of explosive
   const DUST0 = C(0xa49a8a), DUST1 = C(0xc9c2b6), FLASH = C(0xfff0d0, 30);
   const SOIL0 = C(0x3e3126), SOIL1 = C(0x8a7c68);
   const HEAT0 = C(0xfff4dc, 34), HEAT1 = C(0xffb050, 7);
@@ -1054,15 +1126,15 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
       const a = (i + Math.random()) / 26 * Math.PI * 2;
       _w.copy(_jx).multiplyScalar(Math.cos(a)).addScaledVector(_jy, Math.sin(a)).multiplyScalar(6 + Math.random() * 7)
         .addScaledVector(jet, -1 - Math.random() * 2);
-      smoke.add(_v.copy(p).addScaledVector(jet, -0.15), _w, 1.8 + Math.random() * 2.2, 0.35, 1.3 + Math.random() * 0.9, SOOT0, SOOT1, 0.6, 4.5, 0.25);
+      smoke.add(_v.copy(p).addScaledVector(jet, -0.15), _w, 1.8 + Math.random() * 2.2, 0.45, 1.6 + Math.random() * 1.0, SOOT0, SOOT1, 0.5, 4.5, 0.25, 0.5, PUFF, 0.35);
     }
     for (let i = 0; i < 9; i++) {       // the puff back
       randDir(_w).multiplyScalar(1.2).addScaledVector(jet, -(3 + Math.random() * 6));
-      smoke.add(_v.copy(p).addScaledVector(jet, -0.2), _w, 2.2 + Math.random() * 2.5, 0.4, 1.6 + Math.random() * 1.2, SOOT0, SMOKE1, 0.55, 3, 0.4);
+      smoke.add(_v.copy(p).addScaledVector(jet, -0.2), _w, 2.2 + Math.random() * 2.5, 0.5, 1.9 + Math.random() * 1.3, SOOT0, SMOKE1, 0.55, 3, 0.4, 0.5, PUFF, 0.25);
     }
     for (let i = 0; i < 8; i++) {       // behind the wall: the jet throws smoke and dust into the room
       randDir(_w).multiplyScalar(1.5).addScaledVector(jet, 4 + Math.random() * 8);
-      smoke.add(_v.copy(p).addScaledVector(jet, 0.5), _w, 1.5 + Math.random() * 2, 0.3, 1 + Math.random() * 0.8, SMOKE0, DUST1, 0.45, 3.5, 0.2);
+      smoke.add(_v.copy(p).addScaledVector(jet, 0.5), _w, 1.5 + Math.random() * 2, 0.4, 1.3 + Math.random() * 0.8, SMOKE0, DUST1, 0.6, 3.5, 0.2, 0.5, DUST);
     }
   }
 
@@ -1078,7 +1150,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
         randDir(_w);
         _w.y = Math.abs(_w.y) * 1.8 + 0.5;
         smoke.add(_v.copy(p).addScaledVector(_w, 0.2), _w.multiplyScalar((1.5 + Math.random() * 4.5) * Math.sqrt(power)), 2.5 + Math.random() * 3.5,
-          0.5 * power, (1.6 + Math.random() * 1.8) * power, SOIL0, SOIL1, 0.62, 1.5, -0.5);
+          0.6 * power, (1.9 + Math.random() * 1.8) * power, SOIL0, SOIL1, 0.75, 1.5, -0.5, 0.5, DUST);
       }
       for (let i = 0; i < 36 * power; i++) {
         randDir(_w);
@@ -1090,23 +1162,31 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     }
     if (jet) heat(p, jet);
     else {
-      fire.add(p, _v.set(0, 0, 0), 0.12, 1.5 * power, 5 * power, FLASH, FIRE0, 1);
-      for (let i = 0; i < 14 * power; i++) {
+      // a short hot flash (2 to 3 frames), a few large fireballs that burn out into black soot (the flipbook), then
+      // the soot that stays
+      fire.add(p, _v.set(0, 0, 0), 0.04, 0.6 * power, 1.7 * power, FLASH, FIRE0, 1);
+      const balls = 2 + Math.round(0.7 * power), sp = Math.sqrt(power);
+      for (let i = 0; i < balls; i++) {
         randDir(_w);
-        fire.add(_v.copy(p).addScaledVector(_w, 0.2 * power), _w.multiplyScalar((3 + Math.random() * 6) * power), 0.25 + Math.random() * 0.45,
-          0.4 * power, (1.4 + Math.random()) * power, FIRE0, FIRE1, 0.9, 3.5, 1.5);
+        _w.y = Math.abs(_w.y) * 0.6;
+        // a frame shows its ball below the middle of the quad: the quad is a little higher
+        _v.copy(p).addScaledVector(_w, (0.05 + 0.15 * Math.random()) * power);
+        _v.y += 0.35 * power;
+        const s0 = (1.2 + 0.6 * Math.random()) * power;
+        fire.add(_v, _w.multiplyScalar((1 + Math.random() * 2) * sp),
+          (0.9 + Math.random() * 0.5) * sp, s0, s0 * (1.6 + 0.7 * Math.random()), BALL0, BALL1, 1, 2.5, 0.6, 0.6, FIREBALL);
       }
-      for (let i = 0; i < 18 * power; i++) {
+      for (let i = 0; i < 12 * power; i++) {
         randDir(_w);
         smoke.add(_v.copy(p).addScaledVector(_w, 0.3 * power), _w.multiplyScalar((1 + Math.random() * 3) * power), 3 + Math.random() * 4,
-          0.8 * power, (2.5 + Math.random() * 2) * power, SMOKE0, SMOKE1, 0.55, 1.2, 0.35);
+          0.9 * power, (2.6 + Math.random() * 2) * power, BLACK0, BLACK1, 0.75, 1.2, 0.35, 0.5, PUFF);
       }
     }
     if (hole > 0) {
-      for (let i = 0; i < 16 * power; i++) {
+      for (let i = 0; i < 12 * power; i++) {
         randDir(_w);
         smoke.add(_v.copy(p).addScaledVector(_w, hole * 0.6), _w.multiplyScalar(1 + Math.random() * 2.5), 4 + Math.random() * 5,
-          0.6 * power, (2 + Math.random() * 2) * power, DUST0, DUST1, 0.45, 0.9, -0.08);
+          0.7 * power, (2.2 + Math.random() * 2) * power, DUST0, DUST1, 0.6, 0.9, -0.08, 0.5, DUST);
       }
       // chunks from the wall material inside the hole
       const count = Math.round(26 * power);
@@ -2007,7 +2087,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
         randDir(_w);
         _w.y = Math.abs(_w.y) * 0.5;
         smoke.add(_v.set(p.x + (Math.random() - 0.5) * 3, p.y + 0.2, p.z + (Math.random() - 0.5)), _w.multiplyScalar(1 + Math.random() * 2.5),
-          3 + Math.random() * 4, 0.6, 2.4 + Math.random() * 1.5, DUST0, DUST1, 0.5, 1.2, 0.1);
+          3 + Math.random() * 4, 0.7, 2.6 + Math.random() * 1.5, DUST0, DUST1, 0.65, 1.2, 0.1, 0.5, DUST);
         if (i % 2 === 0) spawnChunk(debrisSets[1], _v.set(p.x + (Math.random() - 0.5) * 2, p.y + 0.3, p.z + (Math.random() - 0.5)), _w.set((Math.random() - 0.5) * 4, 2 + Math.random() * 3, (Math.random() - 0.5) * 4), 0.04 + Math.random() ** 2 * 0.16, true, H);
       }
       addShake(p, 1.2);

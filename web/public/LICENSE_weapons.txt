@@ -1,0 +1,18 @@
+Weapons (weapons.glb) and their first-person clips (chars_m.glb, chars_f.glb, weapon_anims.json) are made from these
+Sketchfab models, licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Changes: scaled to real
+size, parts split, textures baked into one set, clips retargeted onto the game characters.
+
+Makarov PM: "Pistol Makarov PM" by Sir Erdees
+  https://sketchfab.com/3d-models/pistol-makarov-pm-b5a06d8ebdcb4c228c3298038606f787
+Makarov PM clips: "Makarov PM FPS animations" by Cransh
+  https://sketchfab.com/3d-models/makarov-pm-fps-animations-d02ebd58e3cf44acb7af73e3f156be28
+Makarov PM draw clip: "Pistol Animations (BLENDER)" by LokitoBlu
+  https://sketchfab.com/3d-models/pistol-animations-blender-93e5143258aa48b4a20c836177969f34
+AK-74M: "AK74M Assault Rifle" by creationwasteland
+  https://sketchfab.com/3d-models/ak74m-assault-rifle-8eea0d04d81b4476bb36bf7e6cfc389c
+AK-74M and SVD clips: "AK-74M Animations (BLENDER)" by LokitoBlu
+  https://sketchfab.com/3d-models/ak-74m-animations-blender-effd52406532433eaac9454740572c57
+SVD with PSO-1: "SVD_FULL" by binh6675
+  https://sketchfab.com/3d-models/svd-full-306d7c8a716f411cb73e28dfaaa16581
+RPG-7, PG-7V and their clips: "RPG-7 Animations" by TheParaziT
+  https://sketchfab.com/3d-models/rpg-7-animations-f2bef085e0164a34a4b090c73dcdc3f5
