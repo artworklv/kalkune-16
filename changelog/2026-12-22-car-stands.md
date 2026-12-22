@@ -1,6 +1,6 @@
 # The cars of the yards drive again after a join
 
-Date: 2026-12-22.
+Date: 2026-12-22. Pull request: [#46](https://github.com/edgarMeinart/kalkune-16/pull/46).
 
 ## What changes for the player
 
