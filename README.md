@@ -31,6 +31,26 @@ wheel. While the wheel is open, the mouse moves its pointer, not the view, and t
 R reloads. An empty magazine reloads by itself; a weapon change stops a reload (the magazine keeps its rounds).
 T C4 fuse (radio or timer 5–30 s), F radio detonator, E on a charge defuses it.
 Right mouse button aims down the sights (the SVD shows its PSO-1 scope); in the sights Shift holds the breath (up to 4 s).
+Cars: E at a Moskvich-2137 opens the seat wheel (5 seats with icons; 1–5 or a click selects); E again gets out. The
+driver: W throttle, S brake (at a stop: reverse), A/D steering, Space handbrake, L headlamps, H horn. V changes the view:
+from the eye, from behind the car, a drone that circles it. Q (front right and rear side seats) leans out of the
+window; the RPG-7 fires only out of the window, the driver does not shoot, C4 cannot be planted from a car.
+
+## The cars
+
+A red Moskvich-2137 (AZLK wagon, 1976–85) stands in the yard of houses 16, 18, 20, 14 and 22 (`web/public/cars.json`).
+`web/src/vehicles.js` drives it with a Rapier raycast vehicle: rear drive, the torque curve of the UZAM-412 (× 0.95),
+the real ratios of the 4-speed gearbox (an automatic shift), the real mass and wheelbase. On the long straight of the
+territory: 0→100 km/h in about 16 s, about 137 km/h top speed, 49 m to a stop from 100 km/h (dry), a turning circle of
+11.4 m at 10 km/h. A tyre can be flat (it pulls to its side: about 3 m in 100 m at 45 km/h), each of the 8 panes breaks (the windshield only cracks),
+the body takes the damage of bullets (an engine hit × 1.5, a tank hit can set it on fire), rockets, C4 and crashes: at
+0 HP it burns for 10 s and explodes, at −300 HP at once; the wreck is new at its home place after 120 s. A bullet goes
+through up to 4 panels of a body (slower; the player behind takes 0.7 × the damage for each panel). A car that runs
+over a player from 15 km/h does damage by the speed and pushes the player (`knock`); a dead player falls as a ragdoll.
+The client that drives a car (or the first one near a resting car: `cauth` of the server) simulates it and sends its
+state (binary type 6); the others draw it on the time line of the players (type 7). Protocol 6: the server README.
+The model: `blender/build_car.py` converts the Sketchfab model "AZLH-2140 SL Moskvich" (zhe_kan, CC BY 4.0,
+`web/public/LICENSE_car.txt`) into the 2137 wagon.
 
 ## Shooting
 
@@ -369,13 +389,16 @@ then `tools/publish_town.sh` (the owner: ssh to the host).
    writes `data/glb/chars_m.glb`, `chars_f.glb`, `web/public/chars_meta.json` and `web/public/weapon_anims.json` (the
    magazine and bolt tracks of the clips). It reads the grips from `data/glb/weapons.glb` and the first-person clips
    from `blender/weapons/w_<w>_fp.json`.
+   `/Applications/Blender.app/Contents/MacOS/Blender -b -P blender/build_car.py` — writes `data/glb/car.glb` (the
+   Moskvich-2137 from the Sketchfab model of `blender/vehicles/sources.json`) and the previews
+   `blender/previews/car_*.png`; `CAR_FAST=1` bakes at 512 px.
 7. `tools/pack_glb.sh` — packs each GLB of `data/glb/` into `web/public/` (KTX2 textures, meshopt buffers). It needs
    gltfpack 1.3 (the macOS binary of https://github.com/zeux/meshoptimizer/releases; on `PATH`, in
    `~/.local/bin/`, or `GLTFPACK=<path>`). Run it after each Blender build of steps 3–6.
 
 ## Sounds
 
-`web/src/audio.js` plays the sound effects of `web/public/sfx/` (187 files, mono Ogg Vorbis, 2.8 MB, all CC0).
+`web/src/audio.js` plays the sound effects of `web/public/sfx/` (mono Ogg Vorbis; CC0, CC BY and CC BY-NC).
 A sound of another player comes from its place. The page loads the sounds together with the model.
 
 - The way of a sound: it arrives later with the distance (343 m/s), the air takes its high tones, a wall between it
@@ -398,10 +421,20 @@ A sound of another player comes from its place. The page loads the sounds togeth
   quiet in a crouch), a jump, a landing, a crouch, pain, death.
 - House: doors, wall switches, curtains, a pane that breaks and its shards, the glass and the sparks of a broken lamp or
   meter, and the rain (louder in heavy rain, quiet and dull in the house, silent in dry weather).
+- Ambience (`web/src/ambience.js`): the wind in the 3 densest groups of trees round the player (also the willows of the
+  pond) and birds in them by day (hooded crows, jackdaws, magpies, tits, sparrows), a tawny owl at night; the wind of
+  the weather (stronger high up, on a roof or the water tower); crows and dogs far away; the hum of the main roads and
+  streets of the territory and single cars that pass on them (much traffic in the rush hours, little at night). The
+  sounds of the open air are dull and quiet in a house.
+- Flats: a flat where somebody is at home (its lamps by the night schedule, or by day) has a TV, music, a vacuum cleaner
+  or a washing machine, and talk, laughter, dishes, steps, coughs, a toilet, a baby, a dog, children or a quarrel. In
+  the stair hall they come from behind the flat doors: dull through the door, duller from the floor above or below.
+  When a flat door opens, the flat falls silent for 90 s. In the evening the lit windows of the yard sound too.
 
-`python3 tools/fetch_sounds.py` makes the files again from Kenney, OpenGameArt and Freesound. Needs `ffmpeg`.
-`web/public/sfx/LICENSE.txt` gives the source of each file. The files `glass_crunch` and `punch` have no use yet: the
-game has no steps on broken glass and no blow.
+`python3 tools/fetch_sounds.py` makes the files again from Kenney, OpenGameArt and Freesound. Needs `ffmpeg`. The game
+is non-commercial: the files are CC0, CC BY or CC BY-NC (`AGENTS.md`, decision 15); `web/public/sfx/LICENSE.txt` gives
+the licence, the author and the source of each file. The files `glass_crunch` and `punch` have no use yet: the game
+has no steps on broken glass and no blow.
 
 ## Time of day, weather and light
 

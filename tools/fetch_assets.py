@@ -5,7 +5,8 @@ data/polyhaven/: Poly Haven textures of the entrance and the site (1k JPG colour
 web/public/soil/: Poly Haven soil layers (1k JPG colour and OpenGL normal maps); the game loads them at run time.
 data/ual/: Quaternius Universal Animation Library (glTF), the character animations.
 data/mpfb/: the MPFB2 Blender extension and the MakeHuman system assets (characters, clothes); not in git.
-data/sketchfab/: the Sketchfab models of the weapons (blender/weapons/sources.json, CC BY); not in git. A download
+data/sketchfab/: the Sketchfab models of the weapons and the car (blender/weapons/sources.json,
+blender/vehicles/sources.json, CC BY); not in git. A download
 needs a Sketchfab API token in SKETCHFAB_TOKEN (https://sketchfab.com/settings/password).
 The build scripts read them from there. Files that exist are kept.
 tools/assets.lock.json (in git) pins the URL and the sha256 of each file: a file that exists must match its lock, a
@@ -108,7 +109,8 @@ def save(url, path):
 
 
 def sketchfab(key, src):
-    """A model of blender/weapons/sources.json: the lock pins its sha256; the download URL of the API is new each time."""
+    """A model of blender/weapons/sources.json or blender/vehicles/sources.json: the lock pins its sha256; the
+    download URL of the API is new each time."""
     path = os.path.join(ROOT, src['file'])
     rel = os.path.relpath(path, ROOT)
     if not os.path.exists(path):
@@ -188,12 +190,14 @@ def fetch():
         else:
             raise SystemExit(f'cannot download {name}')
 
-    with open(os.path.join(ROOT, 'blender', 'weapons', 'sources.json'), encoding='utf-8') as fh:
-        sources = json.load(fh)
+    sources = {}
+    for kind in ('weapons', 'vehicles'):
+        with open(os.path.join(ROOT, 'blender', kind, 'sources.json'), encoding='utf-8') as fh:
+            sources.update(json.load(fh))
     for key, src in sources.items():
         sketchfab(key, src)
     with open(os.path.join(ROOT, 'data', 'sketchfab', 'LICENSE.txt'), 'w', encoding='utf-8') as fh:
-        fh.write('Sketchfab models of the weapons (blender/weapons/sources.json):\n')
+        fh.write('Sketchfab models (blender/weapons/sources.json, blender/vehicles/sources.json):\n')
         for key, src in sources.items():
             fh.write(f'{key}: "{src["name"]}" by {src["author"]} ({src["url"]}), {src["license"]}\n')
 

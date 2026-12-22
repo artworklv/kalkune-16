@@ -2,6 +2,7 @@
 # Packs the GLBs of the Blender build (data/glb/, not in git) into the GLBs of the game (web/public/): KTX2 textures
 # (BasisU: ETC1S for colour maps, UASTC for normal and data maps, power-of-2 sizes) and meshopt-compressed buffers,
 # without quantization. Run it after each Blender build that writes data/glb/.
+# Names as arguments pack only those files (tools/pack_glb.sh car.glb chars_m.glb); without arguments all files.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 RAW="$ROOT/data/glb"
@@ -15,8 +16,10 @@ have=$("$GLTFPACK" -h 2>&1 | head -n 1 || true)
 # liners clone the materials and make their own UVs; the characters compare vertices in metres), -cc meshopt
 # compression, -ce ext the EXT_meshopt_compression extension (three.js GLTFLoader), -tc KTX2, -tp power-of-2 sizes
 KEEP=(-kn -km -ke -kv -noq -cc -ce ext -tc -tp)
+ONLY=("$@")
 pack() {
   local name=$1; shift
+  if [ ${#ONLY[@]} -gt 0 ] && [[ ! " ${ONLY[*]} " == *" $name "* ]]; then return 0; fi
   [ -f "$RAW/$name" ] || { echo "pack_glb.sh: missing $RAW/$name (run the Blender build)" >&2; exit 1; }
   "$GLTFPACK" -i "$RAW/$name" -o "$PUB/$name" "${KEEP[@]}" "$@"
 }
@@ -24,6 +27,7 @@ pack k16.glb     -tu normal,attrib
 pack lights.glb  -tu normal,attrib
 pack c4.glb      -tu color,normal,attrib
 pack weapons.glb -tu color,normal,attrib
+pack car.glb     -tu normal,attrib
 # characters: keep the constant tracks, the frame rate of the export (FPS = 30 in build_chars.py), 16-bit rotations
 pack chars_m.glb -tu normal,attrib -ac -af 30 -ar 16
 pack chars_f.glb -tu normal,attrib -ac -af 30 -ar 16

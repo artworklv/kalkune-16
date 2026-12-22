@@ -1,190 +1,273 @@
-All files in this folder are CC0 (public domain): https://creativecommons.org/publicdomain/zero/1.0/
-tools/fetch_sounds.py made them from these sources (cut, mono, level).
+tools/fetch_sounds.py made the files of this folder from these sources (cut, mono, level).
+The game is non-commercial. The licences of the files:
 
-pistol_1.ogg            Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (X_39P.wav)
-pistol_2.ogg            Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (X_39P.wav)
-pistol_3.ogg            Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (X_39P.wav)
-pistol_4.ogg            Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (F_47P.wav)
-pistol_5.ogg            Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (F_47P.wav)
-ak_1.ogg                Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (C_28P.wav)
-ak_2.ogg                Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (C_28P.wav)
-ak_3.ogg                Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (C_28P.wav)
-ak_4.ogg                Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (C_28P.wav)
-ak_5.ogg                serøutōnin--deprivəd, "An AK-47 being shot // has distinctive metallic kalashnikov-esque report", https://freesound.org/s/855841/
-ak_6.ogg                serøutōnin--deprivəd, "An AK-47 being shot // has distinctive metallic kalashnikov-esque report // punchy sounding", https://freesound.org/s/855842/
-rifle_1.ogg             Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (M_21P.wav)
-rifle_2.ogg             Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (M_21P.wav)
-rifle_3.ogg             Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (M_21P.wav)
-rifle_4.ogg             Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (M_21P.wav)
-pistol_mid_1.ogg        Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (X_31P.wav)
-pistol_mid_2.ogg        Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (X_31P.wav)
-pistol_mid_3.ogg        Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (F_41P.wav)
-pistol_mid_4.ogg        Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (F_41P.wav)
-ak_mid_1.ogg            Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (C_31P.wav)
-ak_mid_2.ogg            Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (C_31P.wav)
-ak_mid_3.ogg            Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (U_19P.wav)
-ak_mid_4.ogg            Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (U_19P.wav)
-ak_mid_5.ogg            Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (U_19P.wav)
-rifle_mid_1.ogg         Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (M_26P.wav)
-rifle_mid_2.ogg         Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (M_26P.wav)
-rifle_mid_3.ogg         Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (M_26P.wav)
-shot_far_1.ogg          morganpurkis, "Distant Gunshot 4 (Mono).wav", https://freesound.org/s/384714/
-shot_far_2.ogg          morganpurkis, "Distant Gunshot 3.wav", https://freesound.org/s/384715/
-shot_far_3.ogg          morganpurkis, "Distant Gunshot 2 (Mono).wav", https://freesound.org/s/384716/
-shot_far_4.ogg          morganpurkis, "Distant Gunshot 1.wav", https://freesound.org/s/384717/
-shot_far_5.ogg          SignatureSoundsOrg, "Gun_Shot_85", https://freesound.org/s/876004/
-shot_far_6.ogg          SignatureSoundsOrg, "Gun_Shot_87", https://freesound.org/s/876006/
-rocket_launch_1.ogg     Jarusca, "Rocket Launch", https://freesound.org/s/521377/
-rocket_launch_2.ogg     qubodup, "Rocket Launch", https://freesound.org/s/840511/
-rocket_fly_loop.ogg     TheLittleCrow, "Rocket Launch Boost and Burning (Version A)", https://freesound.org/s/774245/
-explosion_1.ogg         Joth, https://opengameart.org/content/chunky-explosion
-explosion_2.ogg         tommccann, "Explosion_01.wav", https://freesound.org/s/235968/
-explosion_3.ogg         rubberduck, https://opengameart.org/content/25-cc0-bang-firework-sfx (cannon_02.ogg)
-explosion_4.ogg         Kinoton, "Explosion, Medium Blast", https://freesound.org/s/516914/
-explosion_5.ogg         florianreichelt, "Explosion.mp3", https://freesound.org/s/563010/
-explosion_far_1.ogg     Mr_KeybOred, "Distant Explosion", https://freesound.org/s/372086/
-explosion_far_2.ogg     Opticreep, "verydistantexplosion.wav", https://freesound.org/s/255527/
-explosion_far_3.ogg     danlucaz, "Distant Explosion", https://freesound.org/s/517747/
-explosion_far_4.ogg     ecfike, "Distant Explosion.wav", https://freesound.org/s/132861/
-explosion_far_5.ogg     Kostrava, "distant explosion", https://freesound.org/s/324277/
-ear_ring.ogg            dbdarby, "Ear Ringing (After explosion)", https://freesound.org/s/365956/
-pm_mag_out_1.ogg        serøutōnin--deprivəd, "Makarov 9mm Handgun being reloaded while empty. Full sequence", https://freesound.org/s/693124/
-pm_mag_out_2.ogg        serøutōnin--deprivəd, "A small pistol's magazine being removed", https://freesound.org/s/719243/
-pm_mag_in_1.ogg         serøutōnin--deprivəd, "Makarov 9mm Handgun being reloaded while empty. Full sequence", https://freesound.org/s/693124/
-pm_mag_in_2.ogg         Russian_Man, "PM (Makarov pistol) magazine", https://freesound.org/s/871580/
-pm_slide_1.ogg          serøutōnin--deprivəd, "Makarov 9mm Handgun being reloaded while empty. Full sequence", https://freesound.org/s/693124/
-pm_slide_2.ogg          serøutōnin--deprivəd, "A small pistol's slide being released \\ bright sounding", https://freesound.org/s/854486/
-ak_mag_out.ogg          serøutōnin--deprivəd, "AK-47 Assault Rifle being unloaded and reloaded", https://freesound.org/s/674742/
-ak_mag_in_1.ogg         serøutōnin--deprivəd, "AK-47 Assault Rifle being unloaded and reloaded", https://freesound.org/s/674742/
-ak_mag_in_2.ogg         serøutōnin--deprivəd, "A gun's magazine being hit once", https://freesound.org/s/719244/
-ak_bolt_1.ogg           serøutōnin--deprivəd, "AK-47 assault rifle being cocked 3x", https://freesound.org/s/675008/
-ak_bolt_2.ogg           serøutōnin--deprivəd, "AK-47 assault rifle being cocked 3x", https://freesound.org/s/675008/
-ak_bolt_3.ogg           serøutōnin--deprivəd, "AK-47 assault rifle being cocked 3x", https://freesound.org/s/675008/
-rpg_round_in_1.ogg      serøutōnin--deprivəd, "Inserting a rocket into an RPG-7 rocket launcher; full sequence", https://freesound.org/s/725401/
-rpg_round_in_2.ogg      serøutōnin--deprivəd, "Inserting a rocket into an RPG-7 rocket launcher; full sequence", https://freesound.org/s/725401/
-rpg_seat_1.ogg          serøutōnin--deprivəd, "Inserting a rocket into an RPG-7 rocket launcher; full sequence", https://freesound.org/s/725401/
-rpg_seat_2.ogg          serøutōnin--deprivəd, "Inserting a rocket into an RPG-7 rocket launcher; full sequence", https://freesound.org/s/725401/
-c4_blast_1.ogg          Kenney, https://kenney.nl/assets/sci-fi-sounds (lowFrequency_explosion_000.ogg)
-c4_blast_2.ogg          Kenney, https://kenney.nl/assets/sci-fi-sounds (lowFrequency_explosion_001.ogg)
-c4_beep.ogg             Kenney, https://kenney.nl/assets/interface-sounds (select_001.ogg)
-collapse_1.ogg          Kenney, https://kenney.nl/assets/sci-fi-sounds (explosionCrunch_000.ogg)
-collapse_2.ogg          Kenney, https://kenney.nl/assets/sci-fi-sounds (explosionCrunch_001.ogg)
-collapse_3.ogg          Kenney, https://kenney.nl/assets/sci-fi-sounds (explosionCrunch_002.ogg)
-collapse_4.ogg          Kenney, https://kenney.nl/assets/sci-fi-sounds (explosionCrunch_003.ogg)
-collapse_5.ogg          Kenney, https://kenney.nl/assets/sci-fi-sounds (explosionCrunch_004.ogg)
-dry_fire_1.ogg          serøutōnin--deprivəd, "9mm Handgun Being Dry Fired", https://freesound.org/s/674568/
-dry_fire_2.ogg          serøutōnin--deprivəd, "A rifle being dry fired once", https://freesound.org/s/725402/
-shell_1.ogg             NicJonesAudio, "Shell Casing 7.wav", https://freesound.org/s/347603/
-shell_2.ogg             GrayJoy, "Brass bullet shell casing drop onto concrete, multiple takes", https://freesound.org/s/210102/
-shell_3.ogg             GrayJoy, "Brass bullet shell casing drop onto concrete, multiple takes", https://freesound.org/s/210102/
-shell_4.ogg             GrayJoy, "Brass bullet shell casing drop onto concrete, multiple takes", https://freesound.org/s/210102/
-shell_5.ogg             GrayJoy, "Brass bullet shell casing drop onto concrete, multiple takes", https://freesound.org/s/210102/
-weapon_pickup.ogg       pcmac, "Gun_Pickup.wav", https://freesound.org/s/464529/
-weapon_switch.ogg       nebulasnails, "Pistol Cock.wav", https://freesound.org/s/405538/
-armor_pickup.ogg        Kenney, https://kenney.nl/assets/rpg-audio (clothBelt.ogg)
-hit_flesh_1.ogg         qubodup, https://opengameart.org/content/impact (qubodupImpactMeat01.flac)
-hit_flesh_2.ogg         qubodup, https://opengameart.org/content/impact (qubodupImpactMeat02.flac)
-hit_flesh_3.ogg         JustInvoke, "Bullet Blood 3", https://freesound.org/s/138480/
-hit_flesh_4.ogg         MadPanCake, "Headshot sound", https://freesound.org/s/660769/
-hit_armor_1.ogg         Kenney, https://kenney.nl/assets/impact-sounds (impactSoft_medium_000.ogg)
-hit_armor_2.ogg         Kenney, https://kenney.nl/assets/impact-sounds (impactSoft_medium_001.ogg)
-hit_wall_1.ogg          qubodup, https://opengameart.org/content/impact (qubodupImpactStone.flac)
-hit_wall_2.ogg          dslrguide, "Concrete Hit 2", https://freesound.org/s/321478/
-hit_wall_3.ogg          Kenney, https://kenney.nl/assets/impact-sounds (impactMining_000.ogg)
-hit_wall_4.ogg          Kenney, https://kenney.nl/assets/impact-sounds (impactMining_001.ogg)
-wall_debris_1.ogg       rubberduck, https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx (bfh1_rock_falling_01.ogg)
-wall_debris_2.ogg       rubberduck, https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx (bfh1_rock_falling_03.ogg)
-hit_wood_1.ogg          worthahep88, "Single rock hitting wood.wav", https://freesound.org/s/319226/
-hit_wood_2.ogg          worthahep88, "Single Rock hitting wood 2.wav", https://freesound.org/s/319228/
-hit_wood_3.ogg          qubodup, https://opengameart.org/content/impact (qubodupImpactWood.flac)
-hit_wood_4.ogg          Kenney, https://kenney.nl/assets/impact-sounds (impactWood_medium_000.ogg)
-hit_wood_5.ogg          Kenney, https://kenney.nl/assets/impact-sounds (impactPlank_medium_000.ogg)
-hit_glass_1.ogg         Kenney, https://kenney.nl/assets/impact-sounds (impactGlass_medium_000.ogg)
-hit_glass_2.ogg         Kenney, https://kenney.nl/assets/impact-sounds (impactGlass_medium_001.ogg)
-hit_glass_3.ogg         Kenney, https://kenney.nl/assets/impact-sounds (impactGlass_medium_002.ogg)
-hit_glass_4.ogg         rubberduck, https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx (bfh1_glass_hit_01.ogg)
-glass_break_1.ogg       unfa, "Glass Break", https://freesound.org/s/221528/
-glass_break_2.ogg       Till Behrend, https://opengameart.org/content/glass-break
-glass_break_3.ogg       krnash, "Shattering Glass.wav", https://freesound.org/s/389804/
-glass_shards_1.ogg      BlondPanda, "Glass_Shards_Impact_05", https://freesound.org/s/778608/
-glass_shards_2.ogg      rubberduck, https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx (bfh1_glass_falling_02.ogg)
-glass_shards_3.ogg      rubberduck, https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx (bfh1_glass_falling_04.ogg)
-glass_crunch.ogg        BlondPanda, "Glass_Shards_Crunching_10", https://freesound.org/s/778603/
-hit_metal_1.ogg         wilhellboy, "HeavyBulletPing.mp3", https://freesound.org/s/351371/
-hit_metal_2.ogg         coolguy244e, "Bullet Hit Metal", https://freesound.org/s/267893/
-hit_metal_3.ogg         Kenney, https://kenney.nl/assets/impact-sounds (impactMetal_medium_000.ogg)
-ricochet_1.ogg          morganpurkis, "Ricochet 2.wav", https://freesound.org/s/392975/
-ricochet_2.ogg          Artmasterrich, "Bullet_Ricochet_01", https://freesound.org/s/345413/
-ricochet_3.ogg          saturdaysoundguy, "Ricochet 4.wav", https://freesound.org/s/394187/
-ricochet_4.ogg          cedarstudios, "ricochet.mp3", https://freesound.org/s/148840/
-ricochet_5.ogg          cedarstudios, "ricochet.mp3", https://freesound.org/s/148840/
-ricochet_6.ogg          harrisonlace, "BLLTBy_Bullet Fly By with Ricochet x 4", https://freesound.org/s/886465/
-bullet_whiz_1.ogg       modusmogulus, "Fly-by whiz SFX (subsonic)", https://freesound.org/s/789222/
-bullet_whiz_2.ogg       Daleonfire, "Whizzby", https://freesound.org/s/505238/
-bullet_whiz_3.ogg       haydensayshi123, "Bullet Fly Bys", https://freesound.org/s/138680/
-bullet_whiz_4.ogg       haydensayshi123, "Bullet Fly Bys", https://freesound.org/s/138680/
-bullet_crack_1.ogg      qubodup, "Real Bullet Flyby Sound", https://freesound.org/s/855248/
-bullet_crack_2.ogg      morganpurkis, "Bullet Crack.wav", https://freesound.org/s/386854/
-bullet_crack_3.ogg      GO_s0unds123, "Bullet Fly By", https://freesound.org/s/730351/
-bullet_crack_4.ogg      GO_s0unds123, "Bullet Fly By", https://freesound.org/s/730351/
-rocket_glance_1.ogg     BlenderDiplom, "Deep metal clang", https://freesound.org/s/201094/
-rocket_glance_2.ogg     Rickplayer, "Metal Impact", https://freesound.org/s/530486/
-rocket_glance_3.ogg     qubodup, "Rubber Metal Wood Impact Collision Bang", https://freesound.org/s/54850/
-rocket_glance_4.ogg     qubodup, "Rubber Metal Wood Impact Collision Bang", https://freesound.org/s/54850/
-scrape.ogg              dslrguide, "Scraping Stone", https://freesound.org/s/321488/
-step_concrete_1.ogg     Kenney, https://kenney.nl/assets/impact-sounds (footstep_concrete_000.ogg)
-step_concrete_2.ogg     Kenney, https://kenney.nl/assets/impact-sounds (footstep_concrete_001.ogg)
-step_concrete_3.ogg     Kenney, https://kenney.nl/assets/impact-sounds (footstep_concrete_002.ogg)
-step_concrete_4.ogg     Kenney, https://kenney.nl/assets/impact-sounds (footstep_concrete_003.ogg)
-step_concrete_5.ogg     Kenney, https://kenney.nl/assets/impact-sounds (footstep_concrete_004.ogg)
-step_wood_1.ogg         Kenney, https://kenney.nl/assets/impact-sounds (footstep_wood_000.ogg)
-step_wood_2.ogg         Kenney, https://kenney.nl/assets/impact-sounds (footstep_wood_001.ogg)
-step_wood_3.ogg         Kenney, https://kenney.nl/assets/impact-sounds (footstep_wood_002.ogg)
-step_wood_4.ogg         Kenney, https://kenney.nl/assets/impact-sounds (footstep_wood_003.ogg)
-step_wood_5.ogg         Kenney, https://kenney.nl/assets/impact-sounds (footstep_wood_004.ogg)
-step_grass_1.ogg        Kenney, https://kenney.nl/assets/impact-sounds (footstep_grass_000.ogg)
-step_grass_2.ogg        Kenney, https://kenney.nl/assets/impact-sounds (footstep_grass_001.ogg)
-step_grass_3.ogg        Kenney, https://kenney.nl/assets/impact-sounds (footstep_grass_002.ogg)
-step_grass_4.ogg        Kenney, https://kenney.nl/assets/impact-sounds (footstep_grass_003.ogg)
-step_grass_5.ogg        Kenney, https://kenney.nl/assets/impact-sounds (footstep_grass_004.ogg)
-step_wet_1.ogg          rubberduck, https://opengameart.org/content/100-cc0-sfx-2 (sfx100v2_footstep_wet_01.ogg)
-step_wet_2.ogg          rubberduck, https://opengameart.org/content/100-cc0-sfx-2 (sfx100v2_footstep_wet_02.ogg)
-step_wet_3.ogg          rubberduck, https://opengameart.org/content/100-cc0-sfx-2 (sfx100v2_footstep_wet_03.ogg)
-step_ladder_1.ogg       Kenney, https://kenney.nl/assets/impact-sounds (impactMetal_light_000.ogg)
-step_ladder_2.ogg       Kenney, https://kenney.nl/assets/impact-sounds (impactMetal_light_001.ogg)
-step_ladder_3.ogg       Kenney, https://kenney.nl/assets/impact-sounds (impactMetal_light_002.ogg)
-step_ladder_4.ogg       Kenney, https://kenney.nl/assets/impact-sounds (impactMetal_light_003.ogg)
-jump_1.ogg              arther1974, "jump_grunt_01", https://freesound.org/s/808213/
-jump_2.ogg              arther1974, "jump_grunt_02", https://freesound.org/s/808215/
-jump_3.ogg              arther1974, "jump_grunt_03", https://freesound.org/s/808216/
-land_1.ogg              alegemaate, "Human Impact on Ground", https://freesound.org/s/364690/
-land_2.ogg              Kenney, https://kenney.nl/assets/impact-sounds (impactSoft_heavy_000.ogg)
-cloth_1.ogg             Kenney, https://kenney.nl/assets/rpg-audio (cloth1.ogg)
-cloth_2.ogg             Kenney, https://kenney.nl/assets/rpg-audio (cloth2.ogg)
-punch_1.ogg             Kenney, https://kenney.nl/assets/impact-sounds (impactPunch_heavy_000.ogg)
-punch_2.ogg             Kenney, https://kenney.nl/assets/impact-sounds (impactPunch_heavy_001.ogg)
-punch_3.ogg             Kenney, https://kenney.nl/assets/impact-sounds (impactPunch_heavy_002.ogg)
-punch_4.ogg             janbezouska, "Major punch", https://freesound.org/s/399183/
-hurt_1.ogg              Christopherderp, "Hurt 1 - (Male)", https://freesound.org/s/342229/
-hurt_2.ogg              Christopherderp, "Hurt 2 - (Male)", https://freesound.org/s/342230/
-hurt_3.ogg              Christopherderp, "Hurt 3 - (Male)", https://freesound.org/s/342231/
-hurt_4.ogg              unfa, "Oof (original)", https://freesound.org/s/719053/
-death_1.ogg             Replix, "Death sound (male)", https://freesound.org/s/173126/
-death_2.ogg             Blankened, "Male Death Sound", https://freesound.org/s/554443/
-body_fall.ogg           000600, "BodyFall.wav", https://freesound.org/s/187136/
-door_open_1.ogg         Kenney, https://kenney.nl/assets/rpg-audio (doorOpen_1.ogg)
-door_open_2.ogg         Kenney, https://kenney.nl/assets/rpg-audio (doorOpen_2.ogg)
-door_close_1.ogg        Kenney, https://kenney.nl/assets/rpg-audio (doorClose_1.ogg)
-door_close_2.ogg        Kenney, https://kenney.nl/assets/rpg-audio (doorClose_2.ogg)
-door_close_3.ogg        Kenney, https://kenney.nl/assets/rpg-audio (doorClose_4.ogg)
-door_creak_1.ogg        Kenney, https://kenney.nl/assets/rpg-audio (creak1.ogg)
-door_creak_2.ogg        Kenney, https://kenney.nl/assets/rpg-audio (creak2.ogg)
-rain_loop.ogg           Ylmir, https://opengameart.org/content/rain-loopable (3.ogg)
-switch_1.ogg            Kenney, https://kenney.nl/assets/interface-sounds (switch_002.ogg)
-switch_2.ogg            Kenney, https://kenney.nl/assets/interface-sounds (switch_005.ogg)
-spark_1.ogg             kev_durr, "Electric Sparks.wav", https://freesound.org/s/396470/
-spark_2.ogg             kev_durr, "Electric Sparks.wav", https://freesound.org/s/396470/
-spark_3.ogg             kev_durr, "Electric Sparks.wav", https://freesound.org/s/396470/
-ui_hit.ogg              Kenney, https://kenney.nl/assets/interface-sounds (tick_001.ogg)
-ui_kill.ogg             Kenney, https://kenney.nl/assets/interface-sounds (confirmation_001.ogg)
-ui_click.ogg            Kenney, https://kenney.nl/assets/interface-sounds (click_001.ogg)
+CC0 1.0       https://creativecommons.org/publicdomain/zero/1.0/
+CC BY 3.0     https://creativecommons.org/licenses/by/3.0/
+CC BY 4.0     https://creativecommons.org/licenses/by/4.0/
+CC BY-NC 3.0  https://creativecommons.org/licenses/by-nc/3.0/
+CC BY-NC 4.0  https://creativecommons.org/licenses/by-nc/4.0/
+
+pistol_1.ogg            CC0 1.0       Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (X_39P.wav)
+pistol_2.ogg            CC0 1.0       Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (X_39P.wav)
+pistol_3.ogg            CC0 1.0       Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (X_39P.wav)
+pistol_4.ogg            CC0 1.0       Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (F_47P.wav)
+pistol_5.ogg            CC0 1.0       Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (F_47P.wav)
+ak_1.ogg                CC0 1.0       Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (C_28P.wav)
+ak_2.ogg                CC0 1.0       Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (C_28P.wav)
+ak_3.ogg                CC0 1.0       Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (C_28P.wav)
+ak_4.ogg                CC0 1.0       Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (C_28P.wav)
+ak_5.ogg                CC0 1.0       serøutōnin--deprivəd, "An AK-47 being shot // has distinctive metallic kalashnikov-esque report", https://freesound.org/s/855841/
+ak_6.ogg                CC0 1.0       serøutōnin--deprivəd, "An AK-47 being shot // has distinctive metallic kalashnikov-esque report // punchy sounding", https://freesound.org/s/855842/
+rifle_1.ogg             CC0 1.0       Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (M_21P.wav)
+rifle_2.ogg             CC0 1.0       Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (M_21P.wav)
+rifle_3.ogg             CC0 1.0       Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (M_21P.wav)
+rifle_4.ogg             CC0 1.0       Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (M_21P.wav)
+pistol_mid_1.ogg        CC0 1.0       Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (X_31P.wav)
+pistol_mid_2.ogg        CC0 1.0       Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (X_31P.wav)
+pistol_mid_3.ogg        CC0 1.0       Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (F_41P.wav)
+pistol_mid_4.ogg        CC0 1.0       Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (F_41P.wav)
+ak_mid_1.ogg            CC0 1.0       Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (C_31P.wav)
+ak_mid_2.ogg            CC0 1.0       Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (C_31P.wav)
+ak_mid_3.ogg            CC0 1.0       Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (U_19P.wav)
+ak_mid_4.ogg            CC0 1.0       Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (U_19P.wav)
+ak_mid_5.ogg            CC0 1.0       Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (U_19P.wav)
+rifle_mid_1.ogg         CC0 1.0       Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (M_26P.wav)
+rifle_mid_2.ogg         CC0 1.0       Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (M_26P.wav)
+rifle_mid_3.ogg         CC0 1.0       Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (M_26P.wav)
+shot_far_1.ogg          CC0 1.0       morganpurkis, "Distant Gunshot 4 (Mono).wav", https://freesound.org/s/384714/
+shot_far_2.ogg          CC0 1.0       morganpurkis, "Distant Gunshot 3.wav", https://freesound.org/s/384715/
+shot_far_3.ogg          CC0 1.0       morganpurkis, "Distant Gunshot 2 (Mono).wav", https://freesound.org/s/384716/
+shot_far_4.ogg          CC0 1.0       morganpurkis, "Distant Gunshot 1.wav", https://freesound.org/s/384717/
+shot_far_5.ogg          CC0 1.0       SignatureSoundsOrg, "Gun_Shot_85", https://freesound.org/s/876004/
+shot_far_6.ogg          CC0 1.0       SignatureSoundsOrg, "Gun_Shot_87", https://freesound.org/s/876006/
+rocket_launch_1.ogg     CC0 1.0       Jarusca, "Rocket Launch", https://freesound.org/s/521377/
+rocket_launch_2.ogg     CC0 1.0       qubodup, "Rocket Launch", https://freesound.org/s/840511/
+rocket_fly_loop.ogg     CC0 1.0       TheLittleCrow, "Rocket Launch Boost and Burning (Version A)", https://freesound.org/s/774245/
+explosion_1.ogg         CC0 1.0       Joth, https://opengameart.org/content/chunky-explosion
+explosion_2.ogg         CC0 1.0       tommccann, "Explosion_01.wav", https://freesound.org/s/235968/
+explosion_3.ogg         CC0 1.0       rubberduck, https://opengameart.org/content/25-cc0-bang-firework-sfx (cannon_02.ogg)
+explosion_4.ogg         CC0 1.0       Kinoton, "Explosion, Medium Blast", https://freesound.org/s/516914/
+explosion_5.ogg         CC0 1.0       florianreichelt, "Explosion.mp3", https://freesound.org/s/563010/
+explosion_far_1.ogg     CC0 1.0       Mr_KeybOred, "Distant Explosion", https://freesound.org/s/372086/
+explosion_far_2.ogg     CC0 1.0       Opticreep, "verydistantexplosion.wav", https://freesound.org/s/255527/
+explosion_far_3.ogg     CC0 1.0       danlucaz, "Distant Explosion", https://freesound.org/s/517747/
+explosion_far_4.ogg     CC0 1.0       ecfike, "Distant Explosion.wav", https://freesound.org/s/132861/
+explosion_far_5.ogg     CC0 1.0       Kostrava, "distant explosion", https://freesound.org/s/324277/
+ear_ring.ogg            CC0 1.0       dbdarby, "Ear Ringing (After explosion)", https://freesound.org/s/365956/
+pm_mag_out_1.ogg        CC0 1.0       serøutōnin--deprivəd, "Makarov 9mm Handgun being reloaded while empty. Full sequence", https://freesound.org/s/693124/
+pm_mag_out_2.ogg        CC0 1.0       serøutōnin--deprivəd, "A small pistol's magazine being removed", https://freesound.org/s/719243/
+pm_mag_in_1.ogg         CC0 1.0       serøutōnin--deprivəd, "Makarov 9mm Handgun being reloaded while empty. Full sequence", https://freesound.org/s/693124/
+pm_mag_in_2.ogg         CC0 1.0       Russian_Man, "PM (Makarov pistol) magazine", https://freesound.org/s/871580/
+pm_slide_1.ogg          CC0 1.0       serøutōnin--deprivəd, "Makarov 9mm Handgun being reloaded while empty. Full sequence", https://freesound.org/s/693124/
+pm_slide_2.ogg          CC0 1.0       serøutōnin--deprivəd, "A small pistol's slide being released \\ bright sounding", https://freesound.org/s/854486/
+ak_mag_out.ogg          CC0 1.0       serøutōnin--deprivəd, "AK-47 Assault Rifle being unloaded and reloaded", https://freesound.org/s/674742/
+ak_mag_in_1.ogg         CC0 1.0       serøutōnin--deprivəd, "AK-47 Assault Rifle being unloaded and reloaded", https://freesound.org/s/674742/
+ak_mag_in_2.ogg         CC0 1.0       serøutōnin--deprivəd, "A gun's magazine being hit once", https://freesound.org/s/719244/
+ak_bolt_1.ogg           CC0 1.0       serøutōnin--deprivəd, "AK-47 assault rifle being cocked 3x", https://freesound.org/s/675008/
+ak_bolt_2.ogg           CC0 1.0       serøutōnin--deprivəd, "AK-47 assault rifle being cocked 3x", https://freesound.org/s/675008/
+ak_bolt_3.ogg           CC0 1.0       serøutōnin--deprivəd, "AK-47 assault rifle being cocked 3x", https://freesound.org/s/675008/
+rpg_round_in_1.ogg      CC0 1.0       serøutōnin--deprivəd, "Inserting a rocket into an RPG-7 rocket launcher; full sequence", https://freesound.org/s/725401/
+rpg_round_in_2.ogg      CC0 1.0       serøutōnin--deprivəd, "Inserting a rocket into an RPG-7 rocket launcher; full sequence", https://freesound.org/s/725401/
+rpg_seat_1.ogg          CC0 1.0       serøutōnin--deprivəd, "Inserting a rocket into an RPG-7 rocket launcher; full sequence", https://freesound.org/s/725401/
+rpg_seat_2.ogg          CC0 1.0       serøutōnin--deprivəd, "Inserting a rocket into an RPG-7 rocket launcher; full sequence", https://freesound.org/s/725401/
+c4_blast.ogg            CC0 1.0       modusmogulus, "Grenade Open Field High Quality 2", https://freesound.org/s/752629/
+c4_beep.ogg             CC0 1.0       Rudmer_Rotteveel, "Setting Electronic Timer Multiple Beeps", https://freesound.org/s/536421/
+collapse_1.ogg          CC0 1.0       iwanPlays, "Bricks/Stones/Rocks/Gravel Falling", https://freesound.org/s/567249/
+collapse_2.ogg          CC BY 4.0     Benboncan, "Bricks Falling 2.wav", https://freesound.org/s/77086/
+collapse_3.ogg          CC BY-NC 4.0  newlocknew, "DESTRClpse_House Wall Collapse.With And Without Demolition Ball.Close Up_EM.mp3", https://freesound.org/s/692099/
+dry_fire_1.ogg          CC0 1.0       serøutōnin--deprivəd, "9mm Handgun Being Dry Fired", https://freesound.org/s/674568/
+dry_fire_2.ogg          CC0 1.0       serøutōnin--deprivəd, "A rifle being dry fired once", https://freesound.org/s/725402/
+shell_1.ogg             CC0 1.0       NicJonesAudio, "Shell Casing 7.wav", https://freesound.org/s/347603/
+shell_2.ogg             CC0 1.0       GrayJoy, "Brass bullet shell casing drop onto concrete, multiple takes", https://freesound.org/s/210102/
+shell_3.ogg             CC0 1.0       GrayJoy, "Brass bullet shell casing drop onto concrete, multiple takes", https://freesound.org/s/210102/
+shell_4.ogg             CC0 1.0       GrayJoy, "Brass bullet shell casing drop onto concrete, multiple takes", https://freesound.org/s/210102/
+shell_5.ogg             CC0 1.0       GrayJoy, "Brass bullet shell casing drop onto concrete, multiple takes", https://freesound.org/s/210102/
+weapon_pickup.ogg       CC0 1.0       pcmac, "Gun_Pickup.wav", https://freesound.org/s/464529/
+weapon_switch.ogg       CC0 1.0       nebulasnails, "Pistol Cock.wav", https://freesound.org/s/405538/
+armor_pickup_1.ogg      CC0 1.0       alec_mackay, "buckles straps velcro.wav", https://freesound.org/s/463643/
+armor_pickup_2.ogg      CC0 1.0       Rudmer_Rotteveel, "Velcro Pull 01", https://freesound.org/s/536231/
+hit_flesh_1.ogg         CC0 1.0       qubodup, https://opengameart.org/content/impact (qubodupImpactMeat01.flac)
+hit_flesh_2.ogg         CC0 1.0       qubodup, https://opengameart.org/content/impact (qubodupImpactMeat02.flac)
+hit_flesh_3.ogg         CC0 1.0       JustInvoke, "Bullet Blood 3", https://freesound.org/s/138480/
+hit_flesh_4.ogg         CC0 1.0       MadPanCake, "Headshot sound", https://freesound.org/s/660769/
+hit_armor_1.ogg         CC BY-NC 4.0  140084, "HittingBoxingBag.wav", https://freesound.org/s/324677/
+hit_armor_2.ogg         CC BY-NC 3.0  Genevieve_Lupke, "Punching Bag_01.wav", https://freesound.org/s/366475/
+hit_armor_3.ogg         CC0 1.0       insanity54, "body_hit.wav", https://freesound.org/s/276600/
+hit_wall_1.ogg          CC0 1.0       qubodup, https://opengameart.org/content/impact (qubodupImpactStone.flac)
+hit_wall_2.ogg          CC0 1.0       dslrguide, "Concrete Hit 2", https://freesound.org/s/321478/
+hit_wall_3.ogg          CC0 1.0       Kenney, https://kenney.nl/assets/impact-sounds (impactMining_000.ogg)
+hit_wall_4.ogg          CC0 1.0       Kenney, https://kenney.nl/assets/impact-sounds (impactMining_001.ogg)
+wall_debris_1.ogg       CC0 1.0       rubberduck, https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx (bfh1_rock_falling_01.ogg)
+wall_debris_2.ogg       CC0 1.0       rubberduck, https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx (bfh1_rock_falling_03.ogg)
+hit_wood_1.ogg          CC0 1.0       worthahep88, "Single rock hitting wood.wav", https://freesound.org/s/319226/
+hit_wood_2.ogg          CC0 1.0       worthahep88, "Single Rock hitting wood 2.wav", https://freesound.org/s/319228/
+hit_wood_3.ogg          CC0 1.0       qubodup, https://opengameart.org/content/impact (qubodupImpactWood.flac)
+hit_wood_4.ogg          CC0 1.0       Kenney, https://kenney.nl/assets/impact-sounds (impactWood_medium_000.ogg)
+hit_wood_5.ogg          CC0 1.0       Kenney, https://kenney.nl/assets/impact-sounds (impactPlank_medium_000.ogg)
+hit_glass_1.ogg         CC0 1.0       Kenney, https://kenney.nl/assets/impact-sounds (impactGlass_medium_000.ogg)
+hit_glass_2.ogg         CC0 1.0       Kenney, https://kenney.nl/assets/impact-sounds (impactGlass_medium_001.ogg)
+hit_glass_3.ogg         CC0 1.0       Kenney, https://kenney.nl/assets/impact-sounds (impactGlass_medium_002.ogg)
+hit_glass_4.ogg         CC0 1.0       rubberduck, https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx (bfh1_glass_hit_01.ogg)
+glass_break_1.ogg       CC0 1.0       unfa, "Glass Break", https://freesound.org/s/221528/
+glass_break_2.ogg       CC0 1.0       Till Behrend, https://opengameart.org/content/glass-break
+glass_break_3.ogg       CC0 1.0       krnash, "Shattering Glass.wav", https://freesound.org/s/389804/
+glass_shards_1.ogg      CC0 1.0       BlondPanda, "Glass_Shards_Impact_05", https://freesound.org/s/778608/
+glass_shards_2.ogg      CC0 1.0       rubberduck, https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx (bfh1_glass_falling_02.ogg)
+glass_shards_3.ogg      CC0 1.0       rubberduck, https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx (bfh1_glass_falling_04.ogg)
+glass_crunch.ogg        CC0 1.0       BlondPanda, "Glass_Shards_Crunching_10", https://freesound.org/s/778603/
+hit_metal_1.ogg         CC0 1.0       wilhellboy, "HeavyBulletPing.mp3", https://freesound.org/s/351371/
+hit_metal_2.ogg         CC0 1.0       coolguy244e, "Bullet Hit Metal", https://freesound.org/s/267893/
+hit_metal_3.ogg         CC0 1.0       Kenney, https://kenney.nl/assets/impact-sounds (impactMetal_medium_000.ogg)
+ricochet_1.ogg          CC0 1.0       morganpurkis, "Ricochet 2.wav", https://freesound.org/s/392975/
+ricochet_2.ogg          CC0 1.0       Artmasterrich, "Bullet_Ricochet_01", https://freesound.org/s/345413/
+ricochet_3.ogg          CC0 1.0       saturdaysoundguy, "Ricochet 4.wav", https://freesound.org/s/394187/
+ricochet_4.ogg          CC0 1.0       cedarstudios, "ricochet.mp3", https://freesound.org/s/148840/
+ricochet_5.ogg          CC0 1.0       cedarstudios, "ricochet.mp3", https://freesound.org/s/148840/
+ricochet_6.ogg          CC0 1.0       harrisonlace, "BLLTBy_Bullet Fly By with Ricochet x 4", https://freesound.org/s/886465/
+bullet_whiz_1.ogg       CC0 1.0       modusmogulus, "Fly-by whiz SFX (subsonic)", https://freesound.org/s/789222/
+bullet_whiz_2.ogg       CC0 1.0       Daleonfire, "Whizzby", https://freesound.org/s/505238/
+bullet_whiz_3.ogg       CC0 1.0       haydensayshi123, "Bullet Fly Bys", https://freesound.org/s/138680/
+bullet_whiz_4.ogg       CC0 1.0       haydensayshi123, "Bullet Fly Bys", https://freesound.org/s/138680/
+bullet_crack_1.ogg      CC0 1.0       qubodup, "Real Bullet Flyby Sound", https://freesound.org/s/855248/
+bullet_crack_2.ogg      CC0 1.0       morganpurkis, "Bullet Crack.wav", https://freesound.org/s/386854/
+bullet_crack_3.ogg      CC0 1.0       GO_s0unds123, "Bullet Fly By", https://freesound.org/s/730351/
+bullet_crack_4.ogg      CC0 1.0       GO_s0unds123, "Bullet Fly By", https://freesound.org/s/730351/
+rocket_glance_1.ogg     CC0 1.0       BlenderDiplom, "Deep metal clang", https://freesound.org/s/201094/
+rocket_glance_2.ogg     CC0 1.0       Rickplayer, "Metal Impact", https://freesound.org/s/530486/
+rocket_glance_3.ogg     CC0 1.0       qubodup, "Rubber Metal Wood Impact Collision Bang", https://freesound.org/s/54850/
+rocket_glance_4.ogg     CC0 1.0       qubodup, "Rubber Metal Wood Impact Collision Bang", https://freesound.org/s/54850/
+scrape.ogg              CC0 1.0       dslrguide, "Scraping Stone", https://freesound.org/s/321488/
+step_concrete_1.ogg     CC0 1.0       florianreichelt, "Footsteps on concrete", https://freesound.org/s/459964/
+step_concrete_2.ogg     CC0 1.0       florianreichelt, "Footsteps on concrete", https://freesound.org/s/459964/
+step_concrete_3.ogg     CC0 1.0       florianreichelt, "Footsteps on concrete", https://freesound.org/s/459964/
+step_concrete_4.ogg     CC0 1.0       florianreichelt, "Footsteps on concrete", https://freesound.org/s/459964/
+step_concrete_5.ogg     CC0 1.0       florianreichelt, "Footsteps on concrete", https://freesound.org/s/459964/
+step_wood_1.ogg         CC0 1.0       ftpalad, "Footsteps on Wooden Floor.aif", https://freesound.org/s/119914/
+step_wood_2.ogg         CC0 1.0       ftpalad, "Footsteps on Wooden Floor.aif", https://freesound.org/s/119914/
+step_wood_3.ogg         CC0 1.0       ftpalad, "Footsteps on Wooden Floor.aif", https://freesound.org/s/119914/
+step_wood_4.ogg         CC BY 4.0     el-bee, "Footsteps on wooden floor.wav", https://freesound.org/s/318888/
+step_wood_5.ogg         CC BY 4.0     el-bee, "Footsteps on wooden floor.wav", https://freesound.org/s/318888/
+step_grass_1.ogg        CC BY 4.0     InspectorJ, "Footsteps, Dry Leaves, D.wav", https://freesound.org/s/329600/
+step_grass_2.ogg        CC BY 4.0     InspectorJ, "Footsteps, Dry Leaves, D.wav", https://freesound.org/s/329600/
+step_grass_3.ogg        CC0 1.0       serøutōnin--deprivəd, "Isolated footstep sounds on extremely wet grass // Walking on wet grass w/ extremely wet rustling sounds", https://freesound.org/s/854489/
+step_grass_4.ogg        CC0 1.0       serøutōnin--deprivəd, "Isolated footstep sounds on extremely wet grass // Walking on wet grass w/ extremely wet rustling sounds", https://freesound.org/s/854489/
+step_grass_5.ogg        CC BY 4.0     darceyprodanovic, "Boot footstep on grass and leaves", https://freesound.org/s/833456/
+step_wet_1.ogg          CC BY 4.0     redjamie7, "footsteps while raining concrete", https://freesound.org/s/722318/
+step_wet_2.ogg          CC BY 4.0     redjamie7, "footsteps while raining concrete", https://freesound.org/s/722318/
+step_wet_3.ogg          CC0 1.0       patchytherat, "puddle footsteps.wav", https://freesound.org/s/531566/
+step_wet_4.ogg          CC0 1.0       NachtmahrTV, "Walking through puddle", https://freesound.org/s/553238/
+step_ladder_1.ogg       CC BY 4.0     Eelke, "boots on aluminum ladder 01", https://freesound.org/s/462598/
+step_ladder_2.ogg       CC BY 4.0     Eelke, "boots on aluminum ladder 01", https://freesound.org/s/462598/
+step_ladder_3.ogg       CC BY 4.0     Eelke, "boots on aluminum ladder 01", https://freesound.org/s/462598/
+step_ladder_4.ogg       CC BY 4.0     Eelke, "boots on aluminum ladder 01", https://freesound.org/s/462598/
+jump_1.ogg              CC0 1.0       arther1974, "jump_grunt_01", https://freesound.org/s/808213/
+jump_2.ogg              CC0 1.0       arther1974, "jump_grunt_02", https://freesound.org/s/808215/
+jump_3.ogg              CC0 1.0       arther1974, "jump_grunt_03", https://freesound.org/s/808216/
+land_1.ogg              CC0 1.0       alegemaate, "Human Impact on Ground", https://freesound.org/s/364690/
+land_2.ogg              CC0 1.0       Kenney, https://kenney.nl/assets/impact-sounds (impactSoft_heavy_000.ogg)
+cloth_1.ogg             CC0 1.0       WasabiWielder, "Clothes Rustling 1", https://freesound.org/s/334219/
+cloth_2.ogg             CC0 1.0       WasabiWielder, "Clothes Rustling 1", https://freesound.org/s/334219/
+cloth_3.ogg             CC0 1.0       WhiteFire43, "Clothing Ruffle 04.wav", https://freesound.org/s/641387/
+punch_1.ogg             CC0 1.0       Kenney, https://kenney.nl/assets/impact-sounds (impactPunch_heavy_000.ogg)
+punch_2.ogg             CC0 1.0       Kenney, https://kenney.nl/assets/impact-sounds (impactPunch_heavy_001.ogg)
+punch_3.ogg             CC0 1.0       Kenney, https://kenney.nl/assets/impact-sounds (impactPunch_heavy_002.ogg)
+punch_4.ogg             CC0 1.0       janbezouska, "Major punch", https://freesound.org/s/399183/
+hurt_1.ogg              CC0 1.0       Christopherderp, "Hurt 1 - (Male)", https://freesound.org/s/342229/
+hurt_2.ogg              CC0 1.0       Christopherderp, "Hurt 2 - (Male)", https://freesound.org/s/342230/
+hurt_3.ogg              CC0 1.0       Christopherderp, "Hurt 3 - (Male)", https://freesound.org/s/342231/
+hurt_4.ogg              CC0 1.0       unfa, "Oof (original)", https://freesound.org/s/719053/
+death_1.ogg             CC0 1.0       Replix, "Death sound (male)", https://freesound.org/s/173126/
+death_2.ogg             CC0 1.0       Blankened, "Male Death Sound", https://freesound.org/s/554443/
+body_fall.ogg           CC0 1.0       000600, "BodyFall.wav", https://freesound.org/s/187136/
+car_idle.ogg            CC0 1.0       Dokuta_Gerovv, "car_engine_mini_cooper_1976.wav", https://freesound.org/s/686742/
+car_rev.ogg             CC0 1.0       lovretta, "Renault 19 underhood acceleration", https://freesound.org/s/141240/
+car_start.ogg           CC0 1.0       launemax, "old car engine start and stop", https://freesound.org/s/250009/
+car_door_open.ogg       CC0 1.0       supersnd, "car door opening5", https://freesound.org/s/260078/
+car_door_close.ogg      CC0 1.0       AardsReal, "Car Door Close 1", https://freesound.org/s/842579/
+car_horn.ogg            CC0 1.0       aisselles, "very long car horn in NYC", https://freesound.org/s/706221/
+car_skid.ogg            CC0 1.0       audible-edge, "Chrysler LHS tire squeal 04 (04-25-2009).wav", https://freesound.org/s/71739/
+car_crash_1.ogg         CC0 1.0       squareal, "Car Crash", https://freesound.org/s/237375/
+car_crash_2.ogg         CC0 1.0       Logicogonist, "car crash short 1", https://freesound.org/s/807438/
+car_crash_3.ogg         CC0 1.0       magnuswaker, "Car Crash (with Glass)", https://freesound.org/s/592388/
+tire_burst.ogg          CC0 1.0       JohnsonBrandEditing, "Tire Puncture Pop Hit Punch", https://freesound.org/s/243375/
+car_fire_loop.ogg       CC0 1.0       florianreichelt, "Fire Auto - car on fire", https://freesound.org/s/563765/
+door_open_1.ogg         CC0 1.0       kyles, "door wood apartment interior open close fast slam.flac", https://freesound.org/s/637482/
+door_open_2.ogg         CC0 1.0       kyles, "door wood apartment open close with stairwell echo.flac", https://freesound.org/s/453970/
+door_open_3.ogg         CC BY 4.0     mhtaylor67, "Office Door Closing", https://freesound.org/s/126044/
+door_close_1.ogg        CC0 1.0       kyles, "door wood apartment interior open close fast slam.flac", https://freesound.org/s/637482/
+door_close_2.ogg        CC0 1.0       kyles, "door wood apartment open close with stairwell echo.flac", https://freesound.org/s/453970/
+door_close_3.ogg        CC0 1.0       kyles, "door wood apartment open close with stairwell echo.flac", https://freesound.org/s/453970/
+door_close_4.ogg        CC BY 4.0     matucha, "DOOR Apartment Wood INT open close soft near MG.wav", https://freesound.org/s/114517/
+door_creak_1.ogg        CC BY 3.0     coosemek, "Door Creak", https://freesound.org/s/460542/
+door_creak_2.ogg        CC0 1.0       o_ciz, "Door_wood_creak_1.wav", https://freesound.org/s/475485/
+door_creak_3.ogg        CC BY 4.0     Wavewire, "WoodDoor_Creak_04", https://freesound.org/s/813653/
+rain_loop.ogg           CC0 1.0       xkeril, "Rain on roofs", https://freesound.org/s/669487/
+switch_1.ogg            CC BY 4.0     cbakos, "OldWallSwitchON.wav", https://freesound.org/s/50637/
+switch_2.ogg            CC0 1.0       deleted_user_7146007, "Old Light Switch", https://freesound.org/s/383842/
+switch_3.ogg            CC0 1.0       TRP, "181115 Light switches clicks chains on off old house foley LONDON ON.flac", https://freesound.org/s/571213/
+spark_1.ogg             CC0 1.0       kev_durr, "Electric Sparks.wav", https://freesound.org/s/396470/
+spark_2.ogg             CC0 1.0       kev_durr, "Electric Sparks.wav", https://freesound.org/s/396470/
+spark_3.ogg             CC0 1.0       kev_durr, "Electric Sparks.wav", https://freesound.org/s/396470/
+wind_trees_loop.ogg     CC BY 4.0     klankbeeld, "wind in trees 4-5 bft 160929_0994.wav", https://freesound.org/s/361431/
+wind_loop.ogg           CC0 1.0       Globofonia, "wind open field", https://freesound.org/s/553733/
+bird_crow_1.ogg         CC0 1.0       straget, "Hooded crow.wav", https://freesound.org/s/404687/
+bird_crow_2.ogg         CC0 1.0       straget, "Hooded crow.wav", https://freesound.org/s/404687/
+bird_crow_3.ogg         CC0 1.0       straget, "Hooded crow.wav", https://freesound.org/s/404687/
+bird_crow_4.ogg         CC0 1.0       nigelcoop, "crow.wav", https://freesound.org/s/75162/
+bird_jackdaw_1.ogg      CC BY 4.0     dobroide, "20070325.jackdaw.mono.03.wav", https://freesound.org/s/33193/
+bird_jackdaw_2.ogg      CC BY 4.0     dobroide, "20070325.jackdaw.mono.03.wav", https://freesound.org/s/33193/
+bird_jackdaw_3.ogg      CC BY 4.0     dobroide, "20070325.jackdaw.mono.03.wav", https://freesound.org/s/33193/
+bird_jackdaw_4.ogg      CC BY-NC 4.0  acclivity, "Jackdaws.flac", https://freesound.org/s/24586/
+bird_magpie_1.ogg       CC BY-NC 4.0  acclivity, "Magpie.flac", https://freesound.org/s/19925/
+bird_magpie_2.ogg       CC BY-NC 4.0  acclivity, "Magpie.flac", https://freesound.org/s/19925/
+bird_magpie_3.ogg       CC0 1.0       naturenotesuk, "Eurasian Magpie Calling", https://freesound.org/s/555096/
+bird_tit_1.ogg          CC BY 4.0     klankbeeld, "Great Tit Koolmees.wav", https://freesound.org/s/626298/
+bird_tit_2.ogg          CC BY-NC 4.0  acclivity, "BlueTit.mp3", https://freesound.org/s/509707/
+bird_tit_3.ogg          CC BY 4.0     inchadney, "great tit.WAV", https://freesound.org/s/53702/
+bird_sparrow_1.ogg      CC BY-NC 3.0  ermine, "061101_7-30_sparrow_chirp.wav", https://freesound.org/s/24789/
+bird_sparrow_2.ogg      CC BY 4.0     ERH, "sparrows.wav", https://freesound.org/s/30338/
+bird_sparrow_3.ogg      CC0 1.0       Kimskell, "Sparrows01.wav", https://freesound.org/s/628949/
+owl_1.ogg               CC BY 3.0     sean.townsend, "Tawny Owl - Male", https://freesound.org/s/202917/
+owl_2.ogg               CC BY 3.0     sean.townsend, "Tawny Owl - Female", https://freesound.org/s/202918/
+dog_far_1.ogg           CC BY 4.0     andersmmg, "Distant Dog Barks", https://freesound.org/s/518976/
+dog_far_2.ogg           CC BY 4.0     Garuda1982, "distant dog barking at night forest lake in summer", https://freesound.org/s/653983/
+dog_far_3.ogg           CC BY 4.0     klankbeeld, "Dogs night village 01 160823_00.wav", https://freesound.org/s/360616/
+traffic_far_loop.ogg    CC BY 4.0     klankbeeld, "city hum 3am winter 140217_0090.wav", https://freesound.org/s/219877/
+car_pass_1.ogg          CC BY 4.0     klankbeeld, "car passing 40km 004.wav", https://freesound.org/s/505374/
+car_pass_2.ogg          CC0 1.0       NachtmahrTV, "passing car", https://freesound.org/s/553259/
+car_pass_3.ogg          CC0 1.0       brunobegot, "car passing by.wav", https://freesound.org/s/441881/
+flat_tv_loop.ogg        CC BY-NC 4.0  newlocknew, "AMBHome_TV.Apartment On The Floor above.Reinforced Concrete Floors 1_EM", https://freesound.org/s/725654/
+flat_music_loop.ogg     CC0 1.0       unfa, "Party behind the wall (bass musical noises)", https://freesound.org/s/198285/
+flat_vacuum_loop.ogg    CC0 1.0       kyles, "vacuum cleaner nasty hum heard through ceiling.flac", https://freesound.org/s/637928/
+flat_wash_loop.ogg      CC BY 4.0     dobroide, "20061205.washing.machine.spinning.flac", https://freesound.org/s/27166/
+flat_talk_1.ogg         CC0 1.0       tonijsstrods, "People chatting in a house party", https://freesound.org/s/688038/
+flat_talk_2.ogg         CC0 1.0       tonijsstrods, "People chatting in a house party", https://freesound.org/s/688038/
+flat_talk_3.ogg         CC BY 4.0     Zabuhailo, "peopleTalks2.flac", https://freesound.org/s/179776/
+flat_talk_4.ogg         CC BY 4.0     klankbeeld, "room-tone talking next room SHORT 130104_01.wav", https://freesound.org/s/177411/
+flat_laugh_1.ogg        CC BY 3.0     Ch0cchi, "SMALL GROUP LAUGHTER.wav", https://freesound.org/s/15294/
+flat_laugh_2.ogg        CC BY 4.0     tim.kahn, "laughter 01.wav", https://freesound.org/s/337001/
+flat_laugh_3.ogg        CC BY 4.0     YleArkisto, "Naurua, ryhmä / Laughter, group of people laughing, increasing, interior", https://freesound.org/s/319492/
+flat_argue_1.ogg        CC0 1.0       ShaharDavis, "neighbors shouting", https://freesound.org/s/740207/
+flat_argue_2.ogg        CC0 1.0       ShaharDavis, "neighbors shouting", https://freesound.org/s/740207/
+flat_baby_1.ogg         CC BY 4.0     clod111, "baby daughter crying", https://freesound.org/s/803535/
+flat_baby_2.ogg         CC BY 4.0     clod111, "baby daughter crying", https://freesound.org/s/803535/
+flat_baby_3.ogg         CC0 1.0       josephvm, "baby girl crying", https://freesound.org/s/442655/
+flat_dog_1.ogg          CC BY 4.0     Benboncan, "Dog Barking 2.wav", https://freesound.org/s/105088/
+flat_dog_2.ogg          CC BY 4.0     Benboncan, "Dog Barking 2.wav", https://freesound.org/s/105088/
+flat_dog_3.ogg          CC BY 4.0     Benboncan, "Dog Barking 2.wav", https://freesound.org/s/105088/
+flat_kids_1.ogg         CC BY 4.0     wjoojoo, "family001.wav", https://freesound.org/s/376394/
+flat_kids_2.ogg         CC BY 4.0     wjoojoo, "family001.wav", https://freesound.org/s/376394/
+flat_kids_3.ogg         CC BY 4.0     wjoojoo, "family001.wav", https://freesound.org/s/376394/
+flat_dishes_1.ogg       CC0 1.0       moxobna, "dishes.wav", https://freesound.org/s/33986/
+flat_dishes_2.ogg       CC0 1.0       moxobna, "dishes.wav", https://freesound.org/s/33986/
+flat_dishes_3.ogg       CC0 1.0       moxobna, "dishes.wav", https://freesound.org/s/33986/
+flat_dishes_4.ogg       CC0 1.0       OwlStorm, "Kitchen Dish Clank", https://freesound.org/s/209009/
+flat_flush.ogg          CC BY 4.0     InspectorJ, "Toilet Flush, European, Distant, Lid Up.wav", https://freesound.org/s/404329/
+flat_thump_1.ogg        CC0 1.0       wlabarron, "Thumping/fighting from upstairs", https://freesound.org/s/451241/
+flat_thump_2.ogg        CC0 1.0       wlabarron, "Thumping/fighting from upstairs", https://freesound.org/s/451241/
+flat_thump_3.ogg        CC0 1.0       Yuval, "neighbour's footsteps", https://freesound.org/s/210592/
+flat_cough_1.ogg        CC BY 4.0     joedeshon, "double_cough_01.wav", https://freesound.org/s/266019/
+flat_cough_2.ogg        CC0 1.0       qubodup, "Strong Double Cough", https://freesound.org/s/743360/
+ui_hit.ogg              CC0 1.0       Kenney, https://kenney.nl/assets/interface-sounds (tick_001.ogg)
+ui_kill.ogg             CC0 1.0       Kenney, https://kenney.nl/assets/interface-sounds (confirmation_001.ogg)
+ui_click.ogg            CC0 1.0       Kenney, https://kenney.nl/assets/interface-sounds (click_001.ogg)

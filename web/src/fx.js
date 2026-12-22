@@ -11,7 +11,7 @@ const SURFACES = {
   plaster: ['plaster', 'whitewash', 'ceiling', 'wallpaper', 'wallpaper_hall', 'kitchen_paint', 'stairpaint', 'insert', 'screen', 'stone', 'plinth', 'concrete', 'porch', 'moss', 'curb', 'terrazzo', 'roof', 'insulation', 'seam', 'k18_panel', 'k18_infill', 'k18_shield', 'k14_panel', 'k14_infill', 'k14_side', 'k14_base', 'wt_concrete', 'wt_radome', 'k22_stone', 'k22_cast', 'k22_foundation', 'k22_closure', 'k22_bitumen', 'town_wall_plaster', 'town_wall_panel', 'town_plinth', 'town_fence', 'town_fence_far', 'town_far', 'town_curb', 'town_sleeper', 'town_pole', 'town_wallpaper', 'town_ceiling', 'town_frame', 'town_roof_felt', 'town_roof_slate'],
   brick: ['brick', 'k18_brick', 'k14_brick', 'k22_silicate', 'k22_rainbrick', 'town_wall_brick', 'town_wall_silicate'],
   wood: ['door_planks', 'bench_wood', 'parquet', 'boards', 'door_white', 'door_apartment', 'handrail', 'frame', 'sash', 'k18_door', 'k14_door', 'furn_veneer', 'furn_laminate', 'pond_bark', 'pond_cut', 'town_wall_wood', 'town_door'],
-  metal: ['galvanized', 'grate', 'drip', 'metal_dark', 'flashing', 'vent', 'sign', 'k18_gutter', 'wt_tank', 'wt_tank_low', 'wt_rust', 'wt_booth', 'wt_roof', 'wt_door', 'wt_mesh', 'wt_red', 'wt_white', 'wt_rru', 'wt_dish', 'wt_louvre', 'wt_rack', 'wt_beacon', 'furn_enamel', 'furn_metal', 'door_brass', 'town_roof_metal', 'town_rail', 'town_rail_top', 'town_barrier', 'town_sign', 'town_lamp', 'town_cabinet'],
+  metal: ['galvanized', 'grate', 'drip', 'metal_dark', 'flashing', 'vent', 'sign', 'k18_gutter', 'wt_tank', 'wt_tank_low', 'wt_rust', 'wt_booth', 'wt_roof', 'wt_door', 'wt_mesh', 'wt_red', 'wt_white', 'wt_rru', 'wt_dish', 'wt_louvre', 'wt_rack', 'wt_beacon', 'furn_enamel', 'furn_metal', 'door_brass', 'town_roof_metal', 'town_rail', 'town_rail_top', 'town_barrier', 'town_sign', 'town_lamp', 'town_cabinet', 'car_body', 'car_burnt'],
   tile: ['tile_floor', 'tile_wall', 'kitchen_floor', 'furn_dark'],
   soft: ['linoleum', 'town_linoleum', 'mat', 'furn_fabric', 'furn_bedding', 'furn_carpet', 'door_leather'],
   asphalt: ['asphalt', 'town_asphalt', 'town_pavement', 'town_ballast'],
@@ -34,7 +34,7 @@ const HOLE_TILES = { plaster: [0, 1], soft: [2], brick: [3], wood: [4, 5], metal
 const HOLE_SIZE = { metal: 0.05, asphalt: 0.08 };
 // particle atlas tiles; 8..11 and 12..15 are 4 variants of each flash. A tile from 16 is a flipbook of fx/volumes.png:
 // 16 + the book (BOOK_GLSL).
-const P = { smoke: 0, dust: 1, spark: 2, drop: 3, chip: 4, glitter: 5, shard: 6, glow: 7, flashSide: 8, flashFront: 12,
+export const P = { smoke: 0, dust: 1, spark: 2, drop: 3, chip: 4, glitter: 5, shard: 6, glow: 7, flashSide: 8, flashFront: 12,
   fireBook: 16, smokeBook: 17, dustBook: 18 };
 const FLASH_JET = P.flashSide + 3;      // the side flash without the jets of a muzzle brake
 const variant = (tile) => tile + Math.floor(Math.random() * 4);

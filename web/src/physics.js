@@ -4,8 +4,8 @@ import * as THREE from 'three';
 // Rigid-body physics (Rapier) for glass shards, ragdolls and dropped weapons.
 // The static world comes from the collision octree, in 4 m cubic cells that are built on demand around a new body
 // (ensureStatic) and dropped 30 s after their last use. Collision groups: 0x0001 static world, 0x0002 ragdoll parts,
-// 0x0004 glass shards, 0x0008 balcony pieces; ragdolls and shards collide with the static world only, balcony pieces
-// also with each other. A filter (destruction.js) leaves out the parts of the triangles that blast holes, broken-off
+// 0x0004 glass shards, 0x0008 balcony pieces, 0x0010 cars (vehicles.js); ragdolls and shards collide with the static
+// world and the cars, balcony pieces also with each other. A filter (destruction.js) leaves out the parts of the triangles that blast holes, broken-off
 // balconies and craters took, and adds the soil faces (terrain.js); `refresh` rebuilds the cells a new hole or crater
 // touches, so that the bodies lying there fall.
 
@@ -14,6 +14,7 @@ const STEP = 1 / 60;
 const MAX_SUBSTEPS = 3;
 const CELL_TTL = 30;
 export const GROUP_STATIC = 0x0001ffff;
+export const GROUP_CAR = 0x0010;
 
 /** @param {import('three/addons/math/Octree.js').Octree} octree */
 export async function createPhysics(octree) {
@@ -26,6 +27,7 @@ export async function createPhysics(octree) {
   let extra = null;             // (cell box, out) -> pushes more [a, b, c] triples (the soil)
   const sources = [];           // more (cell box, out) functions: the streamed tiles of the territory (town.js)
   let acc = 0, clock = 0, sweep = 0;
+  const before = [];            // fn(STEP) before each world.step (the car controllers, vehicles.js)
 
   // triangles of the octree leaves that touch `b`, each once
   function boxTriangles(tree, b, out) {
@@ -157,6 +159,10 @@ export async function createPhysics(octree) {
       quat.copy(_qa.set(s[3], s[4], s[5], s[6])).slerp(_qb.set(q.x, q.y, q.z, q.w), alpha);
     },
     get alpha() { return alpha; },
+    /** Calls `fn(STEP)` before each fixed step of the world (forces, controllers). */
+    beforeStep(fn) {
+      before.push(fn);
+    },
     /** Fixed 1/60 s steps; no step while no dynamic body exists. */
     step(dt) {
       clock += dt;
@@ -188,6 +194,7 @@ export async function createPhysics(octree) {
           const t = b.translation(), q = b.rotation();
           s[0] = t.x; s[1] = t.y; s[2] = t.z; s[3] = q.x; s[4] = q.y; s[5] = q.z; s[6] = q.w;
         }
+        for (const fn of before) fn(STEP);
         world.step();
         acc -= STEP;
       }
