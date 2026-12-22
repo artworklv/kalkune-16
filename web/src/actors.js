@@ -687,6 +687,8 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
      * In a car: `seat` = 'drive' | 'sit', `pos` = the seat H-point (world; the pelvis bone goes there), `quat` = the car
      * quaternion, `relYaw` = the look yaw relative to the car (the upper body turns up to ±60°), `seatDead` = a dead
      * occupant (the 'Sit' pose of the whole body, the head down, no weapon; no ragdoll).
+     * Thrown out of a car: `thrown` = { axis, k, h }: the body lies (k = 1; 0 = upright) head first along its flight,
+     * turned about the horizontal `axis`, its middle `h` above the feet.
      */
     update(dt, st) {
       if (!this.alive) {
@@ -754,16 +756,27 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
         this.root.position.set(0, 0, 0);
         if (this.weaponObj) this.weaponObj.visible = true;
       }
+      if (st.thrown) {
+        const { axis, k, h } = st.thrown;
+        this.tossed = true;
+        this.group.quaternion.setFromAxisAngle(axis, k * 1.5);
+        this.group.position.y += 0.9 + k * (h - 0.9);
+        this.group.position.sub(_v.set(0, 0.9, 0).applyQuaternion(this.group.quaternion));
+      } else if (this.tossed) {
+        this.tossed = false;
+        this.group.quaternion.identity();
+      }
       // locomotion
       const s = Math.hypot(st.vel.x, st.vel.z);
       const fx = -Math.sin(st.yaw), fz = -Math.cos(st.yaw);
       const fwd = st.vel.x * fx + st.vel.z * fz;
       const side = st.vel.x * -fz + st.vel.z * fx;       // + = to the right
       let name = 'Idle', scale = 1;
-      if (st.crouched) {
+      if (st.crouched && !st.thrown) {
         if (s >= 0.3) { name = 'CrouchWalk'; scale = THREE.MathUtils.clamp(s / clipSpeed('CrouchWalk', this.L.body), 0.6, 1.6); }
         else name = 'CrouchIdle';
-      } else if (Math.abs(st.vel.y) > 1.2 && !st.onFloor) name = 'Jump';
+      } else if (st.thrown) name = st.onFloor ? 'Idle' : 'Jump';
+      else if (Math.abs(st.vel.y) > 1.2 && !st.onFloor) name = 'Jump';
       else if (s >= 0.3) {
         name = s < 2.0 ? 'Walk' : s < 3.6 ? 'Jog' : 'Sprint';
         scale = THREE.MathUtils.clamp(s / clipSpeed(name, this.L.body), 0.6, 1.6);

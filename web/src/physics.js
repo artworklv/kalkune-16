@@ -141,6 +141,16 @@ export async function createPhysics(octree) {
       later.sort((a, b) => (a[0] ** 2 + a[1] ** 2 + a[2] ** 2) - (b[0] ** 2 + b[1] ** 2 + b[2] ** 2));
       for (const [, , , ix, iy, iz, key] of later) pending.set(key, [ix, iy, iz]);
     },
+    /** The static world exists in every cell that the sphere (center, radius) touches (after `ensureStatic`). */
+    built(center, radius) {
+      const at = (v) => Math.floor(v / CELL);
+      for (let ix = at(center.x - radius); ix <= at(center.x + radius); ix++) {
+        for (let iy = at(center.y - radius); iy <= at(center.y + radius); iy++) {
+          for (let iz = at(center.z - radius); iz <= at(center.z + radius); iz++) if (!cells.has(`${ix},${iy},${iz}`)) return false;
+        }
+      }
+      return true;
+    },
     /** Interpolates the drawn pose of `body` (pose); call after its creation. */
     track(body) {
       const t = body.translation(), q = body.rotation();
