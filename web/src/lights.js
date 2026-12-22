@@ -236,14 +236,12 @@ vec2 k16LCell(vec3 p, out bool yard) {
   return ab;
 }
 `;
-  const pars = /* glsl */ `
-uniform highp sampler2D k16LGrid;
-uniform highp sampler2D k16LData;
+  // the lamps of the yard and the short lights: also for a vertex shader (`yard`)
+  const yardPars = /* glsl */ `
 uniform vec4 k16LOutPos[${k.outs}];     // the lamps of the yard: place, range (0 = the lamp is off)
 uniform vec3 k16LOutCol[${k.outs}];
 uniform vec4 k16LFxPos[${FX_MAX}];      // place, range
 uniform vec4 k16LFxCol[${FX_MAX}];      // light; w: 1 = it is in the open air, 2 = in a part of a house without lamps
-uniform vec4 k16LFxZone[${FX_MAX}];     // the lamps (id of the grid) of the rooms that it is in
 uniform int k16LFxN;
 uniform int k16LOutN;                  // the lamps of the yard: the slots from this one on are off
 ${k.grids.map((G) => vec4s(`k16LBody${G.key}`, G.body)).join('\n')}
@@ -269,6 +267,42 @@ bool k16Behind(vec3 a, vec3 b) {
 ${k.grids.map(kBehind).join('')}
   return false;
 }
+`;
+  // The irradiance of the yard lamps and of the short lights in the open air at the game point p, for a thin blade
+  // (grass.js): the rules of `main` below, half of it as light from the side.
+  const yard = yardPars + /* glsl */ `
+vec3 k16YardLight(vec3 p) {
+  vec3 sum = vec3(0.0);
+  int n = k16LOutN + k16LFxN;
+  for (int i = 0; i < ${k.outs + FX_MAX}; i++) {
+    if (i >= n) break;
+    bool fx = i >= k16LOutN;
+    int j = fx ? i - k16LOutN : i;
+    vec4 s;
+    vec3 c;
+    if (fx) {
+      s = k16LFxPos[j];
+      c = k16LFxCol[j].rgb;
+      if (mod(k16LFxCol[j].w, 2.0) < 0.5) continue;
+    } else {
+      s = k16LOutPos[j];
+      c = k16LOutCol[j];
+    }
+    vec3 l = s.xyz - p;
+    float d2 = dot(l, l), r2 = s.w * s.w;
+    if (d2 >= r2 || k16Behind(s.xyz, p)) continue;
+    float q = 1.0 - d2 * d2 / (r2 * r2);
+    c *= q * q / max(d2, fx ? 0.04 : 0.01);
+    if (fx) c /= 1.0 + max(c.r, max(c.g, c.b)) / ${FX_CAP.toFixed(1)};
+    sum += c * mix(max(l.y, 0.0) / sqrt(max(d2, 1e-4)), 0.5, 0.4);
+  }
+  return sum;
+}
+`;
+  const pars = yardPars + /* glsl */ `
+uniform highp sampler2D k16LGrid;
+uniform highp sampler2D k16LData;
+uniform vec4 k16LFxZone[${FX_MAX}];     // the lamps (id of the grid) of the rooms that a short light is in
 ${cell}// The light of lamp id - 1 at the view-space point p; false for id 0 (no lamp).
 bool k16LampLight(float id, vec3 p, out IncidentLight light, out vec3 bounce, out float sky) {
   sky = 0.0;
@@ -358,7 +392,7 @@ float k16SkyF = 1.0;      // the part of the sky that the room of the point sees
   #endif
 }
 `;
-  return { pars, main, cell };
+  return { pars, main, cell, yard };
 }
 
 /**
@@ -893,7 +927,7 @@ void main() {
     k16LFxPos: { value: fxPos }, k16LFxCol: { value: fxCol }, k16LFxZone: { value: fxZone }, k16LFxN: fxCount, k16LOutN: outCount,
     ...autumn.FOG,      // the height fog (autumn.js): fog_fragment reads these uniforms
   };
-  const { pars: PARS_GLSL, main: MAIN_GLSL, cell: CELL_GLSL } = shaders({ outs: outPos.length, k20: houses[2], off20, grids });
+  const { pars: PARS_GLSL, main: MAIN_GLSL, cell: CELL_GLSL, yard: YARD_GLSL } = shaders({ outs: outPos.length, k20: houses[2], off20, grids });
 
   // ---------------------------------------------------------------- materials
   const patched = new WeakSet();
@@ -1910,6 +1944,8 @@ void main() {
   return {
     lamps, switches, panels, meters, units, houses,
     patch, patchTree, unpatched, addFixtures,
+    /** The light in the open air for a shader of its own (grass.js): `glsl` has `vec3 k16YardLight(vec3 gamePoint)`. */
+    yard: { uniforms, glsl: YARD_GLSL },
     /** `world` and `destruction` of destruction.js, audio.js, fx.js. */
     attach(o) { ({ world, destruction, audio, fx } = o); },
     update, lampAt, checkCells, rayLamps, breakLamp, mend, setServer, setOverride, aimSwitch, toggle, rebuild, flash,

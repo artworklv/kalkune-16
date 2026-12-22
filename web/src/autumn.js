@@ -58,7 +58,7 @@ const ssrU = { uK16PrevCol: { value: null }, uK16PrevDepth: { value: null }, uK1
 
 // The static noise of the weather layers, baked once (0.25 m texels): r = grass, g = leaves, b = puddles.
 const WX = { x0: -200, z0: -100, x1: 208, z1: 172, cell: 0.25 };      // 1632 x 1088 texels
-const WXU = { uK16Wx: { value: null }, uK16WxBox: { value: new THREE.Vector4(WX.x0, WX.z0, 1 / (WX.x1 - WX.x0), 1 / (WX.z1 - WX.z0)) } };
+export const WXU = { uK16Wx: { value: null }, uK16WxBox: { value: new THREE.Vector4(WX.x0, WX.z0, 1 / (WX.x1 - WX.x0), 1 / (WX.z1 - WX.z0)) } };
 
 /** The kinds of weather; the index is `weather` of the server. `sun` and `hemi` are light intensities by day. */
 export const WEATHERS = [
@@ -264,7 +264,7 @@ const BUMP = new Set([
   'k16_parquet', 'k16_boards', 'k16_roof', 'k16_insulation',
 ]);
 
-const NOISE_GLSL = /* glsl */ `
+export const NOISE_GLSL = /* glsl */ `
 float k16hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float k16noise(vec2 p) {
   vec2 i = floor(p), f = fract(p);
@@ -768,6 +768,25 @@ export function setupAutumn(renderer, scene, camera, fpCamera, fpLayer) {
   envCam.updateMatrixWorld();
   const env = { target: null, day: -1, k: -1, t: -Infinity };
   scene.environmentIntensity = 1.0;
+  // the light of the sky for a shader without the lights of three.js (grass.js): `skyE` = the irradiance of the
+  // hemisphere and the ambient light on level ground, `skyIrr` = one texel, the cosine-weighted mean of the environment
+  const skyE = new THREE.Color();
+  const skyIrr = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false });
+  const irrQuad = new FullScreenQuad(new THREE.ShaderMaterial({
+    uniforms: { tEnv: { value: envCube.texture } },
+    vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    fragmentShader: /* glsl */ `
+      uniform samplerCube tEnv;
+      void main() {
+        vec3 sum = vec3(0.0);
+        for (int i = 0; i < 8; i++) for (int j = 0; j < 8; j++) {
+          float u = (float(i) + 0.5) / 8.0, phi = (float(j) + 0.5) / 8.0 * 6.283185;
+          sum += texture(tEnv, vec3(sqrt(u) * cos(phi), sqrt(1.0 - u), sqrt(u) * sin(phi))).rgb;
+        }
+        gl_FragColor = vec4(sum / 64.0, 1.0);
+      }`,
+    depthTest: false, depthWrite: false,
+  }));
 
   const hemi = new THREE.HemisphereLight(0xa9b3ba, 0x5f584a, 0.9);
   const ambient = new THREE.AmbientLight(0xc8d0d6, 0.22);
@@ -915,6 +934,7 @@ export function setupAutumn(renderer, scene, camera, fpCamera, fpLayer) {
     hemi.groundColor.lerpColors(GROUND_NIGHT, HEMI_GROUND, dayF);
     hemi.intensity = W.hemi * lerp(0.07, 1, dayF);
     ambient.intensity = 0.22 * lerp(0.25, 1, dayF);
+    skyE.copy(hemi.color).multiplyScalar(hemi.intensity).add(_c.copy(ambient.color).multiplyScalar(ambient.intensity));
     renderer.toneMappingExposure = lerp(1.5, 1.15, dayF);
     scene.fog.density = W.fog;
     skyU.uCover.value = W.cover;
@@ -928,6 +948,10 @@ export function setupAutumn(renderer, scene, camera, fpCamera, fpLayer) {
     if ((Math.abs(dayF - env.day) > 0.04 || Math.abs(blendK - env.k) > 0.08 || (blendK === 1 && env.k !== 1)) && now - env.t >= 1) {
       envCam.update(renderer, envScene);
       env.target = pmrem.fromCubemap(envCube.texture, env.target);      // the same target after the first call
+      const prev = renderer.getRenderTarget();
+      renderer.setRenderTarget(skyIrr);
+      irrQuad.render(renderer);
+      renderer.setRenderTarget(prev);
       if (scene.environment !== env.target.texture) scene.environment = env.target.texture;
       Object.assign(env, { day: dayF, k: blendK, t: now });
     }
@@ -1339,6 +1363,10 @@ export function setupAutumn(renderer, scene, camera, fpCamera, fpLayer) {
     state: () => st,
     sun,
     light,
+    /** For grass.js: the wetness of the ground (uniform), the light of the sky on level ground (see `skyE` above). */
+    wet: wetAll,
+    skyE,
+    skyIrr: skyIrr.texture,
     /** Dynamic shadows: the bodies that move have a shadow of the sun or the moon now (lights.js asks for it). */
     get movingShadows() { return opts.shadows && sun.intensity > 0; },
     render() {
