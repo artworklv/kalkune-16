@@ -1036,7 +1036,7 @@ function ladderZone() {
 const SWIM_IN = 1.35, SWIM_OUT = 1.2, FLOAT = 1.42, SWIM_ACCEL = 5, SWIM_FAST = 7, SWIM_DAMP = 3;
 // The air under water in s, and how much faster it comes back (AIR_S, AIR_BACK of the server: it does the damage)
 const AIR_S = 20, AIR_BACK = 4;
-let swims = false, under = false, air = AIR_S, bubbleT = 0;
+let swims = false, under = false, air = AIR_S, bubbleT = 0, dived = 0;      // dived: s under water without a breath
 const waterEl = $('water'), airEl = $('air'), airBar = airEl.querySelector('i');
 const waterOver = (x, z, y) => Math.max(pond.depth(x, z, y), town ? town.waterDepth(x, z, y) : 0);
 function swim(dt, depth) {
@@ -1061,16 +1061,21 @@ function breathe(dt) {
   const alive = !!game && game.mode === 'play' && game.alive, was = under;
   if (seat) under = vehicles.headUnder(seat.c, seat.s, seat.lean);
   else under = game?.mode !== 'spec' && waterOver(player.start.x, player.start.z, player.start.y - RADIUS + eyeH) > 0;
-  // the breath: the air that goes out under water, the gasp of a player who comes up without much of it
+  // the breath: the air that goes out under water, the gasp of a player who comes up without much of it. A head that
+  // bobs at the surface makes no sound.
+  bubbleT -= dt;
   if (under) {
-    bubbleT -= dt;
-    if (!was || bubbleT <= 0) {
-      if (alive) audio.play('bubbles', null, was ? 0.7 : 1);
+    if (bubbleT <= 0) {
+      if (alive) audio.play('bubbles', null, dived ? 0.7 : 1);
       bubbleT = 3 + 3 * Math.random();
     }
-  } else if (was && alive) {
-    if (!seat) audio.play('swim', null, 0.8);
-    if (air < 13) audio.play('gasp', null, air < 6 ? 1 : 0.6);
+    dived += dt;
+  } else {
+    if (was && alive && dived > 1.5) {
+      if (!seat) audio.play('swim', null, 0.8);
+      if (air < 13) audio.play('gasp', null, air < 6 ? 1 : 0.6);
+    }
+    dived = 0;
   }
   air = !alive && game?.mode === 'play' ? AIR_S : THREE.MathUtils.clamp(air + (under ? -dt : AIR_BACK * dt), 0, AIR_S);
   const wet = waterOver(camera.position.x, camera.position.z, camera.position.y) > 0 && (under || !seat || seat.view !== 'fp');
