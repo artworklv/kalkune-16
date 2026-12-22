@@ -1,0 +1,136 @@
+{
+ "id": 5085,
+ "addr": null,
+ "inferred": false,
+ "road": 168019414,
+ "street_normal": [
+  0.2171,
+  0.9762
+ ],
+ "length": 7.11,
+ "width": 7.32,
+ "visible": true,
+ "confidence": 0.7,
+ "kind": "industrial",
+ "storeys": 1,
+ "attic": false,
+ "wall": {
+  "mat": "silicate",
+  "colour": "#cfc9bb",
+  "colour2": "#b5533c",
+  "wear": 2
+ },
+ "plinth_h": 0.3,
+ "roof": {
+  "shape": "flat",
+  "mat": "felt",
+  "colour": "#555555",
+  "ridge": null,
+  "chimneys": 1
+ },
+ "frame_colour": "#d8d4c0",
+ "nalichnik": false,
+ "features": [],
+ "fence": {
+  "type": "concrete",
+  "h": 2.2,
+  "colour": "#b5b2a8",
+  "setback": 1,
+  "gate_u": -0.3
+ },
+ "plants": [
+  {
+   "kind": "vine",
+   "u": 0.1,
+   "dist": 0.5,
+   "h": 2.5
+  },
+  {
+   "kind": "birch",
+   "u": 1.1,
+   "dist": 3,
+   "h": 9
+  }
+ ],
+ "entrances": 1,
+ "facades": [
+  {
+   "side": "street",
+   "win": [
+    {
+     "u": 0.4,
+     "floor": 0,
+     "w": 1.2,
+     "h": 1.1,
+     "sill": 0.9,
+     "type": "small_panes"
+    }
+   ],
+   "door": {
+    "u": 0.75,
+    "style": "panel",
+    "canopy": false
+   },
+   "balcony": [],
+   "inferred": false
+  },
+  {
+   "side": "left",
+   "win": [
+    {
+     "w": 1.2,
+     "h": 1.1,
+     "sill": 0.9,
+     "type": "small_panes",
+     "u": 0.5,
+     "floor": 0
+    }
+   ],
+   "door": null,
+   "balcony": [],
+   "inferred": true
+  },
+  {
+   "side": "right",
+   "win": [
+    {
+     "w": 1.2,
+     "h": 1.1,
+     "sill": 0.9,
+     "type": "small_panes",
+     "u": 0.5,
+     "floor": 0
+    }
+   ],
+   "door": null,
+   "balcony": [],
+   "inferred": true
+  },
+  {
+   "side": "back",
+   "win": [
+    {
+     "w": 1.2,
+     "h": 1.1,
+     "sill": 0.9,
+     "type": "small_panes",
+     "u": 0.5,
+     "floor": 0
+    }
+   ],
+   "door": null,
+   "balcony": [],
+   "inferred": true
+  }
+ ],
+ "photos": [
+  {
+   "file": "5085_0_2011-09.webp",
+   "date": "2011-09",
+   "pano": "c3JiWqZ-A8qHNt8Z-gT7Rg",
+   "dist": 4.9
+  }
+ ],
+ "notes": [],
+ "needs_review": true
+}

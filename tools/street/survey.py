@@ -31,7 +31,7 @@ STOREY = {'house': 2.7, 'flats': 2.8, 'public': 3.3, 'industrial': 4.0}
 WALL_OF = {'wall_wood': 'boards_h', 'wall_brick': 'brick_red', 'wall_plaster': 'plaster', 'wall_silicate': 'silicate', 'wall_panel': 'panel'}
 WALL_COLOURS = {'boards_h': ['#8a6b45', '#5f7a52', '#a8894f', '#7a4a35'], 'boards_v': ['#8a6b45', '#6b5a48'], 'log': ['#7b5f43'],
                 'brick_red': ['#9a5442', '#8d4a3b'], 'plaster': ['#c9bfa6', '#b9b09c', '#cdb98a'], 'silicate': ['#c9c5ba', '#bdb8ab'],
-                'panel': ['#b5b1a6', '#a9a69d']}
+                'panel': ['#b5b1a6', '#a9a69d'], 'sheet': ['#8f989b']}
 ROOF_COLOURS = {'slate': '#83847f', 'tile': '#8a4a36', 'metal': '#6d4a3d', 'felt': '#4a4a48'}
 
 HOUSE_SYSTEM = """You describe real houses in Kalkūni and Grīva (Daugavpils, Latvia) for a 3D reconstruction of the year 2011.
@@ -44,7 +44,7 @@ Rules
 - `facades`: only the sides that the photos show. `street` is the side with the given street-facade length, `left` and `right` are the sides at the left and right hand of a person who stands in the street and looks at the house. `u` is the centre of the opening from the left end (0) to the right end (1) of that side, seen from outside. Correct for perspective: use the length of the side as the ruler.
 - List every window of a visible side, storey by storey. floor 0 = the ground storey. A window in the gable or in the roof has the floor number equal to `storeys`. Typical sizes: a window 1.2-1.5 m high, 0.9-1.8 m wide, sill 0.8-0.9 m; a door 0.9 x 2.0 m.
 - `storeys` counts full storeys only; `attic` is true when the roof has rooms or a gable window. Compare with the scanned height (ground to the top of the roof).
-- `roof.shape`: gable = the ends of the house are vertical walls up to the ridge; hip = the roof slopes down at the ends too; half_hip = only the top of the ends slopes. Judge the main roof, not the small roof of a bay or a porch.
+- `roof.shape`: gable = the ends of the house are vertical walls up to the ridge; hip = the roof slopes down at the ends too; half_hip = only the top of the ends slopes. Judge the main roof, not the small roof of a bay or a porch. arch = a half barrel of corrugated steel down to the ground (a hangar, a depot): then `storeys` is 1, `attic` false, `kind` industrial, and `wall` is its flat end (`sheet` = corrugated steel).
 - The size must fit: when the building in the middle of the photo is clearly larger or higher than the facts, it is another house: `visible` is false.
 - Colours: the paint in neutral daylight, not the shaded pixel. `colour2` is a second wall colour or material colour (gable, corners), else null.
 - `nalichnik`: carved or painted wooden trims round the windows.
@@ -147,7 +147,7 @@ def rise(h, roof):
 def fit_height(h, spec, notes):
     """The scan wins when the storeys of the photo miss its height by more than 25 %."""
     top = h.b['h']
-    if not top:
+    if not top or spec['roof']['shape'] == 'arch':
         return
     of = lambda n: spec['plinth_h'] + n * STOREY[spec['kind']] + rise(h, spec['roof'])
     if abs(of(spec['storeys']) - top) / top <= 0.25:
@@ -254,6 +254,9 @@ def finish(h, spec, shots, inferred, notes):
     spec = json.loads(json.dumps(spec))
     if spec['roof']['shape'] == 'flat':
         spec['roof']['ridge'], spec['attic'] = None, False
+    elif spec['roof']['shape'] == 'arch':               # one hall with its axis along the long side
+        spec.update(kind='industrial', storeys=1, attic=False)
+        spec['roof']['ridge'] = 'along' if h.L >= h.W else 'across'
     elif spec['roof']['ridge'] is None:
         spec['roof']['ridge'] = 'along' if h.L >= h.W else 'across'
     fit_height(h, spec, notes)

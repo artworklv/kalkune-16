@@ -4,6 +4,7 @@ The newest entry is at the top. Each entry links to a page in [`changelog/`](cha
 
 ## 2026-12-22
 
+- The works at Komunālā iela and Ķieģeļu iela: 25 more houses after Street View, 5 arched steel hangars with gates, workshops, concrete and sheet fences. The curb of Komunālā iela has no holes. [Details](changelog/2026-12-22-detail-z1-h02.md)
 - The cabin of the car: the steering wheel and the dash of the real Moskvich-2140 SL, a speedometer and a tachometer with needles, lamps, a clock with the time of the game, light at night. [Details](changelog/2026-12-22-car-dash.md)
 - The car has a fifth of its triangles and looks the same; its file is a third smaller. [Details](changelog/2026-12-22-car-lowpoly.md)
 - The car is the original Moskvich-2140 sedan; Space brakes, the left Shift is the handbrake (it did nothing before); the gearbox and the sound of the engine stay steady at speed. [Details](changelog/2026-12-22-car-drive.md)

@@ -1,0 +1,131 @@
+{
+ "tile": [
+  16,
+  8
+ ],
+ "segments": [
+  {
+   "id": 616594068,
+   "s0": 75.0,
+   "s1": 100.0,
+   "road": {
+    "surface": "asphalt_patched",
+    "width": 4.5,
+    "wear": 3,
+    "potholes": 1,
+    "ruts": null,
+    "puddles": 0,
+    "shoulder": "curb",
+    "loose_stone": 1,
+    "marking": "none"
+   },
+   "manholes": 0,
+   "features": [
+    {
+     "kind": "road_sign",
+     "side": "left",
+     "d": 4,
+     "s": 86.5
+    },
+    {
+     "kind": "road_sign",
+     "side": "left",
+     "d": 5,
+     "s": 90.5
+    }
+   ],
+   "photos": [
+    {
+     "file": "r616594068_3f_2011-09.webp",
+     "date": "2011-09",
+     "pano": "NmADt96oodx-bIHEKMFBLg",
+     "dist": 8.4
+    },
+    {
+     "file": "r616594068_3b_2011-09.webp",
+     "date": "2011-09",
+     "pano": "NmADt96oodx-bIHEKMFBLg",
+     "dist": 8.4
+    }
+   ]
+  },
+  {
+   "id": 616594068,
+   "s0": 100.0,
+   "s1": 125.0,
+   "road": {
+    "surface": "asphalt_patched",
+    "width": 4.5,
+    "wear": 3,
+    "potholes": 1,
+    "ruts": null,
+    "puddles": 0,
+    "shoulder": "curb",
+    "loose_stone": 2,
+    "marking": "none"
+   },
+   "manholes": 0,
+   "features": [
+    {
+     "kind": "road_sign",
+     "side": "left",
+     "d": 4,
+     "s": 110.5
+    },
+    {
+     "kind": "road_sign",
+     "side": "left",
+     "d": 4.5,
+     "s": 115.5
+    }
+   ],
+   "photos": [
+    {
+     "file": "r616594068_4f_2011-09.webp",
+     "date": "2011-09",
+     "pano": "ZgTD6-t98burW3T-3jrlxQ",
+     "dist": 3.7
+    },
+    {
+     "file": "r616594068_4b_2011-09.webp",
+     "date": "2011-09",
+     "pano": "ZgTD6-t98burW3T-3jrlxQ",
+     "dist": 3.7
+    }
+   ]
+  },
+  {
+   "id": 982882652,
+   "s0": 0.0,
+   "s1": 25.0,
+   "road": {
+    "surface": "asphalt_patched",
+    "width": 4.5,
+    "wear": 2,
+    "potholes": 2,
+    "ruts": null,
+    "puddles": 0,
+    "shoulder": "curb",
+    "loose_stone": 0,
+    "marking": "none"
+   },
+   "manholes": 1,
+   "features": [],
+   "photos": [
+    {
+     "file": "r982882652_0f_2011-09.webp",
+     "date": "2011-09",
+     "pano": "RMXbrA3INSQZtBp4Zyy2bg",
+     "dist": 24.2
+    },
+    {
+     "file": "r982882652_0b_2011-09.webp",
+     "date": "2011-09",
+     "pano": "RMXbrA3INSQZtBp4Zyy2bg",
+     "dist": 24.2
+    }
+   ]
+  }
+ ],
+ "fields": []
+}

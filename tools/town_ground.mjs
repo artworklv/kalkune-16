@@ -10,6 +10,8 @@
 //   inst    {pole, sign, barrier: [[x, y, z, yaw]]}
 //   rails   [{pts, s0, width}]
 //   decks   [[[x, z] x 3]] the triangles of the bridge slabs (the road there is not the ground)
+//   curbs   [[ax, ay, az, bx, by, bz]] the middle of the top at both ends of each part (0.15 m wide), with those of the
+//           neighbour tiles up to 4 m beyond the border
 //   houses  {bid: {ymin, ymax}} of the placeholder houses
 //   tile    {x0, z0, size},  version of the tiles
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -72,6 +74,44 @@ function accessor({ json, view }, index, norm = false) {
 
 const plain = (n) => !n.matrix && !n.translation && !n.rotation && !n.scale;
 
+/** The parts of the curbs of a tile: its top is two triangles with a common side. */
+function curbsOf(glb) {
+  const out = [];
+  for (const node of glb.json.nodes) {
+    if (node.mesh === undefined || !/^solid__W_.*_curbs$/.test(node.name)) continue;
+    if (!plain(node)) throw new Error(`${node.name}: the node has a transform`);
+    for (const p of glb.json.meshes[node.mesh].primitives) {
+      const pos = accessor(glb, p.attributes.POSITION), idx = accessor(glb, p.indices);
+      const len = (a, b) => Math.hypot(...a.map((v, k) => v - b[k])), mid = (a, b) => a.map((v, k) => (v + b[k]) / 2);
+      const tops = [], sides = new Map();
+      for (let t = 0; t < idx.length; t += 3) {
+        const c = [0, 1, 2].map((k) => { const v = idx[t + k] * 3; return [pos[v], pos[v + 1], pos[v + 2]]; });
+        const u = c[1].map((v, k) => v - c[0][k]), w = c[2].map((v, k) => v - c[0][k]);
+        const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+        if (n[1] < 0.7 * Math.hypot(...n)) continue;
+        for (let k = 0; k < 3; k++) {
+          const key = [c[k], c[(k + 1) % 3]].map(String).sort().join('|');
+          if (!sides.has(key)) sides.set(key, []);
+          sides.get(key).push({ t: tops.length, a: c[k], b: c[(k + 1) % 3], r: c[(k + 2) % 3] });
+        }
+        tops.push(false);
+      }
+      // the two halves of a part lie together on their diagonal, two parts on a side of 0.15 m: the longer first
+      const pairs = [...sides.values()].filter((q) => q.length === 2).sort((x, y) => len(y[0].a, y[0].b) - len(x[0].a, x[0].b));
+      for (const [x, y] of pairs) {
+        if (tops[x.t] || tops[y.t] || len(x.a, x.b) < 0.152) continue;
+        tops[x.t] = tops[y.t] = true;
+        // the short sides of the quad a r b r'
+        const [e, f] = Math.abs(len(x.a, x.r) - 0.15) < Math.abs(len(x.b, x.r) - 0.15) ? [mid(x.a, x.r), mid(x.b, y.r)] : [mid(x.b, x.r), mid(x.a, y.r)];
+        out.push([...e, ...f].map((v) => Math.round(v * 1e4) / 1e4));
+      }
+      const left = tops.filter((q) => !q).length;
+      if (left) console.warn(`${node.name}: ${left} triangles on top of the curbs belong to no part`);
+    }
+  }
+  return out;
+}
+
 function extract(glb, i, j) {
   const { json } = glb;
   const meshes = [], houses = {}, decks = [];
@@ -106,7 +146,7 @@ function extract(glb, i, j) {
   const T = META.tiles;
   return {
     version: META.version, tile: { x0: T.x0 + T.size * i, z0: T.z0 + T.size * j, size: T.size },
-    meshes, houses, trees: extras.trees ?? [], inst: extras.inst ?? {}, rails: extras.rails ?? [], decks,
+    meshes, houses, trees: extras.trees ?? [], inst: extras.inst ?? {}, rails: extras.rails ?? [], decks, curbs: curbsOf(glb),
   };
 }
 
@@ -120,17 +160,30 @@ if (!tiles.length || tiles.some((t) => t.length !== 2 || t.some(Number.isNaN))) 
 mkdirSync(OUT, { recursive: true });
 for (const [i, j] of tiles) {
   const src = join(OUT, `t_${i}_${j}.glb`), dst = join(OUT, `g_${i}_${j}.json`);
-  if (!force && existsSync(dst) && existsSync(src) && JSON.parse(readFileSync(dst, 'utf8')).version === META.version) {
-    console.log(`tile ${i} ${j}: up to date`);
-    continue;
+  if (!force && existsSync(dst) && existsSync(src)) {
+    const old = JSON.parse(readFileSync(dst, 'utf8'));
+    if (old.version === META.version && old.curbs) {
+      console.log(`tile ${i} ${j}: up to date`);
+      continue;
+    }
   }
   const url = `${META.base}/${META.version}/t_${i}_${j}.glb`;
   const res = await fetch(url);
   if (!res.ok) throw new Error(`${url}: ${res.status}`);
   const bytes = new Uint8Array(await res.arrayBuffer());
   const g = extract(parse(bytes), i, j);
+  const { x0, z0, size } = g.tile, beyond = (c, k) => Math.max(x0 - c[k], c[k] - x0 - size, z0 - c[k + 2], c[k + 2] - z0 - size);
+  const own = g.curbs.slice();
+  for (const [a, b] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+    const gap = (c, k) => (a ? (a < 0 ? c[k] - x0 : x0 + size - c[k]) : b < 0 ? c[k + 2] - z0 : z0 + size - c[k + 2]);
+    if (!own.some((c) => gap(c, 0) < 4 || gap(c, 3) < 4)) continue;
+    const r = await fetch(`${META.base}/${META.version}/t_${i + a}_${j + b}.glb`);
+    if (r.status === 404) continue;                // the edge of the territory
+    if (!r.ok) throw new Error(`${r.url}: ${r.status}`);
+    g.curbs.push(...curbsOf(parse(new Uint8Array(await r.arrayBuffer()))).filter((c) => Math.min(beyond(c, 0), beyond(c, 3)) < 4));
+  }
   if (!g.meshes.length) throw new Error(`tile ${i} ${j}: no ground mesh`);
   writeFileSync(src, bytes);
   writeFileSync(dst, JSON.stringify(g));
-  console.log(`tile ${i} ${j}: ${g.meshes.map((m) => `${m.material} ${m.idx.length / 3}`).join(', ')} triangles, ${g.trees.length} trees, ${Object.keys(g.houses).length} houses`);
+  console.log(`tile ${i} ${j}: ${g.meshes.map((m) => `${m.material} ${m.idx.length / 3}`).join(', ')} triangles, ${g.trees.length} trees, ${g.curbs.length} parts of curbs, ${Object.keys(g.houses).length} houses`);
 }

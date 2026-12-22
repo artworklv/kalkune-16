@@ -10,14 +10,15 @@ The houses are built in memory with the options of build_detail.py; nothing is e
     gaps          rays from inside of a closed shell that get out between the faces
     uv            texels denser or sparser than 0.5..2 of the size of the material, or stretched more than 1.5 times
     outside       houses that meet each other, a road, a street part; things in the air or in the ground (5 cm)
-    street        the checks of detail_street.py; its meshes against the houses
+    street        the checks of detail_street.py; its meshes against the houses; the edge of each new surface against the edge
+                  of the road and its curbs in the base tile
     doors         leaves that meet the furniture or a wall on their way
     rooms         no lamp or no switch, furniture before a window, errors of the plan (reach, daylight, heads)
 """
 import math
 import os
 import sys
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 import bpy
 import numpy as np
@@ -204,6 +205,10 @@ def gaps(h):
     solid = h.geo['solid']
     reveal = bd.DGeo()
     for f, m, a in zip(solid.F, solid.M, solid.A):
+        if h.arched:            # the reveals of the two ends; the sheet and the base must not hide a gap of the hall
+            ax, X = (0, h.L) if h.axis_u else (1, h.W)
+            if not (all(solid.V[i][ax] < h.t + 0.01 for i in f) or all(solid.V[i][ax] > X - h.t - 0.01 for i in f)):
+                continue
         if not any(all(abs(solid.V[i][q] - line) < 0.004 for i in f) for q, line in ((0, 0.0), (0, h.L), (1, 0.0), (1, h.W))):      # not the outer face of a wall
             reveal.poly([solid.V[i] for i in f], m)
     rev = bvh([reveal])
@@ -236,7 +241,40 @@ def normals(h):
         for ax, line, want in ((0, 0.0, -1), (0, h.L, 1), (1, 0.0, -1), (1, h.W, 1)):
             if abs(nn[ax]) > 0.99 and all(abs(q[ax] - line) < 1e-4 for q in p) and nn[ax] * want < 0:
                 n += 1
-    return [f'house {h.bid}: {n} faces of the outer walls look inside'] if n else []
+    return ([f'house {h.bid}: {n} faces of the outer walls look inside'] if n else []) + (vault(h) if h.arched else [])
+
+
+def vault(h):
+    """The arch: the outer sheet looks out, the inner sheet into the hall, and there are 5 to 15 cm between them everywhere."""
+    out = []
+    ax, mid = (1, h.W / 2) if h.axis_u else (0, h.L / 2)
+    skins = []
+    for g, sign in ((h.geo['solid'], 1), *((c['solid'], -1) for c in h.chunks.values())):
+        s, n = bd.DGeo(), 0
+        for f, m in zip(g.F, g.M):
+            if f[0] not in g.N:
+                continue                # only the sheets are smooth
+            p = [g.V[i] for i in f]
+            c = [sum(q[a] for q in p) / len(p) for a in range(3)]
+            nn = bd.k16.newell(p)
+            n += (nn[ax] * (c[ax] - mid) + nn[2] * (c[2] - bd.arch.BASE_H)) * sign <= 0
+            s.poly(p, m)
+        skins.append(bvh([s]))
+        if n:
+            out.append(f'house {h.bid}: {n} faces of the {"outer" if sign > 0 else "inner"} sheet look the wrong way')
+    if len(skins) == 2:
+        X = h.X
+        bad = 0
+        for i in range(1, 40):
+            for j in range(1, 60):
+                x, t = h.t + (X - 2 * h.t) * i / 40, math.pi * j / 60
+                o = Vector(h._q(x, h.S / 2, bd.arch.BASE_H + 0.01))
+                d = Vector(h._q(0, math.cos(t), math.sin(t)))
+                a, b = skins[1].ray_cast(o, d, 100), skins[0].ray_cast(o, d, 100)
+                bad += a[0] is None or b[0] is None or not 0.04 < b[3] - a[3] < 0.2
+        if bad:
+            out.append(f'house {h.bid}: the two sheets of the vault are open or too near at {bad} of 2301 places')
+    return out
 
 
 def doors(h):
@@ -355,6 +393,103 @@ def outside(i, j, ground, houses):
     return sorted(set(out))
 
 
+def edges(R, F):
+    """The edge of the new road surface against the edge of the base road: where the base has a sidewalk, ballast or the grass
+    behind a curb, the new ground must have the same; where it has a hard road, no strip of another ground. The curbs stand
+    in the base tile (12 cm high): the new ground must not bury them."""
+    import detail_street as ds
+    G, step = R.G, 0.1
+    kind = {ds.ASPHALT: 1, ds.DIRT: 1, 'k16_lake_gravel': 1, ds.GRASS: 2, 'crest': 1, 'rim': 1, 'pit': 1}
+    code = lambda mats: np.array([kind.get(m, 1 if m.startswith(ds.RD) else 3) for m in mats])
+    new, base, out = code(F.mat), code(G.mat), []
+    loose = {ds.RD + q for q in ('gravel', 'dirt', 'mud')}
+    for reg in sorted(set(R.comp[R.cut & (R.tag == -1)].tolist())):
+        ts = np.nonzero(R.cut & (R.comp == reg))[0]
+        # points in the middle of a grid of 10 cm: a wrong strip wider than 5 cm shows
+        rows = []
+        for t in ts:
+            q = G.V[G.T[t]][:, [0, 2]]
+            lo, hi = np.floor(q.min(0) / step).astype(int), np.ceil(q.max(0) / step).astype(int)
+            X, Z = np.meshgrid(np.arange(lo[0], hi[0]) + 0.5, np.arange(lo[1], hi[1]) + 0.5)
+            P = np.stack([X.ravel(), Z.ravel()], 1) * step
+            e = [(q[(k + 1) % 3, 0] - q[k, 0]) * (P[:, 1] - q[k, 1]) - (q[(k + 1) % 3, 1] - q[k, 1]) * (P[:, 0] - q[k, 0]) for k in range(3)]
+            P = P[(np.min(e, 0) > 0) | (np.max(e, 0) < 0)]
+            rows.append(np.column_stack([P, np.full(len(P), t)]))
+        P = np.concatenate(rows)
+        t, P = P[:, 2].astype(int), P[:, :2]
+        f, _ = F.locate(P[:, 0], P[:, 1])
+        ok = f >= 0
+        P, t, f = P[ok], t[ok], f[ok]
+        a, b = base[t], new[f]
+        bad = np.where(a == 3, F.mat[f] != G.mat[t], a != b)
+        near = np.nonzero(bad & (a != 3) & (b != 3))[0]                  # the grass and a road of loose ground: a soft border on purpose
+        for k in near.tolist():
+            p = P[k]
+            around = F.near(p[0] - 1.0, p[1] - 1.0, p[0] + 1.0, p[1] + 1.0)
+            bad[k] = not loose & set(F.mat[around].tolist())
+        k = np.nonzero(bad)[0]
+        for dx, dz in ((0.05, 0), (-0.05, 0), (0, 0.05), (0, -0.05)):      # the first 5 cm at a border: the slivers of the new mesh
+            q, _ = G.locate(P[k, 0] + dx, P[k, 1] + dz)
+            m = (q >= 0) & (base[np.maximum(q, 0)] == a[k])
+            bad[k[~m]] = False
+            k = k[m]
+        # the base has needles that lie over each other: a few points here and there are no strip, 0.05 m2 within 5 m are
+        cell = [(c, n) for c, n in Counter(map(tuple, np.floor(P[bad] / 5).astype(int).tolist())).most_common() if n * step * step > 0.05]
+        if cell:
+            pair = Counter(f'{x} on {y}' for x, y in zip(F.mat[f[bad]], G.mat[t[bad]])).most_common(1)[0][0]
+            out.append(f'the edge of a road is not the edge of the base: {sum(n for _, n in cell) * step * step:.2f} m2 in {len(cell)} places ({pair}), most near {[(5 * c[0] + 2, 5 * c[1] + 2) for c, _ in cell[:3]]}')
+    for w in R.ways:
+        if not w.curb:
+            continue
+        s = np.arange(0.25, w.L, 0.5)
+        for side in (1, -1):
+            P = np.array([w.at(float(q), side * (w.half + 0.075))[:2] for q in s])
+            t, bar = G.locate(P[:, 0], P[:, 1])
+            m = (t >= 0) & R.cut[np.maximum(t, 0)]
+            if m.any():
+                y = R.base_at(P[m], t[m], bar[m], G.V[:, 1])
+                d = F.height(P[m, 0], P[m, 1]) - y
+                if np.nanmax(d) > 0.09:
+                    q = P[m][int(np.nanargmax(d))]
+                    out.append(f'road {w.id}: the ground at the curb is {np.nanmax(d):.2f} m over the base at {q.round(1).tolist()}')
+    return out
+
+
+def curbs(R, meshes, base):
+    """No curb is missing where nobody crosses (the parts of the base and the new ones together leave no such gap), no two
+    parts lie in each other, all faces of the new ones look out."""
+    import detail_street as ds
+    out, parts = [], [np.array(c).reshape(2, 3) for c in base]
+    n = len(parts)
+    for name, _, v, f, *_ in meshes:
+        if not name.startswith('solid__curb_'):
+            continue
+        V = np.array(v)
+        tops, turned = 0, 0
+        for q in f:
+            a, b, c, d = V[list(q)]
+            u = np.cross(b - a, c - a)
+            tops += u[1] > 0.7 * np.linalg.norm(u)
+            turned += u[1] < -0.3 * np.linalg.norm(u)
+            if u[1] > 0.7 * np.linalg.norm(u):
+                parts.append(np.array([(a + d) / 2, (b + c) / 2]))
+        if turned or not tops:
+            out.append(f'{name}: {turned} faces look down, {tops} look up')
+    rows = ds.curb_gaps(R, parts)
+    out += [f'road {w.id}: no curb for {b - a:.1f} m at {[round(float(v), 1) for v in w.at((a + b) / 2, side * w.half)[:2]]}, nobody crosses there' for w, side, a, b, *_ in rows]
+    P = np.array(parts).reshape(-1, 2, 3)
+    for k in range(n, len(P)):
+        a, b = P[k][:, [0, 2]]
+        ln = np.linalg.norm(b - a)
+        s = ((P[:, :, [0, 2]] - a) @ (b - a)) / ln
+        off = np.abs((P[:, :, [0, 2]] - a) @ np.array([-(b - a)[1], (b - a)[0]]) / ln)
+        deep = np.minimum(s.max(1), ln) - np.maximum(s.min(1), 0)
+        bad = np.nonzero((deep > 0.005) & (off.max(1) < 0.14))[0]
+        if len(bad[bad != k]):
+            out.append(f'a new curb lies {deep[bad[bad != k]].max():.3f} m in another one at {a.round(1).tolist()}')
+    return out
+
+
 def street(i, j, ground, houses):
     """The checks of detail_street.py on the street that the build makes, and its meshes against the houses."""
     import detail_street
@@ -362,7 +497,7 @@ def street(i, j, ground, houses):
     ex = bd.street_of(i, j, ground, houses, lambda name, mat, v, f, uv, c, keep=1, normals=None: meshes.append((name, mat, v, f, uv, c, normals)), rep)
     if not meshes:
         return []
-    out = [f'tile {i} {j}: {e}' for e in detail_street.check((i, j), ground.data, bd.keep_clear(i, j, houses), meshes, ex, rep)]
+    out = [f'tile {i} {j}: {e}' for e in detail_street.check((i, j), ground.data, bd.keep_clear(i, j, houses), meshes, ex, rep) + edges(rep['R'], rep['F']) + curbs(rep['R'], meshes, ground.data.get('curbs') or [])]
     x0, z0, _, _ = ground.rect
     near = [r for h in houses for r in h.outline()]
     box = [(min(p[0] for p in r) - 2, min(p[1] for p in r) - 2, max(p[0] for p in r) + 2, max(p[1] for p in r) + 2) for r in near]
