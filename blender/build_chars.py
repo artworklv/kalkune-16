@@ -1453,47 +1453,97 @@ def load_fp():
     return out
 
 
-def fp_clips(arm, w, aim_w, grips, fp, hf, base):
+FP_MISS = 15.0          # mm: a clip in which a palm misses its place by more gets the weapon nearer (reach_shift)
+FP_SHIFT = 0.09         # m: the weapon moves at most so far
+
+
+def ease(k):
+    k = min(1.0, max(0.0, k))
+    return k * k * (3 - 2 * k)
+
+
+def reach_shift(shift, miss):
+    """Adds to `shift` (the way of the weapon in each frame, character frame) what the short arms miss: `miss` = the vectors
+    from the place of a palm to the palm. The largest miss within 0.25 s plus 5 mm, smoothed; no way at the
+    first and the last frame, so that the clip starts and ends in the idle pose."""
+    n, r = len(miss), round(0.25 * FPS)
+    need = [v * (1 + 0.005 / v.length) if v.length > 0.0005 else Vector() for v in miss]
+    wide = [max(need[max(0, i - r):i + r + 1], key=lambda v: v.length) for i in range(n)]
+    bell = [math.exp(-0.5 * (j / (r / 2.5)) ** 2) for j in range(-r, r + 1)]
+    out = []
+    for i in range(n):
+        v = sum((wide[min(n - 1, max(0, i + j))] * bell[j + r] for j in range(-r, r + 1)), Vector()) / sum(bell)
+        v = shift[i] + v * ease(min(i, n - 1 - i) / r)
+        out.append(v * min(1.0, FP_SHIFT / v.length) if v.length > 0 else v)
+    return out
+
+
+def fp_clips(arm, w, aim_w, grips, fp, hf, base, slide=0.0):
     """Puts the first-person clips of weapon `w` on the arms: actions FP_<w>_<clip> with all bones of the upper body.
     The weapon moves from the rest of the aim pose as the source weapon moves from the first frame of its idle clip; the
     right hand stays on grip_r, the left hand and the fingers follow the source. Returns {clip: ([basis], [W], worst
-    palm residual mm)}. `base` = the pose below the upper body (aim_base)."""
+    palm residual mm)}. `base` = the pose below the upper body (aim_base).
+    Short arms (a miss over FP_MISS): when the idle clip misses, the left hand holds the handguard `slide` metres further
+    back, as in the aim pose; in the other clips the weapon comes nearer to the shoulder (reach_shift)."""
     upper, W, _, E = aim_w
     keep = set(upper)
     start = {**base, **upper}
     W0inv = rows(fp['clips']['idle']['frames'][0]['w']).inverted()
     out = {}
     gr = [Vector(v) for v in grips[w]['grip_r']]
+    gl = Vector(grips[w]['grip_l'][0])
+
+    def pose(fr, shift, slide):
+        """(basis, weapon matrix, the miss of each palm, how far the right hand is off the grip 0 .. 1)"""
+        Wt = Matrix.Translation(shift) @ W @ (W0inv @ rows(fr['w'])) if shift.length else W @ (W0inv @ rows(fr['w']))
+        R3 = Wt.to_3x3()
+        B = dict(start)
+        miss = {}
+        free = 0.0
+        for side in ('r', 'l'):
+            if side == 'l':
+                pos, fwd, palm = fr['l']
+                if slide:       # only while the hand is at the handguard
+                    pos = Vector(pos)
+                    pos.y -= slide * (1 - ease(((pos - gl).length - 0.03) / 0.07))
+            else:
+                # the right hand stays on grip_r; it follows the source only where that hand leaves the grip
+                # (2 .. 5 cm away: the bolt of a rifle)
+                src = [Vector(v) for v in fr['r']]
+                free = ease(((src[0] - gr[0]).length - 0.02) / 0.03)
+                pos, fwd, palm = (gr[i].lerp(src[i], free) for i in range(3))
+            G = Wt @ Vector(pos)
+            h = hf[side]
+            solve_hand(arm, B, side, G, R3 @ Vector(fwd), R3 @ Vector(palm), h, arm_pole(E, side))
+            for f in FINGERS:
+                for i, deg in enumerate(fr[side + 'f'][f]):
+                    bn = f'{f}_0{i + 1}_{side}'
+                    B[bn] = flex_basis(arm, bn, h['n'], deg)
+            miss[side] = fk(arm, B)[f'hand_{side}'] @ h['palm_bone'] - G
+        return B, Wt, miss, free
+
+    def run(clip, shift, slide):
+        ps = [pose(fr, v, slide) for fr, v in zip(clip['frames'], shift)]
+        return ps, max(v.length for p in ps for v in p[2].values()) * 1000
+
+    still = lambda clip: [Vector()] * len(clip['frames'])
+    if slide and run(fp['clips']['idle'], still(fp['clips']['idle']), 0.0)[1] <= FP_MISS:
+        slide = 0.0
     for name, clip in fp['clips'].items():
-        frames, Ws, worst, free = [], [], 0.0, 0.0
-        for fr in clip['frames']:
-            Wt = W @ (W0inv @ rows(fr['w']))
-            R3 = Wt.to_3x3()
-            B = dict(start)
-            for side in ('r', 'l'):
-                if side == 'l':
-                    pos, fwd, palm = fr['l']
-                else:
-                    # the right hand stays on grip_r; it follows the source only where that hand leaves the grip
-                    # (2 .. 5 cm away: the bolt of a rifle)
-                    src = [Vector(v) for v in fr['r']]
-                    d = (src[0] - gr[0]).length
-                    k = min(1.0, max(0.0, (d - 0.02) / 0.03))
-                    k = k * k * (3 - 2 * k)
-                    free = max(free, k)
-                    pos, fwd, palm = (gr[i].lerp(src[i], k) for i in range(3))
-                G = Wt @ Vector(pos)
-                h = hf[side]
-                solve_hand(arm, B, side, G, R3 @ Vector(fwd), R3 @ Vector(palm), h, arm_pole(E, side))
-                for f in FINGERS:
-                    for i, deg in enumerate(fr[side + 'f'][f]):
-                        bn = f'{f}_0{i + 1}_{side}'
-                        B[bn] = flex_basis(arm, bn, h['n'], deg)
-                worst = max(worst, (fk(arm, B)[f'hand_{side}'] @ h['palm_bone'] - G).length * 1000)
-            frames.append({k: v for k, v in B.items() if k in keep})
-            Ws.append(Wt)
+        shift = still(clip)
+        ps, worst = run(clip, shift, slide)
+        if worst > FP_MISS:
+            first = worst
+            for _ in range(4):
+                shift = reach_shift(shift, [p[2]['l'] + p[2]['r'] for p in ps])
+                ps, worst = run(clip, shift, slide)
+                if worst < 3:
+                    break
+            log(f'FP_{w}_{name}: palm miss {first:.1f} mm, weapon moved up to '
+                f'{max(v.length for v in shift) * 1000:.0f} mm: {worst:.1f} mm')
+        frames = [{k: v for k, v in p[0].items() if k in keep} for p in ps]
         write_action(arm, f'FP_{w}_{name}', frames, loc_bones=())
-        out[name] = (frames, Ws, worst, free > 0)
+        out[name] = (frames, [p[1] for p in ps], worst, any(p[3] > 0 for p in ps))
     return out
 
 
@@ -1905,7 +1955,7 @@ def build_body(body, grips, roots, meta):
     base = aim_base(arm, idle0)
     apply_pose(arm, base)
     eye = eval_bbox_centre(meshes['eyes'])
-    aim, aim_prone = {}, {}
+    aim, aim_prone, slides = {}, {}, {}
     fp = load_fp()
     hf = {s: hand_frame(arm, s, meshes['fp_skin']) for s in ('r', 'l')}
     low = BODIES[body]['prone']
@@ -1920,6 +1970,7 @@ def build_body(body, grips, roots, meta):
     for w in WEAPONS:
         place = fp_place(fp.get(w), w)
         aim[w], how = best_aim(arm, hf, base, eye, w, grips, place)
+        slides[w] = how[1]
         aim_prone[w], how_p = best_aim(arm, hf, pbase, peye, w, grips, prone_place(place, w, peye, roots[w], back),
                                         True)
         for name, (upper, _, res, E), (fs, slide, extra), e0 in ((f'Aim_{w}', aim[w], how, eye),
@@ -1939,7 +1990,7 @@ def build_body(body, grips, roots, meta):
     fp_out = {}
     for w, data in fp.items():
         t = time.time()
-        fp_out[w] = fp_clips(arm, w, aim[w], grips, data, hf, base)
+        fp_out[w] = fp_clips(arm, w, aim[w], grips, data, hf, base, slides[w])
         log(body, f'FP_{w}', {k: (len(v[0]), round(v[2], 1), 'free' if v[3] else '') for k, v in fp_out[w].items()},
             '(frames, worst palm mm, right hand off the grip)', f'{time.time() - t:.1f}s')
         for name, (_, Ws, _, free) in fp_out[w].items():

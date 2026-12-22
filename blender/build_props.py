@@ -87,10 +87,10 @@ WEAPONS = [
     ('w_svd', 'weapons.glb', 2048, 2048, 1024), ('w_rpg7', 'weapons.glb', 2048, 2048, 1024),
     ('pg7v', 'weapons.glb', 1024, 1024, 512),
     ('w_tt', 'arsenal.glb', 1024, 512, 512), ('w_deagle', 'arsenal.glb', 1024, 512, 512),
-    ('w_val', 'arsenal.glb', 2048, 1024, 1024), ('w_m16', 'arsenal.glb', 2048, 1024, 1024),
-    ('w_aks74u', 'arsenal.glb', 2048, 1024, 1024), ('w_mp5', 'arsenal.glb', 2048, 1024, 1024),
-    ('w_rpk74m', 'arsenal.glb', 2048, 1024, 1024), ('w_pkp', 'arsenal.glb', 2048, 1024, 1024),
-    ('w_m249', 'arsenal.glb', 2048, 1024, 1024),
+    ('w_val', 'arsenal.glb', 2048, 512, 1024), ('w_m16', 'arsenal.glb', 2048, 512, 1024),
+    ('w_aks74u', 'arsenal.glb', 2048, 512, 1024), ('w_mp5', 'arsenal.glb', 2048, 512, 1024),
+    ('w_rpk74m', 'arsenal.glb', 2048, 512, 1024), ('w_pkp', 'arsenal.glb', 2048, 512, 1024),
+    ('w_m249', 'arsenal.glb', 2048, 512, 1024),
 ]
 
 
