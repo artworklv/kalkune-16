@@ -1,6 +1,6 @@
 # House 14: the walls of the loggias without noise
 
-Date: 2026-12-22.
+Date: 2026-12-22. Pull request: [#43](https://github.com/edgarMeinart/kalkune-16/pull/43).
 
 ## What changes for the player
 
