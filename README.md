@@ -48,7 +48,18 @@ the body takes the damage of bullets (an engine hit × 1.5, a tank hit can set i
 through up to 4 panels of a body (slower; the player behind takes 0.7 × the damage for each panel). A car that runs
 over a player from 15 km/h does damage by the speed and pushes the player (`knock`); a dead player falls as a ragdoll.
 The client that drives a car (or the first one near a resting car: `cauth` of the server) simulates it and sends its
-state (binary type 6); the others draw it on the time line of the players (type 7). Protocol 6: the server README.
+state (binary type 6); the others draw it on the time line of the players (type 7). Protocol 7: the server README.
+
+Crashes: a car hits walls, other cars and the trunks of the trees. From 22 km/h the body bends where it was hit
+(`web/src/dent.js`: the same dent on each page, also in the colliders; the first 8 stay), from 36 km/h the glass of the
+struck side breaks. From 60 km/h all occupants fly out: through the windshield, or in a side impact through the two
+doors of the other side, which come off. The damage goes with the speed (about 62 at 70 km/h, death from about 93 km/h);
+a survivor lies for about 1 s and gets up. The car that was hit follows the same rules. A crash can set the car on fire,
+but it never explodes in the same moment.
+Water: in the pond, a river or a lake the engine stalls (30 cm of water at the engine) and the water brakes the car; it
+stays there until the map is restored, and starts again only after 3 s on dry ground.
+Overturned: a car on its side or its roof explodes 10 s after it went over (the HUD counts down), if it does not stand
+on its wheels again before. Each car explosion kills its occupants and everybody within 5 m of it.
 The model: `blender/build_car.py` converts the Sketchfab model "AZLH-2140 SL Moskvich" (zhe_kan, CC BY 4.0,
 `web/public/LICENSE_car.txt`) into the 2137 wagon.
 

@@ -347,6 +347,14 @@ export async function setupTown({ scene, renderer, camera, townMeta, gltfLoader,
   }
 
   let roamX = NaN, roamZ = NaN;
+  // the rings of the water with their boxes (m)
+  const waters = M.water.flatMap((w) => w.rings.map((ring) => {
+    let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+    for (let k = 0; k < ring.length; k += 2) { x0 = Math.min(x0, ring[k]); x1 = Math.max(x1, ring[k]); z0 = Math.min(z0, ring[k + 1]); z1 = Math.max(z1, ring[k + 1]); }
+    return { w, ring, x0: x0 / 10, z0: z0 / 10, x1: x1 / 10, z1: z1 / 10 };
+  }));
+  const nearBox = (b, x, z, r) => x >= b.x0 - r && x <= b.x1 + r && z >= b.z0 - r && z <= b.z1 + r;
+
   return {
     update(dt) {
       const frameStart = performance.now();
@@ -420,6 +428,8 @@ export async function setupTown({ scene, renderer, camera, townMeta, gltfLoader,
       if (!h) return null;
       return h.a >= 0 ? M.addr[h.a] : { a: 'жилой дом', h: 'дом', g: 'гараж', s: 'сарай', i: 'промышленное здание', p: 'общественное здание', r: 'магазин', c: 'церковь' }[h.t] ?? 'здание';
     },
+    /** The water of the river and the ponds of the territory over a point at the height `feet` (m). */
+    waterDepth,
     /** The tile under the point is loaded (collision ready), or the point is on the site. */
     ready(x, z) {
       return inSite(x, z) || collision.solidAt(x, z) || !built.has(`${Math.floor((x - T.x0) / T.size)},${Math.floor((z - T.z0) / T.size)}`);
@@ -504,14 +514,14 @@ export async function setupTown({ scene, renderer, camera, townMeta, gltfLoader,
     return best;
   }
   function nearWater(x, z, r) {
-    for (const w of M.water) for (const ring of w.rings) {
-      // a quick box test, then the ring
-      let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
-      for (let k = 0; k < ring.length; k += 2) { x0 = Math.min(x0, ring[k]); x1 = Math.max(x1, ring[k]); z0 = Math.min(z0, ring[k + 1]); z1 = Math.max(z1, ring[k + 1]); }
-      if (x * 10 < x0 - r * 10 || x * 10 > x1 + r * 10 || z * 10 < z0 - r * 10 || z * 10 > z1 + r * 10) continue;
-      if (ringDist(ring, x, z) < r || inRing(ring, x, z)) return w;
-    }
+    for (const b of waters) if (nearBox(b, x, z, r) && (ringDist(b.ring, x, z) < r || inRing(b.ring, x, z))) return b.w;
     return null;
+  }
+  // how deep the height `feet` is in the river or a pond of the territory (m), 0 outside the water and above it
+  function waterDepth(x, z, feet) {
+    let d = 0;
+    for (const b of waters) if (b.w.level - feet > d && nearBox(b, x, z, 0) && inRing(b.ring, x, z)) d = b.w.level - feet;
+    return d;
   }
   function inRing(p, x, z) {
     let hit = false;

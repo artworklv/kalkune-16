@@ -160,7 +160,7 @@ document.addEventListener('contextmenu', (e) => e.preventDefault());
 document.addEventListener('wheel', (e) => { if (document.pointerLockElement === document.body) game?.cycleWeapon(Math.sign(e.deltaY)); });
 
 // A spectator and a dead player cannot open doors.
-const canAct = () => !game || game.mode === 'menu' || game.alive;
+const canAct = () => !thrown && (!game || game.mode === 'menu' || game.alive);
 
 // The model is loaded and the collision tree is built only after the choice in the start panel.
 let enter = null;       // the chosen start; it waits for the model, and for a click if the mouse lock needs a new one
@@ -529,7 +529,7 @@ async function load() {
   lods = createLods({ camera, zoom });
   lods.enabled = gfx.lod;
   // the cars: offline each car is simulated here; `welcome.cars` of the server replaces them (game.js)
-  vehicles = await setupVehicles({ scene, physics, world, fx, audio, lights, lods, autumn, town, pond, occlusion, destruction, camera,
+  vehicles = await setupVehicles({ scene, physics, world, fx, audio, lights, lods, autumn, town, pond, trees, occlusion, destruction, camera,
     gltf: await carModel, spots: (await carSpots).cars });
   actors = await loadActors({ scene, camera, physics, fx, fpLayer: FP_LAYER, scope: autumn.scope, light: lights, lods, onProgress: (p) => progress(0.95 + 0.05 * p), files: actorFiles });
   actors.setHairCoverage(gfx.aa);
@@ -832,7 +832,7 @@ function collide() {
   respond(glass.collide(player));       // whole window panes
   respond(lights.collide(player));      // the open leaves of the stair panels
   respond(trees.collide(player));       // the trunks of the trees
-  respond(vehicles.collide(player));    // the bodies of the cars
+  respond(vehicles.collide(player, thrown && thrown.age < 1 ? thrown.c : -1));    // the bodies of the cars
   collideDoors();
 }
 // `lid`: the contact is a hatch lid. A closed lid stops the climber below it; it does not crouch him (standFree does
@@ -1037,7 +1037,8 @@ function updateAim() {
     const c = vehicles.aim(ray.ray, 2.6);
     const st = c >= 0 ? vehicles.cars[c].st : -1;
     if (st >= 0) {
-      hintEl.textContent = st === 0 ? 'E — сесть в машину (Москвич-2137)' : st === 1 ? 'Машина горит' : 'Машина сгорела';
+      const boom = vehicles.hud(c).boom;
+      hintEl.textContent = st === 0 && boom !== null ? `Машина перевёрнута — взрыв через ${Math.ceil(boom)} с` : st === 0 ? 'E — сесть в машину (Москвич-2137)' : st === 1 ? 'Машина горит' : 'Машина сгорела';
       hintEl.style.display = 'block';
     } else hintEl.style.display = 'none';
   }
@@ -1053,6 +1054,7 @@ const LEAN_SIDE = { 1: -Math.PI / 2, 2: Math.PI / 2, 4: -Math.PI / 2 };
 const _sp = new THREE.Vector3(), _sq = new THREE.Quaternion(), _carQ = new THREE.Quaternion(), _e = new THREE.Euler(0, 0, 0, 'YXZ');
 function enterSeat(c, s) {
   seat = { c, s, view: lastView, lean: false };
+  thrown = null;
   seatYaw = seatPitch = 0;
   camYaw = vehicles.yaw(c);
   droneTheta = camYaw;
@@ -1077,6 +1079,31 @@ function exitSeat(c, s, keep = false) {
   if (!standFree()) { crouched = true; setHeight(CROUCH_H); }
   pitch = THREE.MathUtils.clamp(pitch, -1.5, 1.5);
   game.refreshWeapon();
+}
+// Thrown out of a crashing car: `thrown` = { c, age, rest } of the own player, or null. The body flies and slides
+// without control (`step` only); it gets up 1 s after it came to the ground.
+let thrown = null, downE = 0;
+const THROWN_REST = 1, THROWN_MAX = 6;
+function throwOut(c, s, at) {
+  if (!seat) return;
+  if (seat.lean) vehicles.lowerWindow(c, vehicles.seatPane(s), false);
+  seat = null;
+  crouched = true;
+  setHeight(CROUCH_H);
+  placePlayer(at.x, at.feet, at.z, yaw);
+  velocity.copy(at.v);
+  onFloor = false;
+  pitch = THREE.MathUtils.clamp(pitch, -1.5, 1.5);
+  thrown = { c, age: 0, rest: 0 };
+  game.refreshWeapon();
+}
+function moveThrown(dt) {
+  const sub = 5;
+  for (let i = 0; i < sub; i++) step(dt / sub);
+  thrown.age += dt;
+  if (onFloor) thrown.rest += dt;
+  // then `controls` stands him up where there is room
+  if (thrown.rest > THROWN_REST || thrown.age > THROWN_MAX) thrown = null;
 }
 function seatKey(code) {
   const C = vehicles.cars[seat.c];
@@ -1674,6 +1701,7 @@ function updatePerf(now) {
   perfEl.textContent = `FPS ${fps} · PING ${ping == null ? '—' : `${Math.round(ping)} мс`} · 3D ${Math.round(autumn.scale * 100)}%`;
 }
 const _ray = new THREE.Ray(), _shake = new THREE.Vector3();
+const DOWN_EYE = 0.5;       // m: the eye of a thrown player is this much lower
 function syncCamera(dt = 0) {
   if (seat) { seatCamera(dt); return; }
   camera.position.copy(player.end);
@@ -1682,8 +1710,11 @@ function syncCamera(dt = 0) {
   // visual only: the fall of a dead player, the punch of a hit (yaw/pitch stay as aimed)
   const off = game?.viewOffset();
   if (off) {
-    camera.position.y -= off.dy;
-    camera.rotation.set(pitch + off.pitch, yaw + off.yaw, off.roll);
+    // a thrown player lies on the side; he gets up in 0.6 s
+    downE = THREE.MathUtils.clamp(downE + (thrown && game.alive ? dt / 0.2 : -dt / 0.6), 0, 1);
+    const down = downE * downE * (3 - 2 * downE);
+    camera.position.y -= Math.max(off.dy, DOWN_EYE * down);
+    camera.rotation.set(pitch + off.pitch, yaw + off.yaw, Math.max(off.roll, down));
   } else camera.rotation.set(pitch, yaw, 0);
 }
 function frame(now = performance.now()) {
@@ -1693,7 +1724,8 @@ function frame(now = performance.now()) {
   if (meta && game) {
     const active = document.pointerLockElement === document.body || DEBUG;
     destruction.update(dt);
-    if (active) {
+    if (thrown) moveThrown(dt);      // also in the pause and after the death
+    else if (active) {
       const sub = 5;
       if (game.mode === 'spec') fly(dt);
       else if (seat) driveControls(true);
@@ -1871,9 +1903,11 @@ async function warmEffects() {
 const loadWorld = () => loading ??= load().then(async () => {
   placePlayer(meta.spawn.x, meta.spawn.y, meta.spawn.z, Math.PI);
   game = setupGame({
-    scene, camera, world, destruction, c4Models, doors, doorsOn, audio, place: placePlayer, onMode, onRebuild, meta,
+    scene, camera, world, destruction, c4Models, doors, doorsOn, audio, onMode, onRebuild, meta,
+    place: (...at) => { thrown = null; placePlayer(...at); },
     actors, fx, glass, physics, fpLayer: FP_LAYER, leafLayer: LEAF_LAYER, fpCamera, autumn, lights, curtains, velocity, lods,
     vehicles, enterSeat, exitSeat, seatState,
+    throwOut, thrown: () => !!thrown, land: () => { thrown = null; },
     // the start of an own shot: the eye of the seat in a car (also in the views from outside), else the camera
     shotOrigin: (out) => (seat ? vehicles.eye(seat.c, seat.s, seat.lean, out) : out.copy(camera.position)),
     // a car ran over the own player: the push of the server
