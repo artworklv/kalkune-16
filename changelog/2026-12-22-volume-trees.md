@@ -10,7 +10,7 @@ Date: 2026-12-22. Pull request: [#29](https://github.com/edgarMeinart/kalkune-16
 - A far tree has a different picture from each side. It is a true view of the same model.
 - The graphics menu has the new option "Объёмные деревья". It is on by default. When it is off, all trees are flat pictures.
 
-The big willows at the pond and behind house 16 stay as they were. The places, the sizes and the trunks of all trees also stay.
+The big willows at the pond and behind house 16 stay as they were. The places and the trunks of all trees also stay. The size of a crown differs from the old one by less than 4 %.
 
 ## How it works
 
@@ -100,6 +100,8 @@ The best time of one frame from 128 samples, with the old and the new version in
 | Forest | 13.0 | 8.9 |
 | Scope | 94.9 | 94.1 |
 
+The row of the scope comes from a later run than the other rows. All rows are from before the merge with the garages and the new weapons.
+
 The files of the trees have 9.2 MB. Before, they had 5.5 MB.
 
 ## Checks
@@ -163,4 +165,5 @@ The pictures of the twigs:
 
 - The noise of the measurement is larger than the difference in most views. The numbers show no loss, but they do not prove a gain, except in the forest.
 - In the scope, a tree farther than about 96 m is a flat picture.
+- Of the magnifying sights, only the PSO-1 had a test with the new trees.
 - Bullets go through the trees, as before.
