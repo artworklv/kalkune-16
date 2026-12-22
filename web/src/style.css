@@ -35,6 +35,13 @@ canvas.gl { display: block; }
 #perf { position: absolute; right: 14px; bottom: 14px; padding: 4px 9px; background: rgba(15, 22, 24, .6); border-radius: 5px; font: 13px/1.4 ui-monospace, Menlo, Consolas, monospace; color: #cfd8d6; }
 #perf:empty { display: none; }
 #toast { left: 50%; top: 68%; transform: translateX(-50%); }
+#water { position: fixed; inset: 0; pointer-events: none; z-index: 4; display: none; background: radial-gradient(ellipse at center, rgba(24, 66, 68, .55), rgba(8, 28, 34, .88)); }
+#water.on { display: block; }
+#air { position: absolute; left: 50%; top: 76%; transform: translateX(-50%); display: none; width: 220px; padding: 8px 12px; background: rgba(15, 22, 24, .72); border-radius: 6px; font-size: 13px; text-align: center; }
+#air.on { display: block; }
+#air div { height: 8px; margin-top: 5px; border-radius: 4px; background: rgba(255, 255, 255, .18); overflow: hidden; }
+#air i { display: block; height: 100%; background: #7fd0f0; }
+#air.low i { background: #ff5a4a; }
 #wheel { position: absolute; left: 50%; top: 50%; width: 560px; height: 560px; transform: translate(-50%, -50%); display: none; pointer-events: none; }
 #wheel.open { display: block; }
 #dead { left: 50%; top: 38%; transform: translateX(-50%); font-size: 18px; }
