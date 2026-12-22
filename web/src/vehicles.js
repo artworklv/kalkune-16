@@ -434,6 +434,9 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
     body.setAdditionalMassProperties(MASS, { x: 0, y: COM_Y, z: -0.15 }, { x: 1797, y: 1810, z: 426 }, { x: 0, y: 0, z: 0, w: 1 }, true);
     C.body = body;
     makeHulls(C);
+    // Rapier gives a new body its mass only in the next step. The car controller runs before that step when the ground
+    // is built already (a join): with the mass 0 the velocity gets NaN, and Rapier disables the body for good.
+    body.recomputeMassPropertiesFromColliders();
     const ctl = physics.world.createVehicleController(body);
     ctl.indexUpAxis = 1;
     ctl.setIndexForwardAxis = 2;
