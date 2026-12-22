@@ -1,8 +1,10 @@
 """Build the Moskvich-2140 SL (data/glb/car.glb; tools/pack_glb.sh car.glb writes web/public/car.glb) from the Sketchfab
 model "AZLH-2140 SL Moskvich" (zhe_kan, CC BY 4.0; blender/vehicles/sources.json, data/sketchfab/moskvich_2140sl/).
 
-The car is the original model: its shape, its size and its beige paint stay (owner, 2026-12-22). The script only turns
-and centres it, splits it into the parts of the game, bakes its materials into one atlas and makes the collision shell.
+The car keeps the shape, the size and the beige paint of the original model (owner, 2026-12-22), with about a sixth of
+its triangles (owner, 2026-12-22). The source is the high model: the script makes a light mesh from it (SHARE), takes
+the normals of the source for it, and bakes the colours, the relief and the letters of the source into one atlas
+(`bake_from`). A check measures how far the source is from the light mesh.
 
 Run headless (does not touch the house scene or the Blender preferences):
     blender -b -P blender/build_car.py
@@ -54,11 +56,16 @@ SOURCE_TURN = math.pi       # the source looks to -Y: turn it so that the front 
 WHEELBASE = 2.400
 LENGTH, WIDTH, HEIGHT = 4.166, 1.536, 1.443   # of the source: the build must not change them
 SHELL_TRIS = 3000
-CABIN_SHARE = 0.5           # the triangles of the cabin that stay (without the steering wheel)
-# The parts of the source that have far more triangles than their size needs: object -> the share that stays. The
-# painted body, the doors and the wheels keep all of theirs.
-THIN = {'Bump': 0.45, 'Windows': 0.4, 'AZLH': 0.6, 'Moskvich': 0.02, 'Moskvich.001': 0.03,
-        'SL': 0.06, 'SL.001': 0.06, 'SL.002': 0.06}
+# The share of the triangles of the source that stays in the game. door = its skin and inner panel; trim = its handles,
+# strip and mirror.
+SHARE = {'Body': 0.12, 'Interior': 0.10, 'Bump': 0.10, 'Decore': 0.25, 'Grile': 0.7, 'door': 0.15, 'trim': 0.6, 'tyre': 0.28,
+         'rim': 0.28, 'glass': 0.09}
+LETTERS = ('AZLH', 'Moskvich', 'Moskvich.001', 'SL', 'SL.001', 'SL.002')      # only in the textures, on their plates
+PLATES = ('Cube', 'Cube.001', 'Cube.002', 'Screenshot 2026-04-24 082530', 'Screenshot 2026-04-24 082530.001')
+PLATE_DENSITY = 3.5         # the plates of the letters and the numbers get this many times more texels per metre
+LONGEST = 0.30              # m: longer edges of the skin are cut, so that a dent has vertices to bend
+RAY_OUT, RAY_IN = 0.008, 0.03          # m: a ray of the bake starts this far over the light mesh and ends this far below
+MAX_OFF = 0.004             # m: the 99.9 % of the vertices of the source are nearer than this to the light mesh
 SEAT_EYE = Vector((0, -0.08, 0.62))
 TANK = ((-0.55, 0.35), (0.20, 0.45), (1.35, 1.85))    # vehicles.js TANK_BOX, three.js axes (x, y, z)
 
@@ -110,6 +117,14 @@ def face_parts(bm):
 def faces_bbox(faces):
     co = np.array([tuple(v.co) for f in faces for v in f.verts])
     return Vector(co.min(0)), Vector(co.max(0))
+
+
+def edit(ob, fn):
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    fn(bm)
+    bm.to_mesh(ob.data)
+    bm.free()
 
 
 def bvh_of(obs):
@@ -219,22 +234,130 @@ def place(obs):
     return centres, groups
 
 
-def thin(o, share):
-    """Fewer triangles: first the flat faces in one (the letters of the badges), then the rest by `share`."""
-    n = tris(o)
-    if share < 0.1:
-        md = o.modifiers.new('flat', 'DECIMATE')
-        md.decimate_type = 'DISSOLVE'
-        md.angle_limit = math.radians(4)
-        select_only([o], o)
-        bpy.ops.object.modifier_apply(modifier=md.name)
-    ratio = share * n / tris(o)
-    if ratio < 1:
-        md = o.modifiers.new('dec', 'DECIMATE')
-        md.ratio = ratio
-        select_only([o], o)
-        bpy.ops.object.modifier_apply(modifier=md.name)
-    log(f'  {o.name}: {n} -> {tris(o)} triangles')
+def copy_of(o, name):
+    c = o.copy()
+    c.data = o.data.copy()
+    c.name = c.data.name = name
+    return link(c)
+
+
+def apply(o, kind, **kw):
+    md = o.modifiers.new(kind, kind)
+    for k, v in kw.items():
+        setattr(md, k, v)
+    select_only([o], o)
+    bpy.ops.object.modifier_apply(modifier=md.name)
+
+
+def corner_normals(o):
+    a = np.empty(len(o.data.loops) * 3, np.float32)
+    o.data.corner_normals.foreach_get('vector', a)
+    return a.reshape(-1, 3)
+
+
+def light(high, name, share, mirror=False, longest=0.0):
+    """The light mesh of `high` with `share` of its triangles and the normals of `high`."""
+    o = copy_of(high, name)
+
+    def weld(bm):       # the glTF splits the vertices at each seam: the collapse needs one surface
+        bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=5e-5)
+        bmesh.ops.dissolve_degenerate(bm, edges=bm.edges[:], dist=1e-5)
+    edit(o, weld)
+    apply(o, 'DECIMATE', ratio=share, use_symmetry=mirror, symmetry_axis='X')
+
+    def cut(bm):
+        while longest:
+            long = [e for e in bm.edges if e.calc_length() > longest]
+            if not long:
+                break
+            bmesh.ops.subdivide_edges(bm, edges=long, cuts=1)
+            bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 3])
+    edit(o, cut)
+    o.data.polygons.foreach_set('use_smooth', [True] * len(o.data.polygons))
+    o.data.set_sharp_from_angle(angle=math.radians(40))
+    own = corner_normals(o)
+    apply(o, 'DATA_TRANSFER', object=high, use_loop_data=True, data_types_loops={'CUSTOM_NORMAL'}, loop_mapping='NEAREST_POLYNOR')
+    # some corners get the normal of the other side of the sheet, or of the part beside it: these keep their own
+    new = corner_normals(o)
+    bad = (own * new).sum(1) < 0.8
+    new[bad] = own[bad]
+    o.data.normals_split_custom_set(new)
+    log(f'  {name}: {tris(high)} -> {tris(o)} triangles')
+    return o
+
+
+# ----------------------------------------------------------------------------- atlas
+
+def unwrap(obs):
+    """One new UV map for `obs`; the plates (their faces have the attribute `plate`) with more texels."""
+    for o in obs:
+        for u in list(o.data.uv_layers):
+            o.data.uv_layers.remove(u)
+        o.data.uv_layers.new(name='UVMap')
+    select_only(obs, obs[0])
+    bpy.ops.object.mode_set(mode='EDIT')
+    bpy.ops.mesh.select_all(action='SELECT')
+    bpy.ops.uv.smart_project(angle_limit=math.radians(60), island_margin=0.0)
+    bpy.ops.object.mode_set(mode='OBJECT')
+    for o in obs:
+        if 'plate' in o.data.attributes:
+            uv = o.data.uv_layers[0].uv
+            for f, a in zip(o.data.polygons, o.data.attributes['plate'].data):
+                if a.value:
+                    for l in f.loop_indices:
+                        uv[l].vector *= PLATE_DENSITY
+    bpy.ops.object.mode_set(mode='EDIT')
+    bpy.ops.mesh.select_all(action='SELECT')
+    bpy.ops.uv.select_all(action='SELECT')
+    bpy.ops.uv.pack_islands(margin=0.0025, margin_method='FRACTION', rotate=True)
+    bpy.ops.object.mode_set(mode='OBJECT')
+
+
+def bake_from(high, low, res):
+    """Bakes the materials of the objects `high` into the atlas of the objects `low`; `res` = the sizes (px) of the
+    colour, the normal and the AO/roughness/metal map. Returns the paths of the files (as `bake` of build_props.py)."""
+    sc = bpy.context.scene
+    for o in high:
+        for m in o.data.materials:
+            P['adopt_material'](m)
+    target = join([copy_of(o, 'bake_low') for o in low], 'bake_low')
+    m = bpy.data.materials.new('bake_low')
+    m.use_nodes = True
+    node = m.node_tree.nodes.new('ShaderNodeTexImage')
+    m.node_tree.nodes.active = node
+    target.data.materials.clear()
+    target.data.materials.append(m)
+    target.data.polygons.foreach_set('material_index', [0] * len(target.data.polygons))
+    for o in sc.objects:
+        o.hide_render = o not in high and o is not target
+    sc.render.engine = 'CYCLES'
+    sc.cycles.device = P['cycles_device']()
+    b = sc.render.bake
+    b.margin, b.margin_type, b.use_clear, b.target = max(4, res[0] // 256), 'EXTEND', True, 'IMAGE_TEXTURES'
+    b.use_selected_to_active, b.cage_extrusion, b.max_ray_distance = True, RAY_OUT, RAY_IN
+    sc.world.light_settings.distance = 0.08
+    select_only(high + [target], target)
+    out = {}
+    for p, spp in (('col', 64), ('rough', 16), ('metal', 16), ('normal', 32), ('ao', 128)):
+        size = res[0] if p == 'col' else res[1] if p == 'normal' else res[2]
+        img = node.image = bpy.data.images.new(f'car_{p}', size, size, alpha=False)
+        if p != 'col':
+            img.colorspace_settings.name = 'Non-Color'
+        P['set_pass'](p, None)
+        sc.cycles.samples = 8 if FAST else spp
+        t = time.time()
+        if p == 'normal':
+            bpy.ops.object.bake(type='NORMAL', normal_space='TANGENT')
+        else:
+            bpy.ops.object.bake(type='AO' if p == 'ao' else 'EMIT')
+        out[p] = img
+        log(f'  bake {p} {size}px {time.time() - t:.1f}s')
+    b.use_selected_to_active = False
+    paths = P['save_maps'](out, 'car')
+    bpy.data.objects.remove(target, do_unlink=True)
+    for o in sc.objects:
+        o.hide_render = False
+    return paths
 
 
 # ----------------------------------------------------------------------------- seats, steering
@@ -369,7 +492,7 @@ def principled(name, color, rough, metal=0.0, alpha=1.0):
 
 # ----------------------------------------------------------------------------- doors
 
-def split_doors(obs, boxes):
+def split_doors(obs, boxes, name='door'):
     """Move the loose parts of `obs` that lie in a door box (`boxes` = the 4 door skins of the paint) into one object
     for each door, origin at the hinge. Returns {'FL': object, ...}."""
     key = {}
@@ -416,9 +539,9 @@ def split_doors(obs, boxes):
         select_only(pieces[k], pieces[k][0])
         bpy.ops.object.join()
         d = bpy.context.view_layer.objects.active
-        d.name = d.data.name = f'door_{k}'
+        d.name = d.data.name = f'{name}_{k}'
         out[k] = d
-        log(f'door {k}: {count[k]} loose parts, {tris(d)} triangles')
+        log(f'{name} {k}: {count[k]} loose parts, {tris(d)} triangles')
     return out
 
 
@@ -491,6 +614,19 @@ def ray_shell(obs, panes):
         raise SystemExit('ray shell: no voxel size gives a closed shell with the panes clear')
     sh.name = sh.data.name = 'ray_shell'
     return sh
+
+
+def off_by(high, low):
+    """How far the vertices of the source (without the letters and the numbers) are from the light mesh: mean, 99.9 % (m)."""
+    tree = bvh_of(low)
+    d = []
+    for o in high:
+        if o.name not in LETTERS + PLATES:
+            d.append([tree.find_nearest(p)[3] for p in verts_np(o)[::2]])
+            if max(d[-1]) > MAX_OFF:
+                log(f'  {o.name}: up to {max(d[-1]) * 1000:.1f} mm off')
+    d = np.concatenate(d)
+    return float(d.mean()), float(np.percentile(d, 99.9))
 
 
 def shell_checks(sh, panes):
@@ -619,8 +755,6 @@ def main():
     t0 = time.time()
     obs = import_source()
     W, wheel_parts = place(obs)
-    for name, share in THIN.items():
-        thin(obs[name], share)
     paint, interior = obs.pop('Body'), obs.pop('Interior')
     panes = {}
     for g in separate(obs.pop('Windows')):
@@ -634,6 +768,9 @@ def main():
         g.name = g.data.name = f'glass_{k}'
         g.data.materials.clear()
         g.data.materials.append(glass)
+        panes[k] = light(g, f'pane_{k}', SHARE['glass'])
+        bpy.data.objects.remove(g, do_unlink=True)
+        panes[k].name = panes[k].data.name = f'glass_{k}'
 
     lamps = separate(obs.pop('Light'))
     front = [o for o in lamps if middle(o).y > 0]
@@ -653,7 +790,17 @@ def main():
     hub_obj, hub, axis = extract_steering(interior)
     seats, sinfo = find_seats([interior], hub)
     log('seats: ' + ', '.join(f'{k} {v:.3f}' for k, v in sinfo.items()))
-    thin(interior, CABIN_SHARE)
+
+    # the shell: the skin with the bumpers (the smaller parts spike the solidify)
+    shell = ray_shell([paint, obs['Bump']], {f'glass_{k}': g for k, g in panes.items()})
+
+    # the high model: the doors, the wheels and the rest of each source object
+    door_high = split_doors([paint, interior], doors, 'high_door')
+    door_trim = split_doors(trim, doors, 'high_trim')      # the handles, the strips, the mirror
+    for o in [o for o in trim if not len(o.data.polygons)]:      # an object that was all door
+        trim.remove(o)
+        bpy.data.objects.remove(o, do_unlink=True)
+    high = [paint, interior] + trim + list(door_high.values()) + list(door_trim.values()) + [hub_obj]
 
     # wheels: an empty at each centre with 2 child meshes, tyre_<k> and rim_<k> (rim and cap): a burnt car has no tyres
     wheel_obs, wheel_meshes = {}, []
@@ -661,47 +808,51 @@ def main():
         w = wheel_obs[k] = link(bpy.data.objects.new(f'wheel_{k}', None))
         w.location = W[k]
         tyre = [p for p in wheel_parts[k] if p.data.materials[p.data.polygons[0].material_index].name == 'Tyre']
-        for name, ps in ((f'tyre_{k}', tyre), (f'rim_{k}', [p for p in wheel_parts[k] if p not in tyre])):
-            o = join(ps, name)
-            o.data.transform(Matrix.Translation(-W[k]))
-            o.parent = w
-            wheel_meshes.append(o)
-    bpy.context.view_layer.update()
+        for kind, ps in (('tyre', tyre), ('rim', [p for p in wheel_parts[k] if p not in tyre])):
+            h = join(ps, f'high_{kind}_{k}')
+            high.append(h)
+            wheel_meshes.append(light(h, f'{kind}_{k}', SHARE[kind]))
 
-    # the shell: the skin with the bumpers and the larger trim (badges and handles spike the solidify)
-    big = [o for o in trim if o.name == 'Bump']
-    shell = ray_shell([paint] + big, {f'glass_{k}': g for k, g in panes.items()})
+    # the light model
+    door_obs = {k: join([light(h, f'light_{k}', SHARE['door'], longest=LONGEST), light(door_trim[k], f'light_trim_{k}', SHARE['trim'])], f'light_{k}')
+                for k, h in door_high.items()}
+    parts = [light(paint, 'light_paint', SHARE['Body'], True, LONGEST), light(interior, 'light_cabin', SHARE['Interior'])]
+    for o in trim:
+        if o.name in LETTERS:
+            continue
+        if o.name in PLATES:
+            c = copy_of(o, 'light_' + o.name)
+            # the screws of the number plates are in the textures too
+            edit(c, lambda bm: bmesh.ops.delete(bm, geom=[f for p in face_parts(bm) if len(p) > 20 for f in p], context='FACES'))
+            c.data.attributes.new('plate', 'BOOLEAN', 'FACE').data.foreach_set('value', [True] * len(c.data.polygons))
+        else:
+            c = light(o, 'light_' + o.name, SHARE.get(o.name, 1.0))
+        parts.append(c)
+    body = join(parts, 'light_body')
+    wheel_hub = light(hub_obj, 'light_steering', 1.0)
+    low = [body] + list(door_obs.values()) + wheel_meshes + [wheel_hub]
+    n_high, off = sum(tris(o) for o in high), off_by(high, low)
 
-    door_obs = split_doors([paint, interior] + trim, doors)
-    for o in [o for o in trim if not len(o.data.polygons)]:      # an object that was all door
-        trim.remove(o)
+    unwrap(low)
+    paths = bake_from(high, low, (512, 512, 512) if FAST else (4096, 2048, 2048))
+    for o in high:
         bpy.data.objects.remove(o, do_unlink=True)
-    body = join([paint, interior] + trim, 'body')
-
-    # one atlas for all but the glass and the lamps
-    bake_obs = [body] + list(door_obs.values()) + wheel_meshes + [hub_obj]
-    for o in bake_obs:
-        uvs = o.data.uv_layers
-        for m in o.data.materials:
-            P['adopt_material'](m)
-        uvs.active = uvs.new(name='bake')
-        uvs['UVMap'].active_render = True
-    select_only(bake_obs, body)
-    bpy.ops.object.mode_set(mode='EDIT')
-    bpy.ops.mesh.select_all(action='SELECT')
-    bpy.ops.uv.smart_project(angle_limit=math.radians(66), island_margin=0.002)
-    bpy.ops.object.mode_set(mode='OBJECT')
-    paths = P['bake'](bake_obs, 'car', (512, 512, 512) if FAST else (4096, 4096, 2048))
+    hub_obj = wheel_hub
+    for name, o in [('body', body), ('steering', hub_obj)] + [(f'door_{k}', o) for k, o in door_obs.items()]:
+        o.name = o.data.name = name
     cmat = P['export_material']('car', paths)
     cmat.name = 'k16_car_body'
-    for o in bake_obs:
-        uvs = o.data.uv_layers
-        uvs.remove(uvs['UVMap'])
-        uvs['bake'].name = 'UVMap'
-        uvs[0].active_render = True
+    for o in low:
+        if 'plate' in o.data.attributes:
+            o.data.attributes.remove(o.data.attributes['plate'])
         o.data.materials.clear()
         o.data.materials.append(cmat)
         o.data.polygons.foreach_set('material_index', [0] * len(o.data.polygons))
+    for o in wheel_meshes:
+        k = o.name[-2:]
+        o.data.transform(Matrix.Translation(-W[k]))
+        o.parent = wheel_obs[k]
+    bpy.context.view_layer.update()
 
     # nodes and empties
     root = link(bpy.data.objects.new('car', None))
@@ -752,6 +903,10 @@ def main():
         log(f'{name:10s} {v:.3f} m (source {t:.3f}) {"ok" if ok else "FAIL"}')
         if not ok:
             fail.append(name)
+    total = sum(tris(o) for o in nodes + wheel_meshes if o.type == 'MESH' and o is not shell)
+    log(f'source to light mesh: mean {off[0] * 1000:.2f} mm, 99.9 % {off[1] * 1000:.1f} mm; {n_high} -> {total} triangles')
+    if off[1] > MAX_OFF:
+        fail.append('shape')
     log('triangles  ' + ', '.join(f'{o.name} {tris(o)}' for o in nodes + wheel_meshes if o.type == 'MESH'))
     log(f'ray shell  open edges {open_edges}; pane rays: ' + ', '.join(f'{k} {"pass" if v else "BLOCKED"}' for k, v in pane_ok.items()))
     if open_edges or not all(pane_ok.values()):

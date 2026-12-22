@@ -154,7 +154,7 @@ These requirements come from the owner. Do not change them without an instructio
 71. The main criterion of the detailed streets: no z-fighting, no overlapping faces, no artefacts. They block a merge; the FPS does not. The textures are small (512 px walls and ground, 256 px furniture).
 72. The roads have their real type and surface (owner, 2026-12-22): asphalt, gravel, dirt, slabs; potholes; a dirt road has ruts, a gravel road has loose stone.
 73. A field is modelled from the aerial photo and with a rich imagination (owner, 2026-12-22): no empty lawns.
-74. The car is the original model of the Moskvich (owner, 2026-12-22): the sedan 2140 SL of the source, not the wagon that an earlier script cut out of it. Do not change its shape. The space bar brakes, the left Shift is the handbrake. At a steady speed the gearbox does not shift, and the engine sounds steady.
+74. The car is the original model of the Moskvich (owner, 2026-12-22): the sedan 2140 SL of the source, not the wagon that an earlier script cut out of it. Do not change its shape. It has few triangles, but looks as the original (owner, 2026-12-22): `build_car.py` measures the distance of the source from the light mesh (99.9 % within 4 mm) and fails above it. The space bar brakes, the left Shift is the handbrake. At a steady speed the gearbox does not shift, and the engine sounds steady.
 
 ## 2a. Build decisions
 

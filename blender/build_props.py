@@ -189,6 +189,11 @@ def bake(obs, root, res):
     set_pass('normal', None)
     for o in sc.objects:
         o.hide_render = False
+    return save_maps(imgs, root)
+
+
+def save_maps(imgs, root):
+    """Writes the baked images {col, rough, metal, normal, ao} as the 3 maps of `root` and removes them; returns the paths."""
     paths = dict(col=os.path.join(TEX, f'{root}_color.jpg'), orm=os.path.join(TEX, f'{root}_orm.png'),
                  nrm=os.path.join(TEX, f'{root}_normal.png'))
     c = imgs['col']
