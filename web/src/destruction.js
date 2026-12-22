@@ -32,7 +32,8 @@ import { BOOK_GLSL, volumesTexture } from './fx.js';
 // the holes took nearly all of does not fall.
 //
 // The garages (plan 'G'): turned rows in one instance. Their walls and roofs have holes; their floors stay. The gates
-// are not cut: a gate that a hole reaches flies off (garages.js).
+// are not cut: a gate that a hole reaches flies off (garages.js). The plan 'KV' (the quarter and the yards) has the same rules for
+// its parts with `cut`.
 //
 // Craters and soil: terrain.js (one map for the site, in game coordinates). The building shaders here drop the low
 // site faces over changed ground and lay the thrown soil on the ground; the world collision takes the soil from
@@ -1364,7 +1365,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
         let mix = plan.stairs.some(part);
         if (plan.floorAt) {      // the garages: cut above the floor of the box only
           const y = plan.floorAt(x, z), y0 = Math.min(_ca.y, _cb.y, _cc.y), y1 = Math.max(_ca.y, _cb.y, _cc.y);
-          mix = y0 < y - 0.01 && y1 > y + 0.05;
+          mix = (y0 < y - 0.01 && y1 > y + 0.05) || !!plan.partly?.(x0, y0, z0, x1, y1, z1);
         } else if (!mix && Math.abs(n.y) >= 0.5) {
           const inside = plan.inside(x, z, 0.01);
           mix = plan.keeps.some(part) || plan.inside(x0, z0, 0.01) !== inside || plan.inside(x1, z0, 0.01) !== inside
@@ -1453,6 +1454,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     const liners = {
       brick: new Growable(linerMat(mats[plan.brick] ?? brickMat, 0.8), group, centre, 80),
       concrete: new Growable(linerMat(concreteMat, 0.55), group, centre, 80),
+      ...(plan.wood && mats[plan.wood] ? { wood: new Growable(linerMat(mats[plan.wood], 0.75), group, centre, 80) } : {}),
       slab: new Growable(plan.slab && mats[plan.slab] ? linerMat(mats[plan.slab], 0.8, true) : linerMat(concreteMat, 0.55, true), group, centre, 80),
     };
 
@@ -1495,7 +1497,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
         }
         return out;
       });
-      const target = w.brick ? liners.brick : liners.concrete;
+      const target = w.brick ? liners.brick : (w.wood && liners.wood) || liners.concrete;
       const axisX = w.x0 + w.ux * cu, axisZ = w.z0 + w.uz * cu;
       const tri = (A, B, C) => {
         // flat normal, turned to the hole axis
@@ -2297,6 +2299,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
        * its yard (nothing cuts or moves these vertices).
        */
       cellCode(name) {
+        if (plan.codeOf) return plan.codeOf(name);
         const m = /^(solid|deco|glass)__([KJTNQ]\d|[A-D])_(\w+)$/.exec(name);
         if (!m) return -1;
         // houses 18 and 14: blocks K1.. and J1..; house 20: K6..K9; the water tower: T1 (the tower), T2 (the booth);
@@ -2348,7 +2351,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
       // for the world: see there
       holed, brokenOff, cutDepth, depthAtGame, rayCut, lowSite, nearCut,
       /** The sphere (frame of the house) reaches the box of the hole field. */
-      reaches: (x, y, z, r) => x + r > FX && x - r < FX + FNX * FC && y + r > FY && y - r < FY + FNY * FC && z + r > FZ && z - r < FZ + FNZ * FC,
+      reaches: (x, y, z, r) => x + r > FX && x - r < FX + FNX * FC && y + r > FY && y - r < FY + FNY * FC && z + r > FZ && z - r < FZ + FNZ * FC && (!plan.near || plan.near(x, z, r)),
       addHole,
       setHoles,
       reset,

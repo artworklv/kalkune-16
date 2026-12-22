@@ -59,6 +59,9 @@ class Mesh:
     def uv(self, pts, mat, n):
         tu, tv, v0 = (*self.tile.get(mat, (1.0, 1.0)), 0.0)[:3]      # v0: the height of v = 0 (the paint of a stair hall)
         ax, ay, az = abs(n[0]), abs(n[1]), abs(n[2])
+        if len(self.tile.get(mat, ())) == 4 and az < 0.5:            # a 4th number: the texture lies on its side (boards along the wall)
+            h = math.hypot(n[0], n[1])
+            return [(p[2] / tu, (-p[0] * n[1] + p[1] * n[0]) / h / tv) for p in pts]
         if az > 0.95 * math.sqrt(ax * ax + ay * ay + az * az):
             return [(p[0] / tu, p[1] / tv) for p in pts]
         h = math.hypot(n[0], n[1])
@@ -92,6 +95,9 @@ class Building:
         # the lamp grids, `cuts` = the heights between their storeys; `floors` = the storeys of the plan (key M)
         self.rects, self.zones, self.floors = [], [], [0.0]
         self.extent = None                              # the plan of key M: (x0, y0, x1, y1)
+        # wall holes (build_yards.py): `cut` = the height below which nothing is cut (None: the building does not break)
+        self.cut, self.keep, self.slabs, self.wood, self.kinds = None, [], [], False, []
+        self.yard, self.near, self.signs = False, None, []       # a yard without rooms; the reach of its name in the HUD; boards with text
 
     def deco(self):
         b = self
@@ -191,6 +197,7 @@ class Building:
         `out`: the outer side of a facade wall (+1/-1): the reveals of its openings are white behind the window."""
         edge = edge or (neg if isinstance(neg, str) else 'plaster')
         self.walls.append((along, c, t, a0, a1, z0, z1, tuple(holes)))
+        self.kinds.append(edge if isinstance(edge, str) else edge((a0 + a1) / 2, (z0 + z1) / 2))
         A = {a0, a1, *[min(max(v, a0), a1) for h in holes for v in h[:2]]}
         for f in (neg, pos):
             A |= {v for v in getattr(f, 'acuts', ()) if a0 < v < a1}
