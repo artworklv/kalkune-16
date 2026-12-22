@@ -1923,6 +1923,11 @@ let loading = null;
 // program is new for WARM_QUIET frames, at least WARM_MIN s of frames (the balcony falls and breaks), at most WARM_MAX
 // s. A hidden tab draws no frames: the warm-up waits for the player to come back (the time away does not count). Only
 // the scripted checks of ?debug, also in a hidden tab, take a step after WARM_STEP s without a frame.
+// The GPU driver (Metal) finishes a program at its first draw, not at its link: a program that is only linked stops the
+// game at that draw. The first WARM_ALL frames draw all batches without culling, thus each building material of each
+// house in both variants (K16D_CUT): else the first hole of a house, which switches all its materials to the cut
+// variant, stops the game for seconds.
+const WARM_ALL = 4;
 const WARM_MIN = 2.5, WARM_QUIET = 20, WARM_MAX = 15, WARM_STEP = 0.2;
 async function warmUp() {
   progress(1, 'Подготовка эффектов…');
@@ -1931,6 +1936,7 @@ async function warmUp() {
   try {
     await warmEffects();
   } finally {
+    cullAgain();
     lights.warm(null);
     trees?.warmEnd();
     town?.warmEnd();
@@ -1945,6 +1951,14 @@ async function warmUp() {
     // off in the warm-up: a box whose program is not ready would answer "no sample"
     occlusion.enabled = !NOCULL;
   }
+}
+const culled = [];       // { o, each }: the objects that the first frames of the warm-up draw without culling (WARM_ALL)
+function cullAgain() {
+  for (const { o, each } of culled) {
+    o.frustumCulled = true;
+    if (each) o.perObjectFrustumCulled = true;
+  }
+  culled.length = 0;
 }
 async function warmEffects() {
   const at = await game.warmStart(lookSelect.options.length || 8);
@@ -1976,9 +1990,18 @@ async function warmEffects() {
   await Promise.all([nocut, cut]);
   target.dispose();
   autumn.warmShadows(true);      // all houses in the sun shadow map: their depth programs compile
+  destruction.warmLiners();
+  scene.traverse((o) => {
+    if (!o.isMesh || !o.frustumCulled) return;
+    const each = !!o.isBatchedMesh && o.perObjectFrustumCulled;
+    culled.push({ o, each });
+    o.frustumCulled = false;
+    if (each) o.perObjectFrustumCulled = false;
+  });
   let warmN = 0;
   let quiet = 0, programs = renderer.info.programs.length, age = 0, last = performance.now();
   while (age < WARM_MAX && (age < WARM_MIN || quiet < WARM_QUIET || !game.warmDone)) {
+    if (warmN === WARM_ALL) cullAgain();
     destruction.forceCut = (warmN++ & 1) === 0;
     game.warmFrame();
     renderer.shadowMap.needsUpdate = true;        // the shadow programs of the new casters too
