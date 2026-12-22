@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { SSR } from './autumn.js';
 
 // The pond in the yard of house 16 and its willows (blender/build_pond.py; k16_meta.json `pond`).
 //
@@ -48,6 +49,36 @@ float pondLeaf(vec2 p, float scale, float density, inout vec3 col) {
 }
 `;
 
+// The reflection of the lake: a march of the reflected ray in the picture of the last frame (autumn.js `mirror`), with
+// long steps far away: a tree on the other bank is 200 m from the surface point that mirrors it.
+const LAKE_GLSL = /* glsl */ `
+uniform highp sampler2D uK16PrevCol; uniform highp sampler2D uK16PrevDepth; uniform mat4 uK16PrevVP; uniform vec3 uK16PrevNF;
+float lakeZ(float d) { return uK16PrevNF.x * uK16PrevNF.y / (uK16PrevNF.y - (uK16PrevNF.y - uK16PrevNF.x) * d); }
+vec4 lakeSsr(vec3 p, vec3 r) {
+  if (uK16PrevNF.z < 0.5) return vec4(0.0);
+  vec2 res = vec2(textureSize(uK16PrevDepth, 0));
+  float st = 0.25 + 0.012 * distance(p, cameraPosition), t = st * (0.6 + 0.8 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))), pt = 0.0;
+  for (int i = 0; i < 22; i++) {
+    vec4 c = uK16PrevVP * vec4(p + r * t, 1.0);
+    if (c.w <= 0.0) break;
+    vec2 uv = c.xy / c.w * 0.5 + 0.5;
+    if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) break;
+    float sd = texelFetch(uK16PrevDepth, ivec2(uv * res), 0).r, dz = c.w - lakeZ(sd);
+    if (sd < 1.0 && dz > 0.0 && dz < 1.5 + 2.0 * (t - pt)) {
+      float a = pt, b = t;
+      for (int k = 0; k < 5; k++) {
+        float m = 0.5 * (a + b); vec4 cm = uK16PrevVP * vec4(p + r * m, 1.0); vec2 um = clamp(cm.xy / cm.w * 0.5 + 0.5, 0.0, 1.0);
+        if (cm.w > lakeZ(texelFetch(uK16PrevDepth, ivec2(um * res), 0).r)) b = m; else a = m;
+      }
+      vec4 cb = uK16PrevVP * vec4(p + r * b, 1.0); vec2 ub = cb.xy / cb.w * 0.5 + 0.5; vec2 e = min(ub, 1.0 - ub);
+      return vec4(min(texture(uK16PrevCol, ub).rgb, vec3(8.0)), smoothstep(0.0, 0.06, min(e.x * 1.5, e.y)));
+    }
+    pt = t; st *= 1.27; t += st;
+  }
+  return vec4(0.0);
+}
+`;
+
 /**
  * @param {object} o
  * @param {THREE.Object3D} o.root      the scene of k16.glb (the nodes `pond_water`, `pond_leaves` and `pond_leaves_house`)
@@ -70,7 +101,7 @@ export function setupPond({ root, meta, autumn }) {
    * (build_pond.py); `river` (the water bodies of the territory, town.js) has no vertex colour: the water is deep
    * everywhere, without duckweed and with few leaves.
    */
-  function patchWater(wm, river = false) {
+  function patchWater(wm, river = false, lake = false) {
     wm.transparent = true;
     wm.depthWrite = true;           // the bottom is drawn before (opaque); rain and smoke under the surface are hidden
     wm.envMapIntensity = 1.0;       // autumn.patch gives a material without weather the light of a room
@@ -80,14 +111,18 @@ export function setupPond({ root, meta, autumn }) {
     prev.call(wm, shader, r);
     Object.assign(shader.uniforms, { uPondTime: time, uPondRain: rain, uPondWind: wind });
     if (river) shader.defines = { ...shader.defines, K16_RIVER: '' };
+    if (lake) { shader.defines = { ...shader.defines, K16_LAKE: '' }; Object.assign(shader.uniforms, SSR); }
     shader.vertexShader = 'varying vec3 vPondP;\n' + shader.vertexShader.replace('#include <project_vertex>',
       '#include <project_vertex>\nvPondP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-    shader.fragmentShader = WATER_GLSL + shader.fragmentShader
+    shader.fragmentShader = WATER_GLSL + (lake ? LAKE_GLSL : '') + shader.fragmentShader
       .replace('#include <color_fragment>', /* glsl */ `
         #ifdef K16_RIVER
         float pDepth = 1.0;
         #else
         float pDepth = vColor.r;                       // metres of water (build_pond.py)
+        #endif
+        #ifdef K16_LAKE
+        pDepth = vColor.r * 8.0;                       // build_lake.py DEEP
         #endif
         vec2 pP = vPondP.xz;
         // duckweed (the owner's photo): a mat of fronds over half of the water, more at the shore, with gaps of open
@@ -95,7 +130,7 @@ export function setupPond({ root, meta, autumn }) {
         vec2 pR = mat2(0.8, -0.6, 0.6, 0.8) * pP;            // turned: no edges along the axes of the noise
         float pWeed = 0.55 * pondNoise(pP * 0.42 + 3.1) + 0.3 * pondNoise(pR * 1.3 + 9.4) + 0.15 * pondNoise(pR.yx * 3.7);
         pWeed = smoothstep(0.45, 0.55, pWeed + 0.3 * (1.0 - smoothstep(0.04, 0.45, pDepth)));
-        #ifdef K16_RIVER
+        #if defined(K16_RIVER) || defined(K16_LAKE)
         pWeed = 0.0;
         #endif
         float pFw = length(fwidth(pP));                       // metres of water in one pixel
@@ -114,13 +149,35 @@ export function setupPond({ root, meta, autumn }) {
         #endif
         float pFlat = max(pWeed, pLeaf);
         diffuseColor.rgb = pCol;
-        diffuseColor.a = smoothstep(0.0, 0.12, pDepth) * mix(0.93, 1.0, pFlat);`)
+        diffuseColor.a = smoothstep(0.0, 0.12, pDepth) * mix(0.93, 1.0, pFlat);
+        #ifdef K16_LAKE
+        {
+          // clear water: the bottom shows through; the way of the view through the water takes the light (red first)
+          vec3 pV = normalize(cameraPosition - vPondP);
+          float pWay = pDepth / max(0.32, sqrt(1.0 - (1.0 - pV.y * pV.y) / 1.77));      // refracted
+          float pMurk = 1.0 - exp(-0.55 * pWay);
+          vec3 pBody = mix(vec3(0.052, 0.074, 0.036), vec3(0.006, 0.026, 0.024), smoothstep(0.3, 4.5, pDepth));
+          pBody *= 0.85 + 0.3 * pondNoise(pP * 0.021 + 5.0);
+          float pLv = pondLeaf(pP, 2.3, 0.10 * (1.0 - smoothstep(0.1, 1.3, pDepth)) * (1.0 - pFar), pBody);
+          pFlat = pLv;
+          diffuseColor.rgb = pBody;
+          diffuseColor.a = max(pLv, smoothstep(0.0, 0.05, pDepth) * mix(0.10, 1.0, pMurk));
+        }
+        #endif`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(0.035, 0.92, pFlat);')
       .replace('#include <normal_fragment_maps>', /* glsl */ `#include <normal_fragment_maps>
       {
         // ripples that the wind drives, rain rings; none on the duckweed and the leaves
         float t = uPondTime;
         vec2 g = (pondGrad(pP * 1.4 + vec2(t * 0.30, t * 0.17)) * 0.6 + pondGrad(pP * 3.7 - vec2(t * 0.45, -t * 0.21)) * 0.4) * 0.05 * uPondWind;
+        #ifdef K16_LAKE
+        // open water: waves that the wind drives over the lake, calm lanes, still water in the shallows
+        float lFw = length(fwidth(pP)), lCalm = smoothstep(0.25, 0.7, pondNoise(pP * 0.013 + vec2(t * 0.004, 0.0)));
+        g = (pondGrad(pP * 0.55 + vec2(t * 0.42, t * 0.25)) * 0.9 * (1.0 - smoothstep(0.5, 2.0, lFw))
+          + pondGrad(pP * 1.7 + vec2(t * 0.75, t * 0.36)) * 0.55 * (1.0 - smoothstep(0.15, 0.6, lFw))
+          + pondGrad(pP * 4.9 - vec2(t * 0.9, -t * 0.5)) * 0.3 * (1.0 - smoothstep(0.05, 0.2, lFw)))
+          * 0.075 * uPondWind * mix(0.3, 1.0, lCalm) * smoothstep(0.02, 0.9, pDepth);
+        #endif
         vec2 rp = pP * 2.4, rc = floor(rp);
         vec2 dv = fract(rp) - (vec2(pondHash(rc), pondHash(rc + 17.0)) * 0.6 + 0.2);
         float ph = fract(t * 0.9 + pondHash(rc + 5.0)), r = length(dv);
@@ -129,15 +186,37 @@ export function setupPond({ root, meta, autumn }) {
         g *= 1.0 - pFlat;
         normal = normalize(normal + (viewMatrix * vec4(g.x, 0.0, g.y, 0.0)).xyz);
       }`);
+    if (lake) {
+      shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_maps>', /* glsl */ `#include <lights_fragment_maps>
+      {
+        // the banks, the reeds and the houses in the water: the picture of the last frame; else the sky
+        vec3 lN = normalize((vec4(normal, 0.0) * viewMatrix).xyz), lV = normalize(vPondP - cameraPosition);
+        lN = normalize(mix(vec3(0.0, 1.0, 0.0), lN, 0.55));
+        vec3 lR = reflect(lV, lN);
+        lR.y = max(lR.y, 0.004);
+        vec4 lS = lakeSsr(vPondP, normalize(lR));
+        radiance = mix(radiance, lS.rgb, lS.a * (1.0 - pFlat));
+      }`)
+        // the mirror of the surface hides the bottom: more alpha where the water reflects
+        .replace('#include <opaque_fragment>', /* glsl */ `
+        {
+          float lF = 0.02 + 0.98 * pow(1.0 - clamp(dot(normalize(vViewPosition), normal), 0.0, 1.0), 5.0);
+          float lA = diffuseColor.a + (1.0 - diffuseColor.a) * lF * smoothstep(0.0, 0.05, pDepth);
+          outgoingLight = (outgoingDiffuse(reflectedLight.directDiffuse + reflectedLight.indirectDiffuse) * diffuseColor.a + (reflectedLight.directSpecular + reflectedLight.indirectSpecular) * smoothstep(0.0, 0.05, pDepth)) / max(lA, 1e-3);
+          diffuseColor.a = lA;
+        }
+        #include <opaque_fragment>`)
+        .replace('outgoingDiffuse(', '(');
+    }
     };
-    wm.customProgramCacheKey = () => (river ? 'k16-river-water' : 'k16-pond-water');
+    wm.customProgramCacheKey = () => (lake ? 'k16-lake-water' : river ? 'k16-river-water' : 'k16-pond-water');
     wm.needsUpdate = true;
   }
   const wm = water.material;
   patchWater(wm, false);
   water.renderOrder = 1;
   water.castShadow = false;
-  let riverMat = null;
+  let riverMat = null, lakeMat = null;
 
   // ---------------------------------------------------------------- the willow leaves
   const lm = leaves.material;
@@ -212,6 +291,15 @@ export function setupPond({ root, meta, autumn }) {
         patchWater(riverMat, true);
       }
       return riverMat;
+    },
+    /** The water of the lake Mičurinieša ezers (build_lake.py: its vertex colour is the depth): clear at the shore, the
+     * banks mirrored in it (`autumn.mirror` keeps the last frame for it). */
+    lakeMaterial() {
+      if (!lakeMat) {
+        lakeMat = new THREE.MeshStandardMaterial({ name: 'k16_lake_water', color: 0x3b5566, roughness: 0.05, metalness: 0, vertexColors: true });
+        patchWater(lakeMat, false, true);
+      }
+      return lakeMat;
     },
     state() {
       // a leaf card is 2 parts with 2 faces each: 8 triangles
