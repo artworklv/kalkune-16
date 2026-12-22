@@ -806,7 +806,17 @@ def dirt():
         m = (u['d0'] + u['d1']) / 2
         out.append([at(b, m + x, w) for x, w in ((-1.15, f - 4.5), (1.15, f - 4.5), (1.35, f + 0.05), (-1.35, f + 0.05))])
     out += strip([(-22.7, -106.8), (-22.7, -92), (-24.5, -84)], 3.2)      # the ramp and its way to the road
-    return out + rings()
+    return [fine(p) for p in out + rings()]
+
+
+def fine(ring, step=1.5):
+    """The ring with a point each `step` m or less: an edge of the ground mesh is straight between its points, a long one
+    would cut through the relief."""
+    out = []
+    for (ax, az), (bx, bz) in zip(ring, ring[1:] + ring[:1]):
+        n = max(1, math.ceil(math.hypot(bx - ax, bz - az) / step))
+        out += [(ax + (bx - ax) * i / n, az + (bz - az) * i / n) for i in range(n)]
+    return out
 
 
 def strip(points, width):

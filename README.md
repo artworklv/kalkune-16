@@ -38,7 +38,8 @@ window; the RPG-7 fires only out of the window, the driver does not shoot, C4 ca
 
 ## The cars
 
-A red Moskvich-2137 (AZLK wagon, 1976–85) stands in the yard of houses 16, 18, 20, 14 and 22 (`web/public/cars.json`).
+A red Moskvich-2137 (AZLK wagon, 1976–85) stands in the yard of houses 16, 18, 20, 14 and 22 (`web/public/cars.json`),
+8 more in other colours stand in the garages (see "The garages").
 `web/src/vehicles.js` drives it with a Rapier raycast vehicle: rear drive, the torque curve of the UZAM-412 (× 0.95),
 the real ratios of the 4-speed gearbox (an automatic shift), the real mass and wheelbase. On the long straight of the
 territory: 0→100 km/h in about 16 s, about 137 km/h top speed, 49 m to a stop from 100 km/h (dry), a turning circle of
@@ -48,7 +49,7 @@ the body takes the damage of bullets (an engine hit × 1.5, a tank hit can set i
 through up to 4 panels of a body (slower; the player behind takes 0.7 × the damage for each panel). A car that runs
 over a player from 15 km/h does damage by the speed and pushes the player (`knock`); a dead player falls as a ragdoll.
 The client that drives a car (or the first one near a resting car: `cauth` of the server) simulates it and sends its
-state (binary type 6); the others draw it on the time line of the players (type 7). Protocol 7: the server README.
+state (binary type 6); the others draw it on the time line of the players (type 7). Protocol 8: the server README.
 
 Crashes: a car hits walls, other cars and the trunks of the trees. From 22 km/h the body bends where it was hit
 (`web/src/dent.js`: the same dent on each page, also in the colliders; the first 8 stay), from 36 km/h the glass of the
@@ -296,6 +297,15 @@ doors open from it into both wings. Dirt paths go from the track to the water to
 court to the towers of A, and through the passage. The house breaks as the others (holes, craters).
 `blender/build_k22.py` and `blender/k22_geometry.py` (the generator of the package) build it inside `build_k16.py`;
 AGENTS.md, section 2h, has the details.
+
+## The garages
+
+North of house 14 stand 13 rows of brick garages (117 boxes) with a car ramp and a pipe fence along the road, from the
+laser scan, Street View and the satellite image. E opens and closes a gate. Inside are shelves, a bench, tyres, one of 6
+kinds of lamps and its switch beside the gate. A car can drive in and up the ramp. While no player and no spectator
+looks, the server opens and closes boxes and moves 8 parked cars from box to box; from 16:40 to 07:20 the light of a box
+that stands open is on. `blender/build_garages.py` builds them inside `build_k16.py`; `web/src/garages.js` runs the gates;
+AGENTS.md, section 2n, has the details.
 
 ## The pond
 
