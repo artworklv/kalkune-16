@@ -48,6 +48,13 @@ TEXTURES = {
     'brown_mud_leaves_01': 'the floor and the low banks of the pond basin: mud with fallen leaves',
     # the park behind house 16 (blender/build_park.py)
     'forest_leaves_03': 'the leaf litter of the park behind house 16 under the closed canopy',
+    # the bark of the trees (blender/build_trees.py)
+    'sakura_bark': 'the bark of the birch (recoloured white)',
+    'bark_brown_01': 'the bark of the maple and of the lilac',
+    'bark_brown_02': 'the bark of the linden',
+    'bark_platanus': 'the bark of the rowan',
+    'knotted_pine_bark': 'the bark of the spruce',
+    'pine_bark': 'the bark of the pine',
     # the territory (blender/build_town.py): the placeholder houses and the fence
     'brick_wall_006': 'pale silicate brick of the placeholder houses',
     'painted_plaster_wall': 'plastered walls of the placeholder houses',

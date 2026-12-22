@@ -394,7 +394,7 @@ then `tools/publish_town.sh` (the owner: ssh to the host).
    It writes the raw `data/glb/k16.glb` (not in git) and `web/public/k16_meta.json`. `blender/Kalkuni16.blend` is the
    saved scene. It needs the tree atlas: run
    `/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P blender/build_trees.py` first (it writes
-   `web/public/trees/`). It furnishes the flats of houses 16, 18 and 14 (`blender/build_furniture.py`).
+   `web/public/trees/`; then `tools/pack_glb.sh trees.glb`). It furnishes the flats of houses 16, 18 and 14 (`blender/build_furniture.py`).
    After a change of the ground, of the walls, of the heights of a house, or of the number or the order of doors, panes,
    lamps, switches, panels or curtains, write the server data again, in the server repository:
    `python3 tools/points.py ../kalkune-16/web/public/k16_meta.json` (it writes `data/points.json` and

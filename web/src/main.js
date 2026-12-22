@@ -22,6 +22,7 @@ import { createLods, capLevels, CAPS } from './lod.js';
 import { createResolution } from './resolution.js';
 import { setupTrees } from './trees.js';
 import { createGrass } from './grass.js';
+import { createVertexLight } from './vertexLight.js';
 import { addToCells, walkCells, segDist2, cellKey } from './grid2.js';
 import { setupOcclusion } from './occlusion.js';
 import { setupBeacon } from './beacon.js';
@@ -342,7 +343,8 @@ let props = null;           // the plants and manholes at the entrances, with le
 let lods = null;            // the levels of detail of players, weapons, items, rockets and charges (lod.js)
 let occlusion = null;       // the main view does not draw the cells that walls hide (occlusion.js)
 let beacon = null;          // the red light on the mast of the water tower (beacon.js)
-let trees = null;           // billboard trees of the yard and the horizon (trees.js)
+let trees = null;           // the trees of the site and of the territory (trees.js)
+let vertexLight = null;     // the light of the grass and of the trees (vertexLight.js)
 let grass = null;           // the blades of grass round the camera (grass.js)
 let pond = null;            // the pond in the yard of house 16 and its willows (pond.js)
 let town = null;            // the territory round the site: streamed tiles, the far layer (town.js)
@@ -356,7 +358,7 @@ let townMeta = null;        // web/public/town_meta.json
 const GFX_KEY = 'k16.gfx';
 // off by default (owner): the bloom (in Firefox on Windows it shows a black square now and then), the light shafts
 // and the anti-aliasing
-const gfx = { ao: true, shadows: true, bump: true, bloom: false, rays: false, dof: true, lod: true, grass: true, aa: false,
+const gfx = { ao: true, shadows: true, bump: true, bloom: false, rays: false, dof: true, lod: true, grass: true, trees3d: true, aa: false,
   fxaa: false, ssr: false, scale: 100, dynres: true };
 try {
   Object.assign(gfx, JSON.parse(localStorage.getItem(GFX_KEY) || '{}'));
@@ -372,7 +374,7 @@ function applyGraphics() {
   if (lods) lods.enabled = gfx.lod;
   if (props) props.lod = gfx.lod;
   actors?.setHairCoverage(gfx.aa);
-  if (trees) trees.aa = gfx.aa;
+  if (trees) { trees.aa = gfx.aa; trees.ao = gfx.ao; trees.volume = gfx.trees3d; }
   if (grass) { grass.enabled = gfx.grass; grass.ao = gfx.ao; }
   if (pond) pond.aa = gfx.aa;
   res.max = gfx.scale / 100;
@@ -541,7 +543,8 @@ async function load() {
   lights.addFixtures((await fixtures).scene);
   audio.scan(gltf.scene, destruction);
   // before batchCells: it takes the nodes of the ground out of the scene
-  grass = createGrass({ renderer, scene, camera, root: gltf.scene, houses, meta, terrain: destruction.terrain, autumn, lights });
+  vertexLight = createVertexLight({ scene, autumn, lights });
+  grass = createGrass({ renderer, scene, camera, root: gltf.scene, houses, meta, terrain: destruction.terrain, autumn, light: vertexLight });
   grass.enabled = gfx.grass;
   grass.ao = gfx.ao;
   batchCells(cells);
@@ -565,8 +568,7 @@ async function load() {
   props = await setupProps({ nodes: propNodes, houses, camera, renderer, cellBase: (h) => destruction.house(h).plan.cells, zoom });
   props.lod = gfx.lod;
   batches.push(...props.batches);
-  trees = await setupTrees({ scene, meta, camera, renderer, terrain: destruction.terrain, lights, autumn });
-  trees.aa = gfx.aa;
+  trees = await setupTrees({ scene, meta, camera, renderer, terrain: destruction.terrain, gltfLoader, light: vertexLight, scope: autumn.scope });
   townMeta = await townMetaReq;
   grass.addHouses(townMeta.houses);
   worldMap = createWorldMap({ meta, k20, wt });
@@ -1933,7 +1935,11 @@ function frame(now = performance.now()) {
   autumn.setAim(game ? game.ads : 0, game ? game.scoped : false);
   scene.updateMatrixWorld();       // once: scope, world, arms and shadow passes use these matrices (scene.matrixWorldAutoUpdate = false)
   res.begin();
-  if (grass && game) grass.update(dt, vehicles.cars);      // the camera of this frame is final; its map counts in the GPU time
+  if (vertexLight && game) {
+    vertexLight.update(dt);
+    grass.update(vehicles.cars);      // the camera of this frame is final; its map counts in the GPU time
+    trees.place();
+  }
   autumn.render();
   res.end();
   requestAnimationFrame(frame);
