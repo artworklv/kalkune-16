@@ -6,7 +6,7 @@ The photos, the renders and the ledger stay in `<workspace>/.street/`, outside g
 Short form of the runner in the commands below:
 
 ```sh
-U="uv run --no-project --with anthropic --with pillow --with jsonschema --with shapely python tools/street"
+U="uv run --no-project --with anthropic --with pillow --with jsonschema --with shapely --with numpy python tools/street"
 ```
 
 | Step | Command | Output |

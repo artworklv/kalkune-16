@@ -60,6 +60,9 @@ TEXTURES = {
     'brick_wall_006': 'pale silicate brick of the placeholder houses',
     'painted_plaster_wall': 'plastered walls of the placeholder houses',
     'concrete_wall_006': 'the concrete panels of the fence on the polygon',
+    'aerial_sand': 'the sand pit of the sands, with the tracks of tyres',
+    'gravelly_sand': 'the sand and gravel roads at the sands',
+    'gravel_stones': 'the ballast of the railways',
     # the detailed houses and streets (blender/build_detail.py)
     'brown_planks_03': 'board walls and floors of the detailed houses',
     'weathered_plank_siding': 'log walls',

@@ -16,17 +16,17 @@
  "attic": false,
  "wall": {
   "mat": "silicate",
-  "colour": "#d2cbb8",
-  "colour2": "#9b4a38",
+  "colour": "#c9c0aa",
+  "colour2": "#8f4a3a",
   "wear": 2
  },
- "plinth_h": 0.3,
+ "plinth_h": 0.1,
  "roof": {
   "shape": "flat",
   "mat": "felt",
   "colour": "#555555",
   "ridge": null,
-  "chimneys": 1
+  "chimneys": 0
  },
  "frame_colour": "#e8e6e0",
  "nalichnik": false,
@@ -58,7 +58,7 @@
    "side": "street",
    "win": [
     {
-     "u": 0.35,
+     "u": 0.4,
      "floor": 0,
      "w": 1.2,
      "h": 1.5,
@@ -66,7 +66,7 @@
      "type": "two_sash"
     },
     {
-     "u": 0.77,
+     "u": 0.75,
      "floor": 0,
      "w": 1.2,
      "h": 1.5,
@@ -163,5 +163,6 @@
    "dist": 23.1
   }
  ],
- "notes": []
+ "notes": [],
+ "needs_review": true
 }

@@ -51,6 +51,7 @@ MATS = {
     'in_wood_dark': ((1.0, 1.0), 0.38, 0, 256, 0),
     'in_fabric': ((0.5, 0.5), 0.95, 0, 256, 0),
     'in_carpet': ('fit', 0.95, 0, 256, 0),
+    'in_carpet_wall': ('fit', 0.95, 0, 256, 0),
     'in_metal': ((0.5, 0.5), 0.35, 0.8, 256, 0),
     'in_enamel': ((1.0, 1.0), 0.28, 0, 256, 0),
     'in_misc': ((0.5, 0.5), 0.35, 0, 256, 0),
@@ -325,8 +326,9 @@ def _textures(T):
     dia = np.abs(((jj / S * 4) % 1) - 0.5) + np.abs(((ii / S * 4) % 1) - 0.5)
     t = np.clip(0.55 + 0.25 * (f - 0.5) + 0.12 * (((ii // 4 + jj // 4) % 2) - 0.5) + 0.05 * (np.abs(dia - 0.33) < 0.06), 0, 1)
     _put(T, 'in_fabric', np.repeat(t[..., None], 3, 2))
-    c, _ = _tex('furn_carpet')
-    _put(T, 'in_carpet', c)
+    for name in ('carpet', 'carpet_wall'):       # blender/carpets.py
+        c, _ = _tex(f'furn_{name}')
+        _put(T, f'in_{name}', c)
     br = k.fbm(S, S, 2, 6, aniso=(40, 1), seed='dt_metal:0')
     _put(T, 'in_metal', np.repeat((0.78 + 0.2 * br)[..., None], 3, 2))
     sp = k.fbm(S, S, 5, 4, seed='dt_enamel:0')

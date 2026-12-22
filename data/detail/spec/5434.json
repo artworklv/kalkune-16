@@ -16,15 +16,15 @@
  "attic": false,
  "wall": {
   "mat": "silicate",
-  "colour": "#d8c8bc",
+  "colour": "#d4bfb0",
   "colour2": null,
   "wear": 1
  },
- "plinth_h": 0.4,
+ "plinth_h": 0.2,
  "roof": {
   "shape": "gable",
   "mat": "slate",
-  "colour": "#4a4743",
+  "colour": "#3f3d3a",
   "ridge": "along",
   "chimneys": 1
  },
@@ -140,5 +140,6 @@
  ],
  "notes": [
   "door on the right side: no photo shows one"
- ]
+ ],
+ "needs_review": true
 }

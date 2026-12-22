@@ -16,13 +16,13 @@
  "attic": true,
  "wall": {
   "mat": "plaster",
-  "colour": "#e0b57e",
+  "colour": "#e3b583",
   "colour2": null,
   "wear": 0
  },
- "plinth_h": 0.8,
+ "plinth_h": 0.6,
  "roof": {
-  "shape": "gable",
+  "shape": "hip",
   "mat": "tile",
   "colour": "#3a3a40",
   "ridge": "along",
@@ -57,7 +57,7 @@
     {
      "u": 0.15,
      "floor": 0,
-     "w": 1.0,
+     "w": 1.1,
      "h": 1.5,
      "sill": 0.9,
      "type": "plastic"
@@ -422,5 +422,6 @@
    "chamfer": 0.95,
    "storeys": 2
   }
- ]
+ ],
+ "needs_review": true
 }

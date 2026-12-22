@@ -16,7 +16,7 @@
  "attic": true,
  "wall": {
   "mat": "plaster",
-  "colour": "#e8e8e2",
+  "colour": "#f2f2ee",
   "colour2": null,
   "wear": 1
  },
@@ -34,7 +34,7 @@
   {
    "kind": "antenna",
    "side": "street",
-   "u": 0.45
+   "u": 0.5
   },
   {
    "kind": "meter_box",
@@ -54,8 +54,8 @@
   {
    "kind": "dormer",
    "side": "street",
-   "u": 0.6,
-   "w": 4.6
+   "u": 0.62,
+   "w": 4.0
   }
  ],
  "fence": {
@@ -85,7 +85,7 @@
    "side": "street",
    "win": [
     {
-     "u": 0.27,
+     "u": 0.3,
      "floor": 0,
      "w": 1.2,
      "h": 1.4,
@@ -224,5 +224,6 @@
  ],
  "notes": [
   "door on the left side: no photo shows one"
- ]
+ ],
+ "needs_review": true
 }

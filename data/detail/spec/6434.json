@@ -12,11 +12,11 @@
  "visible": true,
  "confidence": 0.6,
  "kind": "house",
- "storeys": 2,
- "attic": false,
+ "storeys": 1,
+ "attic": true,
  "wall": {
   "mat": "silicate",
-  "colour": "#c9c5b8",
+  "colour": "#d2cdc0",
   "colour2": null,
   "wear": 2
  },
@@ -25,7 +25,7 @@
   "shape": "gable",
   "mat": "slate",
   "colour": "#7d7b76",
-  "ridge": "across",
+  "ridge": "along",
   "chimneys": 0
  },
  "frame_colour": "#6b4a2a",
@@ -35,6 +35,12 @@
    "kind": "antenna",
    "side": "street",
    "u": 0.1
+  },
+  {
+   "kind": "dormer",
+   "side": "street",
+   "u": 0.5,
+   "w": 4.2
   }
  ],
  "fence": null,
@@ -58,7 +64,7 @@
    "side": "street",
    "win": [
     {
-     "u": 0.3,
+     "u": 0.35,
      "floor": 0,
      "w": 1.1,
      "h": 1.4,
@@ -66,26 +72,18 @@
      "type": "two_sash"
     },
     {
-     "u": 0.82,
+     "u": 0.85,
      "floor": 0,
      "w": 1.0,
      "h": 1.4,
      "sill": 0.9,
      "type": "two_sash"
-    },
-    {
-     "u": 0.53,
-     "floor": 1,
-     "w": 1.4,
-     "h": 1.7,
-     "sill": 0.5,
-     "type": "balcony_door"
     }
    ],
    "door": null,
    "balcony": [
     {
-     "u": 0.53,
+     "u": 0.5,
      "floor": 1
     }
    ],
@@ -109,22 +107,6 @@
      "type": "two_sash",
      "u": 0.75,
      "floor": 0
-    },
-    {
-     "w": 1.1,
-     "h": 1.4,
-     "sill": 0.9,
-     "type": "two_sash",
-     "u": 0.25,
-     "floor": 1
-    },
-    {
-     "w": 1.1,
-     "h": 1.4,
-     "sill": 0.9,
-     "type": "two_sash",
-     "u": 0.75,
-     "floor": 1
     }
    ],
    "door": {
@@ -145,14 +127,6 @@
      "type": "two_sash",
      "u": 0.25,
      "floor": 0
-    },
-    {
-     "w": 1.1,
-     "h": 1.4,
-     "sill": 0.9,
-     "type": "two_sash",
-     "u": 0.25,
-     "floor": 1
     }
    ],
    "door": null,
@@ -177,22 +151,6 @@
      "type": "two_sash",
      "u": 0.75,
      "floor": 0
-    },
-    {
-     "w": 1.1,
-     "h": 1.4,
-     "sill": 0.9,
-     "type": "two_sash",
-     "u": 0.25,
-     "floor": 1
-    },
-    {
-     "w": 1.1,
-     "h": 1.4,
-     "sill": 0.9,
-     "type": "two_sash",
-     "u": 0.75,
-     "floor": 1
     }
    ],
    "door": null,
@@ -210,5 +168,6 @@
  ],
  "notes": [
   "door on the left side: no photo shows one"
- ]
+ ],
+ "needs_review": true
 }

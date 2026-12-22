@@ -313,8 +313,18 @@ North of house 14 stand 13 rows of brick garages (117 boxes) with a car ramp and
 laser scan, Street View and the satellite image. E opens and closes a gate. Inside are shelves, a bench, tyres, one of 6
 kinds of lamps and its switch beside the gate. A car can drive in and up the ramp. While no player and no spectator
 looks, the server opens and closes boxes and moves 8 parked cars from box to box; from 16:40 to 07:20 the light of a box
-that stands open is on. `blender/build_garages.py` builds them inside `build_k16.py`; `web/src/garages.js` runs the gates;
+that stands open is on. The garages break: a rocket or C4 makes holes in the walls and the roofs, and a gate that the hole
+reaches flies off its hinges; the floors stay. `blender/build_garages.py` builds them inside `build_k16.py`; `web/src/garages.js` runs the gates;
 AGENTS.md, section 2n, has the details.
+
+## The yards
+
+Between the houses and along Kalkūnes iela stand the buildings of the yards as in September 2011 (Street View, laser scan):
+the farmstead Kalkūnes iela 10 (a house, a long barn, a wooden barn, a shed, a greenhouse, a garden), the 3-storey house 12
+with 12 flats, house 17, the joinery at 19 with its gate house, and the substation 14A; between them a playground,
+parking places, fences, beehives, flower beds in tyres and containers. All 10 buildings are open inside, have lamps with
+switches, and break: walls, floors and roofs. The insides are invented. `blender/build_yards.py` builds them into
+`kvartal.glb`; AGENTS.md, section 2r, has the details.
 
 ## The pond
 
@@ -379,6 +389,11 @@ The lake Mičurinieša ezers in the south of the territory has more detail: its 
 scan, the fences from the parcels of the cadastre, the jetties and the beach from satellite images. The water is clear at
 the shore and mirrors the banks; a player can walk on the 12 jetties. `AGENTS.md`, section 2o, has the decisions;
 `tools/extract_lake.py` and `blender/build_lake.py` build it into the tiles.
+
+The sands (Пески) lie at the railway in the south-east: the embankment and the concrete piers of a road bridge that was
+never finished, with rusty reinforcement, and a sand pit in the end of the embankment. The relief and the piers come
+from the laser scan, the details from Google Street View. `AGENTS.md`, section 2q; `tools/extract_sands.py` and
+`blender/build_sands.py` build them into the tiles.
 
 Rebuild (section 5.2g of `AGENTS.md`): `tools/extract_town.py` (the map data, `data/town/town.json`),
 `tools/extract_town_ground.py` with the Python of Blender (54 LAS tiles, the ground grid, the heights of the
@@ -457,8 +472,8 @@ A sound of another player comes from its place. The page loads the sounds togeth
   action of each weapon at the moments of the reload clip (also of other players); the falling case (soft on grass),
   the click of an empty weapon, the launch, the flight (with Doppler) and the blast of a rocket (near and far
   recordings), a new weapon in the hand, a taken item.
-- Hearing: a loud shot near the ears or in a room and a near blast dull the hearing for some seconds; a near blast
-  makes the ears ring.
+- Hearing: a loud shot of another player near the ears and a near blast dull the hearing for some seconds; a near blast
+  makes the ears ring. The own shots and the blasts of the own rockets do not.
 - C4: the charge on the wall, the beep of its timer, the button of the detonator, a defused charge, the blast, the
   storeys of the house that fall on each other.
 - Bullets: the hit on a body, on a vest, on a wall, on wood, on glass and on metal (from the material of the model),

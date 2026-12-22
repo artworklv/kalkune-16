@@ -4,6 +4,16 @@ The newest entry is at the top. Each entry links to a page in [`changelog/`](cha
 
 ## 2026-12-22
 
+- The first detailed street: 19 houses at Jubilejas iela and Kalkūnes iela after Google Street View of 2011, 14 of them with rooms, furniture, doors, lamps and walls that break; roads with their real surface. The address of a house of the territory is right again. [Details](changelog/2026-12-22-detail-z1-h01.md)
+- The yards of 2011: the farmstead Kalkūnes iela 10, house 12 with 12 flats, houses 17 and 19, the substation, a playground, parking places, fences and trees. All 10 buildings are open inside, have lamps, and break. [Details](changelog/2026-12-22-yards.md)
+- A car in deep water floats, fills and sinks; its doors open only when the cabin is full. The player can swim and dive with air for 20 s. The legs of the people in a car no longer stick out below it. [Details](changelog/2026-12-22-car-sinks.md)
+- The garages break: rockets and C4 make holes in their walls and roofs, and the gates fly off. [Details](changelog/2026-12-22-garage-destruction.md)
+- The sands (Пески): the concrete piers of the bridge that was never finished, with rusty reinforcement, the sand pit in the embankment, and 8 new kinds of bushes and trees. The sleepers of all railways now lie across the track. [Details](changelog/2026-12-22-sands.md)
+- The cars of the yards drive again: after a join the engine could run while the car stood. [Details](changelog/2026-12-22-car-stands.md)
+- The quarter at Jubilejas iela: Kalkūnes iela 7, 9, 11, the shop, the youth centre, Augustplatz, the boiler house, 2 water towers and a shelter, all open inside; Soviet carpets on the floors and walls. [Details](changelog/2026-12-22-kvartal.md)
+- For developers: the screenshots of the checks are WebP files of at most 300 KB, a rule for new ones is in `AGENTS.md`. [Details](changelog/2026-12-22-small-screenshots.md)
+- House 14: no more noise and no light of the rooms on the brick walls of the loggias, the yard entrances and the plinth. [Details](changelog/2026-12-22-k14-loggia-light.md)
+- Your own shots and the blasts of your own rockets no longer dull your hearing. [Details](changelog/2026-12-22-own-shot-hearing.md)
 - The lake Mičurinieša ezers: clear water that mirrors the banks, reeds, a beach, 12 jetties, boats, and 298 dachas and sheds with their fences. [Details](changelog/2026-12-22-lake.md)
 - The trees have volume: bark, boughs and leaves that move in the wind. The measurements show no loss of speed. [Details](changelog/2026-12-22-volume-trees.md)
 - 117 garages north of house 14 with gates that open, lamps with switches, parked cars, the car ramp and the pipe fence; they change while nobody looks. [Details](changelog/2026-12-22-garages.md)

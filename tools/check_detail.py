@@ -32,7 +32,7 @@ import build_detail as bd  # noqa: E402
 
 TOL = 0.003
 AREA = 1e-4
-FIT = {'dt_in_carpet', 'dt_in_props', 'dt_ex_props', 'dt_glass', 'dt_st_shrub', 'dt_decal'}      # their uvs are not in metres
+FIT = {'dt_in_carpet', 'dt_in_carpet_wall', 'dt_in_props', 'dt_ex_props', 'dt_glass', 'dt_st_shrub', 'dt_decal'}      # their uvs are not in metres
 
 
 def clip(poly, a, b):

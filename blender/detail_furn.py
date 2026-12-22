@@ -331,7 +331,7 @@ def palette(bid, flat, style):
     pick = lambda what, seq: seq[int(h01(bid, flat, what) * len(seq)) % len(seq)]
     return {'furn_veneer': tex.alias('in_wood_dark', pick('wood', WOOD[style])), 'furn_laminate': tex.alias('in_misc', pick('front', FRONTS)),
             'furn_fabric': tex.alias('in_fabric', pick('fabric', FABRIC)), 'furn_bedding': tex.alias('in_fabric', pick('bedding', BEDDING)),
-            'furn_carpet': 'dt_in_carpet', 'furn_enamel': tex.alias('in_enamel', '#eceae0'), 'furn_metal': tex.alias('in_metal', '#a7acaf'),
+            'furn_carpet': 'dt_in_carpet', 'furn_carpet_wall': 'dt_in_carpet_wall', 'furn_enamel': tex.alias('in_enamel', '#eceae0'), 'furn_metal': tex.alias('in_metal', '#a7acaf'),
             'furn_dark': tex.alias('in_misc', '#17191b')}
 
 

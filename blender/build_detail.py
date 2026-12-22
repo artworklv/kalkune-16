@@ -1861,7 +1861,10 @@ def keep_clear(i, j, houses):
     for b in TOWN['buildings']:
         if b['id'] not in own and b.get('rect') and x0 - 40 < b['rect'][0] < x0 + TILE + 40 and z0 - 40 < b['rect'][1] < z0 + TILE + 40:
             out.append([tuple(p) for p in b['pts']])
-    return out
+    # the hand-made buildings of the quarter (AGENTS.md section 2p) and their court
+    import kv_site
+    near = lambda r: any(x0 - 40 < x < x0 + TILE + 40 and z0 - 40 < z < z0 + TILE + 40 for x, z in r)
+    return out + [r for r in [kv_site.corners(p) for p in kv_site.PADS + kv_site.CLEAR] + [kv_site.COURT] if near(r)]
 
 
 def street_of(i, j, ground, houses, add, report=None):

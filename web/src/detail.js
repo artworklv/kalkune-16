@@ -11,6 +11,9 @@ import { TileCollision } from './townCollide.js';
 // textures, the door leaves and the props. detail.json tells which houses there are and how many rooms and panes each
 // has: from it each room and each pane of the territory gets its number, the same as long as the page lives.
 //
+// The id of a house is its `id` in data/town/town.json: the feature id of the tiles and `i` in `houses` of
+// town_meta.json. A house that is not there any more (a model of its own took its place) is left out.
+//
 // Numbers of the server (game/town.rs): house id x 1024 + part; the part is the index in `rooms` (its lamp and its
 // switch), `panes` or `doors` of the house. The server keeps what players changed; the maps below have it also for the
 // houses that are not loaded.
@@ -85,17 +88,19 @@ float k16DtSdf(vec3 p) {
  */
 export async function setupDetail({ scene, renderer, camera, gltfLoader, catalog, townHouses, fixtures, lights, destruction, physics, autumn, audio, fx, occlusion }) {
   // ---------------------------------------------------------------- the numbers of the rooms and the panes
+  const placeholder = new Map(townHouses.map((h) => [h.i, h]));
   const bases = new Map();         // house -> [first room, first pane]
   {
     let r = 0, p = 0;
     for (const [id, [nr, np]] of Object.entries(catalog.houses)) {
+      if (!placeholder.has(Number(id))) { console.warn(`detail: house ${id} is not in the tiles any more`); continue; }
       bases.set(Number(id), [r, p]);
       r += nr;
       p += np;
     }
     if (r > ROOM_W * ROOM_H / 2 || p > PANE_W * PANE_H) throw new Error(`detail.json: ${r} rooms, ${p} panes: the state textures are too small`);
   }
-  const circles = [...bases.keys()].map((id) => ({ x: townHouses[id].c[0], z: townHouses[id].c[1], r: townHouses[id].r }));
+  const circles = [...bases.keys()].map((id) => { const { c, r } = placeholder.get(id); return { x: c[0], z: c[1], r }; });
 
   const roomData = new Float32Array(ROOM_W * ROOM_H * 4);
   for (let i = 7; i < roomData.length; i += 8) roomData[i] = 0.2;
@@ -307,6 +312,7 @@ export async function setupDetail({ scene, renderer, camera, gltfLoader, catalog
   const models = new Map();        // lamp kind or 'switch' -> [{ part, rel, pool }]
   for (const kind of [...Object.keys(LAMP_KINDS).filter((k) => k !== 'street'), 'switch']) {
     const root = fixtures.getObjectByName(`l_${kind}`), list = [];
+    if (!root) continue;      // a lamp of the quarter: its model is in kvartal.glb
     const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
     root.traverse((o) => {
       if (!o.isMesh) return;
@@ -482,7 +488,7 @@ export async function setupDetail({ scene, renderer, camera, gltfLoader, catalog
     const ids = [];
     for (const def of D.houses ?? []) {
       const base = bases.get(def.id);
-      if (!base) { console.warn('detail: a house that is not in detail.json', def.id); continue; }
+      if (!base) continue;
       const h = {
         id: def.id, def, roomBase: base[0], paneBase: base[1], rooms: [], chunks: new Map(),
         cos: Math.cos(def.rect[2]), sin: Math.sin(def.rect[2]),
@@ -794,8 +800,8 @@ export async function setupDetail({ scene, renderer, camera, gltfLoader, catalog
     tile(key) {
       const t = catalog.tiles[key];
       if (!t) return null;
-      const own = new Map(t.drop.map((id) => [id, bases.get(id)]));
-      return { url: new URL(asset(`detail/d_${key.replace(',', '_')}.glb`), location.href).href, drop: t.drop, clear: t.clear ?? [], bases: own };
+      const own = new Map(t.drop.filter((id) => bases.has(id)).map((id) => [id, bases.get(id)]));
+      return { url: new URL(asset(`detail/d_${key.replace(',', '_')}.glb`), location.href).href, drop: [...own.keys()], clear: t.clear ?? [], bases: own };
     },
     addTile, removeTile, sdf, houseAt, roomAt, rayParts, blastParts,
 

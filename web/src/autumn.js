@@ -256,6 +256,19 @@ const WEATHER = {
   k16_gar_concrete: { macro: 0.2, wet: 1, leaves: 0.2 },
   k16_gar_pebble: { macro: 0.16, wet: 0.8 },
   k16_gar_dirt: { macro: 0.2, wet: 1, puddles: 1, leaves: 0.3 },
+  // the quarter at Jubilejas iela: the materials that are only outside (export_kvartal.py)
+  ...Object.fromEntries(['pink', 'pale', 'yellow', 'white', 'peach', 'orange', 'green', 'hut'].map((n) => [`k16_kv_plaster_${n}`, { macro: 0.16, wet: 0.7 }])),
+  k16_kv_brick_white: { macro: 0.16 }, k16_kv_brick_red: { macro: 0.16 }, k16_kv_brick_chimney: { macro: 0.16, wet: 0.7 },
+  k16_kv_boulder: { macro: 0.16, wet: 0.8, leaves: 0.15 },
+  k16_kv_slate: { macro: 0.16, wet: 1, leaves: 0.15 }, k16_kv_slate_brown: { macro: 0.16, wet: 1, leaves: 0.15 },
+  k16_kv_sheet_grey: { wet: 1 }, k16_kv_sheet_green: { wet: 1 }, k16_kv_sheet_white: { wet: 1 }, k16_kv_sheet_red: { wet: 1 },
+  // the yards (build_yards.py)
+  ...Object.fromEntries(['old', 'log', 'brown', 'green', 'pale'].map((n) => [`k16_kv_wood_${n}`, { macro: 0.16, wet: 0.6 }])),
+  k16_kv_brick_old: { macro: 0.2 }, k16_kv_brick_yellow: { macro: 0.2 }, k16_kv_plaster_beige: { macro: 0.2, wet: 0.7 }, k16_kv_plaster_lime: { macro: 0.2, wet: 0.7 },
+  k16_kv_pebble: { macro: 0.16, wet: 0.8 }, k16_kv_pebble_dark: { macro: 0.16, wet: 0.8 }, k16_kv_panel_grey: { macro: 0.2, wet: 0.8 },
+  k16_kv_slate_old: { macro: 0.2, wet: 1, leaves: 0.15 }, k16_kv_slate_dark: { macro: 0.2, wet: 1, leaves: 0.15 }, k16_kv_door_sub: { macro: 0.16, wet: 0.8 },
+  k16_kv_asphalt_lot: { macro: 0.2, wet: 1, puddles: 1, leaves: 0.4 }, k16_kv_soil: { macro: 0.2, wet: 0.9, leaves: 0.2 }, k16_kv_manure: { macro: 0.2, wet: 0.8 }, k16_kv_track: { macro: 0.2, wet: 1, puddles: 1, leaves: 0.4 }, k16_kv_asphalt_old: { macro: 0.2, wet: 1, puddles: 1, leaves: 0.4 },
+  k16_kv_sand: { macro: 0.2, wet: 1, puddles: 1, leaves: 0.3 },
   k16_town_curb: { macro: 0.2, wet: 1, leaves: 0.2 },
   k16_town_roof_metal: { wet: 1, puddles: 1 },
   k16_town_roof_slate: { wet: 1, puddles: 1 },
@@ -274,6 +287,11 @@ const WEATHER = {
   k16_lake_sand: { macro: 0.16, wet: 0.7, leaves: 0.25 },
   k16_lake_bed: { macro: 0.2, wet: 0 },
   k16_lake_gravel: { macro: 0.2, wet: 0.8, puddles: 1, leaves: 0.4 },
+  k16_sands_sand: { macro: 0.18, wet: 0.6, leaves: 0.2 },
+  k16_sands_road: { macro: 0.2, wet: 0.9, puddles: 1, leaves: 0.3 },
+  k16_sands_turf: { macro: 0.22, wet: 0.7, leaves: 0.4 },
+  k16_sands_cliff: { macro: 0.16, wet: 0.5 },
+  k16_sands_concrete: { macro: 0.12, wet: 0.9, paint: 1 },
   k16_lake_soil: { macro: 0.2, wet: 0.9, leaves: 0.5 },
   k16_lake_paint: { macro: 0.1, wet: 0.6, paint: 1 },
   k16_lake_roof: { macro: 0.1, wet: 0.8, paint: 1 },
@@ -319,6 +337,9 @@ const WEATHER = {
   k16_dt_rd_mud: { macro: 0.2, wet: 1, puddles: 1, leaves: 0.4, paint: 1 },
   k16_dt_rd_stubble: { macro: 0.2, wet: 0.8, leaves: 0.1, paint: 1 },
   k16_dt_rd_ploughed: { macro: 0.2, wet: 0.8, leaves: 0.1, paint: 1 },
+  k16_dt_rd_winter: { macro: 0.2, wet: 0.8, leaves: 0.1, paint: 1 },
+  k16_dt_st_shrub: { wet: 0.6, paint: 1 },
+  k16_dt_ex_props: { wet: 0.7, paint: 1 },
   k16_dt_rd_puddle: { wet: 1, puddles: 1, paint: 1 },
   k16_dt_decal: { wet: 0.8, paint: 1 },
 };
@@ -576,7 +597,7 @@ function makeSky(time, shared) {
 
 // Rain streaks and snow flakes in a box round the camera. `u` = { uFog, uLight } of setupAutumn.
 const HOUSE_ROWS = 4;                 // the nearest detailed houses of the territory (setHouses)
-const DROPS = 16000, ROW_MAX = 13 + HOUSE_ROWS;
+const DROPS = 16000, ROW_MAX = 56 + HOUSE_ROWS;
 function makePrecipitation(u) {
   const N = DROPS;
   const BOX = new THREE.Vector3(46, 22, 46);
@@ -605,7 +626,7 @@ function makePrecipitation(u) {
       attribute float aEnd;
       varying float vA;
       ${DRY_GLSL}
-      // the rows of garages: middle, axis along the front, half length and half depth, the height of the roof
+      // turned roofs (setRows): middle, axis, half length and half depth, the height of the roof
       uniform vec4 uRow[${ROW_MAX}];
       uniform vec3 uRowSize[${ROW_MAX}];
       bool inRow(vec3 p) {
@@ -1326,8 +1347,9 @@ export function setupAutumn(renderer, scene, camera, fpCamera, fpLayer) {
         return Math.hypot(Math.max(X0 - x, 0, x - X1), Math.max(Z0 - z, 0, z - Z1));
       }, frame20.y));
     },
-    /** No rain in the garages: `rows` = [{ q: 4 corners [x, z] (the front from q[0] to q[1]), top: height of the roof }]. */
+    /** No rain in the garages and under the roofs of the quarter: `rows` = [{ q: 4 corners [x, z], top: height of the roof }]. */
     setRows(rows) {
+      if (rows.length > ROW_MAX) throw new Error(`autumn.js ROW_MAX: ${rows.length} roofs`);
       rows.forEach(({ q, top }, i) => {
         const [a, b, c] = q, l = Math.hypot(b[0] - a[0], b[1] - a[1]), d = Math.hypot(c[0] - b[0], c[1] - b[1]);
         dropU.uRow.value[i].set((a[0] + c[0]) / 2, (a[1] + c[1]) / 2, (b[0] - a[0]) / l, (b[1] - a[1]) / l);

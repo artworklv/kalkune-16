@@ -6,9 +6,11 @@ import { SITE } from './destruction.js';
 // territory made by rule (town.js). [x, z, rotation.y] in the game frame: one sign for each place where a road crosses
 // the border (a footpath within 15 m shares the sign of its road), beside the road, its text to the player who leaves.
 const SIGNS = [
-  [128.5, -235.4, -0.623], [-128.9, -238.1, 0.024], [-237.8, 56.7, 1.622], [101.5, 235.6, -2.301], [302.1, 146.4, -0.944],
-  [175.5, 238.2, 2.198], [-206.5, -237.4, -0.134], [299.7, 26.6, -0.857], [292.9, 107.0, -2.457], [8.9, -229.1, 0.649],
-  [200.8, -235.6, 0.745], [50.9, -235.2, 0.711], [72.8, -231.3, -0.877], [-236.4, -169.1, 2.772], [-169.0, -237.9, -0.017],
+  [-128.9, -238.1, 0.024], [-237.8, 56.7, 1.622], [101.5, 235.6, -2.301], [302.1, 146.4, -0.944],
+  [175.5, 238.2, 2.198], [-206.5, -237.4, -0.134], [299.7, 26.6, -0.857], [292.9, 107.0, -2.457],
+  [-236.4, -169.1, 2.772], [-169.0, -237.9, -0.017],
+  // behind the quarter at Jubilejas iela (kvartal.js), in the tiles of the territory: with the height of the ground (kv_site.py ground − F1)
+  [169.5, -279.9, -0.72, -6.20], [-15.6, -283.2, 0.68, -6.39], [22.9, -424.9, 0.258, -15.21],
 ];
 const W = 3, H = 1.5, DEPTH = 0.04, BOTTOM = 1.2;      // the board, metres; BOTTOM = its lower edge over the ground
 const POST = 0.08, POST_X = 1.2, POST_FOOT = -0.4;
@@ -87,11 +89,11 @@ export function createSigns(ground, detailed) {
   const ray = new THREE.Raycaster(), down = new THREE.Vector3(0, -1, 0), up = new THREE.Vector3(0, 1, 0), at = new THREE.Vector3();
   const one = new THREE.Vector3(1, 1, 1), turn = new THREE.Quaternion(), m = new THREE.Matrix4();
   const faces = [], frames = [];
-  for (const [x, z, yaw] of SIGNS) {
+  for (const [x, z, yaw, y] of SIGNS) {
     // 12 m on, along the road that leaves
     if (detailed(x - 12 * Math.sin(yaw), z - 12 * Math.cos(yaw))) continue;
     ray.set(at.set(x, 100, z), down);
-    const hit = ray.intersectObjects(ground, true)[0];
+    const hit = y === undefined ? ray.intersectObjects(ground, true)[0] : { point: at.set(x, y, z) };
     if (!hit) { console.warn(`signs: no ground at ${x}, ${z}`); continue; }
     m.compose(hit.point, turn.setFromAxisAngle(up, yaw), one);
     faces.push(face.clone().applyMatrix4(m));

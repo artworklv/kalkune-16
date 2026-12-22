@@ -16,7 +16,7 @@
  "attic": true,
  "wall": {
   "mat": "boards_h",
-  "colour": "#3fa6a0",
+  "colour": "#3fb0b0",
   "colour2": null,
   "wear": 2
  },
@@ -34,12 +34,7 @@
   {
    "kind": "number_plate",
    "side": "street",
-   "u": 0.62
-  },
-  {
-   "kind": "bench",
-   "side": "street",
-   "u": 0.85
+   "u": 0.75
   }
  ],
  "fence": null,
@@ -63,7 +58,7 @@
    "side": "street",
    "win": [
     {
-     "u": 0.2,
+     "u": 0.15,
      "floor": 0,
      "w": 1.2,
      "h": 1.4,
@@ -71,10 +66,10 @@
      "type": "two_sash"
     },
     {
-     "u": 0.5,
+     "u": 0.55,
      "floor": 0,
      "w": 1.2,
-     "h": 1.5,
+     "h": 1.6,
      "sill": 0.9,
      "type": "two_sash"
     }
@@ -106,7 +101,7 @@
    "door": {
     "u": 0.51,
     "style": "board",
-    "canopy": true
+    "canopy": false
    },
    "balcony": [],
    "inferred": true
@@ -162,5 +157,6 @@
  ],
  "notes": [
   "door on the left side: no photo shows one"
- ]
+ ],
+ "needs_review": true
 }

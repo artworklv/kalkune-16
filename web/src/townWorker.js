@@ -255,11 +255,11 @@ function instances(extras, hf, tile) {
       const L = Math.hypot(bx - ax, bz - az);
       if (L < 1e-6) continue;
       const ux = (bx - ax) / L, uz = (bz - az) / L;
-      const yaw = Math.atan2(-ux, -uz);              // local +x across the track
+      const yaw = Math.atan2(-uz, ux);               // the long side of the sleeper (local z) across the track
       while (next <= s + L) {
         const t = next - s;
         const px = ax + ux * t, pz = az + uz * t;
-        out.sleeper.push(px, hfAt(hf, tile, px, pz) + 0.02, pz, yaw, 1);
+        out.sleeper.push(px, hfAt(hf, tile, px, pz) - 0.06, pz, yaw, 1);      // its top 2 cm over the foot of the rails
         next += SLEEPER;
       }
       s += L;
@@ -368,12 +368,14 @@ function dropTriangles(m, gone) {
 
 /**
  * The numbers of the parts of the detailed houses (detail.js): `_FEATURE_ID_1` = part + 1024 x keep becomes the number
- * in the whole territory (a room, or a pane for the glass) + KEEP_BIT x keep. `bases`: house -> [first room, first pane].
+ * in the whole territory (a room, or a pane for the glass) + KEEP_BIT x keep. `bases`: house -> [first room, first pane];
+ * the triangles of a house without an entry go.
  */
 function numberParts(meshes, bases) {
   for (const m of meshes) {
     if (!m.fid || !m.fid1) continue;
     const k = m.material === 'k16_dt_glass' ? 1 : 0;
+    dropTriangles(m, (t) => !bases.has(m.fid[m.idx[t]]));
     let house = -1, base = 0;
     for (let v = 0; v < m.fid1.length; v++) {
       if (m.fid[v] !== house) {

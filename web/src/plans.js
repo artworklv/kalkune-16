@@ -1,7 +1,7 @@
 // The plan of a house for the wall holes (destruction.js), in the frame of the house (houses.js).
 // Houses 16 and 20 have the plan '16', house 18 has the plan '18', house 14 has the plan '14', the water tower has
 // the plan 'WT', house 22 has the plan '22', the garages have
-// the plan 'G' (nothing is cut). A plan gives:
+// the plan 'G' (turned rows with rules of their own, see `planG`). A plan gives:
 //
 // - `out`: the rectangles [x0, z0, x1, z1] of the outer wall faces (the footprint is their union);
 // - `stairs`: the stair halls inside their walls (nothing is cut there), `keeps`: the same a little wider (the
@@ -15,7 +15,9 @@
 // - the cells of the static model: `levels` (names in the node names), `nBlocks` (the number of blocks), `blockAt`,
 //   `levelAt`, `cellAt`;
 // - `walls`, `slabs`, `balconies` for the liners, the rebar and the balconies that break off;
-// - `field`: the box of the hole field (0.25 m cells);
+// - `field`: the box of the hole field (`cell` = the size of its cells, 0.25 m if not given);
+// - optional: `slabCut` = how deep a hole cuts its slabs (else `SLAB_CUT` of destruction.js), `slab` = the name of the
+//   material of the broken slab edges (else concrete), `rebar: false` = no rods in the walls and slabs;
 // - `brick`: the name of the brick material of the liners; `brickShare` (optional, 1 if not given): the part of the
 //   debris of a blast in the colour of broken brick; `drive`: the drive in front of the house (the soil under it has
 //   asphalt on crushed stone).
@@ -226,6 +228,106 @@ export function plan14(k) {
 }
 
 /**
+ * The quarter at Jubilejas iela and the yards at Kalkūnes iela 10-19 (`parts` of kvartal.js), in the game frame. Only the parts
+ * with `cut` (blender/build_yards.py) break; their rules are those of the garages (`planG`): all faces above `cut.floor` are cut as
+ * walls, also the floors between the storeys and the roofs. Nothing is cut below it and in the stair halls (`cut.keep`, with the
+ * height where they end). The cell code of a vertex carries the height (`baseCode`); the vertices of the other parts have no code.
+ */
+export function planKV(parts) {
+  // the building of a point: the nearest one (an entrance door or a fence stands outside the rectangles)
+  const blockAt = (x, z) => {
+    let best = 0, d = Infinity;
+    parts.forEach((p, i) => {
+      const [lx, lz] = p.frame.local(x, z);
+      for (const r of p.rects) {
+        const e = Math.hypot(Math.max(r[0] - lx, 0, lx - r[2]), Math.max(r[1] - lz, 0, lz - r[3]));
+        if (e < d) { d = e; best = i; }
+      }
+    });
+    return best;
+  };
+  const Y0 = Math.min(...parts.filter((p) => p.cut).map((p) => p.y + p.cut.floor)) - 0.1, PER_M = 0.2, KEEP = 0.02, REACH = 2.2;
+  const baseCode = (floor) => (floor - Y0) * PER_M;
+  // a rectangle of the frame of a part as a turned row: its corner with the smallest x and the largest y, t = the x axis
+  const row = (p, [x0, y0, x1, y1]) => {
+    const [x, z] = p.frame.world(x0, y1), tx = Math.cos(p.yaw), tz = -Math.sin(p.yaw), at = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map((q) => p.frame.world(...q));
+    return { x, z, tx, tz, L: x1 - x0, D: y1 - y0, box: [Math.min(...at.map((q) => q[0])), Math.min(...at.map((q) => q[1])), Math.max(...at.map((q) => q[0])), Math.max(...at.map((q) => q[1]))] };
+  };
+  const depth = (r, x, z) => {      // GLSL: k16dRow
+    const dx = x - r.x, dz = z - r.z, u = dx * r.tx + dz * r.tz, w = dx * r.tz - dz * r.tx;
+    return Math.min(u, r.L - u, w, r.D - w);
+  };
+  const cuts = [], keeps = [], walls = [], slabs = [];
+  parts.forEach((p, i) => {
+    if (!p.cut) return;
+    const base = p.y + p.cut.floor, levels = p.levels;
+    cuts.push({ ...row(p, boundsOf(p.rects)), i, base, top: p.y + Math.max(...p.rects.map((r) => r[4])) + 3 });
+    for (const k of p.cut.keep) keeps.push({ ...row(p, k), top: p.y + k[4] });
+    for (const [x0, y0, x1, y1, t, yb, yt, kind] of p.cut.walls) {
+      const wall = wallOf([...p.frame.world(x0, y0), ...p.frame.world(x1, y1), t], p.y + yb, p.y + yt, 2 * i + (levels.length > 1 && yb > levels[1].z - 0.2 ? 1 : 0) + baseCode(base));
+      if (wall) walls.push({ ...wall, brick: kind === 1, wood: kind === 2 });
+    }
+    const [x, z] = [p.x, p.z], tx = Math.cos(p.yaw), tz = -Math.sin(p.yaw);
+    for (const [x0, y0, x1, y1, yb, yt] of p.cut.slabs) slabs.push({ x0, x1, z0: -y1, z1: -y0, yt: p.y + yt, yb: p.y + yb, stair: false, frame: { x, z, tx, tz, rise: 0 } });
+  });
+  const _at = { row: null, depth: 0 };
+  const find = (x, z) => {
+    _at.depth = -Infinity;
+    for (const r of cuts) { const d = depth(r, x, z); if (d > _at.depth) { _at.depth = d; _at.row = r; } }
+    return _at;
+  };
+  const all = [Math.min(...cuts.map((r) => r.box[0])), Math.min(...cuts.map((r) => r.box[1])), Math.max(...cuts.map((r) => r.box[2])), Math.max(...cuts.map((r) => r.box[3]))];
+  const cell = 0.5, min = [all[0] - 3, Y0 - 1, all[1] - 3];      // 6 MB, made at the first hole
+  const FAR = [[-60, 1000, -59, 1001]];
+  const plan = finish({
+    key: 'KV', out: FAR, stairs: [], keeps: [], planes: [], yFloor: -100, yOut: 1000, levels: ['L0', 'L1'], blockAt, levelAt: () => 0,
+    nBlocks: parts.length, walls, slabs, balconies: [], rebar: false, slabCut: 0,
+    field: { min, n: [Math.ceil((all[2] + 3 - min[0]) / cell), Math.ceil((Math.max(...cuts.map((r) => r.top)) - min[1]) / cell), Math.ceil((all[3] + 3 - min[2]) / cell)], cell },
+    ground: -100, footing: -101, brick: 'k16_kv_brick_old', wood: 'k16_kv_wood_old', brickShare: 0.4, drive: null,
+  });
+  // the storey of the export: `cut` of its zone
+  plan.cellAt = (x, y, z) => {
+    const b = blockAt(x, z), p = parts[b];
+    return 2 * b + (p.levels.length > 1 && y - p.y > p.levels[1].z - 0.2 ? 1 : 0);
+  };
+  /** The cell code of a node `solid__V<part>_L<storey>`: no code (-1) for a part that does not break. */
+  plan.codeOf = (name) => {
+    const m = /^(solid|deco)__V(\d\d)_L(\d)$/.exec(name);
+    return m && parts[+m[2]].cut ? 2 * +m[2] + +m[3] : -1;
+  };
+  plan.bounds = all;
+  plan.inside = (x, z, pad = 0) => find(x, z).depth > -pad;
+  plan.near = (x, z, r) => find(x, z).depth > -r - REACH;
+  plan.floorAt = (x, z) => { const a = find(x, z); return a.depth > -REACH ? a.row.base : 1000; };
+  plan.baseCode = baseCode;
+  plan.keepHorizontal = () => false;
+  plan.inStair = (x, y, z) => y < plan.floorAt(x, z) + KEEP || keeps.some((r) => y < r.top && depth(r, x, z) > 0);
+  plan.partly = (x0, y0, z0, x1, y1, z1) => keeps.some(({ box: b, top }) => y0 < top && x1 > b[0] && x0 < b[2] && z1 > b[1] && z0 < b[3]);
+  plan.slabCuttable = () => false;
+  plan.vertexHead = 'varying float vK16dBase;';
+  plan.vertexCell = `vK16dBase = k16cell < 0.0 ? -1000.0 : ${Y0.toFixed(4)} + fract(k16cell) / ${PER_M.toFixed(4)};`;
+  const rowGlsl = (r, q) => `k16dRow(${q} - vec2(${f(r.x)}, ${f(r.z)}), vec2(${r.tx.toFixed(6)}, ${r.tz.toFixed(6)}), vec2(${f(r.L)}, ${f(r.D)}))`;
+  plan.glsl = /* glsl */ `
+varying float vK16dBase;      // the height below which nothing is cut
+float k16dRow(vec2 d, vec2 t, vec2 size) {
+  vec2 p = vec2(dot(d, t), d.x * t.y - d.y * t.x), e = min(p, size - p);
+  return min(e.x, e.y);
+}
+bool k16dIn(vec2 q, float pad) {
+  return ${most(cuts.map((r) => rowGlsl(r, 'q')))} > -pad;
+}
+bool k16dKeep(vec3 p) { return false; }
+bool k16dStair(vec3 p) {
+  float hall = ${most(keeps.map((r) => `min(${rowGlsl(r, 'p.xz')}, ${f(r.top)} - p.y)`))};
+  return max(hall, vK16dBase + ${KEEP.toFixed(2)} - p.y) > 0.0;
+}
+bool k16dSlab(vec3 p) { return false; }
+bool k16tOutside(vec3 p) { return !k16dIn(p.xz, 0.03); }
+`;
+  return plan;
+}
+
+/**
  * The plan of the water tower of Randene (`k` = `wt` of k16_meta.json, build_randene.py `meta`), in its frame
  * (houses.js): 3 concrete pylons round the origin with 9 tanks between them and a platform on top (block T1), the
  * equipment booth beside them (block T2). Its heights are above the ground of the tower. A pylon is one thick wall:
@@ -337,14 +439,112 @@ export function plan22(k) {
   });
 }
 
-/** The garages: no walls that holes cut (all their cells are yard cells). A footprint far below the site. */
-export function planG() {
-  const out = [[-60, 1000, -59, 1001]];
-  return finish({
-    key: 'G', out, stairs: [[-60, 1000, -59, 1001]], keeps: [[-60, 1000, -59, 1001]], planes: [-100], yFloor: -100, yOut: 1000,
-    levels: ['G'], blockAt: () => 0, levelAt: () => 0, nBlocks: 1, walls: [], slabs: [], balconies: [],
-    field: { min: [-60, -100, 1000], n: [4, 4, 4] }, ground: -100, footing: -101, brick: 'k16_gar_brick', brickShare: 0.3, drive: null,
+/**
+ * The plan of the garages (`gar` of k16_meta.json, build_garages.py `plan`). Its frame is the game frame, but each row is
+ * turned: the rules do not use the rectangles of the other plans. `inside` = the turned rectangles of the rows. All
+ * faces are cut as walls, also the roofs (sheets on boards): no slab is harder. Nothing is cut below the floor of a box
+ * (`inStair`): the floors lie on the ground, and the foot of a wall stays. The floors have a height each: the cell code
+ * of a vertex carries it (`baseCode`, `tagCells` in destruction.js), the shader reads it back (`vK16dBase`).
+ */
+export function planG(gar) {
+  const rows = gar.plan.map((r) => ({ x: r.a[0], z: r.a[1], tx: r.t[0], tz: r.t[1], L: r.boxes[r.boxes.length - 1].u[1], D: r.D, block: r.block - 1, eave: r.eave, boxes: r.boxes }));
+  const all = rows.flatMap((r) => r.boxes);
+  const Y0 = Math.min(...all.map((b) => b.floor)) - 0.1, PER_M = 0.2, KEEP = 0.02;
+  // The row and the box at a game point, or the nearest: `depth` > 0 = this far inside the outer faces of the row.
+  const _at = { row: rows[0], box: rows[0].boxes[0], depth: 0 };
+  function find(x, z) {
+    _at.depth = -Infinity;
+    let u = 0;
+    for (const r of rows) {
+      const dx = x - r.x, dz = z - r.z, ru = dx * r.tx + dz * r.tz, w = dx * r.tz - dz * r.tx;
+      const d = Math.min(ru, r.L - ru, w, r.D - w);
+      if (d > _at.depth) { _at.depth = d; _at.row = r; u = ru; }
+    }
+    const list = _at.row.boxes;
+    let i = 0;
+    while (i < list.length - 1 && u > list[i].u[1]) i++;
+    _at.box = list[i];
+    return _at;
+  }
+  const baseCode = (floor) => (floor - Y0) * PER_M;
+  // the walls (their middle planes) and the roofs, from the row frame
+  const walls = [], slabs = [];
+  const W = 0.25, BACK = 0.2;      // build_garages.py WALL, BACK
+  for (const r of rows) {
+    const at = (u, w) => [r.x + r.tx * u + r.tz * w, r.z + r.tz * u - r.tx * w];
+    // `rise` = how much the top of the wall goes up for each metre along it
+    const add = (u0, w0, u1, w1, t, yb, yt, floor, rise = 0) => {
+      const wall = wallOf([...at(u0, w0), ...at(u1, w1), t], yb, yt, r.block + baseCode(floor));
+      if (wall) walls.push({ ...wall, brick: true, rise });
+    };
+    r.boxes.forEach((b, i) => {
+      const [u0, u1] = b.u, [d0, d1] = b.d, next = r.boxes[i + 1], rise = (b.top[1] - b.top[0]) / r.D;
+      add(u0, W / 2, d0, W / 2, W, b.floor, b.top[0], b.floor);
+      add(d1, W / 2, u1, W / 2, W, b.floor, b.top[0], b.floor);
+      add(d0, W / 2, d1, W / 2, W, b.head, b.top[0], b.floor);
+      add(u0, r.D - BACK / 2, u1, r.D - BACK / 2, BACK, b.floor, b.top[1], b.floor);
+      const side = (u, floor, top, up) => add(u, W, u, r.D - BACK, W, floor, top + up * W, floor, up);
+      if (i === 0) side(u0 + W / 2, b.floor, b.top[0], rise);
+      if (!next) side(u1 - W / 2, b.floor, b.top[0], rise);
+      else side(u1, Math.min(b.floor, next.floor), Math.max(b.top[0], next.top[0]), b.top[0] > next.top[0] ? rise : (next.top[1] - next.top[0]) / r.D);
+      // the roof over the room, from the boards of the ceiling to the sheets
+      const [x, z] = at(0, 0);
+      slabs.push({ x0: u0, x1: u1, z0: W, z1: r.D - BACK, yt: b.top[0] + 0.05, yb: b.top[0] - 0.12, stair: false, frame: { x, z, tx: r.tx, tz: r.tz, rise } });
+    });
+  }
+  const corners = rows.flatMap((r) => [[0, 0], [r.L, 0], [0, r.D], [r.L, r.D]].map(([u, w]) => [r.x + r.tx * u + r.tz * w, r.z + r.tz * u - r.tx * w]));
+  const xs = corners.map((c) => c[0]), zs = corners.map((c) => c[1]);
+  const bounds = [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)];
+  // The field has coarser cells than those of the houses: it covers all rows (4 MB). A cell of 0.4 m moves the edge of
+  // a rocket hole by at most 3 cm.
+  const cell = 0.4, top = Math.max(...all.flatMap((b) => b.top));
+  const min = [bounds[0] - 1.5, Y0 - 1, bounds[1] - 1.5];
+  const plan = finish({
+    key: 'G',
+    // terrain.js and the rule of the nearest house (`nearest`) see no garage: a footprint far away
+    out: [[-60, 1000, -59, 1001]],
+    stairs: [], keeps: [], planes: [], yFloor: -100, yOut: 1000,
+    levels: ['site'],
+    blockAt: (x, z) => find(x, z).row.block,
+    levelAt: () => 0,
+    nBlocks: Math.max(...rows.map((r) => r.block)) + 1,      // Q1..Q8 (Q9 = the yard: never cut)
+    walls,
+    slabs,
+    balconies: [],
+    rebar: false,             // brick walls, roofs of boards
+    slabCut: 0,
+    field: { min, n: [Math.ceil((bounds[2] + 1.5 - min[0]) / cell), Math.ceil((top + 1 - min[1]) / cell), Math.ceil((bounds[3] + 1.5 - min[2]) / cell)], cell },
+    ground: -100,
+    footing: -101,
+    brick: 'k16_gar_brick',
+    slab: 'k16_gar_ceil',
+    brickShare: 0.3,          // calcium-silicate brick: little of the debris has the colour of red brick
+    drive: null,
   });
+  plan.bounds = bounds;
+  plan.inside = (x, z, pad = 0) => find(x, z).depth > -pad;
+  plan.floorAt = (x, z) => find(x, z).box.floor;
+  plan.baseCode = baseCode;
+  plan.keepHorizontal = () => false;
+  plan.inStair = (x, y, z) => y < plan.floorAt(x, z) + KEEP;
+  plan.slabCuttable = () => false;
+  plan.vertexHead = 'varying float vK16dBase;';
+  plan.vertexCell = `vK16dBase = k16cell < 0.0 ? -1000.0 : ${Y0.toFixed(4)} + fract(k16cell) / ${PER_M.toFixed(4)};`;
+  plan.glsl = /* glsl */ `
+varying float vK16dBase;      // the floor of the box
+float k16dRow(vec2 d, vec2 t, vec2 size) {
+  vec2 p = vec2(dot(d, t), d.x * t.y - d.y * t.x), e = min(p, size - p);
+  return min(e.x, e.y);
+}
+bool k16dIn(vec2 q, float pad) {
+  return ${most(rows.map((r) => `k16dRow(q - vec2(${f(r.x)}, ${f(r.z)}), vec2(${r.tx.toFixed(6)}, ${r.tz.toFixed(6)}), vec2(${f(r.L)}, ${f(r.D)}))`))} > -pad;
+}
+bool k16dKeep(vec3 p) { return false; }
+bool k16dStair(vec3 p) { return p.y < vK16dBase + ${KEEP.toFixed(2)}; }
+bool k16dSlab(vec3 p) { return false; }
+bool k16tOutside(vec3 p) { return !k16dIn(p.xz, 0.03); }
+`;
+  return plan;
 }
 
 const f = (v) => v.toFixed(4);
@@ -359,6 +559,7 @@ const rectsGlsl = (rects) => most(rects.map(([x0, z0, x1, z1]) => least([`q.x - 
 
 /** The rules of a plan in GLSL: the twins of `inside`, `keepHorizontal`, `inStair`, `slabCuttable`. */
 export function planGlsl(p) {
+  if (p.glsl) return p.glsl;
   return /* glsl */ `
 // inside the outer wall faces of the house, 'pad' m wider
 bool k16dIn(vec2 q, float pad) {

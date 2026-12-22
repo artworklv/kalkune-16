@@ -24,6 +24,7 @@ pack() {
   "$GLTFPACK" -i "$RAW/$name" -o "$PUB/$name" "${KEEP[@]}" "$@"
 }
 pack k16.glb     -tu normal,attrib
+pack kvartal.glb -tu normal,attrib
 pack lights.glb  -tu normal,attrib
 pack c4.glb      -tu color,normal,attrib
 pack weapons.glb -tu color,normal,attrib

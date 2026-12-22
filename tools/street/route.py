@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Divides the territory into blocks of work, `data/detail/blocks.json`, and plans the photos of one block.
 
-    uv run --no-project --with shapely --with jsonschema python tools/street/route.py             writes blocks.json
-    uv run --no-project --with shapely --with jsonschema python tools/street/route.py --views z1-h01
+    uv run --no-project --with shapely --with jsonschema --with numpy python tools/street/route.py             writes blocks.json
+    uv run --no-project --with shapely --with jsonschema --with numpy python tools/street/route.py --views z1-h01
                                                              writes <workspace>/.street/plan/z1-h01.json for capture.js
 
 The zones stand in the order of the owner. In a zone the house blocks (at most HOUSES enterable houses, whole tiles
@@ -13,13 +13,15 @@ import argparse, collections, json, math, os, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
-sys.path[:0] = [HERE, os.path.join(ROOT, 'tools')]
+sys.path[:0] = [HERE, os.path.join(ROOT, 'tools'), os.path.join(ROOT, 'blender')]
 from geo import Frame, GridIndex, bbox, inside, ring_dist, seg_dist  # noqa: E402
+import kv_site as KV  # noqa: E402  the buildings of the quarter
 import schema  # noqa: E402
 
 BLOCKS = os.path.join(ROOT, 'data', 'detail', 'blocks.json')
 PLANS = os.path.join(os.path.dirname(ROOT), '.street', 'plan')
 SPINE = 1298791183                          # Kalkūnes iela: zone 1 goes along it
+SANDS = (1090, -470, 1290, -250)           # the sands too (AGENTS.md 2q)
 LAKE = (1650, -20, 2300, 455)               # the lake and its dachas are made by hand (AGENTS.md 2o)
 ZONES = ['Kalkūni', 'Nīderkūni', 'Lower Kalkūni', 'Randene and Muitas', 'Grīva', 'north']
 ENTER = {'house': 'house', 'apartments': 'flats', 'public': 'public', 'retail': 'public', 'church': 'public', 'industrial': 'industrial'}
@@ -138,11 +140,13 @@ def fields_of(town):
     """{tile: [(shapely polygon)]}: the land inside the fence that no house, road, railway, water or wood takes."""
     from shapely.geometry import LineString, Polygon, box
     from shapely.strtree import STRtree
-    solid = [box(*town.site), box(*LAKE)]
+    solid = [box(*town.site), box(*LAKE), box(*SANDS)]
     ring = lambda r: Polygon(r).buffer(0)
     solid += [ring(h['p']) for h in ({'p': [(p[k] / 10, p[k + 1] / 10) for k in range(0, len(p), 2)]}
                                      for p in (h['p'] for h in load('web/public/town_meta.json')['houses'])) if len(h['p']) > 2]
-    solid[2:] = [p.buffer(20 if p.area > 40 else 8, join_style='mitre') for p in solid[2:]]
+    solid += [ring(KV.corners(p)) for p in KV.PADS + KV.CLEAR]
+    solid[3:] = [p.buffer(20 if p.area > 40 else 8, join_style='mitre') for p in solid[3:]]
+    solid.append(ring(KV.COURT).buffer(4))
     t = town.t
     solid += [LineString(r['pts']).buffer(r['width'] / 2 + 1.5) for r in t['roads']]
     solid += [LineString(r['pts']).buffer(r['width'] / 2 + 3) for r in t['rails']]
@@ -176,6 +180,9 @@ def build(town):
     for b in town.houses:
         x, z = b['rect'][:2]
         if b['type'] not in ENTER or not inside(town.fence, x, z) or (x0 <= x <= x1 and z0 <= z <= z1):
+            continue
+        if b['id'] in KV.REMOVED:          # a hand-made model stands there (AGENTS.md sections 2p, 2r): never a second house
+            rest['a model of its own'].append(b['id'])
             continue
         n = zone_of(town, b, known)
         road = town.road_of(b)

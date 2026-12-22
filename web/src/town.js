@@ -46,6 +46,7 @@ vec3 k16TownGlow(float h2) { return mix(vec3(1.0, 0.82, 0.54), vec3(0.87, 0.91, 
  * @param {THREE.Object3D} o.k16Root     the loaded k16.glb: the materials whose textures the town materials share
  * @param {object} o.lights            lights.js: patch
  * @param {object} o.autumn            autumn.js: patch, state, setRoam
+ * @param {Promise<object>} o.parts     town_parts.glb (main.js: the quarter takes textures of it too)
  * @param {object} o.destruction       destruction.js: world.setTown, terrain
  * @param {object} o.physics           physics.js: addSource, refresh
  * @param {object} o.trees             trees.js: addSet, removeSet
@@ -56,9 +57,10 @@ vec3 k16TownGlow(float h2) { return mix(vec3(1.0, 0.82, 0.54), vec3(0.87, 0.91, 
  * @param {object | null} o.detail     detail.js: the detailed houses
  * @param {() => THREE.Vector3} o.velocity   the velocity of the player (the look-ahead of the loading)
  */
-export async function setupTown({ scene, renderer, camera, townMeta, gltfLoader, k16Root, lights, autumn, destruction, physics, trees, pond, occlusion, grass, reeds, detail, velocity }) {
+export async function setupTown({ scene, renderer, camera, townMeta, gltfLoader, k16Root, lights, autumn, destruction, physics, trees, pond, occlusion, grass, reeds, detail, velocity, parts }) {
   const M = townMeta;
   const T = M.tiles, SITE = M.site;
+  const houseOf = new Map([...M.houses].reverse().map((h) => [h.i, h]));      // the id in the tiles -> the house
   const built = new Set(M.built = T.built.map(([i, j]) => `${i},${j}`));
   const params = new URLSearchParams(location.search);
   const local = ['127.0.0.1', 'localhost'].includes(location.hostname);
@@ -69,7 +71,7 @@ export async function setupTown({ scene, renderer, camera, townMeta, gltfLoader,
 
   // ---------------------------------------------------------------- the materials (town_parts.glb)
   const uniforms = { k16TownHour: { value: 12 }, k16TownDay: { value: 0 }, k16TownNight: { value: 0 }, k16WirePx: { value: 0.001 } };
-  const partsGltf = await gltfLoader.loadAsync(asset('town_parts.glb'));
+  const partsGltf = await parts;
   const mats = {};
   const partGeo = {};
   const warmQuads = [];
@@ -98,9 +100,10 @@ export async function setupTown({ scene, renderer, camera, townMeta, gltfLoader,
   mats.k16_pond_water = river;
   // the lake (build_lake.py): its water, the paint of the boards, roofs and posts in the vertex colour
   const lake = mats.k16_lake_water = pond.lakeMaterial();
-  for (const n of ['k16_lake_paint', 'k16_lake_roof', 'k16_lake_solid']) if (mats[n]) mats[n].vertexColors = true;
+  for (const n of ['k16_lake_paint', 'k16_lake_roof', 'k16_lake_solid', 'k16_sands_concrete']) if (mats[n]) mats[n].vertexColors = true;
   if (mats.k16_lake_mesh) Object.assign(mats.k16_lake_mesh, { alphaTest: 0, transparent: true, side: THREE.DoubleSide });      // as k16_wt_mesh (main.js)
-  const groundNames = ['k16_town_grass', 'k16_town_asphalt', 'k16_town_dirt', 'k16_town_pavement', 'k16_town_ballast', 'k16_lake_sand', 'k16_lake_bed', 'k16_lake_soil', 'k16_lake_gravel'];
+  const groundNames = ['k16_town_grass', 'k16_town_asphalt', 'k16_town_dirt', 'k16_town_pavement', 'k16_town_ballast', 'k16_lake_sand', 'k16_lake_bed', 'k16_lake_soil', 'k16_lake_gravel',
+    'k16_sands_sand', 'k16_sands_turf', 'k16_sands_cliff', 'k16_sands_road'];
   for (const n of groundNames) if (mats[n]) mats[n].vertexColors = true;      // the soft verge of autumn.js (`Col`)
   for (const m of Object.values(mats)) {
     const tint = m.userData.k16_tint;
@@ -131,7 +134,7 @@ export async function setupTown({ scene, renderer, camera, townMeta, gltfLoader,
     m.side = THREE.DoubleSide;
   }
   if (mats.k16_town_window) { mats.k16_town_window.transparent = true; mats.k16_town_window.depthWrite = false; }
-  for (const m of Object.values(mats)) lights.patch(m);
+  for (const m of Object.values(mats)) lights.patch(m, false, true);
 
   // ---------------------------------------------------------------- the far layer (town_far.glb)
   const farGltf = await gltfLoader.loadAsync(asset('town_far.glb'));
@@ -416,7 +419,7 @@ export async function setupTown({ scene, renderer, camera, townMeta, gltfLoader,
       uniforms.k16TownNight.value = 1 - env.day;
       uniforms.k16WirePx.value = 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) / renderer.getDrawingBufferSize(_size).y;
       // the sun shadow follows the player outside the site
-      if (!inSite(p.x, p.z, 40)) {
+      if (!inSite(p.x, p.z, 40) || (p.x > -15 && p.z < -125)) {      // … and in the quarter at Jubilejas iela
         const rx = Math.round(p.x / 32) * 32, rz = Math.round(p.z / 32) * 32;
         if (rx !== roamX || rz !== roamZ) { roamX = rx; roamZ = rz; autumn.setRoam(rx, rz); }
       } else if (roamX === roamX) { roamX = roamZ = NaN; autumn.setRoam(null); }
@@ -427,6 +430,8 @@ export async function setupTown({ scene, renderer, camera, townMeta, gltfLoader,
       const room = detail?.loc(x, z, feet);
       if (room) return `<b>${this.address(room.house)}</b>${room.name ? ` · ${room.name}` : ''}`;
       if (!collision.solidAt(x, z) && !built.has(`${Math.floor((x - T.x0) / T.size)},${Math.floor((z - T.z0) / T.size)}`)) return '<b>Лес</b> · за оградой';
+      const spot = (M.spots ?? []).find((s) => (s.x - x) ** 2 + (s.z - z) ** 2 < s.r * s.r);      // a place with a name of its own (build_sands.py)
+      if (spot) return `<b>${spot.name}</b> · ${spot.note}`;
       let place = null, street = null, bestA = 150 * 150, bestS = 120 * 120;
       for (let k = 0; k < M.addrXZ.length; k++) {
         const [ax, az] = M.addrXZ[k];
@@ -460,7 +465,7 @@ export async function setupTown({ scene, renderer, camera, townMeta, gltfLoader,
     },
     /** The address text of house `bid` (town_meta houses), or the type when it has none. */
     address(bid) {
-      const h = M.houses[bid];
+      const h = houseOf.get(bid);
       if (!h) return null;
       return h.a >= 0 ? M.addr[h.a] : { a: 'жилой дом', h: 'дом', g: 'гараж', s: 'сарай', i: 'промышленное здание', p: 'общественное здание', r: 'магазин', c: 'церковь' }[h.t] ?? 'здание';
     },

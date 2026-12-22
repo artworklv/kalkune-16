@@ -40,6 +40,9 @@ const PAINTS = ['#c9c2ae', '#2f5d8a', '#5d6f4a', '#b9851f', '#d8d6cd', '#6f1d1b'
  *   ray(o, d, max, skip)    the car parts on a ray (bullets): [{ t, c, kind, pane, wheel, part, point, normal }]
  *   collide(capsule, skip)  the deepest contact of a player capsule with a car (not car `skip`), or false
  *   aim(ray, max), near(feet, max), seatPose, eye, exitPoint, throwPoint, packState, applyRemote, hud(c)
+ *   setFlood(c, v, deep)    the water in a car of another client; onFlood(c, v, deep) = that of a mine car
+ *   locked(c)               the water holds the doors: deep water, the cabin not full yet
+ *   headUnder(c, s, lean)   the eye of seat `s` is under water; footPoints(c, s, out) = the ankles on the car floor
  *   warm(at), warmEnd(), state(), hide(on), shell(c)
  */
 
@@ -91,6 +94,13 @@ const SHOVE_S = 0.6;                             // s: a rammed car that this pa
 // the water at the engine that stalls it; it starts again after DRY_S s with less than DRY water
 const STALL_WATER = 0.30, DRY = 0.05, DRY_S = 3;
 const WADE_DRAG = 0.68, WADE_STILL = 1.5;        // the drag of the water: 1/m of the speed, 1/s for 1 m of water
+// Deep water (`water`): the cabin is CABIN_H high with its middle at CABIN_Y. The closed car floats (LIFT × its weight
+// when it is all under water), the water fills it up to the level outside in about FLOOD_S, and then it sinks
+// (LIFT_FULL). The lift is always too small for a level at which the water stops: each deep car fills to the end.
+const CABIN_Y = 0.82, CABIN_H = 1.10, FLOOR_Y = 0.27;
+const LIFT = 2.2, LIFT_FULL = 0.5, LIFT_NOSE = 0.88;      // the engine pulls the nose down
+const FLOATS = [[-0.6, -1.5], [0.6, -1.5], [-0.6, 1.5], [0.6, 1.5]];
+const FLOOD_S = 18, DRAIN_S = 10, DEEP = 1.7;             // DEEP: m of water over the ground that cover the roof
 const TRUNK_MIN = 0.07, TRUNK_TICK = 0.1;        // m: a thinner trunk (a bush) does not stop a car
 const BOOM_R = 7, ROCKET_R = 5, C4_R = 9;
 const WINDOW_DROP = 0.45;
@@ -361,6 +371,8 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
       pos: new THREE.Vector3(), quat: new THREE.Quaternion(), vel: new THREE.Vector3(), hasPrev: false,
       // the velocity after the last step and before it, the part of the water; the open crash, the push of a car that rammed it
       now: new THREE.Vector3(), was: new THREE.Vector3(), waterDv: new THREE.Vector3(), hit: null, shove: null, wade: 0, dryT: 0,
+      // the water: its level, the part of the cabin that is full, `filling` = it still rises; what the server knows
+      waterT: 0, surface: -Infinity, flood: 0, deep: false, filling: false, floodT: 0, floodSent: 0, deepSent: false,
       dents: [], lost: 0, skin: null, boxes, over: 0,
       track: new PoseTrack(), bytes: new Uint8Array(34), asleep: true, restT: 0, restSent: false,
       runs: new Map(), crashAt: -1e9, wakeAt: new Map(), ensureAt: new THREE.Vector3(1e9, 0, 0), ensureT: 0,
@@ -434,6 +446,9 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
     body.setAdditionalMassProperties(MASS, { x: 0, y: COM_Y, z: -0.15 }, { x: 1797, y: 1810, z: 426 }, { x: 0, y: 0, z: 0, w: 1 }, true);
     C.body = body;
     makeHulls(C);
+    // Rapier gives a new body its mass only in the next step. The car controller runs before that step when the ground
+    // is built already (a join): with the mass 0 the velocity gets NaN, and Rapier disables the body for good.
+    body.recomputeMassPropertiesFromColliders();
     const ctl = physics.world.createVehicleController(body);
     ctl.indexUpAxis = 1;
     ctl.setIndexForwardAxis = 2;
@@ -547,17 +562,6 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
         world.rayDistance(_ray, 1, null, hit);
         C.grip[i] = hit.tri ? SURFACE_GRIP[hit.tri.surface] ?? 0.9 : 0.55;
       }
-      // water over the bottom of the engine: it stalls, and starts again when it stood dry for some time
-      _a.set(enginePt.x, 0, enginePt.z).applyQuaternion(_q);
-      const t = body.translation();
-      const water = waterDepth(t.x + _a.x, t.z + _a.z, t.y + _a.y);
-      C.wade = waterDepth(t.x, t.z, t.y);
-      if (water > STALL_WATER) C.stalled = true;
-      C.dryT = water < DRY ? C.dryT + 0.1 : 0;
-      if (C.stalled && C.dryT >= DRY_S) {
-        C.stalled = false;
-        if (drive) audio.play('car_start', C.pos);
-      }
     }
     for (let i = 0; i < 4; i++) {
       const flat = (C.flat >> i) & 1, front = i < 2;
@@ -579,16 +583,61 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
       const drag = (CD_A * speed * speed + (contact ? ROLL : 0)) * dt / speed;
       body.applyImpulse({ x: -_v.x * drag, y: -_v.y * drag, z: -_v.z * drag }, true);
     }
-    // the drag of the water (not a crash: `impact` takes it out)
-    C.waterDv.set(0, 0, 0);
-    if (C.wade > 0) {
-      const k = (WADE_DRAG * Math.min(C.wade, 1) * speed + WADE_STILL * C.wade) * dt;
-      C.waterDv.copy(_v).multiplyScalar(-k / (1 + k));
-      body.applyImpulse(_a.copy(C.waterDv).multiplyScalar(MASS), true);
-    }
     ctl.updateVehicle(dt, undefined, 0x00100011, (col) => col.parent() !== body);
     antiRoll(C, dt);
     C.hasPrev = true;
+  }
+
+  // The water at a mine car, before `stepCar`: the engine that stalls, the water in the cabin, the lift and the drag.
+  function water(C, dt) {
+    const body = C.body, t = body.translation(), r = body.rotation();
+    _q.set(r.x, r.y, r.z, r.w);
+    const up = 1 - 2 * (r.x * r.x + r.z * r.z);
+    C.waterT -= dt;
+    if (C.waterT <= 0) {
+      C.waterT = 0.1;
+      // (the roof of an overturned car is below its origin)
+      const low = t.y + Math.min(0, 1.5 * up), d = waterDepth(t.x, t.z, low);
+      C.surface = d > 0 ? low + d : -Infinity;
+      C.wade = Math.max(0, C.surface - t.y);
+      C.deep = d > STALL_WATER && C.surface - groundAt(t.x, t.z, t.y + 0.5) > DEEP;
+      body.setAngularDamping(C.wade > 0.5 ? 2.5 : 0.3);
+      // water over the bottom of the engine: it stalls, and starts again when it stood dry for some time
+      _a.set(enginePt.x, 0, enginePt.z).applyQuaternion(_q);
+      const eng = waterDepth(t.x + _a.x, t.z + _a.z, t.y + _a.y);
+      if (eng > STALL_WATER) C.stalled = true;
+      C.dryT = eng < DRY ? C.dryT + 0.1 : 0;
+      if (C.stalled && C.dryT >= DRY_S) {
+        C.stalled = false;
+        if (driverMe(C) && C.st === 0) audio.play('car_start', C.pos);
+      }
+    }
+    // the cabin fills to the level outside, faster through an open side
+    const max = clamp((C.surface - (t.y + CABIN_Y * up - CABIN_H / 2)) / CABIN_H, 0, 1);
+    if (C.flood < max) {
+      const open = C.lost || C.glass || C.st === 2 || C.panes.some((p) => p && p.drop > 0.5);
+      C.flood = Math.min(max, C.flood + dt / FLOOD_S * (open ? 2 : 1) * (max === 1 ? 1.5 : 1));
+    } else C.flood = Math.max(max, C.flood - dt / DRAIN_S);
+    C.filling = C.flood < max;
+    C.waterDv.set(0, 0, 0);
+    if (C.surface === -Infinity) return;
+    // the drag (not a crash: `impact` takes the water out)
+    if (C.wade > 0) {
+      const lv = body.linvel();
+      _v.set(lv.x, lv.y, lv.z);
+      const k = (WADE_DRAG * Math.min(C.wade, 1) * _v.length() + WADE_STILL * Math.min(C.wade, 1.5)) * dt;
+      C.waterDv.copy(_v).multiplyScalar(-k / (1 + k));
+      body.applyImpulse(_a.copy(C.waterDv).multiplyScalar(MASS), true);
+    }
+    const lift = (LIFT + (LIFT_FULL - LIFT) * C.flood) * 9.81 * dt / 4;
+    for (const [x, z] of FLOATS) {
+      _a.set(x, CABIN_Y, z).applyQuaternion(_q).add(t);
+      const part = clamp((C.surface - _a.y + CABIN_H / 2) / CABIN_H, 0, 1);
+      if (part === 0) continue;
+      const dv = lift * part * (z < 0 ? LIFT_NOSE : 1);
+      C.waterDv.y += dv;
+      body.applyImpulseAtPoint({ x: 0, y: dv * MASS, z: 0 }, _a, true);
+    }
   }
 
   const waterDepth = (x, z, feet) => Math.max(pond.depth(x, z, feet), town ? town.waterDepth(x, z, feet) : 0);
@@ -741,9 +790,14 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
           C.hasPrev = false;
           continue;
         }
-        if (C.body.gravityScale() !== 1) C.body.setGravityScale(1, true);
+        if (C.body.gravityScale() !== 1) {
+          C.body.setGravityScale(1, true);
+          C.body.wakeUp();      // it slept while it hung there: the flag above does not wake it
+        }
+        if (C.filling) C.body.wakeUp();
         if (C.body.isSleeping() && !driverMe(C)) { C.hasPrev = false; continue; }
         impact(C, dt);
+        water(C, dt);
         stepCar(C, dt);
       } else {
         C.body.setNextKinematicTranslation(C.pos);
@@ -1096,7 +1150,9 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
       makeHulls(C);
     }
     if (bent || open) reshell(C);
-    C.over = C.wade = C.dryT = 0;
+    C.over = C.wade = C.dryT = C.waterT = C.flood = C.floodSent = 0;
+    C.surface = -Infinity;
+    C.deep = C.deepSent = C.filling = false;
     C.stalled = false;
     C.hit = C.shove = null;
   }
@@ -1114,6 +1170,33 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
   function cover(c, left) {
     const C = V.cars[c];
     if (C) C.over = left >= 0 ? performance.now() / 1000 + left : 0;
+  }
+
+  /** The water in car `c`, simulated by another client (the server sends it to all). */
+  function setFlood(c, v, deep) {
+    const C = V.cars[c];
+    if (!C || mine(C)) return;
+    C.flood = C.floodSent = v;
+    C.deep = C.deepSent = deep;
+  }
+  const locked = (c) => { const C = V.cars[c]; return !!C && C.deep && C.flood < 1 && (V.offline || C.auth !== 0); };
+  /** The eye of seat `s` is under water: in the cabin the level inside counts, out of the window the one outside. */
+  function headUnder(c, s, lean) {
+    const C = V.cars[c];
+    eye(c, s, lean, _u);
+    if (waterDepth(_u.x, _u.z, _u.y) <= 0) return false;
+    if (C.flood >= 1 || (lean && leanOf[s])) return true;
+    const up = _n.set(0, 1, 0).applyQuaternion(C.quat).y;
+    return _u.y < C.pos.y + CABIN_Y * up + CABIN_H * (C.flood - 0.5);
+  }
+  function tellFlood(C, dt) {
+    C.floodT -= dt;
+    const v = C.flood === 1 ? 1 : Math.min(0.99, Math.round(C.flood * 100) / 100);
+    if ((v === C.floodSent && C.deep === C.deepSent) || (C.floodT > 0 && v !== 1)) return;
+    C.floodT = 0.25;
+    C.floodSent = v;
+    C.deepSent = C.deep;
+    V.onFlood?.(C.c, v, C.deep);
   }
 
   function fire(c, left) {
@@ -1311,7 +1394,8 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
         const av = C.body.angvel();
         // (a car on its springs keeps a small vertical velocity of the step: gravity against the suspension impulse)
         const still = Math.hypot(C.vel.x, C.vel.z) < 0.05 && Math.abs(C.vel.y) < 0.12 && Math.hypot(av.x, av.y, av.z) < 0.05;
-        if (C.seats[0] === 0 && still) {
+        if (!V.offline) tellFlood(C, dt);
+        if (C.seats[0] === 0 && still && !C.filling) {
           C.restT += dt;
           if (C.restT > 1 && !C.restSent && !V.offline) {
             C.restSent = true;
@@ -1630,6 +1714,14 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
     const C = V.cars[c];
     return out.copy(lean && leanOf[s] ? leanOf[s] : eyeOf[s]).applyQuaternion(C.quat).add(C.pos);
   }
+  /** The two ankles (left, right) of the player of seat `s` with the soles on the floor of the car (game points). */
+  function footPoints(c, s, out) {
+    const C = V.cars[c];
+    for (let k = 0; k < 2; k++) {
+      out[k].set(seat[s].x + (k ? 0.1 : -0.1), FLOOR_Y + 0.10, s < 2 ? -0.55 : 0.43).applyQuaternion(C.quat).add(C.pos);
+    }
+    return out;
+  }
   /** A free place to stand beside the car for the player of seat `s`: { x, feet, z }. */
   const _capsule = new Capsule(new THREE.Vector3(), new THREE.Vector3(), 0.3);
   function exitPoint(c, s) {
@@ -1643,6 +1735,14 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
     const reach = _u.set(0, 1, 0).applyQuaternion(C.quat).y > 0.5 ? 2.4 : 3.6;
     for (const [x, z] of cands) {
       _v.set(x, 0.05, z).applyQuaternion(C.quat).add(C.pos);
+      // out of a sunk car: he swims beside the door, with no ground under him
+      if (C.flood >= 1) {
+        _capsule.start.set(_v.x, _v.y + 0.35, _v.z);
+        _capsule.end.set(_v.x, _v.y + 1.45, _v.z);
+        const r = world.capsuleIntersect(_capsule);
+        if (!(r && r.depth > 0.02) && !collide(_capsule)) return { x: _v.x, feet: _v.y, z: _v.z };
+        continue;
+      }
       _ray.origin.set(_v.x, _v.y + 1.2, _v.z);
       _ray.direction.set(0, -1, 0);
       const dist = world.rayDistance(_ray, reach);
@@ -1772,6 +1872,8 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
       for (const d of e.dents ?? []) addDent(C, d);
       setLost(e.c, e.lost ?? 0, false);
       if (e.over >= 0) cover(e.c, e.over);
+      C.flood = C.floodSent = e.flood;
+      C.deep = C.deepSent = e.deep;
       if (e.st === 1) fire(e.c, e.left);
       if (e.st === 2) { C.st = 2; burntLook(C, true); setKind(C); }
     }
@@ -1784,7 +1886,7 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
     const kmh = Math.abs(C.vel.dot(_w)) * 3.6;
     const gear = !C.engineOn && C.rpm === 0 ? 'N' : C.gear === 0 ? 'R' : String(C.gear);
     const until = C.st === 1 ? C.burnUntil : C.over;
-    return { kmh, gear, engine: Math.max(0, Math.round(C.hp / 6)), flat: C.flat, st: C.st, stalled: C.stalled, over: C.over > 0, boom: until ? Math.max(0, until - performance.now() / 1000) : null };
+    return { kmh, gear, engine: Math.max(0, Math.round(C.hp / 6)), flat: C.flat, st: C.st, stalled: C.stalled, flood: C.flood, over: C.over > 0, boom: until ? Math.max(0, until - performance.now() / 1000) : null };
   }
 
   // ---------------------------------------------------------------- warm-up (main.js warmUp)
@@ -1820,6 +1922,7 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
         c: C.c, pos: C.pos.toArray().map((v) => +v.toFixed(2)), kmh: +h.kmh.toFixed(1), gear: h.gear, rpm: Math.round(C.rpm), hp: C.hp,
         flat: C.flat, glass: C.glass, st: C.st, seats: [...C.seats], auth: C.auth, mine: mine(C), asleep: C.asleep || C.body.isSleeping(),
         dents: C.dents.length, lost: C.lost, stalled: h.stalled, boom: h.boom === null ? null : +h.boom.toFixed(1), wade: +C.wade.toFixed(2),
+        flood: +C.flood.toFixed(2), deep: C.deep,
       };
     });
   }
@@ -1828,6 +1931,7 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
     create, fromWelcome, setAuth, setSeat, setDamage, crash, cover, fire, boom, respawn, push, breakPane, lowerWindow,
     setControls(c, ctl) { const C = V.cars[c]; if (C) Object.assign(C.input, ctl); if (C && (ctl.throttle || ctl.steer || ctl.brake)) C.body.wakeUp(); },
     setLights, setHorn, update, ray, collide, aim, near, seatPose, eye, exitPoint, throwPoint, packState, applyRemote, hud, warm, warmEnd, state,
+    setFlood, locked, headUnder, footPoints,
     isMine: (c) => !!V.cars[c] && mine(V.cars[c]),
     yaw(c) { _w.set(0, 0, -1).applyQuaternion(V.cars[c].quat); return Math.atan2(-_w.x, -_w.z); },
     seatPane: (s) => SEAT_PANE[s],

@@ -10,14 +10,14 @@ import ARSENAL from './arsenal.json';
 // high tones away with the distance (`airCut`); a wall between it and the ears muffles it (`occlusion`); a part goes
 // into the reverb of the place of the ears (a room or the yard between the houses, `REVERB`), and that part falls off
 // slower than the direct sound, so a far sound is mostly echo. A shot is a blend of 3 recordings by the distance to
-// the shooter (`SHOT_LAYERS`). Loud sounds near the ears dull the hearing for some seconds, and a near blast makes
-// the ears ring (`deafen`).
+// the shooter (`SHOT_LAYERS`). Loud sounds of others near the ears dull the hearing for some seconds, and a near blast
+// makes the ears ring (`deafen`); the own shots and the blasts of the own rockets do not.
 
 // Surface class of each building material that does not sound like a wall.
 const SURFACES = {
   wood: ['door_planks', 'bench_wood', 'parquet', 'boards', 'door_white', 'door_apartment', 'handrail', 'frame', 'sash', 'k18_door', 'k14_door', 'furn_veneer', 'furn_laminate', 'door_leather', 'pond_bark', 'pond_cut', 'dt_ex_boards_h', 'dt_ex_boards_v', 'dt_ex_boards_peel', 'dt_ex_boards_green', 'dt_ex_log', 'dt_ex_trim', 'dt_in_floor_planks', 'dt_in_wood', 'dt_in_wood_dark', 'dt_st_wood'],
   metal: ['galvanized', 'grate', 'drip', 'metal_dark', 'flashing', 'vent', 'sign', 'k18_gutter', 'wt_tank', 'wt_tank_low', 'wt_rust', 'wt_booth', 'wt_roof', 'wt_door', 'wt_mesh', 'wt_red', 'wt_white', 'wt_rru', 'wt_dish', 'wt_louvre', 'wt_rack', 'wt_beacon', 'furn_enamel', 'furn_metal', 'door_brass', 'dt_ex_metal', 'dt_ex_roof_metal', 'dt_in_metal', 'dt_in_enamel', 'dt_st_metal', 'dt_st_mesh', 'dt_st_wire', 'dt_st_rust'],
-  soft: ['linoleum', 'mat', 'furn_fabric', 'furn_bedding', 'furn_carpet', 'dt_in_floor_lino', 'dt_in_floor_lino_brown', 'dt_in_fabric', 'dt_in_carpet', 'dt_st_hay'],
+  soft: ['linoleum', 'mat', 'furn_fabric', 'furn_bedding', 'furn_carpet', 'dt_in_floor_lino', 'dt_in_floor_lino_brown', 'dt_in_fabric', 'dt_in_carpet', 'dt_in_carpet_wall', 'dt_st_hay'],
   glass: ['glass', 'stair_glass', 'basement_glass', 'furn_dark'],
   grass: ['grass', 'dirt', 'soil', 'leaf', 'petal', 'pond_mud', 'pond_willow', 'park_floor', 'dt_rd_dirt', 'dt_rd_mud', 'dt_rd_puddle', 'dt_rd_stubble', 'dt_rd_ploughed'],
 };
@@ -34,7 +34,7 @@ const IMPACT = { flesh: 'hit_flesh', armor: 'hit_armor', wood: 'hit_wood', glass
 const STEP = { wood: 'step_wood', soft: 'step_wood', grass: 'step_grass', metal: 'step_ladder' };
 // The shot of each gun of arsenal.json: the recording near the shooter, at mid distance and far away; `rate` = the
 // speed of the near and the mid recording (a short barrel sounds higher, a heavy one deeper); the volume and the
-// speed of the far recording (a pistol is lighter, the SVD deeper); the dulling of the own ears; `clank` = the volume
+// speed of the far recording (a pistol is lighter, the SVD deeper); the dulling of near ears; `clank` = the volume
 // of the bolt and the belt over the near recording.
 const SHOT_LAYERS = {
   pm: { near: 'pistol', mid: 'pistol_mid', far: 'shot_far', rate: 1, farGain: 0.55, farRate: 1.15, expose: 0.05 },
@@ -50,7 +50,7 @@ const SHOT_LAYERS = {
   pkp: { near: 'rifle', mid: 'rifle_mid', far: 'shot_far', rate: 1, farGain: 1, farRate: 0.9, expose: 0.08, clank: 0.4 },
   m249: { near: 'ar', mid: 'ar_mid', far: 'shot_far', rate: 0.95, farGain: 0.9, farRate: 0.97, expose: 0.065, clank: 0.4 },
 };
-const QUIET_EXPOSE = 0.01;      // the dulling of the own ears by a shot with a suppressor
+const QUIET_EXPOSE = 0.01;      // the dulling of near ears by a shot with a suppressor
 const NEAR_END = [15, 50];      // m: the near recording fades out between these distances
 const FAR_START = [90, 250];    // m: the far recording fades in between these distances
 // The sounds of the magazine and the action at the events of the first-person clips (actors.js), for each gun: the
@@ -116,7 +116,7 @@ const REVERB = { room: { wet: 0.55, own: 0.35 }, yard: { wet: 0.3, own: 0.18 } }
 const DOPPLER_MAX = 0.5;    // s/s; the fastest change of the delay of a moving loop: the pitch stays in 0.67 .. 2
 const DEAF_TAU = 4;         // s; the dulled hearing comes back with this time constant
 const DEAF_CUT = 350;       // Hz; the cut-off of the hearing at full dulling
-const RING_AT = 0.32;       // a dulling step above this makes the ears ring (a blast, the own RPG-7 in a room)
+const RING_AT = 0.32;       // a dulling step above this makes the ears ring (a blast)
 const SHOT_DEAF_MAX = 0.55; // shots alone dull the hearing at most this much: long fire stays audible
 const FLYBY_CRACK = 12;     // m; the crack of a bullet that passes the ears nearer than this
 const FLYBY_WHIZ = 4;       // m; the whiz of a bullet that passes nearer than this
@@ -444,8 +444,8 @@ export function setupAudio({ camera, doors }) {
 
   /**
    * A shot of gun `w` (the index in arsenal.json). `at` = the muzzle of another player; null = the own shot. A shot of
-   * another player blends its 3 recordings by the distance; a shot near the ears dulls them (the own shot more in a
-   * room). `quiet` = the gun has a suppressor (a built-in one is known here): one recording, not heard far away.
+   * another player blends its 3 recordings by the distance and dulls the ears near it; the own shot does not dull
+   * them. `quiet` = the gun has a suppressor (a built-in one is known here): one recording, not heard far away.
    */
   function shot(w, at = null, quiet = false) {
     const gun = ARSENAL.guns[w];
@@ -453,7 +453,6 @@ export function setupAudio({ camera, doors }) {
     const L = SHOT_LAYERS[gun.id];
     const supp = (quiet || gun.quiet) && (gun.cls === 'pistol' || gun.id === 'mp5' ? 'supp_pistol' : 'supp_rifle');
     if (!L && !supp) return;
-    const expose = supp ? QUIET_EXPOSE : L.expose;
     if (!at) {
       if (supp) play(supp);
       else {
@@ -465,7 +464,6 @@ export function setupAudio({ camera, doors }) {
         const floor = house ? floorAt(_x) : 'plaster';
         play('shell', null, floor === 'grass' || floor === 'soft' ? 0.25 : 1, 0.35 + Math.random() * 0.2);
       }
-      deafen(expose * (place === 'room' ? 2.5 : 1), 0, SHOT_DEAF_MAX);
       return;
     }
     const d = at.distanceTo(camera.position);
@@ -480,20 +478,21 @@ export function setupAudio({ camera, doors }) {
       else if (near < 1) play(L.near, at, 1 - near - far, 0, null, L.rate);
       if (far > 0) play(L.far, at, far * L.farGain, 0, null, L.farRate);
     }
-    if (d < 5) deafen(expose * 0.6 * (1 - d / 5), ctx.currentTime + d / SOUND_SPEED, SHOT_DEAF_MAX);
+    if (d < 5) deafen((supp ? QUIET_EXPOSE : L.expose) * 0.6 * (1 - d / 5), ctx.currentTime + d / SOUND_SPEED, SHOT_DEAF_MAX);
   }
 
   /**
    * A blast (`kind` 'rocket' or 'c4') at `at`: the near and the far recording by the distance, and the ears dull
-   * (and ring) when the sound arrives: more for C4, less behind a wall.
+   * (and ring) when the sound arrives: more for C4, less behind a wall. `own` = the own rocket: the ears stay clear.
    */
-  function blast(kind, at) {
+  function blast(kind, at, own = false) {
     if (!ctx || quiet) return;
     const d = at.distanceTo(camera.position);
     const far = smooth(60, 220, d), c4 = kind === 'c4';
     play('explosion', at, 1 - 0.7 * far);
     if (c4) play('c4_blast', at, 1 - 0.5 * far);
     if (far > 0) play('explosion_far', at, far * (c4 ? 1 : 0.75));
+    if (own) return;
     const R = c4 ? 30 : 14;
     const step = THREE.MathUtils.clamp(R / Math.max(d, 1) - 0.25, 0, 1.2) * (occlusion(at, d) ? 0.4 : 1);
     deafen(step, ctx.currentTime + d / SOUND_SPEED);
@@ -591,11 +590,11 @@ export function setupAudio({ camera, doors }) {
 
   // Inside the walls of house 16 or 20, or of house 18, 14 or 22 below its roof (`k18`, `k14` and `k22` of
   // k16_meta.json and the frame of house 20, given by `shelter`).
-  let k18 = null, k20 = null, k14 = null, k22 = null, inGarage = null;
+  let k18 = null, k20 = null, k14 = null, k22 = null, inGarage = null, roofed = null;
   const inRects = (rects, p) => rects.some(([x0, z0, x1, z1]) => p.x > x0 && p.x < x1 && p.z > z0 && p.z < z1);
   const indoors = (p) => (p.x > 0 && p.x < 64 && p.z > 0 && p.z < 9.8) || (!!k18 && p.y < k18.roof - 0.3 && inRects(k18.boxes, p))
     || (!!k20 && k20.inside(p.x, p.z)) || (!!k14 && p.y < k14.roof - 0.3 && inRects(k14.boxes, p))
-    || (!!k22 && p.y < k22.roof - 0.3 && inRects(k22.boxes, p)) || !!inGarage?.(p);
+    || (!!k22 && p.y < k22.roof - 0.3 && inRects(k22.boxes, p)) || !!inGarage?.(p) || !!roofed?.(p);
   // The floor of a loggia of house 18 is under the roof too: it stays dry.
   const onLoggia = (p) => !!k18 && p.y > k18.floors.F1 - 0.5 && p.y < k18.roof - 0.3 && inRects(k18.loggias, p);
 
@@ -740,6 +739,10 @@ export function setupAudio({ camera, doors }) {
       k20 = frame20;
       k14 = house14;
       k22 = house22;
+    },
+    /** `fn(p)`: a game point under a roof of the quarter at Jubilejas iela (kvartal.js). */
+    roofs(fn) {
+      roofed = fn;
     },
     /** `fn(p)`: a game point in a box of the garages (garages.js `inside`). */
     garages(fn) {

@@ -57,6 +57,8 @@ const ROCKET_HOLE = 1.5, C4_HOLE = 4.5;        // ROCKET.hole and C4.hole of the
 // the car (vehicles.js): the seats of the seat wheel, the kill causes of the server (`kill.w` 200 and 201)
 const SEATS = ['Водитель', 'Спереди справа', 'Сзади слева', 'Сзади посередине', 'Сзади справа'];
 const KILL_NAMES = { 200: 'взрыв машины', 201: 'Москвич-2137' };
+const DROWNED = 202;
+const SWIM_LIFT = 1.15;      // m: a swimmer is drawn as one who lies, this high above his feet
 const CAR_NAME = 'Москвич-2137';
 // a bullet slower than 80 m/s stops in a panel of a car body (`keep` of arsenal.json: the speed behind it)
 const MAX_CAR_PANELS = 4, MAX_CAR_PANES = 8;
@@ -198,10 +200,11 @@ export function setupGame(ctx) {
     }
     const v = ctx.view();
     _own.pos = ctx.feet();
+    if (v.swims) _own.pos.y += SWIM_LIFT;
     _own.yaw = v.yaw;
     _own.pitch = v.pitch;
     _own.crouched = v.crouched;
-    _own.prone = !!v.prone;
+    _own.prone = !!v.prone || v.swims;
     _own.vel = ctx.velocity;
     _own.onFloor = motion.onFloor;
     const w = testWeapon >= 0 ? testWeapon : mode === 'play' ? cur : -1;
@@ -227,7 +230,7 @@ export function setupGame(ctx) {
 
   // The fields of a seated actor (actors.js `update`): `seat` ('drive' | 'sit'), `pos` (the seat point), `quat` (the
   // car), `relYaw` (the yaw of the head against the car), `seatDead`. `st.seat` = undefined: not in a car.
-  const _seatPos = new THREE.Vector3(), _seatQ = new THREE.Quaternion();
+  const _seatPos = new THREE.Vector3(), _seatQ = new THREE.Quaternion(), _feetAt = [new THREE.Vector3(), new THREE.Vector3()];
   function seatFields(st, seat, yaw, dead) {
     if (!seat || !V?.cars[seat.c]) {
       st.seat = undefined;
@@ -238,6 +241,7 @@ export function setupGame(ctx) {
     // shared temporaries: the actor copies them at once
     st.pos = V.seatPose(seat.c, seat.s, !!seat.lean, _seatPos, _seatQ);
     st.quat = _seatQ;
+    st.feet = V.footPoints(seat.c, seat.s, _feetAt);
     const turn = yaw - V.yaw(seat.c);
     st.relYaw = turn - TWO_PI * Math.round(turn / TWO_PI);
     st.seatDead = dead;
@@ -305,8 +309,9 @@ export function setupGame(ctx) {
       const tyres = [0, 1, 2, 3].map((i) => ((h.flat >> i) & 1 ? '○' : '●')).join('');
       text = `${CAR_NAME} · ${Math.round(h.kmh)} км/ч · ${h.gear} · двигатель ${h.engine}% · шины ${tyres} · вид: ${VIEW_NAMES[seat.view]} (V)`;
       if (h.stalled) text += ' · двигатель заглох (вода)';
+      if (h.flood > 0) text += ` · вода в салоне ${Math.floor(h.flood * 100)}%`;
       if (h.boom !== null) text += ` · ВЗРЫВ ЧЕРЕЗ ${Math.ceil(h.boom)} с — E выйти`;
-      const keys = ['E — выйти', 'V — вид'];
+      const keys = [V.locked(seat.c) ? 'двери держит вода: откроются, когда салон зальёт' : 'E — выйти', 'V — вид'];
       if (seat.s === 1 || seat.s === 2 || seat.s === 4) keys.push('Q — высунуться');
       if (seat.s === 0) keys.push('L — фары', 'H — гудок');
       text += `\n${keys.join(' · ')}`;
@@ -433,6 +438,7 @@ export function setupGame(ctx) {
       setPose(pl, (flags & 1) !== 0, (flags & 2) !== 0, view.getUint8(at + 18), (flags & 4) !== 0, (flags & 16) !== 0, (flags & 32) !== 0);
       // b3: leans out of the window of a car (the window goes down)
       const lean = (flags & 8) !== 0;
+      pl.swims = (flags & 64) !== 0;
       if (lean !== !!pl.lean) {
         pl.lean = lean;
         if (pl.seat && V.seatPane(pl.seat.s) >= 0) V.lowerWindow(pl.seat.c, V.seatPane(pl.seat.s), lean);
@@ -453,6 +459,7 @@ export function setupGame(ctx) {
     }
   }
 
+  const _swimAt = new THREE.Vector3();
   const _st = { pos: null, yaw: 0, pitch: 0, crouched: false, prone: false, vel: null, onFloor: true, thrown: undefined };
 
   // Player `pl` flies out of a car from `at` (vehicles.throwPoint). The actor goes there at once: a `kill` of the same
@@ -508,14 +515,15 @@ export function setupGame(ctx) {
       _st.yaw = pl.yaw;
       _st.pitch = pl.pitch;
       _st.crouched = pl.crouched;
-      _st.prone = pl.prone;
+      _st.prone = pl.prone || pl.swims;
+      if (pl.swims) _st.pos = _swimAt.copy(pl.pos).setY(pl.pos.y + SWIM_LIFT);
       _st.vel = pl.vel;
       _st.onFloor = Math.abs(pl.vel.y) < 1.2;
       _st.thrown = moveThrownPlayer(pl, dt, _st.onFloor);
       if (seatFields(_st, pl.seat && { ...pl.seat, lean: pl.lean }, pl.yaw, false)) pl.pos.copy(_st.pos);
       pl.actor.update(dt, _st);
       pl.actor.updateWounds();
-      pl.walk(pl.pos, dt, pl.crouched || pl.prone);
+      if (!pl.swims) pl.walk(pl.pos, dt, pl.crouched || pl.prone);
       pl.tag.visible = pl.actor.group.visible;
       if (pl.tag.visible) pl.actor.tagPos(pl.tag.position);
     }
@@ -1497,7 +1505,7 @@ export function setupGame(ctx) {
   // the server): the event `set {k, i, v, at?}` and the rows `[i, v, at?]` of `welcome.tables[k]`. A new part of this
   // sort needs a row here and a row in the table of the server.
   const TABLES = {
-    door: (i, v) => { if (ctx.doors[i]) ctx.doors[i].target = v; },      // v = the angle of the leaf, 0 = closed
+    door: (i, v) => { if (ctx.doors[i] && !ctx.doors[i].broken) ctx.doors[i].target = v; },      // v = the angle of the leaf, 0 = closed
     sw: (i, v, at) => ctx.lights.setOverride(i, v !== 0, at),            // 1 = on; at = the game hour of the change
     panel: (i, v) => ctx.lights.setPanel(i, v !== 0),                    // 1 = open
     meter: (i, v) => ctx.lights.setMeter(i, v !== 0),                    // 1 = off
@@ -1526,11 +1534,13 @@ export function setupGame(ctx) {
         glass.setBroken(ev.glass ?? []);
         for (const it of ev.items) addItem(it);
         const tb = ev.tables;
+        ctx.garages.mend();
         for (const d of ctx.doors) d.target = 0;
         for (const [i, v] of tb.door) TABLES.door(i, v);
         ctx.garages.snap();
         // the houses as the server has them: holes and craters
         destruction.setHoles(ev.holes, ev.craters);
+        ctx.garages.wreck();
         // the clock, the weather, the used switches and the broken lamps (a server without them sends nothing)
         serverLights = !!ev.env;
         if (ev.env) ctx.autumn.setEnv(ev.env);
@@ -1602,6 +1612,9 @@ export function setupGame(ctx) {
         break;
       case 'cdmg':
         V?.setDamage(ev.c, ev);
+        break;
+      case 'flood':
+        V?.setFlood(ev.c, ev.v, ev.deep);
         break;
       case 'cfire':
         V?.fire(ev.c, ev.left);
@@ -1748,13 +1761,14 @@ export function setupGame(ctx) {
         const jet = r ? r.d : new THREE.Vector3(0, -1, 0);      // the PG-7V is a shaped charge: its jet goes on along the flight
         const hole = holeOf(ev);
         destruction.blast(ev.p, 1, hole, ev.crater ?? 0, jet);
+        if (hole > 0) ctx.garages.wreck(p, hole);
         blastMark(p, jet, 'heat', true);
         for (const i of ev.g ?? []) glass.breakPane(i, null, null, 3, p);
         if (ev.g?.length) glassSound(p);
         for (const i of ev.l ?? []) ctx.lights.breakLamp(i, null);
         for (const i of ev.m ?? []) ctx.lights.breakMeter(i, null);
         lastBlast = { p, t: clock() };
-        audio.blast('rocket', p);
+        audio.blast('rocket', p, r?.owner === myId);
         if (hole > 0) audio.play('wall_debris', p, 1, 0.3);
         V?.push(ev.p, 'rocket');
         break;
@@ -1770,6 +1784,7 @@ export function setupGame(ctx) {
         const hole = holeOf(ev);
         destruction.blast(ev.p, 3, hole, ev.crater ?? 0);
         const p = new THREE.Vector3().fromArray(ev.p);
+        if (ev.hole > 0) ctx.garages.wreck(p, ev.hole);
         blastMark(p, c ? _n.fromArray(c.n).negate() : _n.set(0, -1, 0), 'c4');
         // the server keeps only the panes, lamps and meters of shots and rockets: those of a C4 blast break on each
         // client
@@ -1862,7 +1877,8 @@ export function setupGame(ctx) {
       case 'kill': {
         const victim = nameOf(ev.id);
         const cause = GUNS[ev.w]?.name ?? KILL_NAMES[ev.w] ?? '';
-        feed(ev.by === ev.id ? `${victim} ${KILL_NAMES[ev.w] ? `погиб (${cause})` : 'подорвался'}` : `${nameOf(ev.by)} → ${victim} (${cause})`);
+        if (ev.w === DROWNED) feed(`${victim} утонул`);
+        else feed(ev.by === ev.id ? `${victim} ${KILL_NAMES[ev.w] ? `погиб (${cause})` : 'подорвался'}` : `${nameOf(ev.by)} → ${victim} (${cause})`);
         if (ev.by === myId && ev.id !== myId) audio.play('ui_kill');
         if (ev.id === myId) {
           audio.play('death');
@@ -1976,6 +1992,7 @@ export function setupGame(ctx) {
     };
     V.onWake = (c) => net.send({ t: 'cwake', c });
     V.onRest = (c) => net.send({ t: 'crest', c });
+    V.onFlood = (c, v, deep) => net.send({ t: 'flood', c, v, deep });
     V.sendNow = (c) => net.sendCar(V.packState(c, carBuf));
     // the living remote players outside the cars: a car can run them over
     V.remoteBodies = () => {
@@ -2001,6 +2018,7 @@ export function setupGame(ctx) {
     if (C.st === 1) { toast('Машина горит'); return; }
     if (C.st === 2) { toast('Машина сгорела'); return; }
     if (C.over) { toast('Машина перевёрнута'); return; }
+    if (C.flood > 0.3) { toast('Машина затоплена'); return; }
     if (!seatWheel) makeSeatWheel();
     wheel?.hide();
     seatCar = c;
@@ -2027,6 +2045,7 @@ export function setupGame(ctx) {
   function leaveSeat() {
     const seat = ctx.seatState();
     if (!seat) return;
+    if (V.locked(seat.c)) { toast(`Дверь не открыть: давит вода. Салон залит на ${Math.floor(V.cars[seat.c].flood * 100)}%`); return; }
     if (mode === 'play' && welcomed) net.send({ t: 'unsit' });
     else {
       V.setSeat(seat.c, seat.s, 0);
@@ -2745,7 +2764,7 @@ export function setupGame(ctx) {
           // the server refuses a weapon that is not in the kit it knows
           if (cur !== sentCur) flushKit();
           sentCur = cur;
-          net.sendState(f.x, f.y, f.z, v.yaw, v.pitch, (v.crouched ? 1 : 0) | (seat?.lean ? 2 : 0) | (v.prone ? 4 : 0) | (device ? 8 : 0), cur < 0 ? NO_WEAPON : cur);
+          net.sendState(f.x, f.y, f.z, v.yaw, v.pitch, (v.crouched ? 1 : 0) | (seat?.lean ? 2 : 0) | (v.prone ? 4 : 0) | (device ? 8 : 0) | (v.under ? 16 : 0) | (v.swims ? 32 : 0), cur < 0 ? NO_WEAPON : cur);
         }
       }
       // the eye of a spectator: the server changes the garages only where nobody looks (no other page gets it)
@@ -2811,7 +2830,7 @@ export function setupGame(ctx) {
       // the magazine of weapon `w` is full in `left` s; the weapon wheel and its selected sector
       reload: reload && { w: reload.w, left: Math.max(0, reload.end - clock()) }, wheel: wheel?.open ? wheel.hover : -1,
       carried: [...list], fireMode: cur >= 0 ? fireMode(cur) : null, deployed, device, devices: devices.count, kit: structuredClone(kit),
-      // of each house: [house 16, house 18, house 20, house 14, the water tower, house 22]
+      // of each house: [house 16, house 18, house 20, house 14, the water tower, house 22, the garages]
       holes: destruction.houses.map((house) => house.holes.length),
       charges: [...charges.values()].map((c) => ({ id: c.id, by: c.by, p: c.p, fuse: c.end ? Math.max(0, c.end - clock()) : 0 })),
       players: [...players.values()].map((pl) => ({ id: pl.id, weapon: pl.weapon, prone: pl.prone, device: pl.device, mods: pl.mods?.[pl.weapon] ?? null, name: pl.name, look: pl.look, alive: pl.alive, armored: pl.armored, x: pl.pos.x, y: pl.pos.y, z: pl.pos.z })),

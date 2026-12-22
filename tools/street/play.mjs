@@ -87,17 +87,36 @@ export async function doubled(extra = null, gap = 0.0015) {
 /** In the page: `doubled` of the view with a small copy of the nearest wall in its own plane. */
 export async function control() {
   const k = window.k16, { THREE, scene, camera } = k;
-  const dir = camera.getWorldDirection(new THREE.Vector3()), ray = new THREE.Raycaster(camera.position, dir, 0.1, 60);
+  const dir = camera.getWorldDirection(new THREE.Vector3()), ray = new THREE.Raycaster(camera.position, dir, 0.1, 15);      // farther the copy is only a few pixels
   const hit = ray.intersectObjects(scene.children.filter((o) => /^(tile_|chunk_)/.test(o.name)), true).find((x) => x.face && !/_(glass|blind|decal)$/.test(x.object.material.name));
   if (!hit || !/^k16_dt_(ex|in)_/.test(hit.object.material.name)) return null;      // no wall in the middle of this view
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.4, 3, 5), new THREE.MeshBasicMaterial({ name: 'k16_dt_control' }));
   quad.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), hit.face.normal);
   quad.position.copy(hit.point);
-  scene.add(quad);
   quad.updateMatrixWorld(true);
+  // a frame or a rail is narrower than the copy: the copy must lie on the wall with its corners too
+  for (const [a, b] of [[-0.18, -0.18], [0.18, -0.18], [0.18, 0.18], [-0.18, 0.18]]) {
+    const p = new THREE.Vector3(a, b, 0).applyMatrix4(quad.matrixWorld), d = p.distanceTo(camera.position);
+    ray.set(camera.position, p.sub(camera.position).normalize());
+    const t = ray.intersectObject(hit.object, false)[0];
+    if (!t || Math.abs(t.distance - d) > 0.002) return null;
+  }
+  scene.add(quad);
   const r = await doubled(quad);
+  r.on = `${hit.object.name} ${hit.object.material.name} ${hit.distance.toFixed(1)} m`;
   scene.remove(quad);
   return r;
+}
+
+/** In the page: the detailed houses whose placeholder house is still in the tiles (must be none). */
+export function leftovers() {
+  const k = window.k16, ids = new Set(k.detail.houses.keys()), found = new Set();
+  k.scene.traverse((o) => {
+    if (!o.isMesh || !/^k16_town_/.test(o.material.name) || !/_houses$/.test(o.name)) return;
+    const f = o.geometry.attributes._feature_id_0, x = o.geometry.index;
+    if (f) for (let i = 0; i < x.count; i += 3) if (ids.has(f.getX(x.getX(i)))) found.add(f.getX(x.getX(i)));
+  });
+  return [...found];
 }
 
 /** In the page: a still world for the screenshots. */
@@ -137,10 +156,10 @@ export function places(ids) {
  * @param {number} [o.limit]    the largest number of doubled pixels of a view
  */
 export async function check(tab, { houses, inside, limit = 0, shots = null }) {
-  const src = [doubled, control, still, places].map((f) => f.toString()).join('\n');
+  const src = [doubled, control, leftovers, still, places].map((f) => f.toString()).join('\n');
   return tab.run(async ({ page }, code, ids, rooms, max, dir) => {
-    const run = (body, ...args) => page.evaluate(new Function('code', 'args', `return (async () => { const { doubled, control, still, places } = new Function(code + '; return { doubled, control, still, places };')(); return (${body})(...args); })()`), code, args);
-    const report = { views: 0, controls: [], doubled: [], base: [], failed: 0, unpatched: [], rooms: {} };
+    const run = (body, ...args) => page.evaluate(new Function('code', 'args', `return (async () => { const { doubled, control, leftovers, still, places } = new Function(code + '; return { doubled, control, leftovers, still, places };')(); return (${body})(...args); })()`), code, args);
+    const report = { views: 0, controls: [], doubled: [], leftovers: [], base: [], failed: 0, unpatched: [], rooms: {} };
     const wait = (ms) => new Promise((f) => setTimeout(f, ms));
     for (const id of ids) {
       // the tile and the interior come first
@@ -153,6 +172,7 @@ export async function check(tab, { houses, inside, limit = 0, shots = null }) {
         const h = window.k16.detail?.houses.get(b);
         return h && [...h.chunks.values()].every((c) => c.state === 'ready' || c.box.distanceToPoint(window.k16.camera.position) > 40);
       }, { timeout: 60000 }, id);
+      report.leftovers.push(...await run('() => leftovers()'));
       const list = (await run('(ids) => places(ids)', [id])).filter((p) => p.feet === null || rooms.includes(id));
       await run('() => still(true)');
       for (const p of list) {
@@ -165,7 +185,7 @@ export async function check(tab, { houses, inside, limit = 0, shots = null }) {
         await wait(900);
         const f = await run('() => doubled()');
         report.views++;
-        report.controls.push(await run('() => control()'));
+        report.controls.push({ view: `${id} ${p.name}`, ...(await run('() => control()') ?? { none: true }) });
         // a pair of placeholder houses is a fault of the base tile: it goes when they get their detail
         if (f.bad > max) (f.worst.some(([, , names]) => names.some((s) => s.includes('k16_dt_'))) ? report.doubled : report.base).push({ house: id, view: p.name, ...f });
         if (dir) await page.screenshot({ path: `${dir}/${id}_${p.name}.webp`, type: 'webp', quality: 70 });
@@ -173,8 +193,8 @@ export async function check(tab, { houses, inside, limit = 0, shots = null }) {
       await run('() => still(false)');
       report.rooms[id] = await page.evaluate((b) => window.k16.detail.houses.get(b).rooms.length, id);
     }
-    report.missed = report.controls.filter((c) => c && !c.bad).length;      // must be 0: else the test is blind there
-    report.controls = report.controls.filter((c) => c).length;
+    report.missed = report.controls.filter((c) => !c.none && !c.bad).map((c) => [c.view, c.on]);      // must be []: else the test is blind there
+    report.controls = report.controls.filter((c) => !c.none).length;
     Object.assign(report, await page.evaluate(() => ({ failed: window.k16.town.state().failed, unpatched: window.k16.lights.unpatched(), detail: window.k16.detail.state() })));
     return report;
   }, { args: [src, houses, inside ?? [], limit, shots], timeout: 290 });

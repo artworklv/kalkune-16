@@ -33,6 +33,7 @@ import { setupDetail } from './detail.js';
 import { createWorldMap, MAP_W, MAP_H } from './worldMap.js';
 import { createGarages } from './garages.js';
 import { createSigns } from './signs.js';
+import { createKvartal, mergeKvartal, shareMaterials } from './kvartal.js';
 import { setupVehicles } from './vehicles.js';
 import { createInventory } from './inventory.js';
 
@@ -353,6 +354,7 @@ let pond = null;            // the pond in the yard of house 16 and its willows 
 let town = null;            // the territory round the site: streamed tiles, the far layer (town.js)
 let reeds = null;           // the reeds round the lake Mičurinieša ezers (reeds.js)
 let vehicles = null;        // the cars: Moskvich-2137 in the yard of each house (vehicles.js)
+let kvartal = null;         // the quarter at Jubilejas iela: its buildings, rooms, roofs (kvartal.js)
 let garages = null;         // the garages: gates, light of the day, colliders, HUD (garages.js)
 let inventory = null;       // the weapons and their modules (inventory.js, key I)
 let ambience = null;        // trees, birds, wind, traffic far away, the sounds of the flats (ambience.js)
@@ -426,7 +428,13 @@ async function load() {
   const actorFiles = fetchActorFiles(gltfLoader);      // the characters and weapons download in parallel
   const townMetaReq = fetch(asset('town_meta.json')).then((r) => r.json());
   const catalogReq = NODETAIL ? { tiles: {} } : fetch(asset('detail.json')).then((r) => r.json());
+  const kvReq = fetch(asset('kvartal.json')).then((r) => r.json()), kvModel = gltfLoader.loadAsync(asset('kvartal.glb')), townParts = gltfLoader.loadAsync(asset('town_parts.glb'));
   meta = await (await fetch(asset('k16_meta.json'))).json();
+  // the quarter is the last house: its doors, panes, lamps and switches have the numbers after all others
+  const kvGltf = await kvModel;
+  mergeKvartal(meta, await kvReq, kvGltf.scene);
+  kvartal = createKvartal(meta.kv);
+  meta.kv.places = kvartal.parts;
   k20 = house20(meta.k20);
   // The ladders to the hatches of all houses (`ladders` of the meta, in the frame of their house: the game frame for
   // houses 16, 18, 14 and 22; the entries of house 16 also make the ladders of house 20) and the ladder of the water
@@ -441,6 +449,7 @@ async function load() {
   };
   ladders = meta.ladders.flatMap((l) => (l.h ? [ladderIn(l, null)] : [ladderIn(l, null), ladderIn(l, k20)]));
   ladders.push(ladderIn(meta.wt.ladder, wt, { look: Math.PI / 2, tower: true }));
+  for (const l of meta.kv.ladders) ladders.push(ladderIn(l, kvartal.parts[l.part].frame, { tower: true }));
   // houses 18, 20 and 14: no rain and no wet surfaces under their roofs, the sound of a room inside their walls
   const boundsOf = (rects) => [Math.min(...rects.map((b) => b[0])), Math.min(...rects.map((b) => b[1])), Math.max(...rects.map((b) => b[2])), Math.max(...rects.map((b) => b[3]))];
   rects18 = [...meta.k18.boxes, ...meta.k18.loggias];
@@ -459,9 +468,12 @@ async function load() {
   [[meta.wt.fence[0] - 4, meta.wt.fence[1] - 4, meta.wt.fence[2] + 4, meta.wt.fence[3] + 4, wt.y + meta.wt.mast + 0.5],
     [b22[0] - 6, b22[1] - 6, b22[2] + 6, b22[3] + 6, k22.top + 0.5],
     // the garages with their trees: the rows in the west, the rows at the road
-    [-104, -200, -44, -84, 8, -7, 45], [-44, -216, 30, -86, 8, -7, 45]]);
-  autumn.setRows(meta.gar.rows.map((q) => ({ q, top: Math.max(...meta.gar.gates.filter((g) => inPoly(q, (g.q[0][0] + g.q[2][0]) / 2, (g.q[0][1] + g.q[2][1]) / 2)).flatMap((g) => g.y)) })));
+    [-104, -200, -44, -84, 8, -7, 45], [-44, -216, 30, -86, 8, -7, 45],
+    // the yards (kvartal.js): the farmstead, house 12, the street side with houses 17 and 19
+    [44, -74, 124, -8, 8, -3, 45], [-14, -118, 42, -66, 10, -3, 45], [116, -148, 192, -46, 6, -4, 45]]);
+  autumn.setRows([...meta.gar.rows.map((q) => ({ q, top: Math.max(...meta.gar.gates.filter((g) => inPoly(q, (g.q[0][0] + g.q[2][0]) / 2, (g.q[0][1] + g.q[2][1]) / 2)).flatMap((g) => g.y)) })), ...kvartal.rows]);
   audio.shelter(meta.k18, k20, meta.k14, k22);
+  audio.roofs(kvartal.inside);
   lights ??= setupLights({ renderer, scene, camera, meta, fpLayer: FP_LAYER, autumn, shadows });
   const loader = gltfLoader;
   const c4 = loader.loadAsync(asset('c4.glb'));
@@ -479,6 +491,8 @@ async function load() {
   progress(0.92, 'Сборка коллизий…');
   await new Promise((r) => setTimeout(r, 30));
   const maxAniso = renderer.capabilities.getMaxAnisotropy();
+  shareMaterials(kvGltf.scene, [gltf.scene, (await townParts).scene]);
+  for (const node of [...kvGltf.scene.children]) gltf.scene.add(node);
   houses = createHouses(meta, gltf.scene);
   gltf.scene.updateMatrixWorld(true);
   const cells = [];                        // the static cells, for batchCells
@@ -491,8 +505,8 @@ async function load() {
     const helper = base === 'col';         // invisible collision helpers: col (house 16), col__K18, col__K20, col__K14
     const collide = base === 'solid' || helper;
     // the tag of the collision triangles (destruction.js): the index of the house, + SITE for the yard (the ground of
-    // the site and the `_site` cells of each house: never cut)
-    const tag = (house ? house.id : 0) + (!house || /_site$/.test(name) ? SITE : 0);
+    // the site and the `_site` cells of each house: never cut; the garages Q1..Q8 are `_site` cells that holes cut)
+    const tag = (house ? house.id : 0) + (!house || (/_site$/.test(name) && !/__Q[1-8]_/.test(name)) ? SITE : 0);
     // breakable panes (pane__<i>, also inside door nodes) collide through glass.js and cast no shadow. They receive
     // shadows: else a lamp behind a wall makes a highlight on the glass.
     node.traverse((o) => {
@@ -539,7 +553,7 @@ async function load() {
   pond.aa = gfx.aa;
   audio.water(pond.wading);
   // the light of the lamps: after the weather patch (it does not keep earlier patches)
-  lights.patchTree(gltf.scene);
+  lights.patchTree(gltf.scene, true);
   lights.patchTree(c4Scene);
   scene.add(gltf.scene);
   buildOctree(gltf.scene);
@@ -548,7 +562,9 @@ async function load() {
   world = destruction.world;
   destruction.terrain.loadTextures();      // the soil of the craters: fetched now, ready for the warm-up (warmUp)
   physics.setFilter(world.staticParts, world.soilParts);
-  garages = createGarages({ meta, doors, lights, physics, group: GROUP_STATIC, camera, turn: turnDoor });
+  garages = createGarages({ meta, doors, lights, physics, group: GROUP_STATIC, camera, turn: turnDoor, audio, holes: destruction.house(6), ground: destruction.terrain.surfaceY,
+    // a leaf that flew off lies at another place now
+    lies: (d) => addToCells(doorGrid, d.at.x, d.at.z, d.reach, DOOR_CELL, d), place: placeDoor });
   audio.garages((p) => garages.inside(p) || !!detail?.houseAt(p.x, p.y, p.z));
   lights.addFixtures((await fixtures).scene);
   audio.scan(gltf.scene, destruction);
@@ -566,8 +582,8 @@ async function load() {
     door.cell = code - 1000;
     door.node.traverse((o) => {
       if (!o.isMesh) return;
-      setCell(o, code);
-      if (houses[door.house].plan === 'G') return;
+      // a gate of the garages is whole or it flew off (garages.js): holes do not cut it
+      setCell(o, houses[door.house].plan === 'G' ? -1 : code);
       destruction.patch(o.material);
       o.customDepthMaterial = house.depthMaterial;
       o.customDistanceMaterial = house.distanceMaterial;
@@ -580,7 +596,7 @@ async function load() {
   batches.push(...props.batches);
   trees = await setupTrees({ scene, meta, camera, renderer, terrain: destruction.terrain, gltfLoader, light: vertexLight, scope: autumn.scope });
   grass.addHouses(townMeta.houses);
-  worldMap = createWorldMap({ meta, k20, wt });
+  worldMap = createWorldMap({ meta, k20, wt, kvartal });
   fx = createFx({ scene, octree, world, light: lights, ambient: autumn.light });
   lights.attach({ world, destruction, audio, fx });
   glass = createGlass({ scene, meta, root: gltf.scene, doors, physics, fx, destruction, world, light: lights });
@@ -594,7 +610,7 @@ async function load() {
   if (Object.keys(catalog.tiles).length) {
     detail = await setupDetail({ scene, renderer, camera, gltfLoader, catalog, townHouses: townMeta.houses, fixtures: (await fixtures).scene, lights, destruction, physics, autumn, audio, fx, occlusion });
   }
-  town = await setupTown({ scene, renderer, camera, townMeta, gltfLoader, k16Root: gltf.scene, lights, autumn, destruction, physics, trees, pond, occlusion, grass, reeds, detail, velocity: () => velocity });
+  town = await setupTown({ scene, renderer, camera, townMeta, gltfLoader, k16Root: gltf.scene, lights, autumn, destruction, physics, trees, pond, occlusion, grass, reeds, detail, velocity: () => velocity, parts: townParts });
   ambience = createAmbience({ audio, camera, lights, doors, curtains, trees, townMeta, root: gltf.scene });
   progress(0.95, 'Загрузка персонажей…');
   lods = createLods({ camera, zoom });
@@ -652,15 +668,16 @@ function batchCells(cells) {
   scene.updateMatrixWorld(true);
   const groups = new Map(), parents = new Map();
   for (const node of cells) {
-    const code = destruction.cellCode(node.name);
+    const code = destruction.cellCode(node.name), owner = houses.find((h) => h.owns(node.name));
     const parent = node.parent;
     node.traverse((o) => {
       if (!o.isMesh) return;
       // the cell of each vertex: whether holes cut it (destruction.js)
-      setCell(o, code);
+      destruction.house(owner?.id ?? 0).tagCells(o, code);
       o.userData.cell = code < 0 ? -1 : code % 1000;      // occlusion.js: its occluder; the ground and the yard have none
-      const block = /__Q(\d)_/.exec(node.name);            // a block of the garages: no wall holes, but one occluder
-      if (block) o.userData.cell = block[1] - 1;
+      if (/__Q9_/.test(node.name)) o.userData.cell = 8;    // the yard of the garages: never cut, but one occluder
+      const block = /__V(\d\d)_L(\d)$/.exec(node.name);       // the quarter: the cell for the culling
+      if (block) o.userData.cell = 2 * +block[1] + +block[2];
       if (!groups.has(o.material)) groups.set(o.material, []);
       groups.get(o.material).push(o);
       parents.set(o.material, parent);
@@ -684,7 +701,7 @@ function batchCells(cells) {
       if (SMALL.test(material.name)) {
         m.geometry.computeBoundingBox();
         smallParts.push({ batch, id, rest: _partMatrix.clone(), box: m.geometry.boundingBox.clone().applyMatrix4(_partMatrix), hidden: false,
-          far: /^k16_(furn|gar)_/.test(material.name) ? FURN_FAR : SMALL_FAR });
+          far: /^k16_(furn_|gar_|kv_small)/.test(material.name) ? FURN_FAR : SMALL_FAR });
       }
     }
     batch.userData.cells = cells;
@@ -693,12 +710,10 @@ function batchCells(cells) {
     batch.renderOrder = meshes[0].renderOrder;
     batch.userData.k16static = true;
     const h = material.userData.house ?? 0;
-    if (houses[h].plan !== 'G') {      // the garages have no holes and no craters: the plain materials (half the programs)
-      destruction.patch(material);
-      const house = destruction.house(h);
-      batch.customDepthMaterial = house.depthMaterial;
-      batch.customDistanceMaterial = house.distanceMaterial;      // the shadows of the lamps (cube maps)
-    }
+    destruction.patch(material);
+    const house = destruction.house(h);
+    batch.customDepthMaterial = house.depthMaterial;
+    batch.customDistanceMaterial = house.distanceMaterial;      // the shadows of the lamps (cube maps)
     batches.push(batch);
     parent.add(batch);
   }
@@ -708,7 +723,7 @@ const _toParent = new THREE.Matrix4(), _partMatrix = new THREE.Matrix4();
 // these materials) and the handles of the doors, beyond SMALL_FAR metres. A hidden part has a matrix with the scale
 // 0: the visibility flags of a batch belong to occlusion.js. The option `lod` of the graphics menu switches it.
 // The furniture (`furn_`) is hidden beyond FURN_FAR metres.
-const SMALL = /^k16_(leaf|petal|sash|furn_|gar_(jar|shelf|rubber|tool))/, SMALL_FAR = 60, FURN_FAR = 35, ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
+const SMALL = /^k16_(leaf|petal|sash|furn_|kv_small|gar_(jar|shelf|rubber|tool))/, SMALL_FAR = 60, FURN_FAR = 35, ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 const smallParts = [];      // { batch, id, rest (its matrix), box (in the frame of the house), hidden, far (its distance) }
 const _eyeIn = new Map();   // group of a house -> the camera in its frame (one inverse for each group)
 const isFar = (d, was, far = SMALL_FAR) => d > (was ? far * 0.87 : far);      // a part returns at 87% of the distance
@@ -868,6 +883,7 @@ function onRebuild(h) {
   lights.rebuild(h);
   curtains.rebuild(h);
   fx.clear();           // a new house: no bullet holes
+  if (houses[h].plan === 'G') garages.mend();
   for (const d of doors) {
     if (d.house !== h) continue;
     d.target = d.angle = 0;
@@ -939,7 +955,7 @@ const _stand = new Capsule(new THREE.Vector3(), new THREE.Vector3(), RADIUS);
 const hatchDoors = [], FIFTHS = [0, 0.25, 0.5, 0.75, 1];
 function lidIn(c) {
   for (const door of hatchDoors) {
-    if (!door.node.visible || Math.abs(door.at.x - c.start.x) > 3 || Math.abs(door.at.z - c.start.z) > 3 || Math.abs(door.at.y - c.start.y) > 3) continue;
+    if (!door.node.visible || door.broken || Math.abs(door.at.x - c.start.x) > 3 || Math.abs(door.at.z - c.start.z) > 3 || Math.abs(door.at.y - c.start.y) > 3) continue;
     _doorInv.copy(door.node.matrixWorld).invert();
     for (const t of FIFTHS) {
       _p.lerpVectors(c.start, c.end, t).applyMatrix4(_doorInv);
@@ -982,7 +998,7 @@ function collideDoors() {
 function collideLeaves(list) {
   for (const door of list) {
     const n = door.node;
-    if (!n.visible) continue;
+    if (!n.visible || door.broken) continue;
     if (Math.abs(door.at.x - player.start.x) > 3 || Math.abs(door.at.z - player.start.z) > 3 || Math.abs(door.at.y - player.start.y) > 3) continue;
     _doorInv.copy(n.matrixWorld).invert();
     n.matrixWorld.decompose(_dPos, _quat, _dScale);
@@ -1028,6 +1044,43 @@ function ladderZone() {
   return null;
 }
 
+// Deep water: the player swims where it is deeper than SWIM_IN over his feet (until SWIM_OUT). Without a key he rises and
+// floats with the head out (FLOAT m of water over the feet).
+const SWIM_IN = 1.35, SWIM_OUT = 1.2, FLOAT = 1.42, SWIM_ACCEL = 5, SWIM_FAST = 7, SWIM_DAMP = 3;
+// The air under water in s, and how much faster it comes back (AIR_S, AIR_BACK of the server: it does the damage)
+const AIR_S = 20, AIR_BACK = 4;
+let swims = false, under = false, air = AIR_S;
+const waterEl = $('water'), airEl = $('air'), airBar = airEl.querySelector('i');
+const waterOver = (x, z, y) => Math.max(pond.depth(x, z, y), town ? town.waterDepth(x, z, y) : 0);
+function swim(dt, depth) {
+  if (prone && !getUp(true)) return;
+  if (crouched && standFree()) { crouched = false; setHeight(STAND_H); }
+  const over = depth - FLOAT, wish = _wish.set(0, 0, 0);
+  // at the surface a level look swims along it; a look down dives
+  const dive = over < 0.1 && pitch > -0.35 ? 0 : pitch;
+  if (keys.KeyW) wish.addScaledVector(fwd, Math.cos(dive)).y += Math.sin(dive);
+  if (keys.KeyS) wish.addScaledVector(fwd, -Math.cos(dive)).y -= Math.sin(dive);
+  if (keys.KeyA) wish.sub(side);
+  if (keys.KeyD) wish.add(side);
+  if (keys.Space) wish.y += 1;
+  if (keys.KeyC || keys.ControlLeft || keys.ControlRight) wish.y -= 1;
+  if (over < 0.1) wish.y = Math.min(wish.y, 0);      // no jump out of the water
+  const vertical = Math.abs(wish.y) > 0.1;
+  if (wish.lengthSq()) velocity.addScaledVector(wish.normalize(), (keys.ShiftLeft || keys.ShiftRight ? SWIM_FAST : SWIM_ACCEL) * dt);
+  if (over < 0) velocity.y += over * 9 * dt;
+  else if (!vertical) velocity.y += Math.min(over * 4, 1.5) * dt;
+}
+function breathe(dt) {
+  const alive = !!game && game.mode === 'play' && game.alive;
+  if (seat) under = vehicles.headUnder(seat.c, seat.s, seat.lean);
+  else under = game?.mode !== 'spec' && waterOver(player.start.x, player.start.z, player.start.y - RADIUS + eyeH) > 0;
+  air = !alive && game?.mode === 'play' ? AIR_S : THREE.MathUtils.clamp(air + (under ? -dt : AIR_BACK * dt), 0, AIR_S);
+  waterEl.classList.toggle('on', waterOver(camera.position.x, camera.position.z, camera.position.y) > 0 && (under || !seat || seat.view !== 'fp'));
+  airEl.classList.toggle('on', air < AIR_S);
+  airEl.classList.toggle('low', air < 5);
+  if (air < AIR_S) airBar.style.width = `${100 * air / AIR_S}%`;
+}
+
 const fwd = new THREE.Vector3(), side = new THREE.Vector3(), _wish = new THREE.Vector3();
 function controls(dt) {
   fwd.set(-Math.sin(yaw), 0, -Math.cos(yaw));
@@ -1035,6 +1088,9 @@ function controls(dt) {
   // no sprint with the weapon at the eye (Shift then holds the breath); slower in the sights
   const sprint = (keys.ShiftLeft || keys.ShiftRight) && !game?.aiming && !prone;
   const feet = player.start.y - RADIUS;
+  const depth = waterOver(player.start.x, player.start.z, feet);
+  swims = !onLadder && depth > (swims ? SWIM_OUT : SWIM_IN);
+  if (swims) { swim(dt, depth); return; }
   // slower in the water of the pond
   const accel = (onFloor || onLadder ? 1 : 0.25) * (prone ? 4.5 : crouched ? 9 : sprint ? 30 : 17) * (game?.moveFactor ?? 1) * pond.slow(player.start.x, feet, player.start.z);
   // at the top W steps off forward: onto the floor above, over the curb of a roof hatch
@@ -1074,19 +1130,21 @@ function controls(dt) {
 function step(dt) {
   // outside the site, the tile under the player is still loading (town.js): nothing moves until it is there
   if (town && !town.ready(player.start.x, player.start.z)) { velocity.set(0, 0, 0); return; }
+  if (swims) onFloor = false;
   const wasOnFloor = onFloor;
   ladder = ladderZone();
   // standing at the foot of the ladder: climb only when pushing W toward the rungs
   const facing = !!ladder && Math.cos(yaw - ladder.yaw) > 0.3;
   onLadder = !!ladder && (player.start.y - RADIUS > ladder.Z0 + 0.15 || (keys.KeyW && facing));
   let damping = Math.exp(-6 * dt) - 1;
-  if (!onFloor && !onLadder) {
+  if (swims) damping = Math.exp(-SWIM_DAMP * dt) - 1;
+  else if (!onFloor && !onLadder) {
     velocity.y -= GRAVITY * dt;
     damping *= 0.1;
   }
   const vy = velocity.y;
   velocity.addScaledVector(velocity, damping);
-  if (!onLadder && !onFloor) velocity.y = vy;
+  if (!onLadder && !onFloor && !swims) velocity.y = vy;
   player.translate(_p.copy(velocity).multiplyScalar(dt));
   collide();
   // keep contact when walking down flights
@@ -1134,7 +1192,7 @@ function updateAim() {
   ray.setFromCamera({ x: 0, y: 0 }, camera);
   // a door in a hole is gone; one behind a wall is out of reach
   const hit = ray.intersectObjects(doorsOn(ray.ray.origin, ray.ray.direction, ray.far), false)
-    .find((h) => h.object.userData.door.node.visible && world.sdf(h.point.x, h.point.y, h.point.z) > 0.05);
+    .find((h) => h.object.userData.door.node.visible && !h.object.userData.door.broken && world.sdf(h.point.x, h.point.y, h.point.z) > 0.05);
   _ray.set(ray.ray.origin, ray.ray.direction);
   const wall = world.rayDistance(_ray, ray.far);
   aimed = hit && hit.distance <= wall + 0.05 ? hit.object.userData.door : null;
@@ -1188,6 +1246,7 @@ const LEAN_SIDE = { 1: -Math.PI / 2, 2: Math.PI / 2, 4: -Math.PI / 2 };
 const _sp = new THREE.Vector3(), _sq = new THREE.Quaternion(), _carQ = new THREE.Quaternion(), _e = new THREE.Euler(0, 0, 0, 'YXZ');
 function enterSeat(c, s) {
   seat = { c, s, view: lastView, lean: false };
+  swims = false;
   thrown = null;
   seatYaw = seatPitch = 0;
   camYaw = vehicles.yaw(c);
@@ -1582,7 +1641,7 @@ function updateHud() {
   const x = player.start.x, z = player.start.z, feet = player.start.y - RADIUS;
   // house 18, house 14, house 20 and the yards near them have their own text
   const [x20, z20] = k20.local(x, z);
-  let html = garages.loc(x, z, feet) ?? locWT(x, z, feet) ?? locK22(x, z, feet) ?? locK18(x, z, feet) ?? locK14(x, z, feet);
+  let html = garages.loc(x, z, feet) ?? kvartal.loc(x, z, feet) ?? locWT(x, z, feet) ?? locK22(x, z, feet) ?? locK18(x, z, feet) ?? locK14(x, z, feet);
   if (html === null && inRect(YARD20, x20, z20)) html = locK16(x20, z20, feet - k20.y, 'Дом 20', k20.name);
   // west of house 14 and of the yard of house 16: the fields of Randene and the track to the water tower
   // the territory outside the site rectangle (town.js): the settlement, the street, the house, the fence, the water
@@ -1789,6 +1848,19 @@ function houseAt(x, z, feet) {
   return in16(x, z, feet) ? '16' : null;
 }
 
+// Key M in a building of the quarter: the plan of its storey in its own axes.
+function drawKvartal({ part, i, level }) {
+  const h = 440, [x0, z0, x1, z1] = part.extent, turn = part.frame.yaw;
+  if (bigCanvas.height !== h) bigCanvas.height = h;
+  const s = Math.min((bigCanvas.width - 40) / (x1 - x0), (h - 70) / (z1 - z0), 40);
+  const [cx, cz] = part.frame.world((x0 + x1) / 2, (z0 + z1) / 2);
+  drawPlan(big, [[level, part.frame]], level.z + part.y, cx, cz, s, bigCanvas.width, h, true, turn);
+  big.fillStyle = '#16303f';
+  big.textAlign = 'left';
+  big.font = 'bold 15px system-ui';
+  big.fillText(`${part.title}${part.levels.length > 1 ? ` · ${i + 1}-й этаж` : ''}`, 20, 20);
+}
+
 const crowd = [];      // the living players for the world map (game.crowd)
 function updateMaps() {
   const x = player.start.x, z = player.start.z, feet = player.start.y - RADIUS;
@@ -1805,10 +1877,13 @@ function updateMaps() {
   if (inRect(bounds18, x, z, 12)) plans.push([lv18, null]);
   if (inRect(bounds14, x, z, 12)) plans.push([lv14, null]);
   if (inRect(BOX16, x20, z20, 12)) plans.push([lv, k20]);
-  drawPlan(mini, plans, at18 ? lv18.z : at14 ? lv14.z : at20 ? lv.z + k20.y : lv.z, x, z, 11, 240, 240, false);
+  const kv = kvartal.level(x, z, feet, 3), kvNear = kv ?? kvartal.level(x, z, feet, 12);
+  if (kvNear) plans.push([kvNear.level, kvNear.part.frame]);
+  drawPlan(mini, plans, kv ? kv.level.z + kv.part.y : at18 ? lv18.z : at14 ? lv14.z : at20 ? lv.z + k20.y : lv.z, x, z, 11, 240, 240, false);
   if (!mapOpen) return;
-  const house = houseAt(x, z, feet);
-  if (!house) {
+  const house = houseAt(x, z, feet), own = kvartal.level(x, z, feet);
+  if (own) drawKvartal(own);
+  else if (!house) {
     if (bigCanvas.height !== MAP_H) bigCanvas.height = MAP_H;
     worldMap.draw(big, MAP_W, MAP_H, { x, z, feet, yaw }, game.crowd(crowd));
   } else {
@@ -1887,6 +1962,10 @@ function frame(now = performance.now()) {
   if (meta && game) {
     const active = document.pointerLockElement === document.body || DEBUG;
     destruction.update(dt);
+    if (garages.update(dt)) {      // a gate flies
+      renderer.shadowMap.needsUpdate = true;
+      occlusion.hold();
+    }
     if (thrown) moveThrown(dt);      // also in the pause and after the death
     else if (active) {
       if (prone && game.mode === 'play' && !game.alive) endProne();
@@ -1920,6 +1999,7 @@ function frame(now = performance.now()) {
     glass.update(dt);
     fx.update(dt);
     syncCamera(dt);
+    breathe(dt);
     audio.update();
     autumn.update(dt);
     const env = autumn.state();
@@ -2142,6 +2222,8 @@ const loadWorld = () => loading ??= load().then(async () => {
       _view.pitch = pitch;
       _view.crouched = crouched;
       _view.prone = prone;
+      _view.swims = swims && !seat;
+      _view.under = under;
       return _view;
     },
   });
@@ -2171,7 +2253,7 @@ const loadWorld = () => loading ??= load().then(async () => {
     // scripted play for automated checks: k16.place(x, feetY, z, yaw), k16.keys.KeyW = true, k16.state()
     window.k16 = {
       keys, doors, octree, world, destruction, player, THREE, velocity, collide, collideDoors, step, controls, renderer, scene, camera,
-      fx, glass, physics, houses, curtains, shadows, props, occlusion, lod: lods, beacon, res, trees, grass, pond, town, townMeta, detail, doorsOn, doorMeshes, ambience, worldMap, garages,
+      fx, glass, physics, houses, curtains, kvartal, shadows, props, occlusion, lod: lods, beacon, res, trees, grass, pond, town, townMeta, detail, doorsOn, doorMeshes, ambience, worldMap, garages,
       place: placePlayer,
       look: (y, p = 0) => { yaw = y; pitch = p; },
       vehicles: Object.assign(vehicles, {
@@ -2223,7 +2305,7 @@ const loadWorld = () => loading ??= load().then(async () => {
       inv: inventory,
       prone: (on) => (on ? (lieDown(), prone) : getUp()),
       tick: (dt = 0.066) => { syncCamera(dt); camera.updateMatrixWorld(); game.update(dt, performance.now() / 1000, true); },
-      state: () => ({ x: player.start.x, feet: player.start.y - RADIUS, z: player.start.z, yaw, pitch, v: velocity.toArray().map((v) => +v.toFixed(2)), onFloor, onLadder, crouched, prone, loc: locEl.textContent, house: aimedHouse, aimed: aimedCurtain ? 'curtain' : aimedSwitch ? 'switch' : aimedPanel ? (aimedPanel.meter < 0 ? 'panel' : `meter ${aimedPanel.meter}`) : aimed?.kind ?? null, hint: hintEl.style.display === 'none' ? '' : hintEl.textContent }),
+      state: () => ({ x: player.start.x, feet: player.start.y - RADIUS, z: player.start.z, yaw, pitch, v: velocity.toArray().map((v) => +v.toFixed(2)), onFloor, onLadder, crouched, prone, swims, under, air: +air.toFixed(1), loc: locEl.textContent, house: aimedHouse, aimed: aimedCurtain ? 'curtain' : aimedSwitch ? 'switch' : aimedPanel ? (aimedPanel.meter < 0 ? 'panel' : `meter ${aimedPanel.meter}`) : aimed?.kind ?? null, hint: hintEl.style.display === 'none' ? '' : hintEl.textContent }),
       // calls and triangles of whole frames (all passes), and the frame time: medians of `n` frames. Keep the tab active.
       perf: async (n = 30) => {
         const info = renderer.info, calls = [], tris = [], ms = [];

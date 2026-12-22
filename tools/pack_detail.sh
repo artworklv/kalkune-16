@@ -35,11 +35,14 @@ def glb(path):
         return json.loads(f.read(struct.unpack_from('<I', head, 12)[0]))
 
 
+placeholders = {h['i'] for h in json.load(open(os.path.join(pub, 'town_meta.json')))['houses']}
 for path in sorted(glob.glob(os.path.join(pub, 'detail', 'd_*.glb'))):
     i, j = re.fullmatch(r'd_(\d+)_(\d+)\.glb', os.path.basename(path)).groups()
     ex = json.loads(next(n for n in glb(path)['nodes'] if n.get('name') == 'detail_extras')['extras']['json'])
     tiles[f'{i},{j}'] = dict(drop=[h['id'] for h in ex['houses']], clear=ex['clear'])
     for h in ex['houses']:
+        if h['id'] not in placeholders:
+            sys.exit(f'pack_detail.sh: house {h["id"]} is not in the tiles any more: take it out of the block')
         houses[str(h['id'])] = [len(h['rooms']), len(h['panes'])]
         for c in h['chunks']:
             name = f'n_{h["id"]}_{c["c"]}'

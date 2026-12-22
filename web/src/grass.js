@@ -31,7 +31,7 @@ const CLUMPS = 48, CLUMP_R = 0.28;
 // option `ao` the blades are lighter by this factor near the camera and at the end of the range.
 const LIFT_AO = [1.6, 1.15], LIFT = [1, 1];
 const RING = Math.ceil(REACH[2] / PATCH) + 1, CELLS = (2 * RING + 1) ** 2;
-const DENSITY = { k16_grass: 1, k16_town_grass: 1, k16_park_floor: 0.22 };      // the other ground materials: 0
+const DENSITY = { k16_grass: 1, k16_town_grass: 1, k16_park_floor: 0.22, k16_sands_turf: 0.45 };      // the other ground materials: 0
 const f = (v) => { const s = String(v); return /[.e]/.test(s) ? s : `${s}.0`; };
 const CARS = 4;                      // the nearest cars press the grass down (else it stands in the cabin)
 const PART = BLADES.map((n) => f(n / BLADES[0]));
@@ -47,7 +47,7 @@ void main() {
   vLot = (color.r - color.b) / max(color.r, 0.05);      // 1 on a garden lot (build_lake.py)
   gl_Position = vec4((vP.xz - uCentre) / ${f(SPAN / 2)}, -0.001 * vP.y, 1.0);      // the higher surface is nearer (the water)
 }`;
-const MOWN = 5;
+const MOWN = 10;
 const FIELD_FRAGMENT = /* glsl */ `
 uniform float uDens, uBase, uCraters;
 uniform vec4 uMowF[${MOWN}];      // the frame of a mown yard: x, z, cos, sin
@@ -174,8 +174,10 @@ export function createGrass({ renderer, scene, camera, root, houses, meta, terra
     Math.max(...rects.map((b) => b[2])), Math.max(...rects.map((b) => b[3])));
   const own = () => new THREE.Vector4(0, 0, 1, 0);
   // the mown yards: houses 16, 20, 18, 14 and the water tower. House 22 is unfinished: its yard has tall grass
-  const mowF = [own(), new THREE.Vector4(houses[2].x, houses[2].z, houses[2].cos, houses[2].sin), own(), own(), own()];
-  const mowB = [boundsOf([BOX16]), boundsOf([BOX16]), boundsOf(meta.k18.boxes), boundsOf(meta.k14.boxes), boundsOf([meta.wt.fence])];
+  // … and at the houses, the shop and the youth centre of the quarter at Jubilejas iela (kvartal.js)
+  const quarter = meta.kv.places.filter((p) => ['H7', 'H9', 'H11', 'J2', 'SHOP', 'H10', 'H12', 'H17'].includes(p.id));
+  const mowF = [own(), new THREE.Vector4(houses[2].x, houses[2].z, houses[2].cos, houses[2].sin), own(), own(), own(), ...quarter.map((p) => new THREE.Vector4(p.frame.x, p.frame.z, p.frame.cos, p.frame.sin))];
+  const mowB = [boundsOf([BOX16]), boundsOf([BOX16]), boundsOf(meta.k18.boxes), boundsOf(meta.k14.boxes), boundsOf([meta.wt.fence]), ...quarter.map((p) => boundsOf(p.rects))];
   const groundMats = new Map();
   function groundMat(density) {
     let m = groundMats.get(density);
@@ -224,7 +226,9 @@ export function createGrass({ renderer, scene, camera, root, houses, meta, terra
   const _p = new THREE.Vector3();
   root.updateMatrixWorld(true);
   const siteNodes = [];
-  root.traverse((o) => { if (GROUND.test(o.name) || BLOCK.test(o.name)) siteNodes.push(o); });
+  // the yards (kvartal.js): their buildings and layers lie on the lawn, the ground is not open under them
+  const onLawn = (name) => { const m = /^solid__V(\d\d)_L0$/.exec(name), p = m && meta.kv.parts[+m[1]]; return !!p && (!!p.cut || !!p.yard); };
+  root.traverse((o) => { if (GROUND.test(o.name) || BLOCK.test(o.name) || onLawn(o.name)) siteNodes.push(o); });
   for (const node of siteNodes) {
     const ground = GROUND.test(node.name);
     node.traverse((o) => {
