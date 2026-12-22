@@ -4,6 +4,7 @@ The newest entry is at the top. Each entry links to a page in [`changelog/`](cha
 
 ## 2026-12-22
 
+- The lake Mičurinieša ezers: clear water that mirrors the banks, reeds, a beach, 12 jetties, boats, and 298 dachas and sheds with their fences. [Details](changelog/2026-12-22-lake.md)
 - The trees have volume: bark, boughs and leaves that move in the wind. The measurements show no loss of speed. [Details](changelog/2026-12-22-volume-trees.md)
 - 117 garages north of house 14 with gates that open, lamps with switches, parked cars, the car ramp and the pipe fence; they change while nobody looks. [Details](changelog/2026-12-22-garages.md)
 - No stop of the game at the first look at a new gun or module. [Details](changelog/2026-12-22-warm-up-guns.md)

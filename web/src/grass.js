@@ -40,10 +40,11 @@ const FIELD_VERTEX = /* glsl */ `
 attribute vec3 color;      // the distance to the border of two ground materials (build_site.py, build_town.py)
 uniform vec2 uCentre;
 varying vec3 vP;
-varying float vEdge;
+varying float vEdge, vLot;
 void main() {
   vP = (modelMatrix * vec4(position, 1.0)).xyz;
   vEdge = color.r;
+  vLot = (color.r - color.b) / max(color.r, 0.05);      // 1 on a garden lot (build_lake.py)
   gl_Position = vec4((vP.xz - uCentre) / ${f(SPAN / 2)}, -0.001 * vP.y, 1.0);      // the higher surface is nearer (the water)
 }`;
 const MOWN = 5;
@@ -52,7 +53,7 @@ uniform float uDens, uBase, uCraters;
 uniform vec4 uMowF[${MOWN}];      // the frame of a mown yard: x, z, cos, sin
 uniform vec4 uMowB[${MOWN}];      // its rectangle in this frame
 varying vec3 vP;
-varying float vEdge;
+varying float vEdge, vLot;
 ${PCG_GLSL}
 ${TERRAIN_GLSL}
 void main() {
@@ -64,7 +65,7 @@ void main() {
   }
   float dens = uDens * smoothstep(0.1, 0.5, vEdge);
   if (uCraters > 0.5 && k16tAt(vP.xz).g > 0.02) dens = 0.0;
-  gl_FragColor = vec4(vP.y - uBase, dens, smoothstep(14.0, 24.0, d), 1.0);
+  gl_FragColor = vec4(vP.y - uBase, dens, smoothstep(14.0, 24.0, d) * (1.0 - 0.8 * clamp(vLot, 0.0, 1.0)), 1.0);
 }`;
 
 const BLADE_VERTEX = /* glsl */ `
@@ -406,7 +407,7 @@ export function createGrass({ renderer, scene, camera, root, houses, meta, terra
       removeTile(key);
       const own = [];
       for (const o of meshes) {
-        const water = o.name.startsWith('water__');
+        const water = o.name.startsWith('water__') || /^solid__.*_lake$/.test(o.name);      // and the jetties, the boats
         if (!water && !/_ground$/.test(o.name)) continue;
         own.push(addProxy(o.geometry, water ? waterMat : groundMat(densityOf(o.material.name)), null, o.geometry.boundingBox));
       }

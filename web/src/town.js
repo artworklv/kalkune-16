@@ -16,6 +16,7 @@ import { TileCollision, TownCollision } from './townCollide.js';
 const LOAD_R = 480, UNLOAD_R = 620, MAX_TILES = 40, INFLIGHT = 2, BUDGET_MS = 2.0, PLAN_TICK = 0.25, AHEAD = 1.5, RETRY_MS = 15000;
 const PARTS = ['fence_panel', 'fence_pillar', 'sleeper', 'pole', 'sign', 'barrier'];
 const _p = new THREE.Vector3(), _v = new THREE.Vector3(), _f = new THREE.Vector3(), _m = new THREE.Matrix4();
+const _size = new THREE.Vector2();
 const _hit = { tri: null }, _n = new THREE.Vector3();
 
 // the schedule of the lit windows, shared by the panes of the near houses and the boxes of the far layer
@@ -51,9 +52,10 @@ vec3 k16TownGlow(float h2) { return mix(vec3(1.0, 0.82, 0.54), vec3(0.87, 0.91, 
  * @param {object} o.pond              pond.js: waterMaterial
  * @param {object} o.occlusion         occlusion.js: hold
  * @param {object} o.grass             grass.js: addTile, removeTile
+ * @param {object} o.reeds             reeds.js: addTile, removeTile
  * @param {() => THREE.Vector3} o.velocity   the velocity of the player (the look-ahead of the loading)
  */
-export async function setupTown({ scene, renderer, camera, townMeta, gltfLoader, k16Root, lights, autumn, destruction, physics, trees, pond, occlusion, grass, velocity }) {
+export async function setupTown({ scene, renderer, camera, townMeta, gltfLoader, k16Root, lights, autumn, destruction, physics, trees, pond, occlusion, grass, reeds, velocity }) {
   const M = townMeta;
   const T = M.tiles, SITE = M.site;
   const built = new Set(M.built = T.built.map(([i, j]) => `${i},${j}`));
@@ -65,7 +67,7 @@ export async function setupTown({ scene, renderer, camera, townMeta, gltfLoader,
   const terrain = destruction.terrain, world = destruction.world;
 
   // ---------------------------------------------------------------- the materials (town_parts.glb)
-  const uniforms = { k16TownHour: { value: 12 }, k16TownDay: { value: 0 }, k16TownNight: { value: 0 } };
+  const uniforms = { k16TownHour: { value: 12 }, k16TownDay: { value: 0 }, k16TownNight: { value: 0 }, k16WirePx: { value: 0.001 } };
   const partsGltf = await gltfLoader.loadAsync(asset('town_parts.glb'));
   const mats = {};
   const partGeo = {};
@@ -93,7 +95,11 @@ export async function setupTown({ scene, renderer, camera, townMeta, gltfLoader,
   }
   const river = pond.waterMaterial();
   mats.k16_pond_water = river;
-  const groundNames = ['k16_town_grass', 'k16_town_asphalt', 'k16_town_dirt', 'k16_town_pavement', 'k16_town_ballast'];
+  // the lake (build_lake.py): its water, the paint of the boards, roofs and posts in the vertex colour
+  const lake = mats.k16_lake_water = pond.lakeMaterial();
+  for (const n of ['k16_lake_paint', 'k16_lake_roof', 'k16_lake_solid']) if (mats[n]) mats[n].vertexColors = true;
+  if (mats.k16_lake_mesh) Object.assign(mats.k16_lake_mesh, { alphaTest: 0, transparent: true, side: THREE.DoubleSide });      // as k16_wt_mesh (main.js)
+  const groundNames = ['k16_town_grass', 'k16_town_asphalt', 'k16_town_dirt', 'k16_town_pavement', 'k16_town_ballast', 'k16_lake_sand', 'k16_lake_bed', 'k16_lake_soil', 'k16_lake_gravel'];
   for (const n of groundNames) if (mats[n]) mats[n].vertexColors = true;      // the soft verge of autumn.js (`Col`)
   for (const m of Object.values(mats)) {
     const tint = m.userData.k16_tint;
@@ -105,7 +111,7 @@ export async function setupTown({ scene, renderer, camera, townMeta, gltfLoader,
   {
     const g = new THREE.Group();
     for (const m of Object.values(mats)) {
-      if (m === river) continue;
+      if (m === river || m === lake) continue;
       const mesh = new THREE.Mesh(new THREE.BufferGeometry(), m);
       if (m.vertexColors) mesh.geometry.setAttribute('color', new THREE.Float32BufferAttribute([1, 1, 1], 3));
       g.add(mesh);
@@ -113,6 +119,7 @@ export async function setupTown({ scene, renderer, camera, townMeta, gltfLoader,
     autumn.patch(g);
   }
   patchWindows(mats.k16_town_window, uniforms);
+  patchWire(mats.k16_lake_wire, uniforms);
   patchFar(mats.k16_town_far, uniforms);
   patchLamp(mats.k16_town_lamp, uniforms);
   if (mats.k16_treeline) {
@@ -277,7 +284,8 @@ export async function setupTown({ scene, renderer, camera, townMeta, gltfLoader,
       if (m.fid) g.setAttribute('_feature_id_0', new THREE.BufferAttribute(m.fid, 1));
       if (m.fid1) g.setAttribute('_feature_id_1', new THREE.BufferAttribute(m.fid1, 1));
       let mat = mats[m.material];
-      if (m.name.startsWith('water__')) mat = river;
+      if (m.name.startsWith('water__')) mat = m.material === 'k16_lake_water' ? lake : river;
+      if (mat === lake) tile.lake = true;
       if (!mat) { console.warn('town: no material', m.material); continue; }
       if (mat.vertexColors) g.setAttribute('color', m.col ? new THREE.BufferAttribute(m.col, 3) : new THREE.Float32BufferAttribute(new Float32Array(m.pos.length).fill(1), 3));
       g.setIndex(new THREE.BufferAttribute(m.idx, 1));
@@ -291,6 +299,8 @@ export async function setupTown({ scene, renderer, camera, townMeta, gltfLoader,
       mesh.userData.k16static = true;
       if (m.name.startsWith('glass__')) { mesh.renderOrder = 1; mesh.castShadow = false; }
       if (m.name.startsWith('water__')) { mesh.renderOrder = 1; }
+      if (m.name.endsWith('_veil')) { mesh.renderOrder = 2; mesh.castShadow = false; }      // chain-link
+      if (m.name.endsWith('_wires')) mesh.castShadow = false;
       group.add(mesh);
       tile.meshes.push(mesh);
       tile.triangles += m.idx.length / 3;
@@ -322,6 +332,7 @@ export async function setupTown({ scene, renderer, camera, townMeta, gltfLoader,
     for (let k = 0; k + 5 < d.trees.length; k += 6) rows.push([d.trees[k], d.trees[k + 1], d.trees[k + 2], d.trees[k + 3], d.trees[k + 4], d.trees[k + 5]]);
     tile.trees = rows.length;
     trees.addSet(key, rows);
+    reeds.addTile(key, d.extras.reeds);
     // the ground for the base height, the collision
     tile.grid = { x0: r[0], z0: r[1], cell: T.size / 128, nx: 129, nz: 129, h: d.hf, unit: 'm' };
     terrain.addGrid(tile.grid);
@@ -331,6 +342,7 @@ export async function setupTown({ scene, renderer, camera, townMeta, gltfLoader,
     physics.refresh(_p.set((r[0] + r[2]) / 2, 0, (r[1] + r[3]) / 2), tileRadius + 100);
     showFar(key, false);
     tiles.set(key, tile);
+    if (tile.lake) autumn.mirror(true);
     renderer.shadowMap.needsUpdate = true;
     occlusion.hold();
     stall = Math.max(stall, performance.now() - t0);
@@ -341,10 +353,12 @@ export async function setupTown({ scene, renderer, camera, townMeta, gltfLoader,
     for (const mesh of tile.meshes) mesh.geometry.dispose();
     for (const im of tile.inst) im.dispose();
     trees.removeSet(tile.key);
+    reeds.removeTile(tile.key);
     terrain.removeGrid(tile.grid);
     collision.remove(tile.key);
     showFar(tile.key, true);
     tiles.delete(tile.key);
+    if (tile.lake) autumn.mirror([...tiles.values()].some((t) => t.lake));
     renderer.shadowMap.needsUpdate = true;
     occlusion.hold();
   }
@@ -384,6 +398,7 @@ export async function setupTown({ scene, renderer, camera, townMeta, gltfLoader,
       uniforms.k16TownHour.value = env.hour;
       uniforms.k16TownDay.value = Math.floor(env.abs / 24);
       uniforms.k16TownNight.value = 1 - env.day;
+      uniforms.k16WirePx.value = 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) / renderer.getDrawingBufferSize(_size).y;
       // the sun shadow follows the player outside the site
       if (!inSite(p.x, p.z, 40)) {
         const rx = Math.round(p.x / 32) * 32, rz = Math.round(p.z / 32) * 32;
@@ -413,7 +428,7 @@ export async function setupTown({ scene, renderer, camera, townMeta, gltfLoader,
       if (h && h.a >= 0) html += ` · у дома ${M.addr[h.a]}`;
       if (fenceDist(x, z) < 6) html += ' · у забора';
       const w = nearWater(x, z, 8);
-      if (w) html += w.name === 'Daugava' ? ' · Даугава' : ' · у воды';
+      if (w) html += w.name === 'Daugava' ? ' · Даугава' : /ezers$/.test(w.name ?? '') ? ` · у озера ${w.name}` : ' · у воды';
       return html;
     },
     /** The address of the placeholder house that the ray meets within 80 m, else null. */
@@ -455,6 +470,7 @@ export async function setupTown({ scene, renderer, camera, townMeta, gltfLoader,
         const mesh = new THREE.Mesh(q.geometry, mats[q.material.name] ?? q.material);
         if (mesh.material.vertexColors && !q.geometry.attributes.color) q.geometry.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(q.geometry.attributes.position.count * 3).fill(1), 3));
         if (mesh.material.name === 'k16_pond_water') mesh.material = river;
+        if (mesh.material.name === 'k16_lake_water') mesh.material = lake;
         mesh.position.set(at.x + 2, at.feet + 0.5, at.z + 3 + n++ * 0.3);
         mesh.castShadow = mesh.receiveShadow = true;
         g.add(mesh);
@@ -604,6 +620,20 @@ function patchFar(m, uniforms) {
   const prevKey = m.customProgramCacheKey();
   m.customProgramCacheKey = () => `${prevKey}|k16-town-far`;
   m.needsUpdate = true;
+}
+
+/** The wires (build_lake.py `wire`): a ribbon is at least one pixel wide; its normals point from the axis to the edge. */
+function patchWire(m, uniforms) {
+  if (!m) return;
+  m.side = THREE.DoubleSide;
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.k16WirePx = uniforms.k16WirePx;
+    shader.vertexShader = 'uniform float k16WirePx;\n' + shader.vertexShader
+      .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0.0, 1.0, 0.0);')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        transformed += normal * max(0.0, 0.6 * k16WirePx * distance(cameraPosition, (modelMatrix * vec4(position, 1.0)).xyz) - 0.008);`);
+  };
+  m.customProgramCacheKey = () => 'k16-lake-wire';
 }
 
 /** The lamp heads of the poles: lit from 16:40 to 07:20 at night. */
