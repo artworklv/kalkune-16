@@ -940,7 +940,7 @@ uv run tools/extract_sands.py --check /tmp/sands.png                            
 /Applications/Blender.app/Contents/MacOS/Blender -b -P blender/build_town.py -- --tiles 21,7
 ```
 
-Then section 5.2g from `--far --parts` on. After a change of the plants also `build_trees.py` and `tools/pack_glb.sh trees.glb`. On Linux and macOS the same sources give the same tiles, byte for byte.
+Then section 5.2g from `--far --parts` on. After a change of the plants also `build_trees.py` and `tools/pack_glb.sh trees.glb`. The same sources give the same tiles byte for byte, on macOS and on Linux (exception: 4 tiles at the lake, by the rounding of `sin`): compare the packed tiles with the ones online to see what a change touches.
 Walk test, in the page with `?debug`: from the track (game x 1230, z −383) walk through the sand up to the heath (1204, −353); a pier, a leg of a frame and a cabinet stop the player.
 
 ### 5.3 Read the plan data without a build

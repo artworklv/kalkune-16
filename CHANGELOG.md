@@ -5,6 +5,7 @@ The newest entry is at the top. Each entry links to a page in [`changelog/`](cha
 ## 2026-12-22
 
 - The garages break: rockets and C4 make holes in their walls and roofs, and the gates fly off. [Details](changelog/2026-12-22-garage-destruction.md)
+- The sands (Пески): the concrete piers of the bridge that was never finished, with rusty reinforcement, the sand pit in the embankment, and 8 new kinds of bushes and trees. The sleepers of all railways now lie across the track. [Details](changelog/2026-12-22-sands.md)
 - The cars of the yards drive again: after a join the engine could run while the car stood. [Details](changelog/2026-12-22-car-stands.md)
 - The quarter at Jubilejas iela: Kalkūnes iela 7, 9, 11, the shop, the youth centre, Augustplatz, the boiler house, 2 water towers and a shelter, all open inside; Soviet carpets on the floors and walls. [Details](changelog/2026-12-22-kvartal.md)
 - For developers: the screenshots of the checks are WebP files of at most 300 KB, a rule for new ones is in `AGENTS.md`. [Details](changelog/2026-12-22-small-screenshots.md)
