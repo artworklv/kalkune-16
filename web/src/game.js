@@ -1731,7 +1731,7 @@ export function setupGame(ctx) {
         for (const i of ev.l ?? []) ctx.lights.breakLamp(i, null);
         for (const i of ev.m ?? []) ctx.lights.breakMeter(i, null);
         lastBlast = { p, t: clock() };
-        audio.blast('rocket', p);
+        audio.blast('rocket', p, r?.owner === myId);
         if (ev.hole > 0) audio.play('wall_debris', p, 1, 0.3);
         V?.push(ev.p, 'rocket');
         break;
