@@ -35,10 +35,10 @@ export function createWheel(canvas, slots) {
       g.arc(c, c, R_OUT + (on ? 10 : 0), a0, a1);
       g.arc(c, c, R_IN, a1, a0, true);
       g.closePath();
-      g.fillStyle = on ? 'rgba(127, 208, 192, 0.34)' : 'rgba(12, 17, 19, 0.74)';
+      g.fillStyle = on ? 'rgba(224, 180, 90, 0.34)' : 'rgba(12, 22, 15, 0.78)';
       g.fill();
       g.lineWidth = on ? 3 : 1;
-      g.strokeStyle = on ? 'rgba(160, 235, 220, 0.95)' : 'rgba(255, 255, 255, 0.18)';
+      g.strokeStyle = on ? 'rgba(240, 214, 150, 0.95)' : 'rgba(255, 255, 255, 0.18)';
       g.stroke();
       // icon, magazine, key
       const r = (R_IN + R_OUT) / 2 + (on ? 6 : 0);
@@ -49,23 +49,23 @@ export function createWheel(canvas, slots) {
       g.globalAlpha = 1;
       g.textAlign = 'center';
       g.textBaseline = 'middle';
-      g.font = '600 16px system-ui, sans-serif';
+      g.font = "600 20px 'Fira XC', system-ui, sans-serif";
       g.fillStyle = '#fff';
       g.fillText(ammoText(i), x, y + 34);
-      g.font = '12px system-ui, sans-serif';
+      g.font = "600 16px 'Fira XC', system-ui, sans-serif";
       g.fillStyle = 'rgba(255, 255, 255, 0.55)';
       g.fillText(s.key, x, y - ICON_H / 2 - 22);
     }
     // the middle: the name of the selected weapon
     g.beginPath();
     g.arc(c, c, R_IN - 8, 0, 2 * Math.PI);
-    g.fillStyle = 'rgba(12, 17, 19, 0.8)';
+    g.fillStyle = 'rgba(12, 22, 15, 0.84)';
     g.fill();
     g.fillStyle = '#fff';
-    g.font = '700 20px system-ui, sans-serif';
+    g.font = "800 27px 'Fira XC', system-ui, sans-serif";
     g.fillText(slots[hover].name, c, c - 10);
-    g.font = '14px system-ui, sans-serif';
-    g.fillStyle = 'rgba(160, 235, 220, 0.95)';
+    g.font = "600 19px 'Fira XC', system-ui, sans-serif";
+    g.fillStyle = 'rgba(240, 214, 150, 0.95)';
     g.fillText(ammoText(hover), c, c + 16);
   }
 

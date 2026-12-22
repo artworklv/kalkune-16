@@ -2,6 +2,10 @@
 
 The newest entry is at the top. Each entry links to a page in [`changelog/`](changelog/) with the details and the screenshots.
 
+## 2026-12-23
+
+- New menus and HUD: the door of a flat as the start page, a page with all keys that can be changed, settings as circuit breakers; pictures in place of text in the game, the name of the place only on the map. [Details](changelog/2026-12-23-menus-hud.md)
+
 ## 2026-12-22
 
 - The works at Komunālā iela and Ķieģeļu iela: 25 more houses after Street View, 5 arched steel hangars with gates, workshops, concrete and sheet fences. The curb of Komunālā iela has no holes. [Details](changelog/2026-12-22-detail-z1-h02.md)
