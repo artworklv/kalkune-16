@@ -597,7 +597,8 @@ export function setupLights({ renderer, scene, camera, meta, fpLayer, autumn, sh
   const units = switches.map((s, j) => {
     const first = lamps[s.lamps[0]], key = first.apt && `${s.house.id}:${first.apt}`;
     if (key && !aptIds.has(key)) aptIds.set(key, aptIds.size);
-    return { id: j, sw: j, house: s.house, lamps: s.lamps, type: first.apt ? 'flat' : 'none', room: roomType(first.name), apt: key ? aptIds.get(key) : -1, on: false, override: null, next: -Infinity };
+    // no flat: the corridor of house 14 has the hours of the stair halls, a basement only its switch
+    return { id: j, sw: j, house: s.house, lamps: s.lamps, type: first.apt ? 'flat' : first.lvl === 'B1' ? 'none' : 'common', room: roomType(first.name), apt: key ? aptIds.get(key) : -1, on: false, override: null, next: -Infinity };
   });
   for (const l of lamps) {
     if (l.sw >= 0) continue;
