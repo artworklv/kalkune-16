@@ -1,6 +1,6 @@
 # Real recordings for all water effects
 
-Date: 2026-12-22.
+Date: 2026-12-22. Pull request: [#52](https://github.com/edgarMeinart/kalkune-16/pull/52).
 
 ## What changes for the player
 
