@@ -4,6 +4,7 @@ The newest entry is at the top. Each entry links to a page in [`changelog/`](cha
 
 ## 2026-12-22
 
+- Real recordings for all water effects: swimming, diving, drowning, the car that sinks, bullets and blasts in the water, the waves at the shores. [Details](changelog/2026-12-22-water-sounds.md)
 - The yards of 2011: the farmstead Kalkūnes iela 10, house 12 with 12 flats, houses 17 and 19, the substation, a playground, parking places, fences and trees. All 10 buildings are open inside, have lamps, and break. [Details](changelog/2026-12-22-yards.md)
 - A car in deep water floats, fills and sinks; its doors open only when the cabin is full. The player can swim and dive with air for 20 s. The legs of the people in a car no longer stick out below it. [Details](changelog/2026-12-22-car-sinks.md)
 - The garages break: rockets and C4 make holes in their walls and roofs, and the gates fly off. [Details](changelog/2026-12-22-garage-destruction.md)

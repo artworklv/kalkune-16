@@ -373,6 +373,8 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
       now: new THREE.Vector3(), was: new THREE.Vector3(), waterDv: new THREE.Vector3(), hit: null, shove: null, wade: 0, dryT: 0,
       // the water: its level, the part of the cabin that is full, `filling` = it still rises; what the server knows
       waterT: 0, surface: -Infinity, flood: 0, deep: false, filling: false, floodT: 0, floodSent: 0, deepSent: false,
+      // its sounds (`waterSounds`), on each page: m of water over the origin, the speed before, the last level heard, s left
+      wetT: 0, wet: 0, wetV: 0, heard: 0, fillT: 0, airT: 0,
       dents: [], lost: 0, skin: null, boxes, over: 0,
       track: new PoseTrack(), bytes: new Uint8Array(34), asleep: true, restT: 0, restSent: false,
       runs: new Map(), crashAt: -1e9, wakeAt: new Map(), ensureAt: new THREE.Vector3(1e9, 0, 0), ensureT: 0,
@@ -1325,7 +1327,7 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
     if (C) C.horn = on;
   }
   function stopEngine(C) {
-    for (const k of ['idle', 'rev', 'skid', 'horn']) { C.sounds[k]?.stop(); C.sounds[k] = null; }
+    for (const k of ['idle', 'rev', 'skid', 'horn', 'wade', 'fill', 'sink', 'air']) { C.sounds[k]?.stop(); C.sounds[k] = null; }
     C.rpm = 0;
     C.engineOn = false;
   }
@@ -1366,6 +1368,41 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
       S.horn?.move(C.pos);
     } else if (S.horn) { S.horn.stop(); S.horn = null; }
     S.fire?.move(C.pos);
+    waterSounds(C, dt, d);
+  }
+
+  // The car in the water, for the mine cars and those of the others: the splash when it falls or drives in, the spray of
+  // the wheels, the water that runs into the cabin, the hull that sinks and its air that comes up to the surface.
+  const AIR_UP = 12;      // s: the air comes up this long after the cabin is full
+  function waterSounds(C, dt, d) {
+    C.wetT -= dt;
+    if (C.wetT <= 0) {
+      C.wetT = 0.1;
+      const was = C.wet, v = Math.max(C.wetV, C.vel.length());
+      C.wet = d < 250 ? waterDepth(C.pos.x, C.pos.z, C.pos.y) : 0;
+      C.wetV = C.vel.length();
+      if (was < 0.3 && C.wet >= 0.3 && v > 2.5) audio.play('car_splash', C.pos, clamp(v / 12, 0.35, 1), 0, null, 0.8);
+    }
+    C.fillT = C.flood > C.heard ? 0.8 : C.fillT - dt;
+    C.airT = C.flood > C.heard && C.flood > 0.6 ? AIR_UP : C.airT - dt;
+    C.heard = C.flood;
+    const speed = C.vel.length();
+    waterLoop(C, 'wade', 'car_wade_loop', C.wet > 0.04 && C.wet < 1.2 && speed > 1, C.pos, clamp(speed / 10, 0.1, 1));
+    waterLoop(C, 'fill', 'car_fill_loop', C.fillT > 0 && C.flood < 1, C.pos, 0.9);
+    const airs = C.airT > 0 && C.wet > 1, left = clamp(C.airT / AIR_UP, 0, 1);
+    waterLoop(C, 'sink', 'car_sink_loop', airs, C.pos, left);
+    waterLoop(C, 'air', 'air_up_loop', airs, _u.copy(C.pos).setY(C.pos.y + C.wet), left);
+  }
+  function waterLoop(C, key, name, on, at, level) {
+    const S = C.sounds;
+    if (!on) {
+      S[key]?.stop();
+      S[key] = null;
+      return;
+    }
+    S[key] ??= audio.loop(name, at);
+    S[key]?.move(at);
+    S[key]?.gain(level);
   }
 
   // ---------------------------------------------------------------- the frame

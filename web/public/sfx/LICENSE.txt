@@ -306,6 +306,46 @@ flat_thump_2.ogg        CC0 1.0       wlabarron, "Thumping/fighting from upstair
 flat_thump_3.ogg        CC0 1.0       Yuval, "neighbour's footsteps", https://freesound.org/s/210592/
 flat_cough_1.ogg        CC BY 4.0     joedeshon, "double_cough_01.wav", https://freesound.org/s/266019/
 flat_cough_2.ogg        CC0 1.0       qubodup, "Strong Double Cough", https://freesound.org/s/743360/
+water_in_1.ogg          CC0 1.0       kyles, "splash body dive into water pool.flac", https://freesound.org/s/637823/
+water_in_2.ogg          CC0 1.0       Urkki69, "Jump into water", https://freesound.org/s/628350/
+water_in_3.ogg          CC0 1.0       yurkobb, "jump-into-water-02.flac", https://freesound.org/s/280220/
+swim_1.ogg              CC0 1.0       craigsmith, "G54-26-Person Swimming.wav", https://freesound.org/s/438845/
+swim_2.ogg              CC0 1.0       craigsmith, "G54-26-Person Swimming.wav", https://freesound.org/s/438845/
+swim_3.ogg              CC0 1.0       craigsmith, "G54-26-Person Swimming.wav", https://freesound.org/s/438845/
+swim_4.ogg              CC0 1.0       craigsmith, "G54-26-Person Swimming.wav", https://freesound.org/s/438845/
+swim_5.ogg              CC0 1.0       craigsmith, "G54-26-Person Swimming.wav", https://freesound.org/s/438845/
+step_wade_1.ogg         CC0 1.0       ChristopherJngs, "Splashing Footsteps Shallow Water", https://freesound.org/s/861369/
+step_wade_2.ogg         CC0 1.0       ChristopherJngs, "Splashing Footsteps Shallow Water", https://freesound.org/s/861369/
+step_wade_3.ogg         CC0 1.0       ChristopherJngs, "Splashing Footsteps Shallow Water", https://freesound.org/s/861369/
+step_wade_4.ogg         CC BY 4.0     Motion_S, "Water Wading.wav", https://freesound.org/s/221764/
+step_wade_5.ogg         CC BY 4.0     Motion_S, "Water Wading.wav", https://freesound.org/s/221764/
+under_loop.ogg          CC0 1.0       DCSFX, "Underwater [Loop] AMB.wav", https://freesound.org/s/366159/
+bubbles_1.ogg           CC BY 4.0     InspectorJ, "Bubbling, Large, A.wav", https://freesound.org/s/398808/
+bubbles_2.ogg           CC BY 4.0     InspectorJ, "Bubbling, Large, A.wav", https://freesound.org/s/398808/
+bubbles_3.ogg           CC BY 4.0     InspectorJ, "Bubbling, Large, A.wav", https://freesound.org/s/398808/
+gasp_1.ogg              CC0 1.0       u3190, "Gasp Inhale", https://freesound.org/s/169931/
+gasp_2.ogg              CC0 1.0       morganveilleux, "man holds breath- gasp", https://freesound.org/s/389996/
+choke_1.ogg             CC0 1.0       ftpalad, "Gargling Underwater.aif", https://freesound.org/s/119915/
+choke_2.ogg             CC0 1.0       ftpalad, "Gargling Underwater.aif", https://freesound.org/s/119915/
+choke_3.ogg             CC0 1.0       ftpalad, "Gargling Underwater.aif", https://freesound.org/s/119915/
+bullet_water_1.ogg      CC0 1.0       craigsmith, "S31-17 Bullets hitting water.wav", https://freesound.org/s/675947/
+bullet_water_2.ogg      CC0 1.0       craigsmith, "S31-17 Bullets hitting water.wav", https://freesound.org/s/675947/
+bullet_water_3.ogg      CC0 1.0       craigsmith, "S31-17 Bullets hitting water.wav", https://freesound.org/s/675947/
+bullet_water_4.ogg      CC0 1.0       craigsmith, "S31-17 Bullets hitting water.wav", https://freesound.org/s/675947/
+bullet_water_5.ogg      CC0 1.0       craigsmith, "S31-17 Bullets hitting water.wav", https://freesound.org/s/675947/
+bullet_water_6.ogg      CC0 1.0       craigsmith, "S31-17 Bullets hitting water.wav", https://freesound.org/s/675947/
+bullet_water_7.ogg      CC0 1.0       craigsmith, "S31-17 Bullets hitting water.wav", https://freesound.org/s/675947/
+bullet_water_8.ogg      CC0 1.0       craigsmith, "S31-17 Bullets hitting water.wav", https://freesound.org/s/675947/
+blast_water_1.ogg       CC0 1.0       Sheyvan, "Water Explosion", https://freesound.org/s/519008/
+blast_water_2.ogg       CC0 1.0       ZeSoundResearchInc., "DepthBomb_06.aif", https://freesound.org/s/147879/
+shore_loop.ogg          CC BY 4.0     Benboncan, "Lake Waves 2.wav", https://freesound.org/s/67884/
+car_splash_1.ogg        CC0 1.0       qubodup, "Big Water Splash", https://freesound.org/s/442773/
+car_splash_2.ogg        CC0 1.0       bruno.auzet, "5 meters dive.wav", https://freesound.org/s/529794/
+car_splash_3.ogg        CC BY 4.0     darcydunes, "Big Splash.wav", https://freesound.org/s/273834/
+car_wade_loop.ogg       CC0 1.0       kyles, "water waterfall small or pipe spray gushing3.flac", https://freesound.org/s/453676/
+car_fill_loop.ogg       CC0 1.0       bbrocer, "Bathtub Water Run and Fill Up.wav", https://freesound.org/s/382639/
+car_sink_loop.ogg       CC BY 4.0     gkillhour, "Sinking_Submarine.wav", https://freesound.org/s/267223/
+air_up_loop.ogg         CC BY 3.0     kMoon, "Water_Bubbles_Bassy.wav", https://freesound.org/s/90794/
 ui_hit.ogg              CC0 1.0       Kenney, https://kenney.nl/assets/interface-sounds (tick_001.ogg)
 ui_kill.ogg             CC0 1.0       Kenney, https://kenney.nl/assets/interface-sounds (confirmation_001.ogg)
 ui_click.ogg            CC0 1.0       Kenney, https://kenney.nl/assets/interface-sounds (click_001.ogg)

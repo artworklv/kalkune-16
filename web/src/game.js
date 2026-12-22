@@ -523,7 +523,7 @@ export function setupGame(ctx) {
       if (seatFields(_st, pl.seat && { ...pl.seat, lean: pl.lean }, pl.yaw, false)) pl.pos.copy(_st.pos);
       pl.actor.update(dt, _st);
       pl.actor.updateWounds();
-      if (!pl.swims) pl.walk(pl.pos, dt, pl.crouched || pl.prone);
+      pl.walk(pl.pos, dt, pl.crouched || pl.prone);
       pl.tag.visible = pl.actor.group.visible;
       if (pl.tag.visible) pl.actor.tagPos(pl.tag.position);
     }
@@ -1064,12 +1064,18 @@ export function setupGame(ctx) {
       return;
     }
     if (hit === myId) return;           // the own body: `hurt` shows it
+    // in the water: the splash where the bullet went in, not the bottom
+    const deep = ctx.waterOver(p.x, p.z, p.y);
+    if (deep > 0.1) {
+      _a.copy(p).addScaledVector(d, -Math.min(len, deep / Math.max(0.05, -d.y)));
+      audio.play('bullet_water', _a.setY(p.y + deep));
+    }
     // the surface: the path bends, so look only along its last metre
     const near = Math.min(len, 1);
     const info = tr ? tr.info : reachInfo(_a.copy(p).addScaledVector(d, -near), d, near + 0.05);
     if (!info.surface || info.point.distanceTo(p) > 0.1) return;
     fx.impact(info.point, info.normal, info.surface, d, info.door?.node ?? info.carNode);
-    audio.impact(info.surface, info.point);
+    if (deep <= 0.1) audio.impact(info.surface, info.point);
   }
 
   function glassSound(at) {
@@ -1826,6 +1832,10 @@ export function setupGame(ctx) {
       case 'hurt':
         flashHurt();
         hurtView(ev.by, ev.dmg);
+        if (ev.by === myId && ctx.view().under) {      // he drowns
+          audio.play('choke');
+          break;
+        }
         audio.impact(armor > 0 ? 'armor' : 'flesh', null);     // `armor` is the value before this hit
         audio.play('hurt');
         break;
@@ -1840,8 +1850,11 @@ export function setupGame(ctx) {
         else feed(ev.by === ev.id ? `${victim} ${KILL_NAMES[ev.w] ? `погиб (${cause})` : 'подорвался'}` : `${nameOf(ev.by)} → ${victim} (${cause})`);
         if (ev.by === myId && ev.id !== myId) audio.play('ui_kill');
         if (ev.id === myId) {
-          audio.play('death');
-          audio.play('body_fall', null, 1, 0.5);
+          if (ev.w === DROWNED) audio.play('choke');
+          else {
+            audio.play('death');
+            audio.play('body_fall', null, 1, 0.5);
+          }
           wheel?.hide();
           alive = false;
           firing = false;
@@ -1865,12 +1878,12 @@ export function setupGame(ctx) {
             pl.alive = false;
             pl.tag.visible = false;
             _p.copy(pl.pos).y += 1;
-            audio.play('death', _p);
+            audio.play(ev.w === DROWNED ? 'bubbles' : 'death', _p);
           } else if (pl) {
             killActor(pl);
             _p.copy(pl.pos).y += 1;
-            audio.play('death', _p);
-            audio.play('body_fall', pl.pos, 1, 0.5);
+            audio.play(ev.w === DROWNED ? 'bubbles' : 'death', _p);
+            if (ev.w !== DROWNED) audio.play('body_fall', pl.pos, 1, 0.5);
           }
         }
         break;
