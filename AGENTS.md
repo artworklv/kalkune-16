@@ -144,6 +144,7 @@ These requirements come from the owner. Do not change them without an instructio
 64. The quarter (owner, 2026-12-22): the real buildings at the points that the owner gave, as near as possible to Street View, the laser scan and the register, with their insides and lights. The invented inside of the shelter stays.
 65. Carpets (owner, 2026-12-22): Soviet carpets as on the owner's 2 photos, on the floor in the living rooms and on the wall in the bedrooms, with pixel-style detail so that they are cheap to draw.
 66. The sands (Пески; owner, 2026-12-22, the point 55.83682685116155, 26.495719960140306): a legendary place. Details by Google Street View: the pillars, the reinforcement, the sand, the railway, the bushes, the relief. New bushes and trees are made for this place.
+67. The garages can be destroyed (owner, 2026-12-22).
 
 ## 2a. Build decisions
 
@@ -551,7 +552,13 @@ The owner asked for the requirements 58 and 59 and approved the look of the mode
 5. The furniture (shelves, a bench, tyres) stands on the back wall only, so that a car fits. `car_place` keeps 0.30 m to each jamb, 0.55 m to each side wall, 0.30 m to the shelves and 0.20 m under the lintel for the Moskvich-2137 (1.60 × 4.20 × 1.56 m). It fits in 115 of 117 boxes.
 6. Life (`src/game/garages.rs` of the server, its README, section "Garages"): the server changes only the boxes that no player and no spectator can see (distance, view direction, the rows between). The change comes at once and without a sound (`gates`). 17 % of the boxes are open by day, 24 % in the evening, 2–10 % at night. The light of a box that the server opened is on from 16:40 to 07:20. A gate that a player opens does not switch the light: the player uses the switch.
 7. The 8 cars of the garages are cars as the others (ids 5–12, a player can drive them); they have the paint of `PAINTS` (`vehicles.js`: the red texels of the texture get the colour). The server moves an unseen, empty, whole car to another box (`cspawn` with `home`). A car in a closed box is not drawn from outside.
-8. The garages have no wall holes and no craters: all their cells are `_site` cells, the plan `G` of `plans.js` is empty, their materials do not get the hole cut. A block (`Q1`..`Q8`, `Q9` = the fence, the ramp and the yard) is one occluder (occlusion.js).
+8. Destruction (owner requirement 67; the method and the numbers are agent decisions).
+   - `planG` in `web/src/plans.js` makes the plan from `gar.plan` of the meta (`plan` in `build_garages.py`: the rows with the measures of their boxes). The rows are turned, so this plan has its own rules and its own GLSL (`plan.glsl`): all faces above the floor of a box are cut as walls, also the roofs (sheets on boards, `slabCut` 0); nothing below the floor is cut (`inStair`), so the floors and the foot of each wall stay. The height of the floor is in the fraction of the cell code of each vertex (`tagCells` in `destruction.js`, `vK16dBase` in the shader). No rebar. The hole field covers all rows with cells of 0.4 m (4 MB, made at the first hole).
+   - `Q1`..`Q8` are cut (their nodes end in `_site`, but their triangles do not have the tag `SITE`). `Q9` = the fence, the ramp, the shed and the yard: never cut. Each of the 9 is one occluder (occlusion.js).
+   - Gates (`wreck` in `garages.js`): a hole does not cut a leaf. A leaf flies off as a rigid body (45 kg) when the holes take 25 % of it, in its closed or in its open place, or the wall at one of its hinges. This follows from the list of the holes only, so all clients agree; the flight is each client's own. A client that joins later sees the leaves flat in front of the gate. A later blast throws a leaf again. The server does not know that a leaf is gone: it still turns the door, the client ignores it (`door.broken`).
+   - A box with a hole or without a leaf gets the light of the day (50 %), and its car is drawn from outside. A blast breaks the lamp of each box that its hole reaches.
+   - Craters: the server makes none in a box. Most garages (z < −92) are outside the crater map: no craters there.
+   - Server: `turned` of the house `G` in `points.json` (one turned box for each garage), from `gar.plan`. After a change of the boxes run `tools/points.py`.
 9. Ground. `level()` puts the ground under the floors and level in front of the gates; the lanes are trodden soil (`k16_gar_dirt`). The 2 asphalt service ways of the map between the rows are gone: the photos show soil. The edges of a ground polygon need a point each 1.5 m (`fine`): a long edge cuts through the relief. `gar.ground` of the meta is the ground of the game outside the crater map.
 10. In the ring `KEEP` no random tree of the site stands; the trees of the scan stand there.
 11. The sun shadow has 2 regions for the garages that go on at 35 m (`late` in `setDry`), else the yard of house 16 pays for them.
@@ -681,7 +688,7 @@ A flat ID of house 18 is `<block>-<level>-<L/M/R>`, for example `B2-F2-L`. `L` i
 |`data/k22/`|The owner's package for house 22: `AGENT.md`, `source/` (the generator and its scripts), `drawings/geometry.json`, `channels.csv`, `textures/pbr.json` in git; the atlas PDF, the DXF and SVG drawings, `model/`, `views/` and the texture JPEG files on the local disk only (the build reads `textures/*.jpg`). Do not edit.|
 |`blender/build_garages.py`|The garages, the ramp, the pipe fence, their ground and trees (section 2n). `build_k16.py` loads it (`GAR`) and calls it after house 22; the data go into the key `gar` of `k16_meta.json`.|
 |`data/garages.json`, `data/garages_trees.json`|The rows of the garages with their boxes (game frame, from the scan and the photos), the tree tops of the scan round them.|
-|`web/src/garages.js`|The garages in the game: gates, light of the day, colliders, hidden cars, HUD. Debug: `k16.garages.state()`, `k16.garages.at(x, y, z)`.|
+|`web/src/garages.js`|The garages in the game: gates, light of the day, colliders, hidden cars, HUD. The gates that fly off at a wall hole. Debug: `k16.garages.state()` (`holed`: the boxes with a hole, `torn`: the door numbers of the leaves that are gone), `k16.garages.at(x, y, z)`; after a local `k16.destruction.blast(p, …)` call `k16.garages.wreck(new k16.THREE.Vector3(...p), hole)`.|
 |`blender/build_kvartal.py`, `kv_lib.py`, `kv_boulder.py`, `kv_render.py`, `kv_views.py`|The models of the quarter, their tools, the drawn stone wall, the review renders (section 2p).|
 |`blender/export_kvartal.py`|The quarter for the game: `data/glb/kvartal.glb`, `web/public/kvartal.json`.|
 |`blender/kv_site.py`|The ground of the quarter for `build_site.py` and `build_town.py`.|
@@ -1049,7 +1056,7 @@ The debug API is `window.k16`:
 | `k16.audio.play(name, at)` | Plays a sound. `at` is a `THREE.Vector3`, or `null` for a sound of the own player. |
 | `k16.game.detonate()`, `k16.game.cycleFuse()` | Fires the own radio charges (key F). Selects the next C4 fuse (key T). |
 | `k16.game.restore()` | Restores the map (button "Восстановить карту"). Only with the name `SuperEdgar` (`k16.game.canRestore`). |
-| `k16.game.state()` | Also returns `charges`, `holes` (one entry for each house, 6), `reload` (`{w, left}` or `null`) and `wheel` (the selected sector, −1 = closed). `ammo[i]` = rounds in the magazine. |
+| `k16.game.state()` | Also returns `charges`, `holes` (one entry for each house, 8), `reload` (`{w, left}` or `null`) and `wheel` (the selected sector, −1 = closed). `ammo[i]` = rounds in the magazine. |
 | `k16.game.reload()` | Reloads the weapon in the hands (key R). |
 | `k16.game.wheelDown()`, `wheelUp()`, `wheelMove(dx, dy)`, `wheelClose()`, `wheelOpen` | Press and release the middle mouse button, move the pointer of the weapon wheel, close it; `wheelOpen` is true while it is open. |
 | `k16.world` | Collision with holes: `capsuleIntersect`, `sphereIntersect`, `rayDistance`, `sdf(x, y, z)` (distance to the nearest hole, metres). |

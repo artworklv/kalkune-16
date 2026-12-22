@@ -5,8 +5,8 @@ the laser scan (class 6), the doors and their colours from Google Street View (S
 2024 and June 2026 from the road), the colour of the roofs from the satellite image. The ramp: the laser scan
 (2 decks 1.05 m above the ground) and Street View. The fence: the owner's photo and Street View 2011.
 
-The garages are the house with the index 6 (key `G`): 2 leaves for each gate, a lamp and a switch in each box, no
-wall holes (all cells are `_site`). `gates` of the meta tells the server which leaves, which switch and which place
+The garages are the house with the index 6 (key `G`): 2 leaves for each gate, a lamp and a switch in each box. `plan`
+of the meta has the measures of the rows for the wall holes (web/src/plans.js `planG`, tools/points.py of the server). `gates` of the meta tells the server which leaves, which switch and which place
 for a car belong to a box: it opens and closes the boxes that nobody sees (kalkune-16-server src/game/garages.rs).
 
 Row frame: X = u along the front (left to right for a person who looks at the doors), Y = w into the garage, Z = game y.
@@ -888,6 +888,23 @@ def build(k, gy):
     return G
 
 
+def plan():
+    """The rows for the wall holes. The row frame: game (x, z) = `a` + `t` u + (t[1], -t[0]) w, u from 0, w = 0 on the front
+    face, `D` = the back face, `block` = Q<n> of the cells. A box: `u` = its sides, `d` = the sides of the gate, `floor`,
+    `head` = the top of the gate, `top` = the height of the walls under the roof at the front and at the back face,
+    `eave` = how far the roof stands out in front of the front face."""
+    out = []
+    for r in ROWS:
+        bs = [b for b in BOXES if b['r'] is r]
+        b, u0 = bs[0], r['units'][0]['u0']
+        n = lambda v: round(float(v), 3)
+        out.append(dict(a=[n(c) for c in at(b, u0, b['f'])], t=[round(float(c), 6) for c in b['t']], D=n(b['D'] - b['f']), block=BLOCK[r['name']],
+                        eave=0.12 if r['parapet'] else 0.42,
+                        boxes=[dict(u=[n(q['u']['u0'] - u0), n(q['u']['u1'] - u0)], d=[n(q['u']['d0'] - u0), n(q['u']['d1'] - u0)], floor=n(q['floor']),
+                                    head=n(q['head']), top=[n(q['top'](q['f'])), n(q['top'](q['D']))]) for q in bs]))
+    return out
+
+
 def meta(numbers):
     """k16_meta.json `gar`. `numbers(name)` = the number of a door in the game, `numbers.sw(i)` = that of a switch."""
     gates = []
@@ -907,7 +924,7 @@ def meta(numbers):
             g['car'] = [r3(x), r3(b['floor']), r3(z), round(math.atan2(-fx, -fz), 4)]
         gates.append(g)
     return dict(name='Гаражи · Kalkūni', gates=gates, rows=[[[round(x, 2), round(z, 2)] for x, z in r] for r in rings()],
-                area=[list(p) for p in KEEP])
+                area=[list(p) for p in KEEP], plan=plan())
 
 
 # ----------------------------------------------------------------------------- the preview

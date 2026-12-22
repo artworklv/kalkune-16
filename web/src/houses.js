@@ -5,7 +5,8 @@ import { house20, BOX16 } from './house20.js';
 // Randene (`wt` of the meta, blender/build_randene.py), 5 = house 22 (`k22` of the meta, blender/build_k22.py), 6 = the
 // garages (`gar` of the meta, blender/build_garages.py): the server uses the same numbers. The water tower is a house for the wall holes and the doors; it has no
 // flats, lamps or curtains. House 22 is an unfinished shell: no flats, doors, panes, lamps or curtains.
-// The garages have doors, lamps and switches; they are yard cells: no wall holes.
+// The garages have doors, lamps and switches. Their cells are `Q1..Q8` with the level `site`: wall holes, no craters;
+// `Q9` = the ramp, the fence and the shed: their yard, never cut.
 // The last house is the quarter at Jubilejas iela (kvartal.js): no wall holes either.
 //
 // Each house has a frame: the game point of its own origin and its turn about the vertical axis. The frame of houses

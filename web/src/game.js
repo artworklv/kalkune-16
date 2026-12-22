@@ -1478,7 +1478,7 @@ export function setupGame(ctx) {
   // the server): the event `set {k, i, v, at?}` and the rows `[i, v, at?]` of `welcome.tables[k]`. A new part of this
   // sort needs a row here and a row in the table of the server.
   const TABLES = {
-    door: (i, v) => { if (ctx.doors[i]) ctx.doors[i].target = v; },      // v = the angle of the leaf, 0 = closed
+    door: (i, v) => { if (ctx.doors[i] && !ctx.doors[i].broken) ctx.doors[i].target = v; },      // v = the angle of the leaf, 0 = closed
     sw: (i, v, at) => ctx.lights.setOverride(i, v !== 0, at),            // 1 = on; at = the game hour of the change
     panel: (i, v) => ctx.lights.setPanel(i, v !== 0),                    // 1 = open
     meter: (i, v) => ctx.lights.setMeter(i, v !== 0),                    // 1 = off
@@ -1505,11 +1505,13 @@ export function setupGame(ctx) {
         glass.setBroken(ev.glass ?? []);
         for (const it of ev.items) addItem(it);
         const tb = ev.tables;
+        ctx.garages.mend();
         for (const d of ctx.doors) d.target = 0;
         for (const [i, v] of tb.door) TABLES.door(i, v);
         ctx.garages.snap();
         // the houses as the server has them: holes and craters
         destruction.setHoles(ev.holes, ev.craters);
+        ctx.garages.wreck();
         // the clock, the weather, the used switches and the broken lamps (a server without them sends nothing)
         serverLights = !!ev.env;
         if (ev.env) ctx.autumn.setEnv(ev.env);
@@ -1725,6 +1727,7 @@ export function setupGame(ctx) {
         removeRocket(ev.rid);
         const jet = r ? r.d : new THREE.Vector3(0, -1, 0);      // the PG-7V is a shaped charge: its jet goes on along the flight
         destruction.blast(ev.p, 1, ev.hole, ev.crater ?? 0, jet);
+        if (ev.hole > 0) ctx.garages.wreck(p, ev.hole);
         blastMark(p, jet, 'heat', true);
         for (const i of ev.g ?? []) glass.breakPane(i, null, null, 3, p);
         if (ev.g?.length) glassSound(p);
@@ -1746,6 +1749,7 @@ export function setupGame(ctx) {
         removeCharge(ev.id);
         destruction.blast(ev.p, 3, ev.hole, ev.crater ?? 0);
         const p = new THREE.Vector3().fromArray(ev.p);
+        if (ev.hole > 0) ctx.garages.wreck(p, ev.hole);
         blastMark(p, c ? _n.fromArray(c.n).negate() : _n.set(0, -1, 0), 'c4');
         // the server keeps only the panes, lamps and meters of shots and rockets: those of a C4 blast break on each
         // client
@@ -2763,7 +2767,7 @@ export function setupGame(ctx) {
       // the magazine of weapon `w` is full in `left` s; the weapon wheel and its selected sector
       reload: reload && { w: reload.w, left: Math.max(0, reload.end - clock()) }, wheel: wheel?.open ? wheel.hover : -1,
       carried: [...list], fireMode: cur >= 0 ? fireMode(cur) : null, deployed, device, devices: devices.count, kit: structuredClone(kit),
-      // of each house: [house 16, house 18, house 20, house 14, the water tower, house 22]
+      // of each house: [house 16, house 18, house 20, house 14, the water tower, house 22, the garages]
       holes: destruction.houses.map((house) => house.holes.length),
       charges: [...charges.values()].map((c) => ({ id: c.id, by: c.by, p: c.p, fuse: c.end ? Math.max(0, c.end - clock()) : 0 })),
       players: [...players.values()].map((pl) => ({ id: pl.id, weapon: pl.weapon, prone: pl.prone, device: pl.device, mods: pl.mods?.[pl.weapon] ?? null, name: pl.name, look: pl.look, alive: pl.alive, armored: pl.armored, x: pl.pos.x, y: pl.pos.y, z: pl.pos.z })),
