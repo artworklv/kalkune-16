@@ -4,6 +4,7 @@ The newest entry is at the top. Each entry links to a page in [`changelog/`](cha
 
 ## 2026-12-23
 
+- Developers can check the world, models and local references with seven Codex roles and five skills for the optimization and furnishing work. [Details](changelog/2026-12-23-astra-optimization.md)
 - New menus and HUD: the door of a flat as the start page, a page with all keys that can be changed, settings as circuit breakers; pictures in place of text in the game, the name of the place only on the map. [Details](changelog/2026-12-23-menus-hud.md)
 
 ## 2026-12-22
