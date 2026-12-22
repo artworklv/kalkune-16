@@ -36,10 +36,11 @@ SAME = dict(slab='curb', plinth='curb', post_conc='curb', door_in='door_white', 
 SHARE = {'town_wall_plaster.jpg': 'town_wall_plaster', 'town_wall_panel.jpg': 'town_wall_panel', 'town_wall_silicate.jpg': 'town_wall_silicate',
          'town_wall_brick.jpg': 'town_wall_brick', 'town_roof_slate.jpg': 'town_roof_slate', 'town_roof_metal.jpg': 'town_roof_metal',
          'town_roof_felt.jpg': 'town_roof_felt', 'paint.png': 'plaster', 'wallpaper.png': 'wallpaper', 'door_planks.jpg': 'door_planks',
-         'wt_rust.jpg': 'wt_rust', 'wt_concrete.jpg': 'wt_concrete', 'wt_tank.jpg': 'wt_booth', 'porch.jpg': 'porch', 'dirt.jpg': 'dirt', 'wt_mesh.png': 'wt_mesh'}
+         'wt_rust.jpg': 'wt_rust', 'wt_concrete.jpg': 'wt_concrete', 'wt_tank.jpg': 'wt_booth', 'porch.jpg': 'porch', 'dirt.jpg': 'dirt', 'wt_mesh.png': 'wt_mesh', 'k14_panel.png': 'k14_panel', 'asphalt.jpg': 'asphalt'}
 SRC = {'wt_tank.jpg': 'wt_booth.jpg'}
 SMALL = {'goods1', 'goods2', 'goods3', 'goods4', 'paper', 'casing', 'metal', 'black', 'screen', 'white', 'opal', 'coal'}      # hidden far away (main.js SMALL)
-KIND = dict(shade='abazhur', bulb='bulb_ceiling', tablet='plafond', tube='fluor_flat', bell='bell', wall='bulb_wall')
+TREES = os.path.join(ROOT, 'data', 'yards.json')          # the trees of the yards (tools/extract_yards.py)
+KIND = dict(street='street', shade='abazhur', bulb='bulb_ceiling', tablet='plafond', tube='fluor_flat', bell='bell', wall='bulb_wall')
 DOOR = dict(room='door', apt='apt_door', blast='door', shed='door', entrance='entrance', gate='gate', balcony='balcony')
 srgb = lambda c: np.where(c <= .04045, c / 12.92, ((c + .055) / 1.055) ** 2.4)
 hexc = lambda h: np.array([int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)])
@@ -115,15 +116,24 @@ def obj(name, faces, M, matrix=None, props=None):
 def flat(mesh): return [(p, u, s, m) for m, fs in mesh.faces.items() for p, u, s in fs]
 
 
+FONTS = ('/System/Library/Fonts/Supplemental/Arial Bold.ttf', '/usr/share/fonts/liberation/LiberationSans-Bold.ttf', '/usr/share/fonts/TTF/LiberationSans-Bold.ttf',
+         '/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf')      # Liberation Sans has the widths of Arial
+
+
 def text_faces(b):
     out = []
-    for t, x, y, z, s, m in getattr(b, 'texts', []):
+    a, n = b.f.V((1, 0, 0)), b.f.V((0, 1, 0))
+    todo = [(t, b.f.P(x, y, z), s, m, a, n) for t, x, y, z, s, m in getattr(b, 'texts', [])]
+    for t, x, z, h, s, m, dx, dz in b.signs:                    # a board in the game frame along (dx, dz): the text on both sides
+        L = math.hypot(dx, dz)
+        for q in (1, -1): u, v = q * dx / L, q * dz / L; todo.append((t, (x - v * .025, -(z + u * .025), h), s, m, (u, -v, 0), (-v, -u, 0)))
+    for t, at, s, m, a, n in todo:
         cu = bpy.data.curves.new('text', 'FONT'); cu.body, cu.size, cu.align_x, cu.align_y, cu.extrude, cu.resolution_u = t, s, 'CENTER', 'CENTER', .01, 2
-        fnt = '/System/Library/Fonts/Supplemental/Arial Bold.ttf'
-        if os.path.exists(fnt): cu.font = bpy.data.fonts.load(fnt)
+        fnt = next((f for f in FONTS if os.path.exists(f)), None)
+        if fnt: cu.font = bpy.data.fonts.load(fnt, check_existing=True)
         o = bpy.data.objects.new('text', cu); bpy.context.scene.collection.objects.link(o); bpy.context.view_layer.update()
         me = o.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh()
-        a, n = b.f.V((1, 0, 0)), b.f.V((0, 1, 0)); W = Matrix.Translation(b.f.P(x, y, z)) @ Matrix(((a[0], 0, n[0]), (a[1], 0, n[1]), (0, 1, 0))).to_4x4()
+        W = Matrix.Translation(at) @ Matrix(((a[0], 0, n[0]), (a[1], 0, n[1]), (0, 1, 0))).to_4x4()
         for p in me.polygons: out.append(([tuple(W @ me.vertices[i].co) for i in p.vertices], [(0, 0)] * len(p.vertices), False, m))
         bpy.data.objects.remove(o)
     return out
@@ -150,9 +160,52 @@ def levels(b):
     return out, ext
 
 
+def solids(b):
+    """The solid parts of the walls for the broken edges of a hole (web/src/plans.js): [x0, y0, x1, y1, thickness, bottom, top, 1 = brick, 2 = boards]."""
+    out = []
+    for (along, c, t, a0, a1, z0, z1, holes), kind in zip(b.walls, b.kinds):
+        k = 1 if 'brick' in kind else 2 if 'wood' in kind else 0
+        A = sorted({a0, a1, *[min(max(v, a0), a1) for h in holes for v in h[:2]]})
+        cols = []
+        for p, q in zip(A, A[1:]):
+            if q - p < .02: continue
+            z, free = z0, []
+            for h in sorted((h for h in holes if h[0] < (p + q) / 2 < h[1]), key=lambda h: h[2]):
+                if h[2] - z > .05: free.append((z, h[2]))
+                z = max(z, h[3])
+            if z1 - z > .05: free.append((z, z1))
+            if cols and cols[-1][2] == free and abs(cols[-1][1] - p) < 1e-6: cols[-1][1] = q
+            else: cols.append([p, q, free])
+        for p, q, free in cols:
+            for lo, hi in free:
+                if hi > b.cut + .05: out.append([round(v, 3) for v in (*((p, c, q, c) if along == 'x' else (c, p, c, q)), t, max(lo, b.cut), hi)] + [k])
+    return out
+
+
+def game_ground():
+    """The ground of the game on the site (build_site.py `levels`), as an absolute height."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('build_k16', os.path.join(HERE, 'build_k16.py')); k16 = importlib.util.module_from_spec(spec); spec.loader.exec_module(k16)
+    S = k16.SITE; S.levels(k16, k16.K18, k16.K14, k16.WT, k16.K22)
+    return lambda x, z: float(S.height(x, z)) + kv_site.F1
+
+
+def trees(ground):
+    """The trees of the yards as rows of k16_meta.json `trees` with the name of the kind; `clear` = no random tree there."""
+    import random
+    src = json.load(open(TREES)); table = json.load(open(os.path.join(ROOT, 'web', 'public', 'trees', 'trees.json')))['kinds']; rnd = random.Random(2011); rows = []
+    for x, z, h, c in src['trees']:
+        pick = lambda *k: rnd.choices([n for n, _ in k], [w for _, w in k])[0]
+        n = {'w': 'willow', 'b': 'birch', 'm': 'maple', 'e': 'spruce', 's': pick(('lilac', 5), ('sallow', 3), ('cherry', 2), ('rowan', 1))}.get(c) or (pick(('linden', 5), ('maple', 4), ('birch', 1)) if h > 9 else pick(('maple', 3), ('rowan', 2), ('cherry', 3), ('boxelder', 2)))
+        rows.append([n, x, round(ground(x, z) - kv_site.F1 - .1, 2), z, round(rnd.uniform(0, 6.283), 3), round(min(1.7, max(.35, h / table[n]['h'])), 3)])
+    return dict(clear=src['clear'], list=rows)
+
+
 def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    made = K.build_all(kv_site.ground)
+    ground = game_ground()
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    made = K.build_all(kv_site.ground, ground)
     M = materials({m for b in made for q in [b.m, b.d, *[d['mesh'] for d in b.doors if d['mesh']]] for m in q.faces} | {'glass', 'glass_dirty', 'letters'})
     parts, zones, lamps, switches, panes, ladders, col, solid = [], [], [], [], [], [], [], []
     doors, tris = 0, 0
@@ -168,6 +221,9 @@ def main():
         col += flat(b.col); solid += flat(b.m)
         lv, ext = levels(b)
         parts.append(dict(id=b.name, title=b.title, x=b.f.cx, y=round(zb, 3), z=b.f.cz, yaw=round(yaw, 6), rects=[r3(*r) for r in b.rects], levels=lv, extent=ext and r3(*ext)))
+        if b.cut is not None: parts[-1]['cut'] = dict(floor=b.cut, keep=[r3(*r) for r in b.keep], slabs=[r3(*r) for r in b.slabs], walls=solids(b))
+        if b.yard: parts[-1].update(yard=True, box=r3(*(f(p[i] for m in (b.m, b.d) for fs in m.faces.values() for q in fs for p in q[0]) * (1 if i == 0 else -1) for f, i in ((min, 0), (max, 1), (max, 0), (min, 1)))))
+        if b.near is not None: parts[-1]['near'] = b.near
         # doors
         rot = Matrix([[*q] for q in zip(b.f.V((1, 0, 0)), b.f.V((0, 1, 0)), (0, 0, 1))])
         names = {}
@@ -191,6 +247,7 @@ def main():
             zi = next((j for j, z in enumerate(b.zones) if z[0] - .01 < l['x'] < z[2] + .01 and z[1] - .01 < l['y'] < z[3] + .01), -1)
             out = r is None; ry = yaw
             if l['kind'] == 'wall': n = b.f.V((0, -1, 0)); ry = math.atan2(n[0], -n[1])
+            ry = l.get('turn', ry)
             row = 0 if zi < 0 else sum(l['z'] - .15 > c for c in b.zones[zi][4])
             lamps.append(dict(k=('bulkhead' if out and l['kind'] == 'tablet' else KIND[l['kind']]), p=r3(px, pz, -py), r=round(ry, 5), lvl='B1' if b.name == 'BUNKER' else f'L{row}', apt=(r and r['flat']) or None, name=r['name'] if r else l['room'], rooms=[], sw=-1,
                               **({} if out else dict(size=r3(r['rect'][2] - r['rect'][0], r['rect'][3] - r['rect'][1]))), **({'out': True} if out else {}), _=(bi, zi, k, l['x'], l['y'], l['z'])))
@@ -236,7 +293,7 @@ def main():
                 o = Vector(b.f.P(q[0] + (i + .5) * (q[2] - q[0]) / n0, q[1] + (j + .5) * (q[3] - q[1]) / n1, r['z'][0] + 1.2))
                 for d in dirs: tot += 1; free += bvh.ray_cast(o, d, 300)[0] is None
         l['sky'] = round(min(1, .12 + 4 * free / tot), 2)
-    meta = dict(name='Квартал у Jubilejas iela', parts=parts, zones=zones, lamps=lamps, switches=switches, panes=panes, ladders=ladders,
+    meta = dict(name='Квартал у Jubilejas iela', parts=parts, zones=zones, lamps=lamps, switches=switches, panes=panes, ladders=ladders, trees=trees(ground),
                 houses=dict(key='KV', doors=doors, panes=len(panes), lamps=len(lamps), switches=len(switches), panels=0, meters=0, curtains=0))
     json.dump(meta, open(os.path.join(ROOT, 'web', 'public', 'kvartal.json'), 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
     os.makedirs(os.path.join(ROOT, 'data', 'glb'), exist_ok=True); out = os.path.join(ROOT, 'data', 'glb', 'kvartal.glb')

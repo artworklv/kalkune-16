@@ -11,7 +11,7 @@ import importlib, json, math, os, struct, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path[:0] = [HERE, os.path.join(ROOT, 'tools')]
-import kv_lib
+import build_yards, kv_lib
 from kv_lib import Building, Frame, Side
 
 INF = 99.0
@@ -49,6 +49,7 @@ MAT = {
     'enamel': (None, 0, '#f3f3f0', .15, 0), 'goods1': (None, 0, '#b8392e', .5, 0), 'goods2': (None, 0, '#d9a93a', .5, 0), 'goods3': (None, 0, '#3f7f55', .5, 0), 'goods4': (None, 0, '#456fa3', .5, 0), 'screen': (None, 0, '#101418', .2, 0), 'letters': (None, 0, '#a22a2a', .5, 0), 'paper': (None, 0, '#ece9dd', .7, 0),
     'wall_white': ('wt_concrete.jpg', (3, 3), '#b9bdbb', .6, .1), 'tank': ('wt_tank.jpg', (3, 3), '#a3a29a', .45, .5),
 }
+MAT.update(build_yards.MAT)
 TILE = {k: v[1] for k, v in MAT.items() if v[1]}
 OUT = []
 
@@ -1016,11 +1017,13 @@ def sheds():
     row('S7', 45.81, -264.39, 109.12, -10.75, 10.75, -3.05, 3.05, [(-3.05, 2.85), (3.05, 3.75)], -1, 8, 'Сарай дома 7 (1991)')
 
 
-def build_all(ground):
+def build_all(ground, game_ground=None):
+    """`ground` = the laser scan, `game_ground` = the ground of the game (its roads and platforms): the yards stand on it."""
     house('H11', 87.15, -178.70, 110.62, 'Kalkūnes iela 11 (1956)', 'Kalkūnes iela 11', yard='plaster_white')
     house('H9', 61.37, -209.22, 109.82, 'Kalkūnes iela 9 (1956)', 'Kalkūnes iela 9')
     house('H7', 34.24, -241.15, 109.72, 'Kalkūnes iela 7 (1956)', 'Kalkūnes iela 7', patch=True)
     youth(); shop(); boiler(); hangar(); water_tower(); bunker(); august(); august_fence(ground); sheds()
+    build_yards.build(sys.modules[__name__], game_ground or ground)      # last: the numbers of the parts above stay
     return OUT
 
 

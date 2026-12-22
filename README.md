@@ -317,6 +317,15 @@ that stands open is on. The garages break: a rocket or C4 makes holes in the wal
 reaches flies off its hinges; the floors stay. `blender/build_garages.py` builds them inside `build_k16.py`; `web/src/garages.js` runs the gates;
 AGENTS.md, section 2n, has the details.
 
+## The yards
+
+Between the houses and along Kalkūnes iela stand the buildings of the yards as in September 2011 (Street View, laser scan):
+the farmstead Kalkūnes iela 10 (a house, a long barn, a wooden barn, a shed, a greenhouse, a garden), the 3-storey house 12
+with 12 flats, house 17, the joinery at 19 with its gate house, and the substation 14A; between them a playground,
+parking places, fences, beehives, flower beds in tyres and containers. All 10 buildings are open inside, have lamps with
+switches, and break: walls, floors and roofs. The insides are invented. `blender/build_yards.py` builds them into
+`kvartal.glb`; AGENTS.md, section 2r, has the details.
+
 ## The pond
 
 In front of the drive of house 16, at the owner's point (55.846247, 26.485586), is a small pond in a basin of the

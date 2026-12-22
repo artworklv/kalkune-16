@@ -175,7 +175,7 @@ export function createGrass({ renderer, scene, camera, root, houses, meta, terra
   const own = () => new THREE.Vector4(0, 0, 1, 0);
   // the mown yards: houses 16, 20, 18, 14 and the water tower. House 22 is unfinished: its yard has tall grass
   // … and at the houses, the shop and the youth centre of the quarter at Jubilejas iela (kvartal.js)
-  const quarter = meta.kv.places.filter((p) => ['H7', 'H9', 'H11', 'J2', 'SHOP'].includes(p.id));
+  const quarter = meta.kv.places.filter((p) => ['H7', 'H9', 'H11', 'J2', 'SHOP', 'H10', 'H12', 'H17'].includes(p.id));
   const mowF = [own(), new THREE.Vector4(houses[2].x, houses[2].z, houses[2].cos, houses[2].sin), own(), own(), own(), ...quarter.map((p) => new THREE.Vector4(p.frame.x, p.frame.z, p.frame.cos, p.frame.sin))];
   const mowB = [boundsOf([BOX16]), boundsOf([BOX16]), boundsOf(meta.k18.boxes), boundsOf(meta.k14.boxes), boundsOf([meta.wt.fence]), ...quarter.map((p) => boundsOf(p.rects))];
   const groundMats = new Map();
@@ -226,7 +226,9 @@ export function createGrass({ renderer, scene, camera, root, houses, meta, terra
   const _p = new THREE.Vector3();
   root.updateMatrixWorld(true);
   const siteNodes = [];
-  root.traverse((o) => { if (GROUND.test(o.name) || BLOCK.test(o.name)) siteNodes.push(o); });
+  // the yards (kvartal.js): their buildings and layers lie on the lawn, the ground is not open under them
+  const onLawn = (name) => { const m = /^solid__V(\d\d)_L0$/.exec(name), p = m && meta.kv.parts[+m[1]]; return !!p && (!!p.cut || !!p.yard); };
+  root.traverse((o) => { if (GROUND.test(o.name) || BLOCK.test(o.name) || onLawn(o.name)) siteNodes.push(o); });
   for (const node of siteNodes) {
     const ground = GROUND.test(node.name);
     node.traverse((o) => {

@@ -262,6 +262,12 @@ const WEATHER = {
   k16_kv_boulder: { macro: 0.16, wet: 0.8, leaves: 0.15 },
   k16_kv_slate: { macro: 0.16, wet: 1, leaves: 0.15 }, k16_kv_slate_brown: { macro: 0.16, wet: 1, leaves: 0.15 },
   k16_kv_sheet_grey: { wet: 1 }, k16_kv_sheet_green: { wet: 1 }, k16_kv_sheet_white: { wet: 1 }, k16_kv_sheet_red: { wet: 1 },
+  // the yards (build_yards.py)
+  ...Object.fromEntries(['old', 'log', 'brown', 'green', 'pale'].map((n) => [`k16_kv_wood_${n}`, { macro: 0.16, wet: 0.6 }])),
+  k16_kv_brick_old: { macro: 0.2 }, k16_kv_brick_yellow: { macro: 0.2 }, k16_kv_plaster_beige: { macro: 0.2, wet: 0.7 }, k16_kv_plaster_lime: { macro: 0.2, wet: 0.7 },
+  k16_kv_pebble: { macro: 0.16, wet: 0.8 }, k16_kv_pebble_dark: { macro: 0.16, wet: 0.8 }, k16_kv_panel_grey: { macro: 0.2, wet: 0.8 },
+  k16_kv_slate_old: { macro: 0.2, wet: 1, leaves: 0.15 }, k16_kv_slate_dark: { macro: 0.2, wet: 1, leaves: 0.15 }, k16_kv_door_sub: { macro: 0.16, wet: 0.8 },
+  k16_kv_asphalt_lot: { macro: 0.2, wet: 1, puddles: 1, leaves: 0.4 }, k16_kv_soil: { macro: 0.2, wet: 0.9, leaves: 0.2 }, k16_kv_manure: { macro: 0.2, wet: 0.8 }, k16_kv_track: { macro: 0.2, wet: 1, puddles: 1, leaves: 0.4 }, k16_kv_asphalt_old: { macro: 0.2, wet: 1, puddles: 1, leaves: 0.4 },
   k16_kv_sand: { macro: 0.2, wet: 1, puddles: 1, leaves: 0.3 },
   k16_town_curb: { macro: 0.2, wet: 1, leaves: 0.2 },
   k16_town_roof_metal: { wet: 1, puddles: 1 },
@@ -550,7 +556,7 @@ function makeSky(time, shared) {
 }
 
 // Rain streaks and snow flakes in a box round the camera. `u` = { uFog, uLight } of setupAutumn.
-const DROPS = 16000, ROW_MAX = 40;
+const DROPS = 16000, ROW_MAX = 56;
 function makePrecipitation(u) {
   const N = DROPS;
   const BOX = new THREE.Vector3(46, 22, 46);

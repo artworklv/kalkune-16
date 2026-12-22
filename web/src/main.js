@@ -464,7 +464,9 @@ async function load() {
   [[meta.wt.fence[0] - 4, meta.wt.fence[1] - 4, meta.wt.fence[2] + 4, meta.wt.fence[3] + 4, wt.y + meta.wt.mast + 0.5],
     [b22[0] - 6, b22[1] - 6, b22[2] + 6, b22[3] + 6, k22.top + 0.5],
     // the garages with their trees: the rows in the west, the rows at the road
-    [-104, -200, -44, -84, 8, -7, 45], [-44, -216, 30, -86, 8, -7, 45]]);
+    [-104, -200, -44, -84, 8, -7, 45], [-44, -216, 30, -86, 8, -7, 45],
+    // the yards (kvartal.js): the farmstead, house 12, the street side with houses 17 and 19
+    [44, -74, 124, -8, 8, -3, 45], [-14, -118, 42, -66, 10, -3, 45], [116, -148, 192, -46, 6, -4, 45]]);
   autumn.setRows([...meta.gar.rows.map((q) => ({ q, top: Math.max(...meta.gar.gates.filter((g) => inPoly(q, (g.q[0][0] + g.q[2][0]) / 2, (g.q[0][1] + g.q[2][1]) / 2)).flatMap((g) => g.y)) })), ...kvartal.rows]);
   audio.shelter(meta.k18, k20, meta.k14, k22);
   audio.roofs(kvartal.inside);
@@ -500,7 +502,7 @@ async function load() {
     const collide = base === 'solid' || helper;
     // the tag of the collision triangles (destruction.js): the index of the house, + SITE for the yard (the ground of
     // the site and the `_site` cells of each house: never cut; the garages Q1..Q8 are `_site` cells that holes cut)
-    const tag = (house ? house.id : 0) + (!house || house.whole || (/_site$/.test(name) && !/__Q[1-8]_/.test(name)) ? SITE : 0);
+    const tag = (house ? house.id : 0) + (!house || (/_site$/.test(name) && !/__Q[1-8]_/.test(name)) ? SITE : 0);
     // breakable panes (pane__<i>, also inside door nodes) collide through glass.js and cast no shadow. They receive
     // shadows: else a lamp behind a wall makes a highlight on the glass.
     node.traverse((o) => {
@@ -665,7 +667,7 @@ function batchCells(cells) {
       destruction.house(owner?.id ?? 0).tagCells(o, code);
       o.userData.cell = code < 0 ? -1 : code % 1000;      // occlusion.js: its occluder; the ground and the yard have none
       if (/__Q9_/.test(node.name)) o.userData.cell = 8;    // the yard of the garages: never cut, but one occluder
-      const block = /__V(\d\d)_L(\d)$/.exec(node.name);       // the quarter: no wall holes, but a cell for the culling
+      const block = /__V(\d\d)_L(\d)$/.exec(node.name);       // the quarter: the cell for the culling
       if (block) o.userData.cell = 2 * +block[1] + +block[2];
       if (!groups.has(o.material)) groups.set(o.material, []);
       groups.get(o.material).push(o);
