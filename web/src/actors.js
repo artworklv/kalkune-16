@@ -1073,7 +1073,7 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
       const r = this.ragdoll;
       if (r && !r.frozen) {
         r.t += dt;
-        stepRagdoll(this, r, dt);
+        stepRagdoll(physics, r, dt);
         if (r.t > 15 || (r.t > 1.5 && r.bodies.every((b) => b.isSleeping()))) this.freezeRagdoll();
       }
       const d = this.dropped;
@@ -1607,7 +1607,7 @@ function makeRagdoll(actor, physics, hit) {
 }
 
 const _bm = new THREE.Matrix4(), _pq = new THREE.Quaternion(), _pp = new THREE.Vector3(), _rq = new THREE.Quaternion();
-function stepRagdoll(actor, r, dt) {
+function stepRagdoll(physics, r, dt) {
   // muscle tone: the death pose holds for a moment, then the body goes limp
   const k = Math.max(0, 1 - r.t / MUSCLE_S);
   if (k > 0) {
