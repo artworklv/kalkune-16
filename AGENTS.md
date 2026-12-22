@@ -44,6 +44,8 @@ Make each change in a separate git worktree, never in the main checkout (section
 |pylon|One of the 3 concrete legs of the water tower, at 0°, 120° and 240° of its frame. A pylon point is (r, t): r along its axis from O, t across it. Pylon 0 has the shaft.|
 |shaft|The hollow inside of pylon 0 (r 5.4..6.8, t −0.9..0.9) with the vertical ladder from the ground to the platform.|
 |house 22|Kalkūnes iela 22: an unfinished 5-storey shell in the form of an L (wings A and B, link J), house index 5, key `22` (section 2h).|
+|garages|The 13 rows of brick garages north of house 14: 117 boxes, house index 6, key `G` (section 2n).|
+|box|One garage: its gate, its lamp with a switch, mostly a place for a car.|
 |wing|One of the two long parts of house 22: A (along x, its stair towers look to the court) or B (along z, its loggias look to the court).|
 |link J|The lower block of house 22 between the end of wing B and the court face of wing A, with the passage at the ground.|
 |territory|The land inside the fence polygon of the owner (section 2j): 15.3 km², game x −3878..2640, z −1906..2784. The site (the 5 houses, the water tower, the pond: game x −240..304, z −240..240, `SITE_RECT`) is a part of it and stays as it is.|
@@ -131,6 +133,8 @@ These requirements come from the owner. Do not change them without an instructio
 55. More weapons (owner, 2026-12-22): ТТ, Desert Eagle, АС ВАЛ, M16A4, АКС-74У, MP5, РПК-74М, ПКП «Печенег», M249, with models, clips and sounds. A player carries 2 main weapons, a pistol, the RPG-7 and C4, chosen in the inventory at any time; all weapons are free. This replaces requirement 8 "with all weapons".
 56. Each weapon can be modified in the inventory (key I): sights, suppressor and more modules, with pros and cons. All players see and hear them. The sights are modelled by us.
 57. A player can lie down (key Z). A gun with a bipod opens it when the player lies; shooting is then easier.
+58. The garages (owner, 2026-12-22): the garages north of house 14 as on the map and on Street View, with the car ramp (эстакада) and the pipe fence along the road. The gates open. Inside is a lamp (different lamps in different garages) with a switch.
+59. The life of the garages (owner, 2026-12-22): while the players do not see them, some garages open or close, and a car stands in some of them (its size must fit). In the evening an open garage has its light on.
 
 ## 2a. Build decisions
 
@@ -519,6 +523,22 @@ The owner asked for the requirements 55 and 56. The decisions in this section ar
 8. A car that was just put at its place waits for its static ground (`settling`, `physics.built`): else it fell through the ground on a slow page.
 9. Network protocol: a change of the crash messages needs a new `PROTO` in both repositories.
 
+## 2n. The garages
+
+The owner asked for the requirements 58 and 59 and approved the look of the model. The decisions in this section are agent decisions.
+
+1. Sources. The laser scan (the roofs: place, angle, depth, height and slope of each row, the ramp), Street View (September 2011 between the rows, April 2024 and June 2026 from the road: the gates, their colours and numbers, the fence), the satellite image. `data/garages.json` has the 13 rows with their boxes, `data/garages_trees.json` the tree tops of the scan. Some gates of the west rows are hidden on all pictures: they follow the rhythm of the row. The house behind the garages and the private plots are not in the model.
+2. A row has its own frame: u along the front from A to B (left to right for a person who looks at the gates), w into the boxes. `boxes()` in `build_garages.py` gives the measures of each box. A floor is lowered (at most 11 cm) where the gate would be lower than 1.98 m.
+3. Gates. 2 leaves (doors of the kind `garage`), 106° outward, always together (`toggle` in `web/src/garages.js`). One gate (a sectional one, G3c) swings up (kind `lift`: it turns and collides as a hatch lid). Each leaf is a door of its own for the server and has a Rapier collider: a car does not drive through a closed gate.
+4. Lamps: 6 kinds by a hash of the box (`LAMP_MIX`: a bare bulb is the most common). The lamp has no schedule: only its switch. `lights.js` has a grid of its own for the garages (one level; slot 1 = the height of the ceiling), and the shader reads the cell 7 cm in front of the surface (`GAR_OUT`): the walls between 2 boxes are thinner than 3 cells. The light of the day in a box is 5 % with a closed gate, 50 % with an open one (`setSky`).
+5. The furniture (shelves, a bench, tyres) stands on the back wall only, so that a car fits. `car_place` keeps 0.30 m to each jamb, 0.55 m to each side wall, 0.30 m to the shelves and 0.20 m under the lintel for the Moskvich-2137 (1.60 × 4.20 × 1.56 m). It fits in 115 of 117 boxes.
+6. Life (`src/game/garages.rs` of the server, its README, section "Garages"): the server changes only the boxes that no player and no spectator can see (distance, view direction, the rows between). The change comes at once and without a sound (`gates`). 17 % of the boxes are open by day, 24 % in the evening, 2–10 % at night. The light of a box that the server opened is on from 16:40 to 07:20. A gate that a player opens does not switch the light: the player uses the switch.
+7. The 8 cars of the garages are cars as the others (ids 5–12, a player can drive them); they have the paint of `PAINTS` (`vehicles.js`: the red texels of the texture get the colour). The server moves an unseen, empty, whole car to another box (`cspawn` with `home`). A car in a closed box is not drawn from outside.
+8. The garages have no wall holes and no craters: all their cells are `_site` cells, the plan `G` of `plans.js` is empty, their materials do not get the hole cut. A block (`Q1`..`Q8`, `Q9` = the fence, the ramp and the yard) is one occluder (occlusion.js).
+9. Ground. `level()` puts the ground under the floors and level in front of the gates; the lanes are trodden soil (`k16_gar_dirt`). The 2 asphalt service ways of the map between the rows are gone: the photos show soil. The edges of a ground polygon need a point each 1.5 m (`fine`): a long edge cuts through the relief. `gar.ground` of the meta is the ground of the game outside the crater map.
+10. In the ring `KEEP` no random tree of the site stands; the trees of the scan stand there.
+11. The sun shadow has 2 regions for the garages that go on at 35 m (`late` in `setDry`), else the yard of house 16 pays for them.
+
 ## 3. Directions
 
 The owner checks each layout by left and right. Always give left and right from the view of the player. Give the place where the player stands and the direction that the player looks.
@@ -590,6 +610,9 @@ A flat ID of house 18 is `<block>-<level>-<L/M/R>`, for example `B2-F2-L`. `L` i
 |`web/src/dent.js`|The deformation of a car body by a dent (pure functions).|
 |`web/src/beacon.js`|The red obstruction light on the mast of the water tower. Debug: `k16.beacon.state()`.|
 |`data/k22/`|The owner's package for house 22: `AGENT.md`, `source/` (the generator and its scripts), `drawings/geometry.json`, `channels.csv`, `textures/pbr.json` in git; the atlas PDF, the DXF and SVG drawings, `model/`, `views/` and the texture JPEG files on the local disk only (the build reads `textures/*.jpg`). Do not edit.|
+|`blender/build_garages.py`|The garages, the ramp, the pipe fence, their ground and trees (section 2n). `build_k16.py` loads it (`GAR`) and calls it after house 22; the data go into the key `gar` of `k16_meta.json`.|
+|`data/garages.json`, `data/garages_trees.json`|The rows of the garages with their boxes (game frame, from the scan and the photos), the tree tops of the scan round them.|
+|`web/src/garages.js`|The garages in the game: gates, light of the day, colliders, hidden cars, HUD. Debug: `k16.garages.state()`, `k16.garages.at(x, y, z)`.|
 |`blender/k22_geometry.py`|The generator of the package, changed for the site (section 2h, decision 2). Plain Python: `python3 -c 'import k22_geometry as g; g.check()'` in `blender/`.|
 |`blender/build_k22.py`|House 22 (section 2h). `build_k16.py` loads it and calls it after the water tower; the geometry goes into `k16.glb`, the data into the key `k22` of `k16_meta.json`.|
 |`web/src/lod.js`|Levels of detail (2a, decision 66): the simplifier (`simplify`, `capLevels`), the cut of the triangles under a cover (`uncovered`), the level of each object that moves (`createLods`). Debug: `k16.lod.state()`, `k16.lod.enabled`, `?rawmesh`.|
@@ -791,6 +814,16 @@ tools/publish_town.sh                                             # the owner, w
 
 A fast check round the site: `--tiles 16-18,8-9 --render /tmp/town_check` (6 tiles, 10 s; the renders are top views). The build prints `tile i j: houses n, tris n, trees n, ground {…}, KiB, s` for each tile. The site itself does not change: no `build_k16.py` run is needed. `-- --check` (30 s) prints the table of the road model (2j, decision 15) without a build; a tile takes about 10 s (the road model on the ground vertices).
 
+### 5.2h Rebuild the garages
+
+`build_k16.py` builds the garages too (section 5.2). For a fast look at them without the houses (40 s for each view; the views are in `_check`; `GAR_OPEN=1` opens all gates and lights the lamps):
+
+```sh
+/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P blender/build_garages.py -- /tmp/gar_check lane1,box,ramp
+```
+
+The build prints the number of boxes and the boxes without a place for a car. After a change of the boxes run `tools/points.py` of the server: it has their doors, switches and places.
+
 ### 5.3 Read the plan data without a build
 
 The system `python3` cannot import `numpy`. Use the Python of Blender. Load the script with a name that is not `__main__`. Then the script does not build.
@@ -984,13 +1017,14 @@ k16.state().loc;   // "Подъезд B · 2-й этаж · кв. B-F2-L (2-ко
 - The pond (`build_pond.py`) changes the ground of the game (`carve`): a change of `WATER`, `WATER_POLY`, `DEPTH` or `RIM` changes `ground` of `k16_meta.json`. Run `tools/points.py` of the server after it (see the item on the ground above).
 - The roads of the site change the ground of the game too (`build_site.py` `levels`, 2d, decision 7): a change of `ways` in `build_site.py` or of `PROFILE`, `STEP`, `MIX`, `RAMP_GRADE`, `SNAP_TAPER` or the rules of `blender/roads.py` changes `ground` of `k16_meta.json` and the heights of the site border that the town tiles meet. Run `tools/points.py` of the server, and build the tiles again (section 5.2g), after it.
 - `pond_leaves` and `pond_water` are not static cells: they are not in a batch, they have no cut of holes and no crater rule, and they do not fall at a collapse (the pond is in the yard). Their materials have the patches of `pond.js` between `autumn.patch` and `lights.patchTree` (`main.js`).
-- House 22 comes after the water tower (`K22.build`, index 5). Its only numbered parts are the doors of its hatch lids (the last door numbers). The server reads it from `k22` of the meta (`k22_house` in `tools/points.py` of the server). A new house must come after it.
-- A hatch lid turns about the local x axis of its node: use `turnDoor` (`main.js`); do not write `rotation.y` of a hatch. A door of house 22 starts with `door_N`; the doors of house 16 are the `door_` nodes without `K`, `J`, `T` or `N` after it (`houses.js`).
+- House 22 comes after the water tower (`K22.build`, index 5). Its only numbered parts are the doors of its hatch lids (the last door numbers). The server reads it from `k22` of the meta (`k22_house` in `tools/points.py` of the server). The garages come after it.
+- The garages come after house 22 (`GAR.build`, index 6): the last numbers of the doors, lamps and switches. The numbers of their parts in `gar.gates` of the meta come from `numbers()` (`build_k16.py`): it needs the garages to be the last house of `HOUSES`. The server reads them from `gar` (`garages` of `points.json`). A new house must come after them, with a change of `numbers()`.
+- A hatch lid turns about the local x axis of its node: use `turnDoor` (`main.js`); do not write `rotation.y` of a hatch. A door of house 22 starts with `door_N`; the doors of house 16 are the `door_` nodes without `K`, `J`, `T`, `N` or `Q` after it (`houses.js`).
 - `DRY_MAX` in `autumn.js` (36) is the number of dry places of all houses: 35 slots are in use. A new dry rectangle needs a larger `DRY_MAX`.
 - A cell name of house 22 is `solid__N<1..5>_<level>` (`cellCode` in `destruction.js` accepts `[KJTN]\d`).
-- The tag `k16h` of a collision triangle is the index of its house + `SITE` (8, `destruction.js`) for the yard: there are 6 houses. Do not use `& 3` for the index of the house.
+- The tag `k16h` of a collision triangle is the index of its house + `SITE` (8, `destruction.js`) for the yard: there are 7 houses. Do not use `& 3` for the index of the house.
 - A door leaf that the build turns (the water tower) is built along X at its hinge; its object has the turn (`DOOR_TURN` in `build_k16.py`). The game collides with the box of the leaf in the frame of its node: a leaf at an angle to the axes of its node gets a wrong box.
-- `lights.js` has 4 houses; the water tower and house 22 have no lamps. A call of `lights.js` for house 4 or 5 (`rebuild`, `occlude`) does nothing.
+- `lights.js` has 4 houses and the garages (6); the water tower and house 22 have no lamps. A call of `lights.js` for house 4 or 5 (`rebuild`, `occlude`) does nothing.
 - A wire mesh (`seeThrough` of its material, `main.js`) is skipped by `world.rayDistance` and by the door rays of `game.js`. A new material that a shot must go through needs this flag.
 - `--factory-startup` together with a save of the preferences replaces the Blender preferences of the owner. Do not save preferences.
 - Each Blender build that writes a GLB needs `tools/pack_glb.sh` after it: the game loads only `web/public/*.glb`. gltfpack keeps the node names, the material names, the extras and all vertex attributes (`-kn -km -ke -kv`). It drops an unknown vertex attribute name: the mask of the characters is `_FEATURE_ID_0` (`_feature_id_0` in three).
