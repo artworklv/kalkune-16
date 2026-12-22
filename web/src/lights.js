@@ -103,6 +103,7 @@ export const LAMP_KINDS = {
   fluor_wood: { color: 0xffc266, power: 5.0, range: 8, glow: 1.8, at: [0, -0.13, 0], hit: 0.13, half: 0.55, start: true },
   fluor_flat: { color: 0xf2f3d6, power: 5.5, range: 8, glow: 2.0, at: [0, -0.09, 0], hit: 0.13, half: 0.55, start: true },
   bulkhead: { color: 0xffc98a, power: 2.4, range: 8, glow: 2.5, at: [0, -0.06, 0], hit: 0.11, half: 0 },
+  bell: { color: 0xffd6a0, power: 24, range: 16, glow: 5, at: [0, -0.38, 0], hit: 0.10, half: 0, bulb: true, model: 'bulb_ceiling' },      // under the steel shade of a hall of the boiler house
   street: { color: 0xffb057, power: 30, range: 26, glow: 4, at: [0, 7.15, 1.45], hit: 0.30, half: 0, warm: 8, real: false },
 };
 
@@ -221,11 +222,43 @@ function shaders(k) {
   }`;
   };
   // `k16LCell`: needs only the sampler k16LGrid (`checkCells` compiles it alone)
+  // The quarter at Jubilejas iela: the grids of its buildings (`zones`), each in the axes of its building. A surface
+  // takes the cell `out` m in front of it: thin walls have no cell of their own. Only the materials of the quarter
+  // (K16L_KVONLY) and of the things that move (K16L_KV) have this code: the ground and the other houses do not need it.
+  const zoneCell = (Z) => /* glsl */ `
+  #ifdef K16L_KV
+  if (p.z < ${gl(Z.max)} && p.z > ${gl(Z.min)}) {
+    for (int i = 0; i < ${Z.list.length}; i++) {
+      vec2 d = p.xz + n.xz * k16KvB[i].w - k16KvA[i].xy, a = k16KvA[i].zw;
+      vec2 q = vec2(d.x * a.x + d.y * a.y, d.y * a.x - d.x * a.y);
+      if (q.x < 0.0 || q.y < 0.0 || q.x >= k16KvB[i].x || q.y >= k16KvB[i].y || p.y > k16KvC[i].z) continue;
+      int row = (p.y > k16KvC[i].x ? 1 : 0) + (p.y > k16KvC[i].y ? 1 : 0);
+      ivec2 c = ivec2(q * k16KvB[i].z);
+      vec4 t = floor(texelFetch(k16LGrid, ivec2(k16KvD[i].x + c.y, k16KvD[i].y + c.x + row * k16KvD[i].z), 0) * 255.0 + 0.5);
+      vec2 ids = vec2(t.r + t.g * 256.0, t.b + t.a * 256.0);
+      if (ids.x + ids.y > 0.5) { yard = false; return ids; }
+    }
+  }
+  #ifdef K16L_KVONLY
+  yard = true;
+  return vec2(0.0);
+  #endif
+  #endif`;
+  const zoneArrays = (Z) => {
+    const v4 = (name, f) => `const vec4 ${name}[${Z.list.length}] = vec4[${Z.list.length}](${Z.list.map((z) => `vec4(${f(z).map(gl).join(', ')})`).join(', ')});`;
+    return `#ifdef K16L_KV
+${v4('k16KvA', (z) => [z.ox, z.oz, z.c, z.s])}
+${v4('k16KvB', (z) => [z.w, z.l, 1 / z.cell, z.out])}
+${v4('k16KvC', (z) => [z.cuts[0], z.cuts[1], z.top, 0])}
+const ivec3 k16KvD[${Z.list.length}] = ivec3[${Z.list.length}](${Z.list.map((z) => `ivec3(${z.u0}, ${z.v0}, ${z.nx})`).join(', ')});
+#endif`;
+  };
   const cell = /* glsl */ `
+${k.zones ? zoneArrays(k.zones) : ''}
 ${k.grids.map((G) => vec4s(`k16LStairs${G.key}`, G.rules)).join('\n')}
 // The 2 lamps that shine on the game point p, as row of k16LData + 1 (0 = no lamp). yard = the point is in the open
 // air: not inside the walls of a house. n = the normal of the surface (game axes; 0 = none).
-vec2 k16LCell(vec3 p, vec3 n, out bool yard) {
+vec2 k16LCell(vec3 p, vec3 n, out bool yard) {${k.zones ? zoneCell(k.zones) : ''}
   vec2 q = p.xz;
   vec2 g = (q - ${gl(GRID_MIN)}) * ${gl(1 / CELL)};
   float shift = 0.0, y = p.y;      // y = the height in the frame of the house
@@ -532,9 +565,33 @@ export function setupLights({ renderer, scene, camera, meta, fpLayer, autumn, sh
   }
   // the water tower and house 22 have no lamps: their places in `houses` are empty
   const BARE = { ...garPlan(), gar: null };
-  // houses[h]: h = 0 house 16, 1 house 18, 2 house 20, 3 house 14, 6 the garages. `group` has the frame of the house: its fixtures
+  /**
+   * The quarter at Jubilejas iela (`zones` of kvartal.json): each zone has a grid in the axes of its building, with one
+   * layer for each storey (`cuts`); `ox`, `oz` = its corner (game point), `c`, `s` = its x axis.
+   */
+  function kvPlan() {
+    const list = meta.kv.zones.map((z) => {
+      const P = meta.kv.parts[z.part], c = Math.cos(P.yaw), s = -Math.sin(P.yaw), [x0, y0, x1, y1] = z.box;
+      return {
+        z, part: z.part, x0, y0, ox: P.x + x0 * c - y0 * s, oz: P.z + x0 * s + y0 * c, c, s, w: x1 - x0, l: y1 - y0, cell: z.cell, out: 0.7 * z.cell,
+        cuts: [0, 1].map((i) => (i < z.cuts.length ? P.y + z.cuts[i] : 1e3)), top: P.y + z.top, y: P.y, nx: Math.ceil((x1 - x0) / z.cell), ny: Math.ceil((y1 - y0) / z.cell), u0: 0, v0: 0,
+      };
+    });
+    const zs = meta.kv.parts.map((p) => p.z);
+    const zoneAt = (x, z, pad = 0) => list.find((Z) => {
+      const dx = x - Z.ox, dz = z - Z.oz, qx = dx * Z.c + dz * Z.s, qy = dz * Z.c - dx * Z.s;
+      return qx > -pad && qy > -pad && qx < Z.w + pad && qy < Z.l + pad;
+    });
+    const rowOf = (Z, y) => (y > Z.cuts[0] ? 1 : 0) + (y > Z.cuts[1] ? 1 : 0);
+    return {
+      levels: ['L0', 'L1', 'L2', 'B1'], whole: true, zones: { list, min: Math.min(...zs) - 80, max: Math.max(...zs) + 80, rowOf },
+      row: (y, x, z) => { const Z = zoneAt(x, z, 1); return Z ? rowOf(Z, y) : 0; },
+      stair: () => false, inside: () => false, floor: () => 0, top: () => 0, section: () => 0, panelLevel: () => 0, flat: () => null, sides: [],
+    };
+  }
+  // houses[h]: h = 0 house 16, 1 house 18, 2 house 20, 3 house 14, 6 the garages, the last one the quarter. `group` has the frame of the house: its fixtures
   // are its children, in the coordinates of the plan. `box` = [x0, z0, x1, z1] of its fixtures in its frame.
-  const houses = [[PLAN16, null], [kPlan('18', 1), null], [PLAN16, k20], [kPlan('14', 3), null], [BARE, null], [BARE, null], [garPlan(), null]].map(([plan, f], id) => {
+  const houses = [[PLAN16, null], [kPlan('18', 1), null], [PLAN16, k20], [kPlan('14', 3), null], ...meta.houses.slice(4).map((h) => [h.key === 'KV' ? kvPlan() : h.key === 'G' ? garPlan() : BARE, null])].map(([plan, f], id) => {
     const group = new THREE.Group();
     group.name = `lights${id}`;
     if (f) {
@@ -581,14 +638,14 @@ export function setupLights({ renderer, scene, camera, meta, fpLayer, autumn, sh
   // The entries of the meta in the order of their numbers: house 16, house 18, house 16 again for house 20, house 14, the garages.
   const ofHouse = (list, h) => list.filter((m) => (h === 2 ? !m.h : (m.h ?? 0) === h));
   const numbered = (list) => {
-    if (list.some((m, j) => j > 0 && (m.h ?? 0) < (list[j - 1].h ?? 0))) throw new Error('k16_meta.json: the lamps, switches and panels must be in the order of the houses 16, 18, 14, G');
+    if (list.some((m, j) => j > 0 && (m.h ?? 0) < (list[j - 1].h ?? 0))) throw new Error('k16_meta.json: the lamps, switches and panels must be in the order of the houses 16, 18, 14, ...');
     return houses.flatMap((H) => ofHouse(list, H.id).map((m) => [m, H.id]));
   };
   // An index of the meta in an entry of house h -> the number in the game: + shift[h]. The entries of house 20 stand
   // between those of house 18 and those of house 14 (and of the garages).
   const shifts = (list) => {
     const n16 = ofHouse(list, 0).length;
-    return [0, 0, n16 + ofHouse(list, 1).length, n16, n16, n16, n16];
+    return houses.map((H) => (H.id < 2 ? 0 : H.id === 2 ? n16 + ofHouse(list, 1).length : n16));
   };
   const lampShifts = shifts(meta.lamps), switchShifts = shifts(meta.switches);
   const lampShift = (h) => lampShifts[h], switchShift = (h) => switchShifts[h];
@@ -694,7 +751,23 @@ export function setupLights({ renderer, scene, camera, meta, fpLayer, autumn, sh
     gar.u0 = ATLAS_W;
     ATLAS_W += gar.nz;
   }
-  const ATLAS_H = Math.max(GRID_H * LEVELS.length, gar?.nx ?? 0, ...grids.map((G) => G.nx * (G.slabs.length + 1)));
+  // the grids of the quarter in columns beside them
+  const KV = houses.find((H) => H.plan.zones), zones = KV?.plan.zones;
+  const COLUMN = 1428;
+  let colW = 0, colH = COLUMN;
+  for (const Z of [...(zones?.list ?? [])].sort((a, b) => b.ny - a.ny)) {
+    const h = Z.nx * (Z.z.cuts.length + 1);
+    if (colH + h > COLUMN) {
+      ATLAS_W += colW;
+      colW = Z.ny;
+      colH = 0;
+    }
+    Z.u0 = ATLAS_W;
+    Z.v0 = colH;
+    colH += h;
+  }
+  ATLAS_W += colW;
+  const ATLAS_H = Math.max(GRID_H * LEVELS.length, gar?.nx ?? 0, ...(zones?.list ?? []).map((Z) => Z.v0 + Z.nx * (Z.z.cuts.length + 1)), ...grids.map((G) => G.nx * (G.slabs.length + 1)));
   const grid = new Uint8Array(ATLAS_W * ATLAS_H * 4);
   const at16 = (i, k, row) => 4 * (i + ATLAS_W * (k + row * GRID_H));
   const atK = (G, ix, kz, row) => 4 * (G.u0 + kz + ATLAS_W * (ix + row * G.nx));
@@ -840,6 +913,53 @@ export function setupLights({ renderer, scene, camera, meta, fpLayer, autumn, sh
       }
     }
   }
+  // The quarter: a cell gets the 2 nearest lamps of its room (the smallest room at the middle of the storey), a cell in a
+  // wall those of the nearest room cell (2 cells: reveals, door leaves). Between the storeys the distance counts 3 times.
+  const zoneO = (Z, i, k, row) => 4 * (Z.u0 + k + ATLAS_W * (Z.v0 + i + row * Z.nx));
+  for (const Z of zones?.list ?? []) {
+    const first = lampShift(KV.id) + meta.lamps.findIndex((m) => m.h === KV.id), cuts = Z.z.cuts;
+    const own = new Map();      // lamp -> its place in the axes of the building
+    for (const R of Z.z.rooms) for (const id of R.l) {
+      const p = lamps[first + id].pos, dx = p.x - Z.ox, dz = p.z - Z.oz;
+      own.set(id, [dx * Z.c + dz * Z.s + Z.x0, dz * Z.c - dx * Z.s + Z.y0, p.y - Z.y]);
+    }
+    const lows = [Math.min(...Z.z.rooms.map((r) => r.z[0])), ...cuts], highs = [...cuts, Z.z.top];
+    const bySize = [...Z.z.rooms].sort((a, b) => (a.r[2] - a.r[0]) * (a.r[3] - a.r[1]) - (b.r[2] - b.r[0]) * (b.r[3] - b.r[1]));
+    for (let row = 0; row <= cuts.length; row++) {
+      const mid = (lows[row] + highs[row]) / 2, here = bySize.filter((r) => Math.min(r.z[1], highs[row]) - Math.max(r.z[0], lows[row]) > 0.4), filled = [];
+      for (let i = 0; i < Z.nx; i++) {
+        for (let k = 0; k < Z.ny; k++) {
+          const x = Z.x0 + (i + 0.5) * Z.cell, y = Z.y0 + (k + 0.5) * Z.cell;
+          const R = here.find((r) => x > r.r[0] && x < r.r[2] && y > r.r[1] && y < r.r[3]);
+          if (!R) continue;
+          let a = -1, b = -1, da = Infinity, db = Infinity;
+          for (const id of R.l) {
+            const [lx, ly, lz] = own.get(id), d = Math.hypot(lx - x, ly - y, 3 * (lz - mid));
+            if (d < da) { b = a; db = da; a = id; da = d; } else if (d < db) { b = id; db = d; }
+          }
+          const o = zoneO(Z, i, k, row);
+          setCell(o, 0, first + a + 1);
+          if (b >= 0) setCell(o, 1, first + b + 1);
+          filled.push(i, k);
+        }
+      }
+      for (let step = Z.cell > 0.15 ? 1 : 2, list = filled; step > 0; step--) {
+        const next = [];
+        for (let j = 0; j < list.length; j += 2) {
+          const from = zoneO(Z, list[j], list[j + 1], row);
+          for (const [di, dk] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            const i = list[j] + di, k = list[j + 1] + dk;
+            if (i < 0 || k < 0 || i >= Z.nx || k >= Z.ny) continue;
+            const o = zoneO(Z, i, k, row);
+            if (idAt(o, 0)) continue;
+            grid.copyWithin(o, from, from + 4);
+            next.push(i, k);
+          }
+        }
+        list = next;
+      }
+    }
+  }
   const gridTex = new THREE.DataTexture(grid, ATLAS_W, ATLAS_H, THREE.RGBAFormat, THREE.UnsignedByteType);
   gridTex.minFilter = gridTex.magFilter = THREE.NearestFilter;
   gridTex.needsUpdate = true;
@@ -855,6 +975,17 @@ export function setupLights({ renderer, scene, camera, meta, fpLayer, autumn, sh
   function cellAt(x, y, z) {
     const c = _cell;
     c.a = c.b = 0;
+    if (zones && z < zones.max && z > zones.min) {
+      for (const Z of zones.list) {
+        const dx = x - Z.ox, dz = z - Z.oz, qx = dx * Z.c + dz * Z.s, qy = dz * Z.c - dx * Z.s;
+        if (qx < 0 || qy < 0 || qx >= Z.w || qy >= Z.l || y > Z.top) continue;
+        const o = zoneO(Z, Math.floor(qx / Z.cell), Math.floor(qy / Z.cell), zones.rowOf(Z, y));
+        c.a = idAt(o, 0);
+        c.b = idAt(o, 1);
+        c.yard = false;
+        if (c.a + c.b) return c;
+      }
+    }
     let qx = x, qy = y, qz = z, shift = 0, own = inGrid16(x, z);      // the point in the frame of the house
     if (!own) {
       qx = localX(houses[2], x, z);
@@ -918,7 +1049,14 @@ export function setupLights({ renderer, scene, camera, meta, fpLayer, autumn, sh
       const H = houses[Math.floor(rnd() * houses.length)], G = H.plan.grid, Q = H.plan.gar;
       let x, y, z;
       if (!H.lamps.length) continue;
-      if (Q) {
+      if (H === KV) {
+        const Z = zones.list[Math.floor(rnd() * zones.list.length)];
+        const a = (Math.floor(rnd() * Z.nx) + 0.25 + 0.5 * rnd()) * Z.cell, b = (Math.floor(rnd() * Z.ny) + 0.25 + 0.5 * rnd()) * Z.cell;
+        y = Z.y - 3 + rnd() * (Z.top - Z.y + 4);
+        if (!clear(y, [...Z.cuts, Z.top]) || a > Z.w - 0.002 || b > Z.l - 0.002) continue;
+        x = Z.ox + a * Z.c - b * Z.s;
+        z = Z.oz + a * Z.s + b * Z.c;
+      } else if (Q) {
         const ix = Math.floor(rnd() * Q.nx), iz = Math.floor(rnd() * Q.nz), top = idAt(garO(ix, iz), 1) * 0.001 - 10;
         x = Q.x0 + (ix + 0.25 + 0.5 * rnd()) * CELL_K;
         z = Q.z0 + (iz + 0.25 + 0.5 * rnd()) * CELL_K;
@@ -945,7 +1083,8 @@ export function setupLights({ renderer, scene, camera, meta, fpLayer, autumn, sh
       uniforms: { k16LGrid: uniforms.k16LGrid, k16LPts: { value: tex } },
       vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }',
       // the 2 lamps as 2 bytes each; the top bit of the 2nd byte = yard
-      fragmentShader: `uniform highp sampler2D k16LGrid;\nuniform highp sampler2D k16LPts;\n${CELL_GLSL}
+      fragmentShader: `${zones ? '#define K16L_KV' : ''}
+uniform highp sampler2D k16LGrid;\nuniform highp sampler2D k16LPts;\n${CELL_GLSL}
 void main() {
   bool yard;
   vec2 ab = k16LCell(texelFetch(k16LPts, ivec2(int(gl_FragCoord.x), 0), 0).xyz, vec3(0.0), yard);
@@ -1013,7 +1152,7 @@ void main() {
     k16LFxPos: { value: fxPos }, k16LFxCol: { value: fxCol }, k16LFxZone: { value: fxZone }, k16LFxN: fxCount, k16LOutN: outCount,
     ...autumn.FOG,      // the height fog (autumn.js): fog_fragment reads these uniforms
   };
-  const { pars: PARS_GLSL, main: MAIN_GLSL, cell: CELL_GLSL, yard: YARD_GLSL } = shaders({ outs: outPos.length, k20: houses[2], off20, grids, gar });
+  const { pars: PARS_GLSL, main: MAIN_GLSL, cell: CELL_GLSL, yard: YARD_GLSL } = shaders({ outs: outPos.length, k20: houses[2], off20, grids, gar, zones });
 
   // ---------------------------------------------------------------- materials
   const patched = new WeakSet();
@@ -1021,15 +1160,19 @@ void main() {
   /**
    * Adds the light of the lamps to a material (Standard, Physical, Lambert, Phong); keeps earlier patches.
    * A clone of a material has no patch: call this for each clone. `fixture` = a part of a lamp.
-   * The same patch serves the materials of all houses: the point of the surface selects the house.
+   * The same patch serves the materials of all houses: the point of the surface selects the house. `still` = a material
+   * that never comes into the quarter (its lamps are not in the shader).
    */
-  function patch(material, fixture = false) {
+  function patch(material, fixture = false, still = false) {
     if (!lit(material) || patched.has(material)) return;
     patched.add(material);
     const prev = material.onBeforeCompile;
     const key = `${material.customProgramCacheKey()}|k16l`;
     material.defines = { ...material.defines, K16L_CAP: fixture ? '1.0' : '1.2' };
     if (fixture) material.defines.K16L_FIXTURE = '';
+    const own = KV && material.userData.house === KV.id;
+    if (KV && (own || !(still || material.userData.house))) material.defines.K16L_KV = '';
+    if (own) material.defines.K16L_KVONLY = '';
     material.onBeforeCompile = (shader, r) => {
       prev.call(material, shader, r);
       Object.assign(shader.uniforms, uniforms);
@@ -1046,7 +1189,7 @@ void main() {
     if (!o.material) return;
     for (const m of Array.isArray(o.material) ? o.material : [o.material]) fn(m);
   });
-  const patchTree = (root) => eachMaterial(root, (m) => patch(m));
+  const patchTree = (root, still = false) => eachMaterial(root, (m) => patch(m, false, still));
   /** Names of the lit materials below `root` that have no patch (they stay dark at night). */
   function unpatched(root = scene) {
     const names = new Set();
@@ -1062,7 +1205,7 @@ void main() {
 
   function addModel(glb, kind, list) {
     if (!list.length) return;
-    const root = glb.getObjectByName(`l_${kind}`);
+    const root = glb.getObjectByName(`l_${LAMP_KINDS[kind]?.model ?? kind}`);
     if (!root) throw new Error(`lights.glb: no model l_${kind}`);
     const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
     root.traverse((o) => {
@@ -1313,7 +1456,7 @@ void main() {
     let n = 0;
     for (const H of houses) {
       if (away(H, cam.x, cam.z) > REAL_REACH) continue;
-      const camRow = H.plan.row(cam.y - H.y), camStair = H.plan.stair(localX(H, cam.x, cam.z), localZ(H, cam.x, cam.z));
+      const camRow = H.plan.row(cam.y - H.y, cam.x, cam.z), camStair = H.plan.stair(localX(H, cam.x, cam.z), localZ(H, cam.x, cam.z));
       for (const l of H.lamps) {
         if (!l.lit || l.def.real === false) continue;
         const d = l.pos.distanceTo(cam);
@@ -1648,8 +1791,8 @@ void main() {
   // the blast reaches the room of lamp `l`: `hole` m around the point (x, y, z) of the frame of its house, also
   // through a wall or a slab
   function inRoom(l, x, y, z, hole) {
-    if (l.out || l.house.plan.whole) return false;      // no holes in the garages
     const plan = l.house.plan;
+    if (l.out || plan.whole) return false;      // no wall holes in the quarter
     if (y < plan.floor(l.li) - hole || y > plan.top(l.li) + hole) return false;
     return l.rooms.some(([x0, x1, z0, z1]) => x > x0 - hole && x < x1 + hole && z > z0 - hole && z < z1 + hole);
   }
@@ -1933,7 +2076,7 @@ void main() {
         }
         if (!near) continue;
         // what is drawn: from inside the house only the fixtures of the near floors (the stair hall: 2 floors up and down)
-        const x = localX(H, cam.x, cam.z), y = cam.y - H.y, z = localZ(H, cam.x, cam.z), camRow = H.plan.row(y), inside = H.plan.inside(x, y, z);
+        const x = localX(H, cam.x, cam.z), y = cam.y - H.y, z = localZ(H, cam.x, cam.z), camRow = H.plan.row(y, cam.x, cam.z), inside = H.plan.inside(x, y, z);
         for (const list of owners(H)) {
           for (const o of list) {
             const d2 = (o.p[0] - x) ** 2 + (o.p[1] - y) ** 2 + (o.p[2] - z) ** 2;

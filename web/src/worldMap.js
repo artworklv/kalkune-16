@@ -35,7 +35,7 @@ for (let i = 0; i < 256; i++) {
 const corners = ([x0, z0, x1, z1]) => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
 
 /** @param {{ meta: object, k20: object, wt: object }} o k16_meta.json, the frames of house 20 and of the water tower */
-export function createWorldMap({ meta, k20, wt }) {
+export function createWorldMap({ meta, k20, wt, kvartal }) {
   const url = (file) => new URL(asset(file), document.baseURI).href;
   const houses = [
     { label: '16', rings: [corners(BOX16)] },
@@ -45,6 +45,7 @@ export function createWorldMap({ meta, k20, wt }) {
     { label: '22', rings: meta.k22.boxes.map(corners) },
     { label: 'Гаражи', rings: meta.gar.rows },
     { label: 'Водонапорная башня', rings: [Array.from({ length: 12 }, (_, i) => [wt.x + 7 * Math.cos(i * Math.PI / 6), wt.z + 7 * Math.sin(i * Math.PI / 6)])] },
+    ...kvartal.rings.map((rings, i) => ({ label: kvartal.labels[kvartal.parts.filter((p) => p.rects.length)[i].id] ?? '', rings })),
   ];
   let layer = 1, zoom = 1, lastZoom = 0, failed = false;
   let base = null;        // the picture of zoom 1: the whole extent, kept

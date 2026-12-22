@@ -27,10 +27,13 @@ from mathutils.kdtree import KDTree
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
+sys.path.insert(0, os.path.join(ROOT, 'blender'))
 from geo import GridIndex, bbox, ccw, centroid, grow, inside, min_rect, ring_dist, seg_dist, simplify  # noqa: E402
 
 TOWN_DIR = os.path.join(ROOT, 'data', 'town')
 TOWN = json.load(open(os.path.join(TOWN_DIR, 'town.json'), encoding='utf-8'))
+import kv_site as KV                       # the quarter at Jubilejas iela: models in place of 3 placeholder houses
+TOWN['buildings'] = [b for b in TOWN['buildings'] if b['id'] not in KV.REMOVED]
 GJ = json.load(open(os.path.join(TOWN_DIR, 'ground.json'), encoding='utf-8'))
 TREES_JSON = json.load(open(os.path.join(ROOT, 'web', 'public', 'trees', 'trees.json'), encoding='utf-8'))
 TREE_KINDS = list(TREES_JSON['kinds'])
@@ -632,6 +635,8 @@ def build_ground(i, j, rect, geo, extras, ctx):
     fil = {'asphalt': [], 'pavement': [], 'dirt': []}
     for f in fillets:
         fil.get(f['surface'], fil['dirt']).append(f['poly'])
+    if x0 < 110 and x1 > 30 and z0 < -240 and z1 > -350:
+        asphalt = asphalt + [KV.COURT] + [q for pts, w in KV.TOWN_PATHS for q in S.strip(pts, w)]
     ctx['fillets'] = fillets
     ctx['decks'] = [d for d in ROADS.decks if any(x0 - 24 <= x <= x1 + 24 and z0 - 24 <= z <= z1 + 24 for x, z in d['axis'])]
     deck_polys = [ROADS.deck_poly(d) for d in ctx['decks']]
@@ -648,6 +653,8 @@ def build_ground(i, j, rect, geo, extras, ctx):
         cl = [p for p in cl if len(p) >= 3]
         classes.append((cl, cls))
         loops += cl
+    kv_holes = [bl(c) for c in (clip_rect(p, grown) for p in KV.holes()) if len(c) >= 3]      # open under the floors of the quarter
+    loops += kv_holes
     for polys, _ in lake:
         loops += [p for p in polys if len(p) >= 3]
     wrings = []
@@ -706,6 +713,8 @@ def build_ground(i, j, rect, geo, extras, ctx):
     inside_tile = (cx > x0) & (cx < x1) & (-cy > z0) & (-cy < z1)
     if site_hole:
         inside_tile &= ~((cx > SITE[0]) & (cx < SITE[2]) & (-cy > SITE[1]) & (-cy < SITE[3]))
+    if kv_holes:
+        inside_tile &= ~S._in_any(kv_holes, cx, cy)
     cls = np.full(len(out_faces), 4, int)        # 0 asphalt, 1 pavement, 2 ballast, 3 dirt, 4 grass
     for ci, (polys, _) in reversed(list(enumerate(classes))):
         if polys:
@@ -1150,6 +1159,8 @@ def tile_trees(i, j, rect, extras, rng):
 
     def free(x, z, gap):
         if SITE[0] - 2 <= x <= SITE[2] + 2 and SITE[1] - 2 <= z <= SITE[3] + 2:
+            return False
+        if KV.keep_out(x, z, 3.0) or inside(KV.COURT, x, z):
             return False
         key = (int(x // 3), int(z // 3))
         for di in (-1, 0, 1):
