@@ -1029,6 +1029,43 @@ function ladderZone() {
   return null;
 }
 
+// Deep water: the player swims where it is deeper than SWIM_IN over his feet (until SWIM_OUT). Without a key he rises and
+// floats with the head out (FLOAT m of water over the feet).
+const SWIM_IN = 1.35, SWIM_OUT = 1.2, FLOAT = 1.42, SWIM_ACCEL = 5, SWIM_FAST = 7, SWIM_DAMP = 3;
+// The air under water in s, and how much faster it comes back (AIR_S, AIR_BACK of the server: it does the damage)
+const AIR_S = 20, AIR_BACK = 4;
+let swims = false, under = false, air = AIR_S;
+const waterEl = $('water'), airEl = $('air'), airBar = airEl.querySelector('i');
+const waterOver = (x, z, y) => Math.max(pond.depth(x, z, y), town ? town.waterDepth(x, z, y) : 0);
+function swim(dt, depth) {
+  if (prone && !getUp(true)) return;
+  if (crouched && standFree()) { crouched = false; setHeight(STAND_H); }
+  const over = depth - FLOAT, wish = _wish.set(0, 0, 0);
+  // at the surface a level look swims along it; a look down dives
+  const dive = over < 0.1 && pitch > -0.35 ? 0 : pitch;
+  if (keys.KeyW) wish.addScaledVector(fwd, Math.cos(dive)).y += Math.sin(dive);
+  if (keys.KeyS) wish.addScaledVector(fwd, -Math.cos(dive)).y -= Math.sin(dive);
+  if (keys.KeyA) wish.sub(side);
+  if (keys.KeyD) wish.add(side);
+  if (keys.Space) wish.y += 1;
+  if (keys.KeyC || keys.ControlLeft || keys.ControlRight) wish.y -= 1;
+  if (over < 0.1) wish.y = Math.min(wish.y, 0);      // no jump out of the water
+  const vertical = Math.abs(wish.y) > 0.1;
+  if (wish.lengthSq()) velocity.addScaledVector(wish.normalize(), (keys.ShiftLeft || keys.ShiftRight ? SWIM_FAST : SWIM_ACCEL) * dt);
+  if (over < 0) velocity.y += over * 9 * dt;
+  else if (!vertical) velocity.y += Math.min(over * 4, 1.5) * dt;
+}
+function breathe(dt) {
+  const alive = !!game && game.mode === 'play' && game.alive;
+  if (seat) under = vehicles.headUnder(seat.c, seat.s, seat.lean);
+  else under = game?.mode !== 'spec' && waterOver(player.start.x, player.start.z, player.start.y - RADIUS + eyeH) > 0;
+  air = !alive && game?.mode === 'play' ? AIR_S : THREE.MathUtils.clamp(air + (under ? -dt : AIR_BACK * dt), 0, AIR_S);
+  waterEl.classList.toggle('on', waterOver(camera.position.x, camera.position.z, camera.position.y) > 0 && (under || !seat || seat.view !== 'fp'));
+  airEl.classList.toggle('on', air < AIR_S);
+  airEl.classList.toggle('low', air < 5);
+  if (air < AIR_S) airBar.style.width = `${100 * air / AIR_S}%`;
+}
+
 const fwd = new THREE.Vector3(), side = new THREE.Vector3(), _wish = new THREE.Vector3();
 function controls(dt) {
   fwd.set(-Math.sin(yaw), 0, -Math.cos(yaw));
@@ -1036,6 +1073,9 @@ function controls(dt) {
   // no sprint with the weapon at the eye (Shift then holds the breath); slower in the sights
   const sprint = (keys.ShiftLeft || keys.ShiftRight) && !game?.aiming && !prone;
   const feet = player.start.y - RADIUS;
+  const depth = waterOver(player.start.x, player.start.z, feet);
+  swims = !onLadder && depth > (swims ? SWIM_OUT : SWIM_IN);
+  if (swims) { swim(dt, depth); return; }
   // slower in the water of the pond
   const accel = (onFloor || onLadder ? 1 : 0.25) * (prone ? 4.5 : crouched ? 9 : sprint ? 30 : 17) * (game?.moveFactor ?? 1) * pond.slow(player.start.x, feet, player.start.z);
   // at the top W steps off forward: onto the floor above, over the curb of a roof hatch
@@ -1075,19 +1115,21 @@ function controls(dt) {
 function step(dt) {
   // outside the site, the tile under the player is still loading (town.js): nothing moves until it is there
   if (town && !town.ready(player.start.x, player.start.z)) { velocity.set(0, 0, 0); return; }
+  if (swims) onFloor = false;
   const wasOnFloor = onFloor;
   ladder = ladderZone();
   // standing at the foot of the ladder: climb only when pushing W toward the rungs
   const facing = !!ladder && Math.cos(yaw - ladder.yaw) > 0.3;
   onLadder = !!ladder && (player.start.y - RADIUS > ladder.Z0 + 0.15 || (keys.KeyW && facing));
   let damping = Math.exp(-6 * dt) - 1;
-  if (!onFloor && !onLadder) {
+  if (swims) damping = Math.exp(-SWIM_DAMP * dt) - 1;
+  else if (!onFloor && !onLadder) {
     velocity.y -= GRAVITY * dt;
     damping *= 0.1;
   }
   const vy = velocity.y;
   velocity.addScaledVector(velocity, damping);
-  if (!onLadder && !onFloor) velocity.y = vy;
+  if (!onLadder && !onFloor && !swims) velocity.y = vy;
   player.translate(_p.copy(velocity).multiplyScalar(dt));
   collide();
   // keep contact when walking down flights
@@ -1186,6 +1228,7 @@ const LEAN_SIDE = { 1: -Math.PI / 2, 2: Math.PI / 2, 4: -Math.PI / 2 };
 const _sp = new THREE.Vector3(), _sq = new THREE.Quaternion(), _carQ = new THREE.Quaternion(), _e = new THREE.Euler(0, 0, 0, 'YXZ');
 function enterSeat(c, s) {
   seat = { c, s, view: lastView, lean: false };
+  swims = false;
   thrown = null;
   seatYaw = seatPitch = 0;
   camYaw = vehicles.yaw(c);
@@ -1917,6 +1960,7 @@ function frame(now = performance.now()) {
     glass.update(dt);
     fx.update(dt);
     syncCamera(dt);
+    breathe(dt);
     audio.update();
     autumn.update(dt);
     const env = autumn.state();
@@ -2135,6 +2179,8 @@ const loadWorld = () => loading ??= load().then(async () => {
       _view.pitch = pitch;
       _view.crouched = crouched;
       _view.prone = prone;
+      _view.swims = swims && !seat;
+      _view.under = under;
       return _view;
     },
   });
@@ -2216,7 +2262,7 @@ const loadWorld = () => loading ??= load().then(async () => {
       inv: inventory,
       prone: (on) => (on ? (lieDown(), prone) : getUp()),
       tick: (dt = 0.066) => { syncCamera(dt); camera.updateMatrixWorld(); game.update(dt, performance.now() / 1000, true); },
-      state: () => ({ x: player.start.x, feet: player.start.y - RADIUS, z: player.start.z, yaw, pitch, v: velocity.toArray().map((v) => +v.toFixed(2)), onFloor, onLadder, crouched, prone, loc: locEl.textContent, house: aimedHouse, aimed: aimedCurtain ? 'curtain' : aimedSwitch ? 'switch' : aimedPanel ? (aimedPanel.meter < 0 ? 'panel' : `meter ${aimedPanel.meter}`) : aimed?.kind ?? null, hint: hintEl.style.display === 'none' ? '' : hintEl.textContent }),
+      state: () => ({ x: player.start.x, feet: player.start.y - RADIUS, z: player.start.z, yaw, pitch, v: velocity.toArray().map((v) => +v.toFixed(2)), onFloor, onLadder, crouched, prone, swims, under, air: +air.toFixed(1), loc: locEl.textContent, house: aimedHouse, aimed: aimedCurtain ? 'curtain' : aimedSwitch ? 'switch' : aimedPanel ? (aimedPanel.meter < 0 ? 'panel' : `meter ${aimedPanel.meter}`) : aimed?.kind ?? null, hint: hintEl.style.display === 'none' ? '' : hintEl.textContent }),
       // calls and triangles of whole frames (all passes), and the frame time: medians of `n` frames. Keep the tab active.
       perf: async (n = 30) => {
         const info = renderer.info, calls = [], tris = [], ms = [];
