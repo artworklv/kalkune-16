@@ -2,7 +2,7 @@
 # requires-python = ">=3.11"
 # dependencies = ["numpy", "scipy", "shapely>=2", "laspy", "pillow"]
 # ///
-"""The sands (Пески, AGENTS.md section 2p): the embankment and the piers of a road bridge over the railway that was
+"""The sands (Пески, AGENTS.md section 2q): the embankment and the piers of a road bridge over the railway that was
 never finished, and the sand pit in its end. Writes data/sands.json.
 
     uv run tools/extract_sands.py [--lidar DIR] [--check out.png]

@@ -256,6 +256,13 @@ const WEATHER = {
   k16_gar_concrete: { macro: 0.2, wet: 1, leaves: 0.2 },
   k16_gar_pebble: { macro: 0.16, wet: 0.8 },
   k16_gar_dirt: { macro: 0.2, wet: 1, puddles: 1, leaves: 0.3 },
+  // the quarter at Jubilejas iela: the materials that are only outside (export_kvartal.py)
+  ...Object.fromEntries(['pink', 'pale', 'yellow', 'white', 'peach', 'orange', 'green', 'hut'].map((n) => [`k16_kv_plaster_${n}`, { macro: 0.16, wet: 0.7 }])),
+  k16_kv_brick_white: { macro: 0.16 }, k16_kv_brick_red: { macro: 0.16 }, k16_kv_brick_chimney: { macro: 0.16, wet: 0.7 },
+  k16_kv_boulder: { macro: 0.16, wet: 0.8, leaves: 0.15 },
+  k16_kv_slate: { macro: 0.16, wet: 1, leaves: 0.15 }, k16_kv_slate_brown: { macro: 0.16, wet: 1, leaves: 0.15 },
+  k16_kv_sheet_grey: { wet: 1 }, k16_kv_sheet_green: { wet: 1 }, k16_kv_sheet_white: { wet: 1 }, k16_kv_sheet_red: { wet: 1 },
+  k16_kv_sand: { macro: 0.2, wet: 1, puddles: 1, leaves: 0.3 },
   k16_town_curb: { macro: 0.2, wet: 1, leaves: 0.2 },
   k16_town_roof_metal: { wet: 1, puddles: 1 },
   k16_town_roof_slate: { wet: 1, puddles: 1 },
@@ -543,7 +550,7 @@ function makeSky(time, shared) {
 }
 
 // Rain streaks and snow flakes in a box round the camera. `u` = { uFog, uLight } of setupAutumn.
-const DROPS = 16000, ROW_MAX = 13;
+const DROPS = 16000, ROW_MAX = 40;
 function makePrecipitation(u) {
   const N = DROPS;
   const BOX = new THREE.Vector3(46, 22, 46);
@@ -572,7 +579,7 @@ function makePrecipitation(u) {
       attribute float aEnd;
       varying float vA;
       ${DRY_GLSL}
-      // the rows of garages: middle, axis along the front, half length and half depth, the height of the roof
+      // turned roofs (setRows): middle, axis, half length and half depth, the height of the roof
       uniform vec4 uRow[${ROW_MAX}];
       uniform vec3 uRowSize[${ROW_MAX}];
       bool inRow(vec3 p) {
@@ -1293,8 +1300,9 @@ export function setupAutumn(renderer, scene, camera, fpCamera, fpLayer) {
         return Math.hypot(Math.max(X0 - x, 0, x - X1), Math.max(Z0 - z, 0, z - Z1));
       }, frame20.y));
     },
-    /** No rain in the garages: `rows` = [{ q: 4 corners [x, z] (the front from q[0] to q[1]), top: height of the roof }]. */
+    /** No rain in the garages and under the roofs of the quarter: `rows` = [{ q: 4 corners [x, z], top: height of the roof }]. */
     setRows(rows) {
+      if (rows.length > ROW_MAX) throw new Error(`autumn.js ROW_MAX: ${rows.length} roofs`);
       rows.forEach(({ q, top }, i) => {
         const [a, b, c] = q, l = Math.hypot(b[0] - a[0], b[1] - a[1]), d = Math.hypot(c[0] - b[0], c[1] - b[1]);
         dropU.uRow.value[i].set((a[0] + c[0]) / 2, (a[1] + c[1]) / 2, (b[0] - a[0]) / l, (b[1] - a[1]) / l);

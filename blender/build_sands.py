@@ -1,4 +1,4 @@
-"""The sands (Пески, AGENTS.md section 2p), a part of the tiles of the territory: the end of the embankment of a road
+"""The sands (Пески, AGENTS.md section 2q), a part of the tiles of the territory: the end of the embankment of a road
 bridge over the railway that was never finished, the sand pit in it, the 2 rows of 3 piers, the 6 frames of the
 abutment with their reinforcement, the masts and the cabinets of the railway, and the plants of the place.
 build_town.py loads this file and calls `init`, `refine` (the relief of 0.5 m in the ground heights), `classes`,

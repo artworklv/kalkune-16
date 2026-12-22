@@ -45,9 +45,12 @@ Make each change in a separate git worktree, never in the main checkout (section
 |shaft|The hollow inside of pylon 0 (r 5.4..6.8, t −0.9..0.9) with the vertical ladder from the ground to the platform.|
 |house 22|Kalkūnes iela 22: an unfinished 5-storey shell in the form of an L (wings A and B, link J), house index 5, key `22` (section 2h).|
 |garages|The 13 rows of brick garages north of house 14: 117 boxes, house index 6, key `G` (section 2n).|
+|quarter|The 15 buildings at Kalkūnes iela and Jubilejas iela: houses 7, 9, 11, sheds, the shop, the youth centre, Augustplatz, the boiler house, the water tower at Ķieģeļu iela, the shelter. One house for the server: the last index (now 7), key `KV` (section 2p).|
 |box|One garage: its gate, its lamp with a switch, mostly a place for a car.|
 |lake|Mičurinieša ezers, the lake at 55.828291, 26.489950 (OpenStreetMap way 23738147; section 2o).|
 |dacha|A house or a shed of the garden village Mičurinietis round the lake, made by `gen_dacha` with the roof of the laser scan (section 2o).|
+|sands|Пески: the end of the embankment of a road bridge over the railway that was never finished, with the sand pit in it, at 55.836827, 26.495720 (game 1210, −363; section 2q).|
+|frame of the abutment|One of the 6 pairs of legs of the sands east of the road: one leg stands, one leans to the railway (section 2q).|
 |wing|One of the two long parts of house 22: A (along x, its stair towers look to the court) or B (along z, its loggias look to the court).|
 |link J|The lower block of house 22 between the end of wing B and the court face of wing A, with the passage at the ground.|
 |territory|The land inside the fence polygon of the owner (section 2j): 15.3 km², game x −3878..2640, z −1906..2784. The site (the 5 houses, the water tower, the pond: game x −240..304, z −240..240, `SITE_RECT`) is a part of it and stays as it is.|
@@ -138,6 +141,9 @@ These requirements come from the owner. Do not change them without an instructio
 61. Each weapon can be modified in the inventory (key I): sights, suppressor and more modules, with pros and cons. All players see and hear them. The sights are modelled by us.
 62. A player can lie down (key Z). A gun with a bipod opens it when the player lies; shooting is then easier.
 63. The lake Mičurinieša ezers (owner, 2026-12-22, the point 55.828290920112295, 26.48994984827833): its banks in the greatest detail, with water, transparency, reeds, the trees and the dachas round it, and the fences. Transfer all that the sources show (photos, drawings, satellite images). The poles of the street lines stand on the grass at the edge of the road, not on the road. The reeds are drawn as the plants of TES Skyrim (crossed planes).
+64. The quarter (owner, 2026-12-22): the real buildings at the points that the owner gave, as near as possible to Street View, the laser scan and the register, with their insides and lights. The invented inside of the shelter stays.
+65. Carpets (owner, 2026-12-22): Soviet carpets as on the owner's 2 photos, on the floor in the living rooms and on the wall in the bedrooms, with pixel-style detail so that they are cheap to draw.
+66. The sands (Пески; owner, 2026-12-22, the point 55.83682685116155, 26.495719960140306): a legendary place. Details by Google Street View: the pillars, the reinforcement, the sand, the railway, the bushes, the relief. New bushes and trees are made for this place.
 
 ## 2a. Build decisions
 
@@ -245,7 +251,7 @@ The agents made these decisions. The owner did not ask for them. Change a decisi
 76. Asset pipeline (audit). The Blender scripts write raw GLBs to `data/glb/` (not in git). `tools/pack_glb.sh` (gltfpack 1.3) writes the GLBs of the game: KTX2 textures (ETC1S for colour maps, UASTC for normal and data maps) and meshopt-compressed buffers (`EXT_meshopt_compression`), without quantization. Each door has the custom property `n`: the natural order of the door names (case-insensitive), which is the node order of the Blender export that gave the door numbers before. `main.js` sorts the doors by house, then by `n`: gltfpack cannot change a door number. The procedural interior finishes have normal maps baked from their height fields; the option "bump" switches them. A normal map of a Poly Haven photo has the roughness of the photo in its blue channel (`k16_nr`, `USE_PACKED_NORMALMAP`). Materials that were tinted copies of one texture share it and have a colour factor (`TINT`, `k16_tint`). The ceilings, the plaster, the kitchen paint and the paints of houses 18 and 14 share the texture `paint`. The 5 petal materials are one (`petal`, a palette). The window sashes have the material `sash`: they are not drawn farther than 60 m. The weapon data maps have half size; the C4 maps 512 px. Each texture has its own noise seed (`fbm(…, seed=…)`): a new texture does not change the others. `tools/assets.lock.json` pins the Poly Haven files (URL and SHA-256). Baked AO and light maps are not made: holes, collapses, craters and the night lamps would make them wrong, and house 20 shares the meshes of house 16.
 77. Facade tint (owner approval: an exception to requirement 1). The exterior materials get a low-frequency change of tone of ±16 % (ground ±20 %) and dry grime streaks on the vertical faces (`macro` in `WEATHER`, `autumn.js`). The edge between the grass and the asphalt is soft: the ground mesh has the distance to the edge as a vertex colour (`COLOR_0` of `solid__K0_*`).
 78. Furniture (owner request: Soviet furniture in the rooms and kitchens of all flats). `blender/build_furniture.py` furnishes each room, kitchen, bathroom and hall of houses 16, 18 and 14 (house 20 is the copy of house 16): wall unit, sofa, wall carpet, coffee table, armchairs, TV, rug; bed, wardrobe, nightstands, dresser, desk with chair; stove, worktable, sink, wall cabinets, fridge, dining table with stools; bath or shower tray, washbasin, toilet; coat rack. A seed of each room selects the optional pieces. The pieces keep free: the swing of each door and 0.85 m in front of it (0.60 m in a bathroom or a toilet; `DOOR_WAY`), the curtains, the view of the windows (only pieces below the sill), the switches, the hanging lamps and the server item points (the centre of each room rectangle). A test on a 10 cm grid makes sure that a player can go from each door of a room to each other door. The furniture is `deco` with collision boxes in `col`: bullets hit it, holes cut it. Furniture farther than 35 m is not drawn (`FURN_FAR`). Some rooms of houses 18 and 14 are too small for a bath or a sofa: the build prints `furniture: skipped …` for each such piece (house 18: 30 bathrooms without a bath, 12 rooms without a sofa, 2 without a bed; house 14: 12 bathrooms without a bath).
-79. Trees (owner request). 8 kinds (birch, linden, maple, rowan, spruce, pine, lilac, willow), modelled by `blender/build_trees.py` and drawn as decision 91 says. 160 trees stand in the yard and 1400 on the horizon (`place_trees` in `build_site.py`, `trees` of the meta), clear of the platforms, roads, tracks and the spawn bands of the server. They cast shadows. A player collides with the trunks; bullets go through. A tree in a crater is not drawn. Decision 11 stays for trees of Poly Haven.
+79. Trees (owner request). 16 kinds (birch, linden, maple, rowan, spruce, pine, lilac, willow, and the 8 of section 2q), modelled by `blender/build_trees.py` and drawn as decision 91 says. 160 trees stand in the yard and 1400 on the horizon (`place_trees` in `build_site.py`, `trees` of the meta), clear of the platforms, roads, tracks and the spawn bands of the server. They cast shadows. A player collides with the trunks; bullets go through. A tree in a crater is not drawn. Decision 11 stays for trees of Poly Haven.
 80. Grime and flat doors (owner request). The paint of the stair halls has a scuffed band at the floor, hand marks, chips, damp marks, soot and scribbles; the terrazzo has dirt and wear; the ceilings of the stair halls have soot spots (`stair_ceiling`). Houses 18 and 14 have this paint in their stair halls (`k18_stairpaint`, `k14_stairpaint`). A flat entrance door has leatherette padding, a number plate, a peephole and escutcheons on the landing side (`door_leaf(outside=…)`). A flat door with the swing of an owner plan has no padding.
 81. Loadout, magazines, reload and the weapon wheel (owner instruction of 2026-12-21; supersedes requirement 8 "starts with no weapon" and the weapon items).
    - At each spawn a player has all 5 weapons with full magazines. The reserve has no end. Only armor (10 vests) lies in random flats of house 16; weapons are never items. `inv.ammo[i]` is the number of rounds in the magazine. The client keeps its own lower count (shots in flight). The fire cool-down is per weapon in the client too.
@@ -275,7 +281,7 @@ The agents made these decisions. The owner did not ask for them. Change a decisi
    - Reverb of the place of the ears: a room, or the yard with the echoes of the facades (2 ConvolverNodes; impulse responses made at the loading, `impulse`). The send falls off slower than the direct sound: a far sound is mostly echo.
    - A shot of another player blends 3 recordings by the distance (`SHOT_LAYERS`): near (to 15–50 m), mid, far (from 90–250 m). Shots are heard up to 700 m (PM), 900 m (AK-74M), 1200 m (SVD, RPG-7); `game.js` no longer drops shots farther than 60 m. A blast blends its near and far recordings (`blast`).
    - A rocket in flight is a loop over a delay line of distance / 343 m/s: Doppler (higher when it comes near), the delay changes at most 0.5 s/s.
-   - The hearing (`deafen`): a loud sound dulls it (low-pass down to 350 Hz and a lower volume, back in 4 s): the own shot (2.5 × in a room; shots alone at most 0.55), a shot within 5 m, a blast within about 14 m (rocket) or 30 m (C4), less behind a wall, when its sound arrives. A large step makes the ears ring (a whistle of about 4 kHz and a recording, 3–11 s), which the dulling does not cut.
+   - The hearing (`deafen`): a loud sound dulls it (low-pass down to 350 Hz and a lower volume, back in 4 s): a shot of another player within 5 m (shots alone at most 0.55), a blast within about 14 m (rocket) or 30 m (C4), less behind a wall, when its sound arrives. The own shots and the blasts of the own rockets do not dull it (owner instruction of 2026-12-22: no such effect for the shooter); the own C4 does. A large step makes the ears ring (a whistle of about 4 kHz and a recording, 3–11 s), which the dulling does not cut.
    - The magazines and the actions at the events of the first-person clips (`FOLEY`: PM, AK-74M, SVD lower, RPG-7), also of the other players at their hands (`Actor.onEvent`). The case falls loud on hard floors and soft on grass.
    - Debug: `k16.audio.state()` has `deaf` (0..1) and `place` (`room` or `yard`).
 86. Ambience and new house sounds (owner request of 2026-12-22: replace the current sounds and add new ones; nature in the groups of trees; cars far away; the noise of the flats in the stair hall, through the door; a flat falls silent when its door opens; the flats in the yard in the evening). The method and the numbers are agent decisions (`web/src/ambience.js`). The sounds are local: each client has its own birds, cars and neighbours (no server change).
@@ -407,7 +413,7 @@ The owner asked for the requirements 34–37. The decisions in this section are 
 19. Server. `tools/points.py` of the server writes house 14 into `data/points.json` from `meta.k14` (the rule of house 18). A `restore` gives one `rebuild` event for each house.
 20. The door from the landing of the 1st floor to the corridor has the hinge of the plan (on the left): it is 1.20 m wide, and the open leaf leaves 1.37 m of the corridor free. It is a common door (no leatherette padding): a door from a landing is a flat door only when a room of a flat is on its other side.
 21. Wall holes (`plan14` in `web/src/plans.js`). A block is a section. The body walls are concrete panels, the towers are brick (`towers` of the meta). Nothing is cut in the stair halls (`stairs`) and at the flights to the basement (`wells`, up to the ceiling of the 1st floor only: a rectangle of `stairs` can have a top height, `inStair(x, y, z)`).
-22. Lamps in the game (`kPlan` in `web/src/lights.js`): houses 18 and 14 use one code path and one grid each (10 cm cells) in the atlas of the lamps; no material gets a new texture. The basement lamp `Спуск` of house 14 is a room lamp, not a part of the stair hall: the hall light starts at the floor of the street door. The attic has no lamps.
+22. Lamps in the game (`kPlan` in `web/src/lights.js`): houses 18 and 14 use one code path and one grid each (10 cm cells) in the atlas of the lamps; no material gets a new texture. The basement lamp `Спуск` of house 14 is a room lamp, not a part of the stair hall: the hall light starts at the floor of the street door. The attic has no lamps. The loggias (F1–F5) and the yard niches (rows B1 and F1) are cut into the box of the house: `openAir` makes their cells and the faces of their walls (`EDGE_K`) the open air, and the body that hides the yard lamps ends at the wall behind the loggias (`bodyEnd`).
 23. HUD (`locK14` in `web/src/main.js`): `Kalkūnes iela 14 · Подъезд S2 · 3-й этаж · кв. S2-F3-L № 20 (2-комн.) · Комната 1`; `· 2-й этаж · лоджия`; `· вход со двора` in a niche. More than 0.6 m below the 1st floor a point in a stair hall above the ground is `Входная площадка`; each other point is the basement (the floor of D2, 0.525 m below, is the 1st floor: `Коридор`). The yard of house 14 is game x −48..12, z −92..−12 (`YARD14`). The floor plan (key M) shows house 14 with its street doors at the bottom, as house 18.
 
 ## 2g. The water tower of Randene
@@ -502,7 +508,7 @@ The owner asked for requirement 52. The other decisions in this section are agen
    - Scrub: cells of 1.5–4.5 m, 3 m from each tree, a gap of 2.5 m, at most 160.
    - The leaf litter: star polygons of 180 rays (as the mud of the pond) from the cells with the highest 5 × 5 mean canopy, while 150 m² of the closed canopy (mean ≥ 9 m) are not covered; a ray ends where the canopy stays under 9 m for 4 m. 7 polygons cover 4 135 of 4 197 m²; they overlap (`ground` takes their union).
 3. `blender/build_park.py` (`PARK` in `build_k16.py`). The trees are billboard trees (`place_trees`, the zone `park`): a `w` top or fill is the kind `willow` (scale h / 14), a `d` tree is a linden, a maple or a birch (17 m and more: 55/25/20 %, lower: 30/40/30 %; scale h / the height of the kind, 0.6..1.6). The undergrowth: one small tree (rowan 50 %, maple 30 %, birch 20 %, scale 0.45–0.7) for each 40 m² of the litter polygons, 3 m apart. The scrub: small rowans (scale 0.35–0.55). The rules of the site apply (platforms, 2.5 m from the asphalt, 2 m from the dirt, the spawn bands), and a billboard keeps 0.5 m from the crowns of the mesh willows. The trees of the zones `yard` and `horizon` keep out of `clear`. 370 trees: birch 54, linden 47, maple 65, rowan 180, willow 24.
-4. The billboard kind `willow` (`build_trees.py` `KINDS`, index 7, after `lilac` of house 14): Salix alba in late October, 14 m high, 13 m wide, 3 stems, the twigs hang (`DECIDUOUS['willow']`), 85 % of the leaves stay, grey-green and yellow. The impostor atlas has 16 × 4 tiles: 8 directions of 8 kinds. The tiles of the territory use the kinds 0–5 only, and `trees.js` takes the kinds by name from `meta.trees.kinds`: a new kind at the end of `KINDS` does not change the tiles.
+4. The billboard kind `willow` (`build_trees.py` `KINDS`, index 7, after `lilac` of house 14): Salix alba in late October, 14 m high, 13 m wide, 3 stems, the twigs hang (`DECIDUOUS['willow']`), 85 % of the leaves stay, grey-green and yellow. The impostor atlas has 16 × 8 tiles: 8 directions of 16 kinds. The tiles of the territory use the kinds 0–5 only, and `trees.js` takes the kinds by name from `meta.trees.kinds`: a new kind at the end of `KINDS` does not change the tiles.
 5. The 3 willows next to the house are meshes of `build_pond.py` (`WILLOWS` `house_c` (44.5, 38.5) 15.5 m, `house_b` (40.5, 29.5) 13 m, `house_d` (50.5, 29.5) 12 m; the scan tops are 17.2, 13.2 and 11.9 m): the willow the owner sees from the lawn behind section C is "almost as high as the house". Their bark is the cell `solid__K0_park` and their cards the mesh `pond_leaves_house` (the material of `pond_leaves`; `pond.js` and `ambience.js` read both): a group of willows is drawn only when it is in the view (one mesh for the pond and the house cost 100 000 triangles in each frame of the yard).
 6. The leaf litter is the material `park_floor` (Poly Haven `forest_leaves_03`, tinted; weather `k16_park_floor`, surface class `grass` in `fx.js` and `audio.js`), a polygon of the ground mesh as the mud of the pond (`leafy` in `ground`).
 7. Roads (`build_site.py` `ways`): the dirt road south of the park `TRACK_PARK` (OpenStreetMap track 716932426 from the junction north-west of the water tower to the border of the site at (100.3, 240.1); the town tiles meet it there: after a change, build all the tiles again, section 5.2g: `pack_town.sh` makes one version from all the tiles of `data/glb/town/`) and the path `PATH_PARK` of 1.4 m from the north-west end of the parking place of house 20 along the south edge to the road (the satellite image). Inside the wood there are no paths (the image shows none). This changes `ground` of `k16_meta.json` (section 8).
@@ -531,7 +537,7 @@ The owner asked for the requirements 55 and 56. The decisions in this section ar
 5. A thrown player starts outside the car (`throwPoint`), goes past the trunk that the car hit, and has no control until he lies for 1 s (`thrown` in `main.js`; the other pages lay the actor flat, `st.thrown` in `actors.js`).
 6. Water. `waterDepth` = the pond or the rings of `town_meta.json`. The engine stalls at 0.30 m and starts again after 3 s on dry ground. The drag of the water is not an impact. A road on a bridge is above the water.
 7. Overturned: the up axis of the car is below 0.35. A car explosion kills within 5 m, for each cause of the explosion.
-8. A car that was just put at its place waits for its static ground (`settling`, `physics.built`): else it fell through the ground on a slow page.
+8. A car that was just put at its place waits for its static ground (`settling`, `physics.built`): else it fell through the ground on a slow page. The wait is over at once where the ground is built already (a join), thus `makeBody` computes the mass itself (`recomputeMassPropertiesFromColliders`): `updateVehicle` with the mass 0 of a body before its first step gives NaN, and Rapier disables the body without a message (`body.isEnabled()` is false, the engine runs, the car stands).
 9. Network protocol: a change of the crash messages needs a new `PROTO` in both repositories.
 
 ## 2n. The garages
@@ -568,6 +574,39 @@ The owner asked for requirement 63 and approved the look. The decisions in this 
 12. The buoy stands at a white point of the spring image; that this is the buoy is not proved.
 13. The boards, the roofs and the posts have their colour in the vertex colour (`paint` in `WEATHER`): one material for all paints.
 14. A garden lot has a mown lawn: the blue of the vertex colour of its ground is 0 (`vLot` in `grass.js`).
+
+## 2p. The quarter at Jubilejas iela
+
+The owner asked for the requirements 64 and 65 and approved the models. The other decisions are agent decisions.
+
+1. Files. The quarter is not in `k16.glb`: `blender/export_kvartal.py` writes `kvartal.glb` and `kvartal.json`. `mergeKvartal` (`web/src/kvartal.js`) gives its doors, panes, lamps and switches the numbers after all others, so it is always the last house. `tools/points.py` of the server reads the counts from `kvartal.json`. A new house in `k16_meta.json` moves the numbers of the quarter: run `tools/points.py` and deploy both.
+2. Models (`blender/build_kvartal.py`, tools in `kv_lib.py`). Each building has a frame: origin (game x, z), turn, ground height; its y axis is the z axis of the frame in the game (`parts` of `kvartal.json`, as house 20). Places and heights come from the laser scan. The render for a review: `build_kvartal.py -- OUT [view]`.
+3. Ground (`blender/kv_site.py`). There is no platform: the ground of the scan stays, open under the floors (`PADS`). The same file gives the roads of the site, the court, the places without trees and `REMOVED`, the placeholder houses that the models replace. The quarter crosses the border of the site (z −240): a change of `PADS` or of the roads needs `build_k16.py` and the tiles 16..18 × 6..8 (`pack_town.sh` packs all tiles).
+4. Collision. Thin and small things are `deco` (`DECO` in `kv_lib.py`). A flight has a ramp (`ramp`), a railing a wall (`rail`), a threshold a ramp from the ground (`apron`): the ground of the scan is up to 0.4 m lower than a floor.
+5. No wall holes, no craters: the triangles have the tag of the yard, the plan `KV` (`plans.js`) is empty; its cells are for the culling only.
+6. Lamps. `zones` of `kvartal.json` are the grids in the axes of the buildings (`kvPlan`, `zoneCell` in `lights.js`): each cell has the 2 nearest lamps of its room; a surface takes the cell in front of it. Only materials with the define `K16L_KV` have this code (the quarter, and all that moves). Give `patch` or `patchTree` the argument `still` for a material that never comes into the quarter. A lamp without a switch has the hours of the stair halls; the shelter has one switch.
+7. Materials (`export_kvartal.py`). `SAME`: a material of `k16.glb` by its name. `SHARE`: the texture of a material of `k16.glb` or `town_parts.glb` with a tint. The plain colours are cells of one palette (`kv_paint`, `kv_metal`, `kv_small`; `kv_small` is not drawn far away).
+8. Rain stops under turned roofs (`setRows` in `autumn.js`, at most `ROW_MAX`). The sun shadow follows the player in the quarter (`setRoam` in `town.js`).
+9. Carpets (`blender/carpets.py`): 128 × 64 pixels, own drawings. `_carpet_places` in `build_furniture.py`: along the bed, else over its head; over the sofa in a flat with one room.
+10. After a change of the model, do the flood fill of section 5.2i.
+
+## 2q. The sands
+
+The owner asked for requirement 66. The decisions in this section are agent decisions. Change a decision when an owner instruction or a better source requires it.
+
+1. Sources. The laser scan (tiles 2443-42-11, 2443-42-12, 2443-42-22): the relief, the tops of the east piers and of the frames of the abutment, one mast, the tree tops and the scrub. Esri World Imagery (zoom 20): the sand, the bare top of the embankment, the debris, the south pier of the west row, the colours of the crowns. Google Street View (September 2011 on the track beside the railway, May 2012 and May 2023 on the roads): the form and the number of the piers, the reinforcement, the masts, the relay cabinets, the plants. The pictures are a reference only, not in git.
+2. `tools/extract_sands.py` writes `data/sands.json` (in git) for the rectangle `BOX` (game x 1090..1290, z −470..−250). The tables at its start are read from the pictures by eye. `--check out.png` draws the result over the image.
+3. `blender/build_sands.py` is a part of `build_town.py` (`SANDS`), most of it in the tile 21 × 7. `refine` puts a relief of 0.5 m (`FINE`) into the heights of the ground (`gy`), so that the ground, the roads and the plants use the same heights.
+4. The pit. The scan is older than the image: the outline of the sand is that of the image, the heights are those of the scan. The way up through the sand (`ruts`) is an even ramp: the player walks up from the track to the top of the embankment. A steep face at the pit is `sands_cliff` (`finish`).
+5. The piers. 3 on each side of the railway, 0.46 m square, 9.5 m high, 10 rods each. The crowns hide the west row from the scan: its middle and its north pier stand parallel to the east row, and its height is that of the east row (the panorama agrees).
+6. The abutment: 6 frames of 2 legs of 0.35 m. The scan gives the top of each frame. The foot of the leg that leans (2.8 m) and the footings are read from the panorama of 2012.
+7. The masts, the cabinets, the posts with a number are as in 2011. The number of the second post cannot be read: it has none. The fire place with 2 logs on the heath is an addition of the agent: no source shows it.
+8. Plants. 8 new kinds in `build_trees.py`: `sallow`, `buckthorn` (sea buckthorn), `boxelder`, `aspen`, `cherry` (bird cherry), `pinelet` (a young pine), `briar`, `wormwood` (dry stalks). The place and the height come from the scan, the kind from the panoramas, the colour of the crown and a hash. In `OPEN` no high bush stands: the panoramas look over these places. The tall dry grass is the sedge of `reeds.js`.
+9. The atlases of the trees have 16 kinds now, no side is longer than 4096 px: the twigs in 2 blocks of 8 kinds (`LEAF_COLS`), the impostors in 16 × 8 tiles. `trees.js` has the same numbers. A 17th kind needs a new row of blocks. After a change of `KINDS`, the names go to `trees.kinds` of `k16_meta.json` (`build_k16.py` writes them).
+10. Roads. The ways of `GRAVEL` are light sand and gravel (`sands_road`) along their whole length, the track beside the railway has grass between its ruts. No street lamps stand in `BOX`.
+11. All railways of the territory: the sleepers lie across the track (they lay along it before), the rails are rusty, the ballast is crushed stone (Poly Haven `gravel_stones`).
+12. HUD and map: `spots` of `town_meta.json` (`spot`): a name for the points within `r` m.
+13. Not in the model: the 110 kV lines south of the place.
 
 ## 3. Directions
 
@@ -643,11 +682,16 @@ A flat ID of house 18 is `<block>-<level>-<L/M/R>`, for example `B2-F2-L`. `L` i
 |`blender/build_garages.py`|The garages, the ramp, the pipe fence, their ground and trees (section 2n). `build_k16.py` loads it (`GAR`) and calls it after house 22; the data go into the key `gar` of `k16_meta.json`.|
 |`data/garages.json`, `data/garages_trees.json`|The rows of the garages with their boxes (game frame, from the scan and the photos), the tree tops of the scan round them.|
 |`web/src/garages.js`|The garages in the game: gates, light of the day, colliders, hidden cars, HUD. Debug: `k16.garages.state()`, `k16.garages.at(x, y, z)`.|
+|`blender/build_kvartal.py`, `kv_lib.py`, `kv_boulder.py`, `kv_render.py`, `kv_views.py`|The models of the quarter, their tools, the drawn stone wall, the review renders (section 2p).|
+|`blender/export_kvartal.py`|The quarter for the game: `data/glb/kvartal.glb`, `web/public/kvartal.json`.|
+|`blender/kv_site.py`|The ground of the quarter for `build_site.py` and `build_town.py`.|
+|`blender/carpets.py`|The 2 Soviet carpets as pixel art.|
+|`web/src/kvartal.js`|The quarter in the game: numbers, materials, rooms, roofs, HUD. Debug: `k16.kvartal.at(x, z)`, `.level(x, z, feet)`, `.parts`.|
 |`blender/k22_geometry.py`|The generator of the package, changed for the site (section 2h, decision 2). Plain Python: `python3 -c 'import k22_geometry as g; g.check()'` in `blender/`.|
 |`blender/build_k22.py`|House 22 (section 2h). `build_k16.py` loads it and calls it after the water tower; the geometry goes into `k16.glb`, the data into the key `k22` of `k16_meta.json`.|
 |`web/src/lod.js`|Levels of detail (2a, decision 66): the simplifier (`simplify`, `capLevels`), the cut of the triangles under a cover (`uncovered`), the level of each object that moves (`createLods`). Debug: `k16.lod.state()`, `k16.lod.enabled`, `?rawmesh`.|
 |`blender/build_furniture.py`|The furniture of the flats of houses 16, 18 and 14 (decision 78): rooms of each house, the placement with its free zones and the way test, one builder for each piece, the `furn_*` materials and textures. `build_k16.py` loads it (`FURN`).|
-|`blender/build_trees.py`|The 8 tree kinds (decision 91): models, twig pictures, bark (Poly Haven photos), impostors, the tree line. Writes `data/glb/trees.glb`, `web/public/trees/`. Run it with Blender before `build_k16.py`, then `tools/pack_glb.sh trees.glb`: `Blender -b --factory-startup -P blender/build_trees.py`. `TREES_ONLY=<kind,…>` with `TREES_PREVIEW=<png>` = a check picture only.|
+|`blender/build_trees.py`|The 16 tree kinds (decision 91, section 2q): models, twig pictures, bark (Poly Haven photos), impostors, the tree line. Writes `data/glb/trees.glb`, `web/public/trees/`. Run it with Blender before `build_k16.py`, then `tools/pack_glb.sh trees.glb`: `Blender -b --factory-startup -P blender/build_trees.py`. `TREES_ONLY=<kind,…>` with `TREES_PREVIEW=<png>` = a check picture only.|
 |`web/public/trees/`, `web/public/trees.glb`|The geometry of the trees (`trees.bin`), its table (`trees.json`: sizes, trunk radius, offsets), the tree line; the textures (twigs, bark, impostors).|
 |`web/src/trees.js`|The trees (decision 91): near list, impostor chunks, shadows, crater rule, trunk collision. Debug: `k16.trees.state()`, `k16.trees.volume`.|
 |`web/src/vertexLight.js`|The light for a vertex shader (sun with its shadow, sky, yard lamps, fog, wind): the grass and the trees.|
@@ -656,6 +700,9 @@ A flat ID of house 18 is `<block>-<level>-<L/M/R>`, for example `B2-F2-L`. `L` i
 |`tools/extract_lake.py`|Reads the lake and the dachas from the laser scan, the cadastre and the images (section 2o). Writes `data/lake.json`. `uv run tools/extract_lake.py [--lidar DIR] [--cadastre DIR] [--check out.png]`.|
 |`data/lake.json`|The lake, its reeds, trees, roofs, fences, jetties, boats, poles and pylons (game frame).|
 |`blender/build_lake.py`|The lake and the dachas in the tiles of the territory (section 2o). `build_town.py` loads it (`LAKE`).|
+|`tools/extract_sands.py`|Reads the sands from the laser scan and the image (section 2q). Writes `data/sands.json`. `uv run tools/extract_sands.py [--lidar DIR] [--check out.png]`.|
+|`data/sands.json`|The sands: the relief of 0.5 m, the piers, the frames, the masts, the sand, the paths, the plants (game frame).|
+|`blender/build_sands.py`|The sands in the tiles of the territory (section 2q). `build_town.py` loads it (`SANDS`).|
 |`web/src/reeds.js`|The reeds of the lake: crossed planes, painted at the loading. Debug: `k16.scene.getObjectByName('reeds')`.|
 |`web/src/grass.js`|The shader grass round the camera (2a, decision 87): the map of the ground, the blades, their shader. Debug: `k16.grass.state()`, `k16.grass.at(x, z)`, `k16.grass.enabled`.|
 |`blender/ref/pond/`|The owner's photo of the pond (not in git).|
@@ -870,6 +917,25 @@ uv run tools/extract_lake.py                                                    
 Then section 5.2g from `--far --parts` on: `tools/pack_town.sh` makes one version from all tiles of `data/glb/town/`. The build prints the number of poles and their smallest distance from a road.
 Walk test, in the page with `?debug`: walk over each jetty of `data/lake.json` to its end; from the beach (game x 1845, z 56), the south bank (2200, 390) and the spit (2174, 352) walk to the water: the wall on the shore stops the player.
 
+### 5.2i Rebuild the quarter
+
+```sh
+/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P blender/export_kvartal.py   # 15 s
+tools/pack_glb.sh kvartal.glb
+```
+
+It prints the counts and each room without a lamp (`KV dark room`): there must be none. Start `bunx vite` again after it (the asset hashes). Check: a flood fill on `k16.world` from the street into each room of `k16.kvartal.parts` (steps of 0.13 m, 3 spheres of 0.27 m for the body, a step up of 0.19 m at most).
+
+### 5.2j Rebuild the sands
+
+```sh
+uv run tools/extract_sands.py --check /tmp/sands.png                                          # data/sands.json (needs data/lidar)
+/Applications/Blender.app/Contents/MacOS/Blender -b -P blender/build_town.py -- --tiles 21,7
+```
+
+Then section 5.2g from `--far --parts` on. After a change of the plants also `build_trees.py` and `tools/pack_glb.sh trees.glb`. On Linux and macOS the same sources give the same tiles, byte for byte.
+Walk test, in the page with `?debug`: from the track (game x 1230, z −383) walk through the sand up to the heath (1204, −353); a pier, a leg of a frame and a cabinet stop the player.
+
 ### 5.3 Read the plan data without a build
 
 The system `python3` cannot import `numpy`. Use the Python of Blender. Load the script with a name that is not `__main__`. Then the script does not build.
@@ -915,6 +981,23 @@ Owner instruction of 2026-12-22. After each change, add an entry to the changelo
 5. A change of the server repository gets its entry in the `CHANGELOG.md` of that repository. A change of only the changelog or of `AGENTS.md` needs no entry.
 6. If a merge has a conflict in `CHANGELOG.md`, keep all entries of both sides.
 7. Do not merge a pull request without its entry.
+
+### 5.7 Size of the screenshots
+
+Owner instruction of 2026-12-22. It applies to each screenshot in git (`production/qa/evidence/`, `changelog/img/`, all other places), not to the textures of the game and of the models. Each version of a file stays in the history of the repository for ever, so compress before the first commit.
+
+1. Commit a screenshot as WebP or JPEG, never as PNG: at most 300 KB, at most 1920 px on the long side.
+2. Compress it: `magick shot.png -resize '1920x1920>' -quality 85 shot.webp`. If the file is larger than 300 KB, use a lower quality.
+3. Look at the compressed file before the commit: the detail that it proves must be visible. Commit only the compressed file.
+
+### 5.8 Models out of git (URGENT, planned, not done)
+
+Owner instruction of 2026-12-22, issue [#44](https://github.com/edgarMeinart/kalkune-16/issues/44). Until the issue is closed, the models stay in git and the build works as before.
+
+- Why: the repository has about 1 GB, the limit that GitHub recommends for the source repository of a Pages site. The old versions of files are 558 MB of the 1021 MB in the history of `main`; `k16.glb` alone has 30 versions, 235 MB. GitHub refuses a file larger than 100 MB, and `web/public/k16.glb` has 72.5 MB.
+- Plan: the files `web/public/*.glb` go to GitHub Releases. Git keeps a list with the name, the SHA-256 and the address of each model. A script downloads the models and checks them, on a developer machine and in `pages.yml` before the build. A published file is never replaced: a new version gets a new name with its hash. The addresses of the models on the site do not change.
+- Until then: commit a GLB only when the model of the game changes, once for each pull request with the final build, not each trial build. Before the commit, check that no file is larger than 100 MB.
+- Not part of the plan: a rewrite of the history (it needs a force push and a separate permission of the owner) and Git LFS (it has its own quotas for storage and traffic).
 
 ## 6. Change a flat layout
 
@@ -1066,6 +1149,7 @@ k16.state().loc;   // "Подъезд B · 2-й этаж · кв. B-F2-L (2-ко
 - `pond_leaves` and `pond_water` are not static cells: they are not in a batch, they have no cut of holes and no crater rule, and they do not fall at a collapse (the pond is in the yard). Their materials have the patches of `pond.js` between `autumn.patch` and `lights.patchTree` (`main.js`).
 - House 22 comes after the water tower (`K22.build`, index 5). Its only numbered parts are the doors of its hatch lids (the last door numbers). The server reads it from `k22` of the meta (`k22_house` in `tools/points.py` of the server). The garages come after it.
 - The garages come after house 22 (`GAR.build`, index 6): the last numbers of the doors, lamps and switches. The numbers of their parts in `gar.gates` of the meta come from `numbers()` (`build_k16.py`): it needs the garages to be the last house of `HOUSES`. The server reads them from `gar` (`garages` of `points.json`). A new house must come after them, with a change of `numbers()`.
+- The quarter comes after all houses of `k16_meta.json` (section 2p): do not give a house of `k16_meta.json` the key `KV`, and do not write its index as a number.
 - A hatch lid turns about the local x axis of its node: use `turnDoor` (`main.js`); do not write `rotation.y` of a hatch. A door of house 22 starts with `door_N`; the doors of house 16 are the `door_` nodes without `K`, `J`, `T`, `N` or `Q` after it (`houses.js`).
 - `DRY_MAX` in `autumn.js` (36) is the number of dry places of all houses: 35 slots are in use. A new dry rectangle needs a larger `DRY_MAX`.
 - A cell name of house 22 is `solid__N<1..5>_<level>` (`cellCode` in `destruction.js` accepts `[KJTN]\d`).
@@ -1113,6 +1197,7 @@ k16.state().loc;   // "Подъезд B · 2-й этаж · кв. B-F2-L (2-ко
 - The crater map is made at the first crater or at the first hole below the ground. Before that the map texture has one texel: a shader must not read the base ground from it for a face that shows without a crater or such a hole.
 - The numbers of doors, panes, lamps, switches, panels, meters and curtains go to the server. Their order is house 16, house 18, house 20 (`meta.houses[h]` has the counts). The entries of house 16 in `lamps`, `switches`, `panels` must come before the entries of house 18 (`h: 1`); house 20 is not in these lists: the client makes its parts from the entries of house 16. A change of the order or of the number of entries (`place_lights` in either build script, the windows in `build_level` of `build_k16.py`, the holes in `build_k18.py`) moves the numbers of house 20 too: it needs new server data and a new client at the same time.
 - `cellAt` (JS) and `k16LCell` (GLSL) in `lights.js` must give the same lamps and the same `yard` flag for a point. Run `k16.lights.checkCells(8192)` after a change of a grid rule: `differ` must be 0. (This replaces the items on `gridRow` and `setZone` below.)
+- In houses 18 and 14 a surface reads the cell of the lamps 5 mm in front of it (`FACE_K` in `lights.js`), because many wall faces lie exactly on the edge of 2 cells of 10 cm: without it the rounding of the GPU selects one of the 2 cells for each pixel, and the wall shows noise. The rules of the stair halls (`rule` in `kPlan`) use the surface itself: no visible face may lie on their edge. A part of a house that is cut into its box (a loggia, a niche) must be open air in the grid, else the lamp of the room behind the wall shines on it.
 - The stair halls of house 18 for the lamps come from the field `rooms` of its stair bulbs (the hall from the wall with the street doors to the end of the landing), not from the rooms named `Площадка`. The open porch of house 18 is inside this rectangle: the stair bulbs light it.
 - `lights.js` reads `destruction.js` only in `wreck(h)`. It needs `holes` and `cellAt(x, y, z)` of the house.
 - A point above the roof inside the footprint of a house is not open air for a flash (`open` = 2): such a flash does not light the yard.

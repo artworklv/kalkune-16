@@ -45,7 +45,8 @@ MATDEF = {
     'furn_laminate': ('furn_laminate', (1.0, 1.0), 0.45, 0, None, None),   # cream formica: kitchen furniture
     'furn_fabric': ('furn_fabric', (0.5, 0.5), 0.95, 0, None, None),       # 1970s upholstery: sofa, armchairs
     'furn_bedding': ('furn_bedding', (0.8, 0.8), 0.9, 0, None, None),      # plaid bed cover, pillows, books
-    'furn_carpet': ('furn_carpet', 'fit', 0.95, 0, None, None),            # medallion carpet: on the wall, the rug
+    'furn_carpet': ('furn_carpet', 'fit', 0.95, 0, None, None),            # the red carpet on the floor of a living room
+    'furn_carpet_wall': ('furn_carpet_wall', 'fit', 0.95, 0, None, None),  # the burgundy carpet on the wall of a bedroom
     'furn_enamel': ('#eeede6', None, 0.25, 0, None, None),                 # stove, fridge, bath, basin, toilet
     'furn_metal': ('#a7acaf', None, 0.30, 0.8, None, None),                # handles, legs, sink top, taps
     'furn_dark': ('#15191b', None, 0.08, 0, None, None),                   # glass, screens, mirrors, burners
@@ -95,28 +96,9 @@ def textures(k, T):
     bed = k.colorize(t, k.rgb('#d9c4a0'), k.rgb('#7b2d26'))
     bed *= (0.94 + 0.06 * _norm(k.fbm(S, S, 32, 2, seed='furn_bedding:0')))[..., None]
     T['furn_bedding'] = k.save_image('furn_bedding', bed)
-    # medallion carpet: red field, dark blue border with gold lines, a blue medallion, corner pieces, gold dots
-    x, y = U * 2 - 1, V * 2 - 1
-    red, blue, gold = k.rgb('#7a1d1d'), k.rgb('#2d2a5a'), k.rgb('#c9a25a')
-    car = np.empty((S, S, 3))
-    car[:] = red
-    m = np.maximum(np.abs(x), np.abs(y))
-    dots = (np.sin(x * 22 * np.pi) * np.sin(y * 22 * np.pi) > 0.82)
-    car[dots] = gold
-    corner = (0.80 - np.abs(x)) / 0.32 + (0.80 - np.abs(y)) / 0.32
-    car[corner < 1.0] = blue
-    car[(corner >= 0.92) & (corner < 1.0)] = gold
-    med = np.abs(x) / 0.55 + np.abs(y) / 0.72
-    car[med < 1.0] = blue
-    car[(med >= 0.93) & (med < 1.0)] = gold
-    car[med < 0.48] = red
-    car[med < 0.22] = gold
-    car[m > 0.80] = blue
-    car[(m > 0.80) & (m < 0.83)] = gold
-    car[(m > 0.90) & (m < 0.92)] = gold
-    car[m > 0.97] = red
-    car *= (0.86 + 0.2 * _norm(k.fbm(S, S, 24, 3, seed='furn_carpet:0')))[..., None]
-    T['furn_carpet'] = k.save_image('furn_carpet', np.clip(car, 0, 1))
+    # the 2 Soviet carpets: pixel art (carpets.py), each pixel 4 x 4 texels: sharp near the eye, small in the GLB
+    for name, art in (('furn_carpet', k.CARPETS.red()), ('furn_carpet_wall', k.CARPETS.burgundy())):
+        T[name] = k.save_image(name, np.kron(art, np.ones((4, 4, 1))))
 
 
 # ----------------------------------------------------------------------------- rooms
@@ -586,7 +568,7 @@ def build_armchair(k, fr, P, o):
 
 
 def build_wall_carpet(k, fr, P, o):
-    o.box(P, 0, P.w, 0, P.dep, 0.80, 2.20, 'furn_carpet', skip=('back',))
+    o.box(P, 0, P.w, 0, P.dep, *P.var, 'furn_carpet_wall', skip=('back',))
 
 
 def build_coffee_table(k, fr, P, o):
@@ -608,7 +590,10 @@ def build_tv_stand(k, fr, P, o):
 
 
 def build_rug(k, fr, room, rect, o):
-    o.floor_quad(room, rect, LIFT + 0.004, 'furn_carpet')
+    x0, y0, x1, y1 = rect
+    zz = room.z0 + LIFT + 0.004
+    uv = [(0, 0), (1, 0), (1, 1), (0, 1)] if x1 - x0 >= y1 - y0 else [(0, 0), (0, 1), (1, 1), (1, 0)]     # u along the long side
+    fr.poly(o.gd, [(x0, y0, zz), (x1, y0, zz), (x1, y1, zz), (x0, y1, zz)], 'furn_carpet', (0, 0, 1), uv)
 
 
 def build_bed(k, fr, P, o):
@@ -982,10 +967,12 @@ def plan_list(room):
     """The pieces of a room, in the order of priority."""
     if room.kind == 'living':
         out = ['wall_unit', 'sofa'] + (['wardrobe'] if room.one_room else [])
-        out += ['wall_carpet', 'coffee_table', 'armchair'] + (['armchair'] if room.rnd.random() >= 0.3 else []) + ['tv_stand']
-        return out + (['rug'] if room.rnd.random() < 0.7 else [])
+        # the carpet lies on the floor of each living room; it hangs on the wall over the bed of a bedroom (owner), and
+        # over the sofa in a flat with one room, where the sofa is the bed
+        out += (['wall_carpet'] if room.one_room else []) + ['coffee_table', 'armchair']
+        return out + (['armchair'] if room.rnd.random() >= 0.3 else []) + ['tv_stand', 'rug']
     if room.kind == 'bedroom':
-        out = ['bed', 'wardrobe', 'nightstand']
+        out = ['bed', 'wall_carpet', 'wardrobe', 'nightstand']
         out += ['dresser'] if room.rnd.random() < 0.5 else []
         return out + (['desk'] if room.name == 'Комната 3' or room.rnd.random() < 0.5 else [])
     if room.kind == 'kitchen':
@@ -1267,6 +1254,26 @@ def _wall_piece(room, P, boxes, placed, zones, tags=WALL_TAGS):
     return _fits(room, P, ext, [], placed, zones, tags, margin=0.005)
 
 
+def _carpet_places(room, ctx):
+    """The places of the wall carpet, the best first: over the sofa; along the bed, else over its head."""
+    sofa, bed = ctx.get('sofa'), ctx.get('bed')
+    if sofa:
+        w = min(2.0, sofa.w + 0.1)
+        return [Place(room, sofa.face, sofa.a0 + (sofa.w - w) / 2, w, 0.008, 0.008, (0.80, 2.20))]
+    out = []
+    if bed:
+        for f in rect_sides(room.main):
+            # the wall beside the bed: it is at a right angle to the wall at the head
+            if f[0] == bed.axis or min(abs(f[2] - bed.a0), abs(f[2] - bed.a0 - bed.w)) > 0.35:
+                continue
+            head = bed.line + bed.sign * 0.08
+            for w, h in ((2.0, 1.40), (1.7, 1.20)):
+                out.append(Place(room, f, head if bed.sign > 0 else head - w, w, 0.008, 0.008, (0.80, 0.80 + h)))
+        for w, h in ((2.0, 1.36), (1.7, 1.20), (1.4, 1.0)):
+            out.append(Place(room, bed.face, bed.a0 + (bed.w - w) / 2, w, 0.008, 0.008, (1.02, 1.02 + h)))
+    return out
+
+
 def _rug(room, ctx, zones):
     """The rug: between the sofa and the wall unit, else in the middle of the room; it keeps the doors free."""
     small = room.area < 12.0
@@ -1406,14 +1413,11 @@ def furnish(k, fr, room, gd, gc):
         ctx = room.ctx
         e = None
         if piece == 'wall_carpet':
-            sofa = ctx.get('sofa')
-            if not sofa:
-                continue
-            w = min(2.0, sofa.w + 0.1)
-            P = Place(room, sofa.face, sofa.a0 + (sofa.w - w) / 2, w, 0.008, 0.008)
-            box = [(0, w, 0, 0.008, 0.80, 2.20)]
-            if _wall_piece(room, P, box, placed, zones):
-                e = dict(piece=piece, P=P, ext=_rects(P, box), cols=[], colboxes=[])
+            for P in _carpet_places(room, ctx):
+                box = [(0, P.w, 0, 0.008, *P.var)]
+                if _wall_piece(room, P, box, placed, zones):
+                    e = dict(piece=piece, P=P, ext=_rects(P, box), cols=[], colboxes=[])
+                    break
         elif piece == 'coffee_table':
             sofa = ctx.get('sofa')
             if not sofa:

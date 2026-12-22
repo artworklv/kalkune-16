@@ -380,6 +380,11 @@ scan, the fences from the parcels of the cadastre, the jetties and the beach fro
 the shore and mirrors the banks; a player can walk on the 12 jetties. `AGENTS.md`, section 2o, has the decisions;
 `tools/extract_lake.py` and `blender/build_lake.py` build it into the tiles.
 
+The sands (Пески) lie at the railway in the south-east: the embankment and the concrete piers of a road bridge that was
+never finished, with rusty reinforcement, and a sand pit in the end of the embankment. The relief and the piers come
+from the laser scan, the details from Google Street View. `AGENTS.md`, section 2q; `tools/extract_sands.py` and
+`blender/build_sands.py` build them into the tiles.
+
 Rebuild (section 5.2g of `AGENTS.md`): `tools/extract_town.py` (the map data, `data/town/town.json`),
 `tools/extract_town_ground.py` with the Python of Blender (54 LAS tiles, the ground grid, the heights of the
 buildings), `tools/classify_town.py` (the types; `--batches` and `--merge` round the subagents),
@@ -447,8 +452,8 @@ A sound of another player comes from its place. The page loads the sounds togeth
   action of each weapon at the moments of the reload clip (also of other players); the falling case (soft on grass),
   the click of an empty weapon, the launch, the flight (with Doppler) and the blast of a rocket (near and far
   recordings), a new weapon in the hand, a taken item.
-- Hearing: a loud shot near the ears or in a room and a near blast dull the hearing for some seconds; a near blast
-  makes the ears ring.
+- Hearing: a loud shot of another player near the ears and a near blast dull the hearing for some seconds; a near blast
+  makes the ears ring. The own shots and the blasts of the own rockets do not.
 - C4: the charge on the wall, the beep of its timer, the button of the detonator, a defused charge, the blast, the
   storeys of the house that fall on each other.
 - Bullets: the hit on a body, on a vest, on a wall, on wood, on glass and on metal (from the material of the model),
