@@ -1,6 +1,6 @@
 # The garages can be destroyed
 
-Date: 2026-12-22. The server part: the branch `feature/garage-destruction` of the game server (deploy it first; the messages do not change).
+Date: 2026-12-22. Pull request: [#49](https://github.com/edgarMeinart/kalkune-16/pull/49). The server part: pull request #14 of the game server (deployed first; the messages do not change).
 
 ## What changes for the player
 
