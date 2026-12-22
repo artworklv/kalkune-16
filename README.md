@@ -15,7 +15,7 @@ bun install
 bunx vite            # http://localhost:5173
 ```
 
-WASD move, mouse look, Shift run, Space jump, C/Ctrl crouch, E door, hatch, curtain, light switch, stair panel or meter,
+WASD move, mouse look, Shift run, Space jump, C/Ctrl crouch, Z lie down and get up, E door, hatch, curtain, light switch, stair panel or meter,
 M map of the whole territory (1 relief, 2 crowds of players, mouse wheel zoom ×1–×8), in a house the plan of its floor. W/S on a ladder: look at the rungs and hold W to climb, W at the top steps off. Each stair hall of each house
 has a vertical ladder from its top landing through hatches up to the roof; E opens and closes a hatch lid (all players
 see the same lids).
@@ -23,14 +23,18 @@ P opens the time and weather menu in the pause panel: a slider and 6 buttons (da
 for the time of day, and a list of the 7 kinds of weather. A living player sets them for all players.
 The player with the name `SuperEdgar` has the block `Карта` in the pause panel: `Восстановить карту` rebuilds the 3
 houses and the yard for all players at once (no holes, craters, broken glass and lamps; new armor items).
-Weapons: 1 ПМ, 2 АК-74М, 3 СВД, 4 РПГ-7, 5 C4; the mouse wheel selects the next or the previous weapon. The middle mouse
+Weapons: a player carries 2 main weapons, a pistol, the RPG-7 and C4 (keys 1–5). I opens the inventory: 13 guns and
+their modules (sights, suppressor, compensator, grips, bipod, laser, light, extended magazine, rounds, paint), all free,
+to change at any time; the page keeps the kit and 3 stored kits. B changes the fire mode, N switches the laser or the
+light. A gun with a bipod (РПК-74М, «Печенег», M249, or the module) opens it when the player lies still: much less recoil
+and spread. The mouse wheel selects the next or the previous weapon. The middle mouse
 button opens the weapon wheel (`web/src/wheel.js`, as in GTA V): one sector for each weapon with its icon, its number
 key and the rounds in its magazine (or `перезарядка…`). Hold the button, point at a sector and release it; or click
 once, then the left or the middle button selects the sector under the pointer, the right button or Esc closes the
 wheel. While the wheel is open, the mouse moves its pointer, not the view, and the weapon does not fire.
 R reloads. An empty magazine reloads by itself; a weapon change stops a reload (the magazine keeps its rounds).
 T C4 fuse (radio or timer 5–30 s), F radio detonator, E on a charge defuses it.
-Right mouse button aims down the sights (the SVD shows its PSO-1 scope); in the sights Shift holds the breath (up to 4 s).
+Right mouse button aims down the sights (a PSO-1, an ACOG and a night sight show a picture in the picture); in the sights Shift holds the breath (up to 4 s).
 Cars: E at a Moskvich-2137 opens the seat wheel (5 seats with icons; 1–5 or a click selects); E again gets out. The
 driver: W throttle, S brake (at a stop: reverse), A/D steering, Space handbrake, L headlamps, H horn. V changes the view:
 from the eye, from behind the car, a drone that circles it. Q (front right and rear side seats) leans out of the
@@ -141,8 +145,9 @@ player to come back. A fault in the warm-up does not stop the loading.
 On entry the page asks for a name (`Играть`) and a look (`Внешность`: 5 men and 3 women in different clothes), or starts
 the spectator mode (`Только наблюдать`). The model is loaded and
 the collision data is built only after this choice (`?debug` loads at once). Up to 100 players share
-the site. A player starts at a random point of the yard round house 16 with 100 HP and all 5 weapons (ПМ, АК-74М, СВД,
-РПГ-7, C4) with full magazines; the reserve has no end. Magazines: ПМ 8, АК-74М 30, СВД 10, РПГ-7 1, C4 3 charges.
+the site. A player starts at a random point of the yard round house 16 with 100 HP and the 5 weapons of the
+kit (at the first start АК-74М, СВД, ПМ, РПГ-7, C4) with full magazines; the reserve has no end. All numbers of the guns and
+the modules are in `web/src/arsenal.json`; `tools/points.py` of the server copies it.
 Armor vests lie in random flats of house 16; walk over one to take it. Left mouse button fires.
 A dead player loses the armor and returns after 5 s with all weapons. The plan (M) and the minimap show the items of the floor.
 A spectator flies through the walls (WASD, Space up, C down, Shift fast), is not visible and cannot shoot or open doors.
@@ -158,6 +163,10 @@ players 100 ms behind the newest data, between two poses of the server (`web/src
 smoothly also on a link with jitter.
 
 ## Weapons, characters, hits and glass
+
+The numbers of the 14 weapons and of the modules are one table, `web/src/arsenal.json` (`arsenal.js` merges them). The
+module models are made by `blender/build_attachments.py`; `web/src/attachments.js` puts them on a gun,
+`web/src/devices.js` draws the lasers and lights, `web/src/inventory.js` is the inventory.
 
 The weapons are Sketchfab models (CC BY, `web/public/LICENSE_weapons.txt`) of the Makarov PM, the AK-74M, the SVD (with
 the PSO-1 scope) and the RPG-7 (PG-7V grenade), at real size, with one baked texture set each and a moving magazine and
@@ -389,10 +398,12 @@ then `tools/publish_town.sh` (the owner: ssh to the host).
    For a fast check of the pond with the ground (70 s): `blender -b -P blender/build_pond.py -- /tmp/pond_check`.
 4. `/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup --python tools/make_c4.py` — writes
    `data/glb/c4.glb` (the C4 charge and the radio detonator).
-5. `/Applications/Blender.app/Contents/MacOS/Blender -b -P blender/build_props.py` — writes `data/glb/weapons.glb` from
-   `blender/weapons/` (the contract: `blender/weapons/README.md`) and the decal atlases `web/public/fx/`. The
+5. `/Applications/Blender.app/Contents/MacOS/Blender -b -P blender/build_props.py` — writes `data/glb/weapons.glb` and `arsenal.glb`
+   (the 9 newer guns) from `blender/weapons/` (the contract: `blender/weapons/README.md`) and the decal atlases `web/public/fx/`. The
    first-person clip data `blender/weapons/w_<w>_fp.json` is in git; `blender/weapons/w_<w>_fp.py` writes it again
    from the Sketchfab pack.
+   `/Applications/Blender.app/Contents/MacOS/Blender -b -P blender/build_attachments.py` — writes
+   `data/glb/attachments.glb` (the modules; previews `blender/previews/attach_*.png`).
    `/Applications/Blender.app/Contents/MacOS/Blender -b -P blender/build_lights.py` — writes `data/glb/lights.glb` (the
    lamps, the wall switch and the electrical panel) and the previews `blender/previews/lights_*.png`.
    `/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P blender/build_curtains.py` — draws the

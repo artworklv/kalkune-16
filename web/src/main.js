@@ -30,6 +30,7 @@ import { setupTown } from './town.js';
 import { createWorldMap, MAP_W, MAP_H } from './worldMap.js';
 import { createSigns } from './signs.js';
 import { setupVehicles } from './vehicles.js';
+import { createInventory } from './inventory.js';
 
 // World: three x = along the building (0..64 m, sections A..D), y = up, z = plan depth
 // (0 = entrance facade axis, 9.8 = rear facade axis), as exported by blender/build_k16.py.
@@ -39,7 +40,12 @@ const GRAVITY = 20;
 const RADIUS = 0.3;
 const STAND_H = 1.75;
 const CROUCH_H = 0.88;
+const PRONE_H = 0.62;                 // a sphere, nearly: the capsule keeps a small length
 const EYE_DROP = 0.12;
+const PRONE_EYE = 0.42;               // the eye of a player who lies, above the feet
+const EYE_SPEED = 5;                  // m/s: the eye goes to the height of a new stance
+const PRONE_PITCH = [-0.35, 0.6];     // the view of a player who lies (rad)
+const PRONE_WATER = 0.25;             // no lying down in deeper water
 const COLLIDE_LAYER = 1;
 const LEVEL_NAMES = { B1: 'Подвал', F1: '1-й этаж', F2: '2-й этаж', F3: '3-й этаж', F4: '4-й этаж', F5: '5-й этаж', AT: 'Технический чердак', entry: 'Входная площадка', RF: 'Крыша' };
 
@@ -115,7 +121,10 @@ const worldMapOn = () => mapOpen && !!worldMap && !!game && !houseAt(player.star
 addEventListener('keydown', (e) => {
   // a name is being typed: its letters must not move the player or open the plan
   if (e.target === nameInput) { if (e.code === 'Enter') startPlay(); return; }
-  keys[e.code] = true;
+  // a key that `releaseKeys` or a stance change let go starts again only with a new press
+  if (!e.repeat || keys[e.code] !== false) keys[e.code] = true;
+  if (e.code === 'KeyI' && !e.repeat) { inventory?.toggle(); return; }
+  if (inventory?.isOpen) return;
   if (e.code === 'KeyE') {
     if (seat) game?.leaveSeat();
     else if (canAct() && !game?.defuse()) {
@@ -126,6 +135,12 @@ addEventListener('keydown', (e) => {
     }
   }
   if (seat && !e.repeat) seatKey(e.code);
+  if (!e.repeat && !seat && prone && (e.code === 'Space' || e.code === 'KeyC' || e.code === 'KeyZ')) {
+    keys[e.code] = false;       // this press gets up: no jump, no crouch
+    getUp();
+  } else if (e.code === 'KeyZ' && !e.repeat) lieDown();
+  if (e.code === 'KeyB' && !e.repeat) game?.nextMode();
+  if (e.code === 'KeyN' && !e.repeat) game?.toggleDevice();
   if (e.code === 'KeyF') game?.detonate();
   if (e.code === 'KeyT') game?.cycleFuse();
   if (e.code === 'KeyR' && !(seat && seat.s === 0)) game?.reload();
@@ -152,7 +167,7 @@ document.addEventListener('mousemove', (e) => {
     return;
   }
   yaw -= e.movementX * f;
-  pitch = THREE.MathUtils.clamp(pitch - e.movementY * f, -1.5, 1.5);
+  pitch = clampPitch(pitch - e.movementY * f);
   mouseDX += e.movementX * f;
   mouseDY += e.movementY * f;
 });
@@ -242,7 +257,9 @@ resumeBtn.addEventListener('click', () => {
 });
 document.addEventListener('pointerlockchange', () => {
   const locked = document.pointerLockElement === document.body;
-  overlay.classList.toggle('hidden', locked);
+  if (locked) inventory?.close(false);
+  // the inventory takes the mouse pointer: no pause panel
+  overlay.classList.toggle('hidden', locked || !!inventory?.isOpen);
   if (!locked) {
     game?.wheelClose();
     showGraphics(false);
@@ -329,6 +346,7 @@ let grass = null;           // the blades of grass round the camera (grass.js)
 let pond = null;            // the pond in the yard of house 16 and its willows (pond.js)
 let town = null;            // the territory round the site: streamed tiles, the far layer (town.js)
 let vehicles = null;        // the cars: Moskvich-2137 in the yard of each house (vehicles.js)
+let inventory = null;       // the weapons and their modules (inventory.js, key I)
 let ambience = null;        // trees, birds, wind, traffic far away, the sounds of the flats (ambience.js)
 let townMeta = null;        // web/public/town_meta.json
 
@@ -343,7 +361,7 @@ try {
 } catch {
   // a broken value: the defaults
 }
-const zoom = () => (autumn.scope.active ? 4 : 1);      // the PSO-1 scope: the levels of detail follow distance / zoom
+const zoom = () => (autumn.scope.active ? autumn.scope.zoom : 1);      // a magnifying sight: the levels of detail follow distance / zoom
 let cullTimer = 0;
 function applyGraphics() {
   autumn.setGraphics(gfx);
@@ -800,6 +818,11 @@ function doorsOn(o, d, len) {
 const player = new Capsule(new THREE.Vector3(), new THREE.Vector3(), RADIUS);
 const velocity = new THREE.Vector3();
 let onFloor = false, onLadder = false, crouched = false, height = STAND_H;
+let prone = false, proneT = 0;            // lies; 0 = upright .. 1 = down
+let eyeH = STAND_H - EYE_DROP;            // the eye above the feet: it follows the stance at EYE_SPEED
+let airTime = 0;                          // s off the floor
+const eyeOf = () => (prone ? PRONE_EYE : height - EYE_DROP);
+const clampPitch = (p) => THREE.MathUtils.clamp(p, THREE.MathUtils.lerp(-1.5, PRONE_PITCH[0], proneT), THREE.MathUtils.lerp(1.5, PRONE_PITCH[1], proneT));
 
 function placePlayer(x, feetY, z, yawRad) {
   player.start.set(x, feetY + RADIUS + 0.02, z);
@@ -832,12 +855,52 @@ function setHeight(h) {
   player.end.copy(player.start).y += h - 2 * RADIUS;
 }
 
-function standFree() {
+// Key Z: down on the floor (not on a ladder, in a car, in deep water).
+function lieDown() {
+  if (prone || seat || !onFloor || onLadder || !game || game.mode === 'spec' || !canAct()) return;
+  if (pond.depth(player.start.x, player.start.z, player.start.y - RADIUS) >= PRONE_WATER) return;
+  prone = true;
+  crouched = false;
+  setHeight(PRONE_H);
+}
+// Up from the floor: to the height that is free. `quiet` = no text when there is no room. True = he does not lie.
+function getUp(quiet = false) {
+  if (!prone) return true;
+  const stand = standFree();
+  if (!stand && !standFree(CROUCH_H)) {
+    if (!quiet) game?.toast('Нет места, чтобы встать');
+    return false;
+  }
+  prone = false;
+  crouched = !stand;
+  setHeight(stand ? STAND_H : CROUCH_H);
+  return true;
+}
+// A spawn, a death, a seat: upright at once.
+function endProne() {
+  if (!prone) return;
+  prone = false;
+  proneT = 0;
+  crouched = false;
+  setHeight(STAND_H);
+}
+/** All keys up: the inventory opens. */
+function releaseKeys() {
+  for (const k of Object.keys(keys)) keys[k] = false;
+}
+function moveEye(dt) {
+  const to = eyeOf(), d = EYE_SPEED * dt;
+  eyeH = Math.abs(to - eyeH) <= d ? to : eyeH + Math.sign(to - eyeH) * d;
+  proneT = Math.max(0, Math.min(1, proneT + (prone ? dt : -dt) / 0.25));
+  if (proneT > 0 && !seat) pitch = clampPitch(pitch);
+}
+
+function standFree(h = STAND_H) {
   // full radius plus a margin above the head, lifted off the floor so floor contact does not count
   _stand.start.copy(player.start);
   _stand.end.copy(player.start);
   _stand.start.y += 0.05;
-  _stand.end.y += STAND_H - 2 * RADIUS + 0.08;
+  _stand.end.y += h - 2 * RADIUS + 0.08;
   return !world.capsuleIntersect(_stand) && !lidIn(_stand);
 }
 const _stand = new Capsule(new THREE.Vector3(), new THREE.Vector3(), RADIUS);
@@ -935,10 +998,10 @@ function controls(dt) {
   fwd.set(-Math.sin(yaw), 0, -Math.cos(yaw));
   side.set(fwd.z, 0, -fwd.x).negate();
   // no sprint with the weapon at the eye (Shift then holds the breath); slower in the sights
-  const sprint = (keys.ShiftLeft || keys.ShiftRight) && !game?.aiming;
+  const sprint = (keys.ShiftLeft || keys.ShiftRight) && !game?.aiming && !prone;
   const feet = player.start.y - RADIUS;
   // slower in the water of the pond
-  const accel = (onFloor || onLadder ? 1 : 0.25) * (crouched ? 9 : sprint ? 30 : 17) * (game?.moveFactor ?? 1) * pond.slow(player.start.x, feet, player.start.z);
+  const accel = (onFloor || onLadder ? 1 : 0.25) * (prone ? 4.5 : crouched ? 9 : sprint ? 30 : 17) * (game?.moveFactor ?? 1) * pond.slow(player.start.x, feet, player.start.z);
   // at the top W steps off forward: onto the floor above, over the curb of a roof hatch
   const atTop = onLadder && feet > ladder.Z1 - 0.45;
   const wish = _wish.set(0, 0, 0);
@@ -960,10 +1023,14 @@ function controls(dt) {
       velocity.x += (ladder.cx - player.start.x) * 8 * dt;
       velocity.z += (ladder.cz - player.start.z) * 8 * dt;
     }
-  } else if (onFloor && keys.Space) {
+  } else if (onFloor && keys.Space && !prone) {
     velocity.y = 5.2;
     onFloor = false;
   }
+  // off the floor or on a ladder nobody lies
+  airTime = onFloor ? 0 : airTime + dt;
+  if (prone && (onLadder || airTime > 0.3)) getUp(true);
+  if (prone) return;
   const wantCrouch = keys.KeyC || keys.ControlLeft || keys.ControlRight;
   if (wantCrouch && !crouched) { crouched = true; setHeight(CROUCH_H); }
   if (!wantCrouch && crouched && standFree()) { crouched = false; setHeight(STAND_H); }
@@ -1087,6 +1154,7 @@ function enterSeat(c, s) {
   seatYaw = seatPitch = 0;
   camYaw = vehicles.yaw(c);
   droneTheta = camYaw;
+  endProne();
   crouched = true;
   setHeight(CROUCH_H);
   placeSeated();
@@ -1727,8 +1795,9 @@ const _ray = new THREE.Ray(), _shake = new THREE.Vector3();
 const DOWN_EYE = 0.5;       // m: the eye of a thrown player is this much lower
 function syncCamera(dt = 0) {
   if (seat) { seatCamera(dt); return; }
-  camera.position.copy(player.end);
-  camera.position.y += RADIUS - EYE_DROP;
+  moveEye(dt);
+  camera.position.copy(player.start);
+  camera.position.y += eyeH - RADIUS;
   camera.position.add(destruction.shake(_shake));
   // visual only: the fall of a dead player, the punch of a hit (yaw/pitch stay as aimed)
   const off = game?.viewOffset();
@@ -1736,7 +1805,7 @@ function syncCamera(dt = 0) {
     // a thrown player lies on the side; he gets up in 0.6 s
     downE = THREE.MathUtils.clamp(downE + (thrown && game.alive ? dt / 0.2 : -dt / 0.6), 0, 1);
     const down = downE * downE * (3 - 2 * downE);
-    camera.position.y -= Math.max(off.dy, DOWN_EYE * down);
+    camera.position.y -= Math.min(Math.max(off.dy, DOWN_EYE * down), Math.max(0, eyeH - 0.3));
     camera.rotation.set(pitch + off.pitch, yaw + off.yaw, Math.max(off.roll, down));
   } else camera.rotation.set(pitch, yaw, 0);
 }
@@ -1749,6 +1818,7 @@ function frame(now = performance.now()) {
     destruction.update(dt);
     if (thrown) moveThrown(dt);      // also in the pause and after the death
     else if (active) {
+      if (prone && game.mode === 'play' && !game.alive) endProne();
       const sub = 5;
       if (game.mode === 'spec') fly(dt);
       else if (seat) driveControls(true);
@@ -1757,7 +1827,7 @@ function frame(now = performance.now()) {
           controls(dt / sub);
           step(dt / sub);
         }
-        walk(_feet.set(player.start.x, player.start.y - RADIUS, player.start.z), dt, crouched, onFloor, onLadder);
+        walk(_feet.set(player.start.x, player.start.y - RADIUS, player.start.z), dt, crouched || prone, onFloor, onLadder);
       }
     }
     // the steps below run also in the pause: doors, players and shots come from the network
@@ -1788,6 +1858,7 @@ function frame(now = performance.now()) {
       aimed = aimedSwitch = aimedCurtain = null;
       hintEl.style.display = 'none';
     }
+    inventory.update(dt);
     game.update(dt, now / 1000, active);
     lods.update(dt);
     lights.update(dt, game.casters(), yaw + pitch);
@@ -1844,8 +1915,8 @@ function driveControls(on) {
   vehicles.setHorn(seat.c, !!k('KeyH'));
 }
 
-const _feet = new THREE.Vector3(), _view = { yaw: 0, pitch: 0, crouched: false };
-const _motion = { speed: 0, onFloor: true, crouched: false, breath: false, dx: 0, dy: 0 };
+const _feet = new THREE.Vector3(), _view = { yaw: 0, pitch: 0, crouched: false, prone: false };
+const _motion = { speed: 0, onFloor: true, crouched: false, prone: false, breath: false, dx: 0, dy: 0 };
 let loading = null;
 // Loading: the effects of the destruction once, with the canvas hidden (game.warmStart). The frames compile their
 // shader programs and upload their textures; then the first rocket does not stop the game. The frames go on until no
@@ -1929,7 +2000,7 @@ async function warmEffects() {
   });
   let warmN = 0;
   let quiet = 0, programs = renderer.info.programs.length, age = 0, last = performance.now();
-  while (age < WARM_MAX && (age < WARM_MIN || quiet < WARM_QUIET)) {
+  while (age < WARM_MAX && (age < WARM_MIN || quiet < WARM_QUIET || !game.warmDone)) {
     if (warmN === WARM_ALL) cullAgain();
     destruction.forceCut = (warmN++ & 1) === 0;
     game.warmFrame();
@@ -1951,7 +2022,7 @@ const loadWorld = () => loading ??= load().then(async () => {
   placePlayer(meta.spawn.x, meta.spawn.y, meta.spawn.z, Math.PI);
   game = setupGame({
     scene, camera, world, destruction, c4Models, doors, doorsOn, audio, onMode, onRebuild, meta,
-    place: (...at) => { thrown = null; placePlayer(...at); },
+    place: (...at) => { thrown = null; endProne(); placePlayer(...at); },
     actors, fx, glass, physics, fpLayer: FP_LAYER, leafLayer: LEAF_LAYER, fpCamera, autumn, lights, curtains, velocity, lods,
     vehicles, enterSeat, exitSeat, seatState,
     throwOut, thrown: () => !!thrown, land: () => { thrown = null; },
@@ -1966,13 +2037,14 @@ const loadWorld = () => loading ??= load().then(async () => {
     turn: (dYaw, dPitch) => {
       if (seat) { seatLook(dYaw, dPitch); return; }
       yaw += dYaw;
-      pitch = THREE.MathUtils.clamp(pitch + dPitch, -1.5, 1.5);
+      pitch = clampPitch(pitch + dPitch);
     },
     // the own movement and the mouse turn of this frame: bob and sway of the first-person weapon
     motion: () => {
       _motion.speed = Math.hypot(velocity.x, velocity.z);
       _motion.onFloor = onFloor;
       _motion.crouched = crouched;
+      _motion.prone = prone;
       _motion.breath = !!(keys.ShiftLeft || keys.ShiftRight);
       _motion.dx = mouseDX;
       _motion.dy = mouseDY;
@@ -1984,7 +2056,26 @@ const loadWorld = () => loading ??= load().then(async () => {
       _view.yaw = yaw;
       _view.pitch = pitch;
       _view.crouched = crouched;
+      _view.prone = prone;
       return _view;
+    },
+  });
+  inventory = createInventory({
+    game, actors, lights, audio, camera, fpLayer: FP_LAYER,
+    canOpen: () => !seat && !game.wheelOpen && (game.mode === 'play' ? game.alive : DEBUG && game.mode === 'menu'),
+    // the player stands while the inventory is open; it shows the mouse pointer
+    onOpen: () => {
+      releaseKeys();
+      if (document.pointerLockElement) document.exitPointerLock();
+      else if (!DEBUG) overlay.classList.add('hidden');
+    },
+    // back to the game; without the mouse lock (the browser can refuse it, or Esc) the pause panel shows
+    onClose: async (resume) => {
+      if (document.pointerLockElement === document.body) return;
+      if (resume) {
+        try { await document.body.requestPointerLock(); } catch { /* the pause panel below */ }
+      }
+      if (document.pointerLockElement !== document.body && !DEBUG) overlay.classList.remove('hidden');
     },
   });
   applyGraphics();
@@ -2043,8 +2134,11 @@ const loadWorld = () => loading ??= load().then(async () => {
       test: game.test,
       spectate: () => game.spectate(),
       // the camera matrix is otherwise updated only when a frame is drawn: aim (interact, fire) uses it at once
-      tick: (dt = 0.066) => { syncCamera(); camera.updateMatrixWorld(); game.update(dt, performance.now() / 1000, true); },
-      state: () => ({ x: player.start.x, feet: player.start.y - RADIUS, z: player.start.z, yaw, pitch, v: velocity.toArray().map((v) => +v.toFixed(2)), onFloor, onLadder, crouched, loc: locEl.textContent, house: aimedHouse, aimed: aimedCurtain ? 'curtain' : aimedSwitch ? 'switch' : aimedPanel ? (aimedPanel.meter < 0 ? 'panel' : `meter ${aimedPanel.meter}`) : aimed?.kind ?? null, hint: hintEl.style.display === 'none' ? '' : hintEl.textContent }),
+      // the inventory: open(), close(), state(), set(gun, slot, module id), carry(slot, gun)
+      inv: inventory,
+      prone: (on) => (on ? (lieDown(), prone) : getUp()),
+      tick: (dt = 0.066) => { syncCamera(dt); camera.updateMatrixWorld(); game.update(dt, performance.now() / 1000, true); },
+      state: () => ({ x: player.start.x, feet: player.start.y - RADIUS, z: player.start.z, yaw, pitch, v: velocity.toArray().map((v) => +v.toFixed(2)), onFloor, onLadder, crouched, prone, loc: locEl.textContent, house: aimedHouse, aimed: aimedCurtain ? 'curtain' : aimedSwitch ? 'switch' : aimedPanel ? (aimedPanel.meter < 0 ? 'panel' : `meter ${aimedPanel.meter}`) : aimed?.kind ?? null, hint: hintEl.style.display === 'none' ? '' : hintEl.textContent }),
       // calls and triangles of whole frames (all passes), and the frame time: medians of `n` frames. Keep the tab active.
       perf: async (n = 30) => {
         const info = renderer.info, calls = [], tris = [], ms = [];

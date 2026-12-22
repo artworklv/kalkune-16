@@ -1303,12 +1303,12 @@ export function setupAutumn(renderer, scene, camera, fpCamera, fpLayer) {
         raysMaterial.uniforms.uStrength.value = 0.6 * facing;
       }
     },
-    /** `a` = aim down the sights (0..1); `scoped` = the SVD scope is at the eye (a larger sharp middle: the lens). */
+    /** `a` = aim down the sights (0..1); `scoped` = a magnifying sight is at the eye (a larger sharp middle: the lens). */
     setAim(a, scoped) {
       aimBlur.uniforms.uAmount.value = a;
-      // the scope: the eye lens of the PSO-1 is 0.25 of the view height in radius (field 55°): sharp to its edge
-      aimBlur.uniforms.uInner.value = scoped ? 0.27 : 0.1;
-      aimBlur.uniforms.uOuter.value = scoped ? 0.37 : 0.4;
+      // the scope: sharp to the edge of its eye lens
+      aimBlur.uniforms.uInner.value = scoped ? scope.radius + 0.02 : 0.1;
+      aimBlur.uniforms.uOuter.value = scoped ? scope.radius + 0.12 : 0.4;
       aimBlur.enabled = opts.dof && a > 0.01;
       chain();
     },

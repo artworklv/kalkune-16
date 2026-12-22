@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { house20 } from './house20.js';
 import { FX_LAYER } from './autumn.js';
+import { GUNS } from './arsenal.js';
 
 // Lamps, wall switches and the electrical panels of the stair halls of the 4 houses.
 //
@@ -104,10 +105,8 @@ export const LAMP_KINDS = {
  * changes at random; `hold` = the light stays until `end()`.
  */
 export const FLASHES = {
-  pm: { color: 0xffc98a, power: 5, range: 7, life: 0.06 },
-  ak74m: { color: 0xffc27a, power: 8, range: 9, life: 0.06 },
-  svd: { color: 0xffc27a, power: 11, range: 10, life: 0.07 },
-  rpg7: { color: 0xffb060, power: 70, range: 16, life: 0.16 },                    // the launch: flame at both ends of the tube
+  // the muzzle flash of each gun (`light` of arsenal.json; the RPG-7: flame at both ends of the tube)
+  ...Object.fromEntries(GUNS.filter((g) => g.light).map((g) => [g.id, g.light])),
   rocket: { color: 0xffa050, power: 60, range: 14, flicker: 0.3, hold: true },    // the motor of the PG-7V in flight
   // a shaped charge: a short white flash and little fire
   heat: { color: 0xfff2dc, power: 320, range: 24, life: 0.09, tail: { color: 0xff8a3a, power: 45, life: 0.5 } },
@@ -117,6 +116,8 @@ export const FLASHES = {
   glance: { color: 0xffc070, power: 30, range: 8, life: 0.12 },                 // a rocket glancing off
   // the headlamps of a car (vehicles.js): a held light 7 m ahead of the bumper; no spot light (one RE_Direct loop)
   headlight: { color: 0xfff0d0, power: 30, range: 16, hold: true },
+  torch: { color: 0xfff1d6, power: 26, range: 14, hold: true },                 // the light of a gun (devices.js)
+  inspect: { color: 0xffffff, power: 16, range: 4, hold: true },                  // the gun in the inventory (inventory.js)
   carfire: { color: 0xff7a2a, power: 60, range: 14, flicker: 0.5, hold: true },  // a burning car
 };
 const flashLife = (d) => Math.max(d.life ?? 0, d.tail?.life ?? 0);

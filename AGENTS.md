@@ -128,6 +128,9 @@ These requirements come from the owner. Do not change them without an instructio
 55. The cars (owner, 2026-12-22). A car that drives into water (pond, river, lake) stalls and stays there. An overturned car explodes after 10 s; everybody in it and near it dies; put back on its wheels it does not explode.
 56. Shader grass (owner, 2026-12-22): in the park and in the fields, with few polygons, by the most efficient method, so that it has little effect on the FPS. The owner approved the look, also of the short lawns at the houses.
 56. A car that hits a tree, a building or another car at speed bends where it was hit. From 60 km/h its occupants fly out through the windshield, or in a side impact through the side (the doors fly off). The same rules apply to the car that was hit. The damage of a thrown player goes with the speed; a survivor lies for about 1 s and gets up.
+55. More weapons (owner, 2026-12-22): ТТ, Desert Eagle, АС ВАЛ, M16A4, АКС-74У, MP5, РПК-74М, ПКП «Печенег», M249, with models, clips and sounds. A player carries 2 main weapons, a pistol, the RPG-7 and C4, chosen in the inventory at any time; all weapons are free. This replaces requirement 8 "with all weapons".
+56. Each weapon can be modified in the inventory (key I): sights, suppressor and more modules, with pros and cons. All players see and hear them. The sights are modelled by us.
+57. A player can lie down (key Z). A gun with a bipod opens it when the player lies; shooting is then easier.
 
 ## 2a. Build decisions
 
@@ -286,6 +289,13 @@ The agents made these decisions. The owner did not ask for them. Change a decisi
    - The 4 nearest cars press the grass down (else it stands in the cabin).
    - Option "Трава" (`grass` in `k16.gfx`), on by default.
    - Cost: about 77 000 triangles (87 538 at most in a turn of the camera at 2 places) and 3 draw calls. GPU time of the grass alone 0.7 to 1.1 ms at 2400 × 1350 on an M1 Pro that other programs loaded: measure it again on an idle machine. To make it cheaper, first reduce `REACH[2]` to 40.
+87. Arsenal (requirements 55 and 56; the numbers are agent values). `web/src/arsenal.json` is the one table of the 14 weapons and of the modules for the page and the server (`tools/points.py` of the server copies it to `data/arsenal.json`: run it after each change, and deploy both). The index of a gun is its wire number: append, do not move (0 pm, 1 ak74m, 2 svd, 3 rpg7, 4 c4, 5 tt, 6 deagle, 7 val, 8 m16, 9 aks74u, 10 mp5, 11 rpk74m, 12 pkp, 13 m249). The value of a module slot (sight, muzzle, under, side, mag, ammo, skin) is the index in its list. The numbers of decision 81 are in this table now. `effective(w, mods)` of `arsenal.js` merges them.
+   - The kit `{k: [main 1, main 2, pistol], m: modules of each gun}` is in `localStorage` (`k16.kit`, 3 presets `k16.kits`). `join` and `kit` send it; the server checks each value, refuses a gun outside the kit, and fills no magazine at a change. A bullet keeps the numbers of its shot.
+   - Kill codes of the cars: 200 (explosion), 201 (run over).
+   - Protocol 8: `kit`, `m` of each player, state flags bit 2 = lies, bit 3 = laser or light on (snapshot bits 4 and 5).
+88. Modules on a gun: `fit` in `attachments.js` puts the models of `attachments.glb` (`blender/build_attachments.py`) on the empties `mount_*` of a clone. The mark of a reflex sight is a shader: its place is the angle of the view ray. The magnifying sights use the scope camera (`scope.configure`). A paint is a material clone with its own shader line. The laser and the light (`devices.js`) point where the shot goes; the light is one held short light (`FLASHES.torch`).
+89. Lying down: a capsule of 0.62 m, the eye at 0.42 m, the pitch −0.35..0.6 rad, not in water deeper than 0.25 m. The bipod opens after 0.25 s without a move: view climb × 0.25, spread × 0.35 (hip) and × 0.5 (sights). Lying without a bipod: × 0.65 and × 0.6. Other players: the clips `ProneIdle`, `ProneCrawl` and the stills `AimProne_<w>`; a clip then moves only the magazine, the bolt and the cover.
+90. Keys: I inventory, Z lie down or get up, B fire mode, N laser or light, 1–5 the carried weapons.
 
 ## 2b. House 18
 
@@ -629,6 +639,11 @@ A flat ID of house 18 is `<block>-<level>-<L/M/R>`, for example `B2-F2-L`. `L` i
 | `web/src/remote.js` | The time line of the other players: `Track` (the poses of a player by server time) and the clock of the time line (`createPlayout`, `BUFFER`). |
 | `web/src/game.js` | Multiplayer: the other players, weapons, armor, items, rockets, C4 charges, combat HUD. |
 |`web/src/destruction.js`|Wall holes (shader cut, collision, liners), balconies that break off, debris, fire, smoke, dust.|
+|`web/src/arsenal.json`, `web/src/arsenal.js`|The weapons, the modules and their numbers (decision 87); the kit of the player.|
+|`web/src/attachments.js`|The modules, the paints and the extended magazine on a weapon model.|
+|`web/src/devices.js`|The lasers and the lights on the guns of all players.|
+|`web/src/inventory.js`|The inventory (key I). Debug: `k16.inv.open()`, `.close()`, `.state()`, `.set(gun, slot, id)`, `.carry(slot, gun)`, `.select(gun)`.|
+|`blender/build_attachments.py`|The models of the modules. Writes `data/glb/attachments.glb`.|
 |`web/src/wheel.js`|The weapon wheel on the middle mouse button (decision 81).|
 |`web/src/icons.js`|The weapon icons of the wheel, drawn from the game models into 2D canvases (decision 81).|
 |`web/src/physics.js`|The Rapier world: static colliders from the octree, fixed time step.|
@@ -896,7 +911,8 @@ The debug API is `window.k16`:
 |`k16.lights.toggle(sw)`, `k16.lights.breakLamp(i)`, `k16.lights.mend([i])`|Use a switch; break and mend a lamp. Local only.|
 |`k16.lights.unpatched()`|The names of the lit materials without the light of the lamps. Must be `[]`.|
 |`k16.test.dummy(look, x, feet, z, yaw, weapon, armored, pitch)`|An offline player (id ≥ 60000). `k16.test.move(id, x, feet, z, yaw, vx, vz, crouched)` moves it.|
-|`k16.test.equip(w)`, `k16.test.look(l)`|The first-person weapon (−1 = none) and look, without the server.|
+|`k16.test.equip(w, mods)`, `k16.test.look(l)`|The first-person weapon (−1 = none) with its modules (7 numbers) and look, without the server.|
+|`k16.prone(on)`|Lies down or gets up. `k16.state().prone`, `k16.game.state().deployed` (on the bipod).|
 |`k16.test.clip(name, dur, id)`|Plays a weapon clip (`fire`, `reload`, `reload_empty`, `draw`) of the first-person weapon, or with `id` of an offline player; `dur` = its length in s (0 = its own).|
 |`k16.test.shoot(w)`|A local shot along the view: `{surface, panes, hit: {id, part, uv}, p, rico}` (`rico` = ricochets). No network, no ammo.|
 |`k16.test.event(ev)`|Gives a server event to the game layer, for example `shot`, `rico`, `rocket` or `deflect` of a dummy. Local only.|
@@ -1034,6 +1050,8 @@ k16.state().loc;   // "Подъезд B · 2-й этаж · кв. B-F2-L (2-ко
 - The character materials discard the vertices whose `_mask` bit (look index, or bit 15 for the first-person view: the vest) is set in `k16Hide`. The first-person view shows only the meshes `fp_skin` and `fp_sleeve` (`FP_MESHES` in `actors.js` and `build_chars.py`); a body seen from outside drops them. A new clothing asset needs its cover set in `_mask` (`build_chars.py`), or the skin shows through it.
 - The first-person layer (2) has its own lights: a new light that must shine on the arms needs `layers.enable(2)`.
 - A new weapon clip needs a row in the JSON of its pack (`blender/weapons/w_<w>_fp.json`), `build_chars.py` and `tools/pack_glb.sh`: the bone tracks are in the body files, the part tracks in `weapon_anims.json`, and both must come from the same build. The part tracks address the nodes `k16_mag` and `k16_bolt` (`setPartNames` renames the parts of the weapon in hand). `fx/volumes.png` is data (sqrt of heat, light × opacity, opacity, no colour space): a change of the layout of its books needs the same change in `BOOK_GLSL` (`fx.js`) and in `build_fx.py`; a change of the tiles of `particles.png` needs `P` in `fx.js` and the tiles of `makeFlash` in `actors.js`.
+- A new gun needs: a row at the end of `guns` in `arsenal.json`, `GUNS` in `src/arsenal.rs` of the server, `blender/weapons/w_<id>.py` and `w_<id>_fp.json` (README there), a row in `WEAPONS` of `build_props.py` and `build_chars.py`, and rows in `SHOT_LAYERS` and `FOLEY` of `audio.js`. Run the 3 builds in the order props, attachments, chars.
+- The server checks the Origin of a page: a dev server on another port than 5173 needs `K16_ORIGINS=http://localhost:<port>` for a local server.
 - `tools/pack_glb.sh` packs all GLBs of `data/glb/`. A raw GLB from another checkout (an older or newer house) then replaces `web/public/k16.glb`: put back the files that your change did not build.
 - The light of the lamps is not a three.js light: `lights.patch(material)` adds it to a material (Standard, Physical, Lambert, Phong). A new lit material needs this call (`ctx.lights.patch` in `game.js`, the parameter `light` in the other modules). `material.clone()` loses the patch. `autumn.patch` does not keep earlier patches: call `lights.patchTree` after it. Check with `k16.lights.unpatched()`.
 - `gridRow` (JS) and the row rule in `MAIN_GLSL` (`lights.js`) must give the same result. Else `lampAt` and the shader select different lamps.
