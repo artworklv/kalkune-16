@@ -11,6 +11,7 @@ const SIZE = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 };
 const COLS = 32;                 // collision columns across a tile
 const HF_N = 129;                // height field nodes across a tile (2 m)
 const PANEL = 2.5, PANEL_H = 2.0, PANEL_T = 0.12, SLEEPER = 0.6;
+const KEEP = 1024, PART = 1023, KEEP_BIT = 1 << 19;      // `_FEATURE_ID_1` of the detail files; as in detail.js
 const cancelled = new Set();
 
 /** The JSON and the binary chunk of a GLB. */
@@ -100,12 +101,13 @@ async function readTile(buf) {
   const { json, bin } = parseGlb(buf);
   const views = await bufferViews(json, bin);
   const meshes = [];
-  let extras = null;
+  let extras = null, detail = null;
   const visit = (ni, parent) => {
     const node = json.nodes[ni];
     let m = nodeMatrix(node);
     if (parent) m = mul(parent, m);
     if (node.name === 'town_extras') extras = JSON.parse(node.extras?.json ?? '{}');
+    if (node.name === 'detail_extras') detail = JSON.parse(node.extras?.json ?? '{}');
     if (node.mesh !== undefined) {
       for (const prim of json.meshes[node.mesh].primitives) {
         const at = prim.attributes;
@@ -134,7 +136,7 @@ async function readTile(buf) {
     for (const c of node.children ?? []) visit(c, m);
   };
   for (const ni of json.scenes?.[json.scene ?? 0]?.nodes ?? []) visit(ni, null);
-  return { meshes, extras: extras ?? {} };
+  return { meshes, extras: extras ?? {}, detail };
 }
 
 function mul(a, b) {
@@ -314,6 +316,7 @@ function collision(meshes, tile) {
     return [col((Math.min(xa, xb, xc) - x0) / size * COLS), col((Math.max(xa, xb, xc) - x0) / size * COLS),
       col((Math.min(za, zb, zc) - z0) / size * COLS), col((Math.max(za, zb, zc) - z0) / size * COLS)];
   };
+  if (meshes.length > 256) throw new Error(`${meshes.length} meshes: a triangle has 8 bits for its mesh`);
   meshes.forEach((m, mi) => {
     if (!/^(solid|col|glass)__/.test(m.name)) return;
     meshOf[mi] = 1;
@@ -346,29 +349,111 @@ function collision(meshes, tile) {
   return { cellStart, cellTri, meshOf, bounds };
 }
 
-async function load(msg) {
-  const { id, url, tile } = msg;
+async function fetchBuffer(url) {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`${url}: ${res.status}`);
-  const buf = await res.arrayBuffer();
+  return res.arrayBuffer();
+}
+
+/** Removes the triangles for which `gone(first index of the triangle)` is true. */
+function dropTriangles(m, gone) {
+  const { idx } = m;
+  let n = 0;
+  for (let t = 0; t < idx.length; t += 3) {
+    if (gone(t)) continue;
+    idx[n++] = idx[t]; idx[n++] = idx[t + 1]; idx[n++] = idx[t + 2];
+  }
+  if (n < idx.length) m.idx = idx.slice(0, n);
+}
+
+/**
+ * The numbers of the parts of the detailed houses (detail.js): `_FEATURE_ID_1` = part + 1024 x keep becomes the number
+ * in the whole territory (a room, or a pane for the glass) + KEEP_BIT x keep. `bases`: house -> [first room, first pane].
+ */
+function numberParts(meshes, bases) {
+  for (const m of meshes) {
+    if (!m.fid || !m.fid1) continue;
+    const k = m.material === 'k16_dt_glass' ? 1 : 0;
+    let house = -1, base = 0;
+    for (let v = 0; v < m.fid1.length; v++) {
+      if (m.fid[v] !== house) {
+        house = m.fid[v];
+        base = bases.get(house)?.[k] ?? 0;
+      }
+      const f = m.fid1[v];
+      m.fid1[v] = base + (f & PART) + (f >= KEEP ? KEEP_BIT : 0);
+    }
+  }
+}
+
+/**
+ * Puts the detail layer into a tile: the placeholder houses `drop` and the trees in `clear` go, the meshes of the
+ * detail file come. A new road surface (`solid__rd_*`) replaces the ground triangles `gcut`, but only when the ground is
+ * the one it was made for. Returns the extras of the detail file.
+ */
+function mergeDetail(meshes, extras, file, msg) {
+  const { drop, clear } = msg.detail;
+  const gone = new Set(drop);
+  for (const m of meshes) if (m.fid) dropTriangles(m, (t) => gone.has(m.fid[m.idx[t]]));
+  if (extras.trees && clear.length) {
+    extras.trees = extras.trees.filter((r) => !clear.some(([x0, z0, x1, z1]) => r[1] > x0 && r[1] < x1 && r[3] > z0 && r[3] < z1));
+  }
+  const D = file.detail ?? {};
+  if (D.trees) extras.trees = [...(extras.trees ?? []), ...D.trees];
+  const grounds = meshes.filter((m) => /^solid__W_\d+_\d+_ground$/.test(m.name));
+  const cuts = Object.entries(D.gcut ?? {});
+  const same = cuts.every(([mat, c]) => grounds.find((m) => m.material === mat)?.idx.length === c.n);
+  if (!same) console.warn(`town: the roads of ${msg.i},${msg.j} were made for another ground`);
+  else {
+    for (const [mat, c] of cuts) {
+      const tris = new Set(c.t);
+      dropTriangles(grounds.find((m) => m.material === mat), (t) => tris.has(t / 3));
+    }
+  }
+  numberParts(file.meshes, msg.detail.bases);
+  for (const m of file.meshes) if (same || !m.name.startsWith('solid__rd_')) meshes.push(m);
+  return D;
+}
+
+const buffersOf = (meshes, col) => {
+  const out = [col.cellStart.buffer, col.cellTri.buffer, col.meshOf.buffer, col.bounds.buffer];
+  for (const m of meshes) for (const k of ['pos', 'nor', 'uv', 'uv1', 'uv2', 'col', 'fid', 'fid1', 'idx']) if (m[k]) out.push(m[k].buffer);
+  return out;
+};
+
+/** One interior of a detailed house (detail.js): its meshes and their collision columns in the square `tile`. */
+async function loadChunk(msg) {
+  const buf = await fetchBuffer(msg.url);
+  if (cancelled.has(msg.id)) return null;
+  const { meshes } = await readTile(buf);
+  numberParts(meshes, msg.bases);
+  const col = collision(meshes, msg.tile);
+  return { out: { op: 'chunk', id: msg.id, meshes, col }, transfer: [...new Set(buffersOf(meshes, col))] };
+}
+
+async function load(msg) {
+  const { id, url, tile } = msg;
+  // without its detail file a tile shows the placeholder houses
+  const [buf, more] = await Promise.all([fetchBuffer(url),
+    msg.detail ? fetchBuffer(msg.detail.url).then(readTile).catch((e) => { console.warn(`town: no detail: ${e.message}`); return null; }) : null]);
   if (cancelled.has(id)) return null;
   const { meshes, extras } = await readTile(buf);
   const hf = heightField(meshes, tile);
   const { mats, boxes } = instances(extras, hf, tile);
+  const detail = more && mergeDetail(meshes, extras, more, msg);      // after the height field: the new roads have holes in the base ground
   if (boxes.length) meshes.push(fenceMesh(boxes));
   const col = collision(meshes, tile);
   const trees = new Float32Array((extras.trees ?? []).flat());
-  const transfer = [hf.buffer, col.cellStart.buffer, col.cellTri.buffer, col.meshOf.buffer, col.bounds.buffer, trees.buffer, ...Object.values(mats).map((m) => m.buffer)];
-  for (const m of meshes) for (const k of ['pos', 'nor', 'uv', 'uv1', 'uv2', 'col', 'fid', 'fid1', 'idx']) if (m[k]) transfer.push(m[k].buffer);
-  const out = { op: 'tile', id, i: msg.i, j: msg.j, meshes, col, hf, inst: mats, trees, extras: { ...extras, trees: undefined } };
+  const transfer = [hf.buffer, trees.buffer, ...Object.values(mats).map((m) => m.buffer), ...buffersOf(meshes, col)];
+  const out = { op: 'tile', id, i: msg.i, j: msg.j, meshes, col, hf, inst: mats, trees, detail, extras: { ...extras, trees: undefined } };
   return { out, transfer: [...new Set(transfer)] };
 }
 
 self.onmessage = async ({ data }) => {
   if (data.op === 'cancel') { cancelled.add(data.id); return; }
-  if (data.op !== 'load') return;
+  if (data.op !== 'load' && data.op !== 'chunk') return;
   try {
-    const r = await load(data);
+    const r = await (data.op === 'chunk' ? loadChunk : load)(data);
     if (cancelled.has(data.id)) { cancelled.delete(data.id); return; }
     if (r) self.postMessage(r.out, r.transfer);
   } catch (e) {

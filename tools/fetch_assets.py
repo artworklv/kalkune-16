@@ -16,6 +16,7 @@ import functools
 import hashlib
 import json
 import os
+import sys
 import time
 import urllib.error
 import urllib.request
@@ -59,6 +60,22 @@ TEXTURES = {
     'brick_wall_006': 'pale silicate brick of the placeholder houses',
     'painted_plaster_wall': 'plastered walls of the placeholder houses',
     'concrete_wall_006': 'the concrete panels of the fence on the polygon',
+    # the detailed houses and streets (blender/build_detail.py)
+    'brown_planks_03': 'board walls and floors of the detailed houses',
+    'weathered_plank_siding': 'log walls',
+    'weathered_peeling_timber': 'boards with peeling paint',
+    'green_rough_planks': 'green painted boards',
+    'rough_plaster_broken': 'worn plaster of the detailed houses',
+    'yellow_plaster': 'plaster of the rooms',
+    'ceramic_roof_01': 'tile roofs',
+    'rusty_corrugated_iron': 'metal roofs',
+    'green_metal_rust': 'painted metal with rust',
+    'old_wooden_floor_01': 'parquet',
+    'linoleum_brown': 'brown linoleum',
+    'square_tiles': 'floor tiles',
+    'gravel_road': 'dirt roads and mud',
+    'asphalt_02': 'old asphalt',
+    'cobblestone_square': 'sett paving',
 }
 # 2k maps of the vest (blender/build_chars.py)
 PROP_TEXTURES = {
@@ -88,7 +105,16 @@ MODELS = {
     'shrub_04': 'bush east of the bench',
     'nettle_plant': 'nettles west of the porch',
     'dry_branches_medium_01': 'the brush pile under the big willow at the pond',
+    # the detailed houses and streets (blender/build_detail.py)
+    'Television_01': 'tube TV in the rooms',
+    'wall_clock': 'clock on the kitchen walls',
+    'utility_box_01': 'electric box on the facades',
+    'shrub_02': 'bush along the streets',
+    'wooden_bucket_01': 'bucket in the yards',
+    'painted_wooden_bench': 'bench at the houses',
 }
+# plants whose 1k JPG colour map has no alpha: the alpha map (1k PNG) next to it
+MODEL_ALPHA = ('shrub_02',)
 
 
 def get(url):
@@ -153,18 +179,21 @@ def sketchfab(key, src):
 
 
 def main():
+    """`fetch_assets.py polyhaven` takes only the Poly Haven files (no Sketchfab token, no large downloads)."""
     if os.path.exists(LOCK):
         with open(LOCK, encoding='utf-8') as fh:
             lock.update(json.load(fh))
     try:
-        fetch()
+        polyhaven()
+        if sys.argv[1:] != ['polyhaven']:
+            fetch()
     finally:
         with open(LOCK, 'w', encoding='utf-8') as fh:
             json.dump(dict(sorted(lock.items())), fh, indent=1)
             fh.write('\n')
 
 
-def fetch():
+def polyhaven():
     for tid in TEXTURES:
         for key, suffix in (('Diffuse', 'diff'), ('nor_gl', 'nor_gl'), ('Rough', 'rough')):
             save(lambda tid=tid, key=key: api(tid)[key]['1k']['jpg']['url'], os.path.join(OUT, 'textures', f'{tid}_{suffix}_1k.jpg'))
@@ -179,11 +208,16 @@ def fetch():
         save(g['url'], os.path.join(OUT, 'models', mid, os.path.basename(g['url'])))
         for rel, info in g['include'].items():
             save(info['url'], os.path.join(OUT, 'models', mid, rel))
+    for mid in MODEL_ALPHA:
+        save(lambda mid=mid: api(mid)['Alpha']['1k']['png']['url'], os.path.join(OUT, 'models', mid, 'textures', f'{mid}_alpha_1k.png'))
     for tid in PROP_TEXTURES:
         for key, suffix in (('Diffuse', 'diff'), ('nor_gl', 'nor_gl'), ('arm', 'arm')):
             save(lambda tid=tid, key=key: api(tid)[key]['2k']['jpg']['url'], os.path.join(OUT, 'textures', f'{tid}_{suffix}_2k.jpg'))
     with open(os.path.join(OUT, 'LICENSE.txt'), 'w', encoding='utf-8') as fh:
         fh.write('All files in this folder come from https://polyhaven.com and are CC0 (public domain).\n')
+
+
+def fetch():
     soil = os.path.join(ROOT, 'web', 'public', 'soil')
     for tid in SOIL_TEXTURES:
         for key, suffix in (('Diffuse', 'diff'), ('nor_gl', 'nor_gl')):

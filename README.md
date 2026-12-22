@@ -386,6 +386,16 @@ buildings), `tools/classify_town.py` (the types; `--batches` and `--merge` round
 `blender/build_town.py -- --tiles 0-7` (4 ranges in parallel) and `-- --far --parts`, `tools/pack_town.sh`,
 then `tools/publish_town.sh` (the owner: ssh to the host).
 
+## The detailed streets
+
+The streets round the site get real houses, one block after the other: modelled after Google Street View (photos of
+September 2011 where there are any), with rooms, furniture, doors, lamps with switches, windows that break and walls
+that a rocket opens. All players see the same doors, lights and holes. The roads have their real surface: patched
+asphalt, gravel with loose stone, dirt with ruts and puddles. The fields are drawn from aerial photos, each with a scene
+of its own. `data/detail/blocks.json` lists the blocks and which of them are done. The photos are only a reference: they
+are not in this repository and no part of them is in a texture. The plans and the furniture of the houses are invented.
+`?nodetail` in the URL shows the simple houses. How to build a block: `AGENTS.md`, sections 2p and 5.2j.
+
 ## Rebuild the model
 
 1. `python3 tools/extract_plan.py` — reads the vector plans (sheets 02–08), the entrance facade (sheet 10) and the 6 texture pairs (sheet 12) from the PDF into `data/plan.json` and `data/tex/`. Needs poppler (`pdftocairo`, `pdftotext`, `pdfimages`).

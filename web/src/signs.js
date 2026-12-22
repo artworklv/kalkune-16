@@ -74,8 +74,9 @@ function texture() {
 /**
  * All signs in 2 meshes with world coordinates, as a part of the static building (weather, lamp light, collision).
  * @param {THREE.Object3D[]} ground the ground nodes of the site (`solid__K0_<i>_<j>`)
+ * @param {(x: number, z: number) => boolean} detailed the land at the point is modelled (detail.json): no sign there
  */
-export function createSigns(ground) {
+export function createSigns(ground, detailed) {
   const board = new THREE.BoxGeometry(W, H, DEPTH).translate(0, BOTTOM + H / 2, 0);
   board.setIndex([...board.index.array].filter((_, i) => i < 24 || i >= 30));      // without the +z face: the text is there
   const height = BOTTOM + H - POST_FOOT;
@@ -87,6 +88,8 @@ export function createSigns(ground) {
   const one = new THREE.Vector3(1, 1, 1), turn = new THREE.Quaternion(), m = new THREE.Matrix4();
   const faces = [], frames = [];
   for (const [x, z, yaw] of SIGNS) {
+    // 12 m on, along the road that leaves
+    if (detailed(x - 12 * Math.sin(yaw), z - 12 * Math.cos(yaw))) continue;
     ray.set(at.set(x, 100, z), down);
     const hit = ray.intersectObjects(ground, true)[0];
     if (!hit) { console.warn(`signs: no ground at ${x}, ${z}`); continue; }

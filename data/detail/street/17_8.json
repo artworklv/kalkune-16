@@ -1,0 +1,80 @@
+{
+ "tile": [
+  17,
+  8
+ ],
+ "segments": [
+  {
+   "id": 1298791183,
+   "s0": 1075.0,
+   "s1": 1100.0,
+   "road": {
+    "surface": "asphalt_patched",
+    "width": 5.5,
+    "wear": 2,
+    "potholes": 1,
+    "ruts": null,
+    "puddles": 0,
+    "shoulder": "grass",
+    "loose_stone": 0,
+    "marking": "none"
+   },
+   "manholes": 0,
+   "features": [],
+   "photos": [
+    {
+     "file": "r1298791183_43f_2011-09.webp",
+     "date": "2011-09",
+     "pano": "AET-Y_tQo2VtfvMxncu2iQ",
+     "dist": 5.5
+    },
+    {
+     "file": "r1298791183_43b_2011-09.webp",
+     "date": "2011-09",
+     "pano": "AET-Y_tQo2VtfvMxncu2iQ",
+     "dist": 5.5
+    }
+   ]
+  },
+  {
+   "id": 1347100580,
+   "s0": 50.0,
+   "s1": 75.0,
+   "road": {
+    "surface": "asphalt_patched",
+    "width": 4.5,
+    "wear": 2,
+    "potholes": 1,
+    "ruts": null,
+    "puddles": 1,
+    "shoulder": "grass",
+    "loose_stone": 0,
+    "marking": "none"
+   },
+   "manholes": 0,
+   "features": [
+    {
+     "kind": "bench",
+     "side": "left",
+     "d": 4.5,
+     "s": 67.5
+    }
+   ],
+   "photos": [
+    {
+     "file": "r1347100580_2f_2011-09.webp",
+     "date": "2011-09",
+     "pano": "uoeOD1yg9ggDK5VKUh1SvA",
+     "dist": 2.3
+    },
+    {
+     "file": "r1347100580_2b_2011-09.webp",
+     "date": "2011-09",
+     "pano": "uoeOD1yg9ggDK5VKUh1SvA",
+     "dist": 2.3
+    }
+   ]
+  }
+ ],
+ "fields": []
+}

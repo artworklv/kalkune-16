@@ -284,6 +284,43 @@ const WEATHER = {
   k16_town_cabinet: { wet: 1 },
   k16_town_barrier: { wet: 0.8 },
   k16_town_sign: { wet: 0.6 },
+  // the detailed houses and streets of the territory (detail.js); their rooms have no row: they stay dry
+  k16_dt_ex_brick_red: { macro: 0.16, wet: 0.8, paint: 1 },
+  k16_dt_ex_brick_silicate: { macro: 0.16, wet: 0.8, paint: 1 },
+  k16_dt_ex_plaster: { macro: 0.16, wet: 0.8, paint: 1 },
+  k16_dt_ex_plaster_worn: { macro: 0.16, wet: 0.8, paint: 1 },
+  k16_dt_ex_panel: { macro: 0.16, wet: 0.8, paint: 1 },
+  k16_dt_ex_boards_h: { macro: 0.16, wet: 0.8, paint: 1 },
+  k16_dt_ex_boards_v: { macro: 0.16, wet: 0.8, paint: 1 },
+  k16_dt_ex_boards_peel: { macro: 0.16, wet: 0.8, paint: 1 },
+  k16_dt_ex_boards_green: { macro: 0.16, wet: 0.8, paint: 1 },
+  k16_dt_ex_log: { macro: 0.16, wet: 0.8, paint: 1 },
+  k16_dt_ex_plinth: { macro: 0.16, wet: 1, paint: 1 },
+  k16_dt_ex_concrete: { macro: 0.16, wet: 1, paint: 1 },
+  k16_dt_ex_trim: { wet: 0.6, paint: 1 },
+  k16_dt_ex_metal: { wet: 0.6, paint: 1 },
+  k16_dt_ex_roof_slate: { macro: 0.16, wet: 1, leaves: 0.1, paint: 1 },
+  k16_dt_ex_roof_tile: { macro: 0.16, wet: 1, leaves: 0.1, paint: 1 },
+  k16_dt_ex_roof_metal: { macro: 0.16, wet: 1, leaves: 0.1, paint: 1 },
+  k16_dt_ex_roof_felt: { macro: 0.16, wet: 1, leaves: 0.1, paint: 1 },
+  k16_dt_st_wood: { macro: 0.12, wet: 1, paint: 1 },
+  k16_dt_st_concrete: { macro: 0.12, wet: 1, paint: 1 },
+  k16_dt_st_brick: { macro: 0.12, wet: 1, paint: 1 },
+  k16_dt_st_hay: { macro: 0.12, wet: 1, paint: 1 },
+  k16_dt_st_metal: { wet: 0.8, paint: 1 },
+  k16_dt_st_mesh: { wet: 0.8, paint: 1 },
+  k16_dt_st_rust: { wet: 0.8, paint: 1 },
+  k16_dt_rd_asphalt: { macro: 0.2, wet: 1, puddles: 1, leaves: 0.3, paint: 1 },
+  k16_dt_rd_asphalt_old: { macro: 0.2, wet: 1, puddles: 1, leaves: 0.3, paint: 1 },
+  k16_dt_rd_concrete_slab: { macro: 0.2, wet: 1, puddles: 1, leaves: 0.3, paint: 1 },
+  k16_dt_rd_sett: { macro: 0.2, wet: 1, puddles: 1, leaves: 0.3, paint: 1 },
+  k16_dt_rd_gravel: { macro: 0.2, wet: 1, puddles: 1, leaves: 0.4, paint: 1 },
+  k16_dt_rd_dirt: { macro: 0.2, wet: 1, puddles: 1, leaves: 0.4, paint: 1 },
+  k16_dt_rd_mud: { macro: 0.2, wet: 1, puddles: 1, leaves: 0.4, paint: 1 },
+  k16_dt_rd_stubble: { macro: 0.2, wet: 0.8, leaves: 0.1, paint: 1 },
+  k16_dt_rd_ploughed: { macro: 0.2, wet: 0.8, leaves: 0.1, paint: 1 },
+  k16_dt_rd_puddle: { wet: 1, puddles: 1, paint: 1 },
+  k16_dt_decal: { wet: 0.8, paint: 1 },
 };
 const INTERIOR_ENV = 0.35;
 
@@ -538,7 +575,8 @@ function makeSky(time, shared) {
 }
 
 // Rain streaks and snow flakes in a box round the camera. `u` = { uFog, uLight } of setupAutumn.
-const DROPS = 16000, ROW_MAX = 13;
+const HOUSE_ROWS = 4;                 // the nearest detailed houses of the territory (setHouses)
+const DROPS = 16000, ROW_MAX = 13 + HOUSE_ROWS;
 function makePrecipitation(u) {
   const N = DROPS;
   const BOX = new THREE.Vector3(46, 22, 46);
@@ -1295,6 +1333,16 @@ export function setupAutumn(renderer, scene, camera, fpCamera, fpLayer) {
         dropU.uRow.value[i].set((a[0] + c[0]) / 2, (a[1] + c[1]) / 2, (b[0] - a[0]) / l, (b[1] - a[1]) / l);
         dropU.uRowSize.value[i].set(l / 2, d / 2, top);
       });
+    },
+    /** No rain in the detailed houses `list` (at most HOUSE_ROWS): { rect: [cx, cz, yaw, L, W], top: height of the eaves }. */
+    setHouses(list) {
+      for (let k = 0; k < HOUSE_ROWS; k++) {
+        const i = ROW_MAX - HOUSE_ROWS + k, h = list[k];
+        if (!h) { dropU.uRowSize.value[i].set(0, 0, -1e3); continue; }
+        const [cx, cz, yaw, L, W] = h.rect;
+        dropU.uRow.value[i].set(cx, cz, Math.cos(yaw), -Math.sin(yaw));
+        dropU.uRowSize.value[i].set(L / 2 + 0.1, W / 2 + 0.1, h.top + 0.3);
+      }
     },
     /**
      * The sun shadow outside the site (town.js): a region of 160 x 160 m round (x, z), the only region on; `null`
