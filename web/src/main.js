@@ -487,8 +487,8 @@ async function load() {
     const helper = base === 'col';         // invisible collision helpers: col (house 16), col__K18, col__K20, col__K14
     const collide = base === 'solid' || helper;
     // the tag of the collision triangles (destruction.js): the index of the house, + SITE for the yard (the ground of
-    // the site and the `_site` cells of each house: never cut)
-    const tag = (house ? house.id : 0) + (!house || /_site$/.test(name) ? SITE : 0);
+    // the site and the `_site` cells of each house: never cut; the garages Q1..Q8 are `_site` cells that holes cut)
+    const tag = (house ? house.id : 0) + (!house || (/_site$/.test(name) && !/__Q[1-8]_/.test(name)) ? SITE : 0);
     // breakable panes (pane__<i>, also inside door nodes) collide through glass.js and cast no shadow. They receive
     // shadows: else a lamp behind a wall makes a highlight on the glass.
     node.traverse((o) => {
@@ -541,7 +541,9 @@ async function load() {
   world = destruction.world;
   destruction.terrain.loadTextures();      // the soil of the craters: fetched now, ready for the warm-up (warmUp)
   physics.setFilter(world.staticParts, world.soilParts);
-  garages = createGarages({ meta, doors, lights, physics, group: GROUP_STATIC, camera, turn: turnDoor });
+  garages = createGarages({ meta, doors, lights, physics, group: GROUP_STATIC, camera, turn: turnDoor, audio, holes: destruction.house(6), ground: destruction.terrain.surfaceY,
+    // a leaf that flew off lies at another place now
+    lies: (d) => addToCells(doorGrid, d.at.x, d.at.z, d.reach, DOOR_CELL, d), place: placeDoor });
   audio.garages(garages.inside);
   lights.addFixtures((await fixtures).scene);
   audio.scan(gltf.scene, destruction);
@@ -559,8 +561,8 @@ async function load() {
     door.cell = code - 1000;
     door.node.traverse((o) => {
       if (!o.isMesh) return;
-      setCell(o, code);
-      if (houses[door.house].plan === 'G') return;
+      // a gate of the garages is whole or it flew off (garages.js): holes do not cut it
+      setCell(o, houses[door.house].plan === 'G' ? -1 : code);
       destruction.patch(o.material);
       o.customDepthMaterial = house.depthMaterial;
       o.customDistanceMaterial = house.distanceMaterial;
@@ -643,15 +645,14 @@ function batchCells(cells) {
   scene.updateMatrixWorld(true);
   const groups = new Map(), parents = new Map();
   for (const node of cells) {
-    const code = destruction.cellCode(node.name);
+    const code = destruction.cellCode(node.name), owner = houses.find((h) => h.owns(node.name));
     const parent = node.parent;
     node.traverse((o) => {
       if (!o.isMesh) return;
       // the cell of each vertex: whether holes cut it (destruction.js)
-      setCell(o, code);
+      destruction.house(owner?.id ?? 0).tagCells(o, code);
       o.userData.cell = code < 0 ? -1 : code % 1000;      // occlusion.js: its occluder; the ground and the yard have none
-      const block = /__Q(\d)_/.exec(node.name);            // a block of the garages: no wall holes, but one occluder
-      if (block) o.userData.cell = block[1] - 1;
+      if (/__Q9_/.test(node.name)) o.userData.cell = 8;    // the yard of the garages: never cut, but one occluder
       if (!groups.has(o.material)) groups.set(o.material, []);
       groups.get(o.material).push(o);
       parents.set(o.material, parent);
@@ -684,12 +685,10 @@ function batchCells(cells) {
     batch.renderOrder = meshes[0].renderOrder;
     batch.userData.k16static = true;
     const h = material.userData.house ?? 0;
-    if (houses[h].plan !== 'G') {      // the garages have no holes and no craters: the plain materials (half the programs)
-      destruction.patch(material);
-      const house = destruction.house(h);
-      batch.customDepthMaterial = house.depthMaterial;
-      batch.customDistanceMaterial = house.distanceMaterial;      // the shadows of the lamps (cube maps)
-    }
+    destruction.patch(material);
+    const house = destruction.house(h);
+    batch.customDepthMaterial = house.depthMaterial;
+    batch.customDistanceMaterial = house.distanceMaterial;      // the shadows of the lamps (cube maps)
     batches.push(batch);
     parent.add(batch);
   }
@@ -859,6 +858,7 @@ function onRebuild(h) {
   lights.rebuild(h);
   curtains.rebuild(h);
   fx.clear();           // a new house: no bullet holes
+  if (houses[h].plan === 'G') garages.mend();
   for (const d of doors) {
     if (d.house !== h) continue;
     d.target = d.angle = 0;
@@ -930,7 +930,7 @@ const _stand = new Capsule(new THREE.Vector3(), new THREE.Vector3(), RADIUS);
 const hatchDoors = [], FIFTHS = [0, 0.25, 0.5, 0.75, 1];
 function lidIn(c) {
   for (const door of hatchDoors) {
-    if (!door.node.visible || Math.abs(door.at.x - c.start.x) > 3 || Math.abs(door.at.z - c.start.z) > 3 || Math.abs(door.at.y - c.start.y) > 3) continue;
+    if (!door.node.visible || door.broken || Math.abs(door.at.x - c.start.x) > 3 || Math.abs(door.at.z - c.start.z) > 3 || Math.abs(door.at.y - c.start.y) > 3) continue;
     _doorInv.copy(door.node.matrixWorld).invert();
     for (const t of FIFTHS) {
       _p.lerpVectors(c.start, c.end, t).applyMatrix4(_doorInv);
@@ -969,7 +969,7 @@ const _lid = { normal: new THREE.Vector3(), depth: 0 };
 function collideDoors() {
   for (const door of doors) {
     const n = door.node;
-    if (!n.visible) continue;
+    if (!n.visible || door.broken) continue;
     if (Math.abs(door.at.x - player.start.x) > 3 || Math.abs(door.at.z - player.start.z) > 3 || Math.abs(door.at.y - player.start.y) > 3) continue;
     _doorInv.copy(n.matrixWorld).invert();
     n.matrixWorld.decompose(_dPos, _quat, _dScale);
@@ -1121,7 +1121,7 @@ function updateAim() {
   ray.setFromCamera({ x: 0, y: 0 }, camera);
   // a door in a hole is gone; one behind a wall is out of reach
   const hit = ray.intersectObjects(doorsOn(ray.ray.origin, ray.ray.direction, ray.far), false)
-    .find((h) => h.object.userData.door.node.visible && world.sdf(h.point.x, h.point.y, h.point.z) > 0.05);
+    .find((h) => h.object.userData.door.node.visible && !h.object.userData.door.broken && world.sdf(h.point.x, h.point.y, h.point.z) > 0.05);
   _ray.set(ray.ray.origin, ray.ray.direction);
   const wall = world.rayDistance(_ray, ray.far);
   aimed = hit && hit.distance <= wall + 0.05 ? hit.object.userData.door : null;
@@ -1855,6 +1855,10 @@ function frame(now = performance.now()) {
   if (meta && game) {
     const active = document.pointerLockElement === document.body || DEBUG;
     destruction.update(dt);
+    if (garages.update(dt)) {      // a gate flies
+      renderer.shadowMap.needsUpdate = true;
+      occlusion.hold();
+    }
     if (thrown) moveThrown(dt);      // also in the pause and after the death
     else if (active) {
       if (prone && game.mode === 'play' && !game.alive) endProne();
