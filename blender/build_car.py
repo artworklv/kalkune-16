@@ -18,6 +18,8 @@ glb contents (all children of the root `car`; positions in the car frame):
                       material k16_car_body
     steering          origin at the hub; extra `axis` = the column axis in three.js axes, from the dash to the
                       driver (a positive turn about it turns the wheel to the left)
+    door_FL/FR/RL/RR  the door skin, its inner panel, handles, trim and mirror, material k16_car_body; origin at the
+                      hinge (front edge, bottom); extra `hinge` = [0, 1, 0]
     tailgate          origin on the hinge line (top); extra `hinge` = [1, 0, 0]
     glass_0..7        material k16_car_glass: 0 windshield, 1 tailgate, 2 door FL, 3 door FR, 4 door RL, 5 door RR,
                       6 quarter L, 7 quarter R
@@ -27,7 +29,7 @@ glb contents (all children of the root `car`; positions in the car frame):
     ray_shell         closed low-poly shell of the body (window openings open), no material
     empties (extra `role` = the name): seat_0..4, eye_0..4, lean_1, lean_2, lean_4, exit_L, exit_R, light_front,
         engine, fuel, exhaust
-The source has no separate door objects (the doors are loose parts of the body mesh): the glb has no door nodes.
+The source has no separate door objects: `split_doors` takes the loose parts of each door out of the body meshes.
 
 Outputs:
     blender/vehicles/inventory_2140sl.txt (the source objects, their class and what the conversion did with them)
@@ -57,7 +59,7 @@ STAGE = os.environ.get('CAR_STAGE', '')
 P['FAST'] = FAST                              # the bake of build_props.py reads it
 
 SOURCE_TURN = math.pi       # the source looks to -Y: turn it so that the front is +Y
-TRIS_BODY = 60000           # body + interior + rear_new
+TRIS_BODY = 60000           # body + doors + interior + rear_new
 SHELL_TRIS = 3000
 TARGET_HEIGHT = 1.52        # inside HEIGHT +- TOL (the source is 1.443 m high on its wheels)
 BODY_LIFT = 0.03            # the body on its wheels (of the height correction)
@@ -388,6 +390,72 @@ def repaint(m):
         nt.links.remove(l)
     r.default_value = C['PAINT_ROUGH']
     return 0.75 + 0.25 * lum, red
+
+
+# ----------------------------------------------------------------------------- doors
+
+def split_doors(obs, boxes):
+    """Move the loose parts of `obs` that lie in a door box (`boxes` = the 4 door skins of the paint) into one object
+    for each door, origin at the hinge. Returns {'FL': object, ...}."""
+    key = {}
+    cy = sorted((lo.y + hi.y) / 2 for lo, hi in boxes)
+    for lo, hi in boxes:
+        c = (lo + hi) / 2
+        key[('F' if c.y > cy[1] else 'R') + ('L' if c.x < 0 else 'R')] = (lo, hi)
+    assert sorted(key) == ['FL', 'FR', 'RL', 'RR'], sorted(key)
+    pieces, count = {k: [] for k in key}, {k: 0 for k in key}
+    for o in obs:
+        bm = bmesh.new()
+        bm.from_mesh(o.data)
+        bm.faces.index_update()
+        own = {k: set() for k in key}
+        for p in face_parts(bm):
+            lo, hi = faces_bbox(p)
+            x = (lo + hi).x / 2
+            for k, (dlo, dhi) in key.items():
+                if abs(x) > 0.55 and (x < 0) == (dlo.x < 0) and lo.y >= dlo.y - 0.02 and hi.y <= dhi.y + 0.02 \
+                        and lo.z >= dlo.z - 0.05 and hi.z <= dhi.z + 0.03:
+                    own[k].update(f.index for f in p)
+                    count[k] += 1
+        for k, faces in own.items():
+            if not faces:
+                continue
+            d = o.copy()
+            d.data = o.data.copy()
+            link(d)
+            db = bmesh.new()
+            db.from_mesh(o.data)
+            db.faces.index_update()
+            bmesh.ops.delete(db, geom=[f for f in db.faces if f.index not in faces], context='FACES')
+            db.to_mesh(d.data)
+            db.free()
+            pieces[k].append(d)
+        gone = set().union(*own.values())
+        if gone:
+            bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.index in gone], context='FACES')
+            bm.to_mesh(o.data)
+        bm.free()
+    out = {}
+    for k in ('FL', 'FR', 'RL', 'RR'):
+        assert count[k] >= 2, f'door {k}: {count[k]} parts'
+        select_only(pieces[k], pieces[k][0])
+        bpy.ops.object.join()
+        d = bpy.context.view_layer.objects.active
+        d.name = d.data.name = f'door_{k}'
+        out[k] = d
+        log(f'door {k}: {count[k]} loose parts, {tris(d)} triangles')
+    return out
+
+
+def hinge_doors(door_obs, boxes):
+    """The origin of each door at its hinge: 3 cm inside its skin, the front edge, the bottom."""
+    for k, d in door_obs.items():
+        lo, hi = next(b for b in boxes if (b[0].x < 0) == (k[1] == 'L')
+                      and ((b[0] + b[1]).y > sum((a[0] + a[1]).y for a in boxes) / 4) == (k[0] == 'F'))
+        h = Vector((lo.x + 0.03 if k[1] == 'L' else hi.x - 0.03, hi.y, lo.z))
+        d.data.transform(Matrix.Translation(-h))
+        d.location = h
+        d['hinge'] = [0.0, 1.0, 0.0]
 
 
 # ----------------------------------------------------------------------------- decimate, shell
@@ -779,8 +847,16 @@ def main():
             if not (np.abs(world_verts(o)[:, 0]).max() > pw + 0.03 and bbox(o)[0].z > 0.7)]
     width_nm = 2 * max(np.abs(world_verts(o)[:, 0]).max() for o in side)
 
-    # decimation: body + interior + rear_new to TRIS_BODY (the source objects only; rear_new is simple)
-    dec = [paint, interior] + [o for o in body_obs if o is not paint]
+    # the doors: their loose parts leave the body meshes
+    door_obs = split_doors([paint, interior] + [o for o in body_obs if o is not paint], doors)
+    for o in [o for o in body_obs if o is not paint and not len(o.data.polygons)]:      # an object that was all door
+        body_obs.remove(o)
+        obs.remove(o)
+        bpy.data.objects.remove(o, do_unlink=True)
+
+    # decimation: body + doors + interior + rear_new to TRIS_BODY (the source objects only; rear_new is simple)
+    solid = [paint, interior] + [o for o in body_obs if o is not paint]
+    dec = solid + list(door_obs.values())
     total = sum(tris(o) for o in dec)
     keep = tris(new['rear_new'])
     ratio = min(1.0, (TRIS_BODY - keep) / total * 0.985)
@@ -788,15 +864,15 @@ def main():
     log(f'decimate: {total} + {keep} (rear_new) -> {sum(tris(o) for o in dec) + keep} triangles (ratio {ratio:.3f})')
 
     # body: one mesh
-    select_only(dec + [new['rear_new']], paint)
+    select_only(solid + [new['rear_new']], paint)
     bpy.ops.object.join()
     body = bpy.context.view_layer.objects.active
     body.name = body.data.name = 'body'
-    body_tris = tris(body)
+    body_tris = tris(body) + sum(tris(d) for d in door_obs.values())
 
-    # bake one atlas: body, wheels, steering, tailgate
+    # bake one atlas: body, doors, wheels, steering, tailgate
     tg = new['tailgate']
-    bake_obs = [body] + wheel_meshes + [hub_obj, tg]
+    bake_obs = [body] + list(door_obs.values()) + wheel_meshes + [hub_obj, tg]
     for o in bake_obs:
         uvs = o.data.uv_layers
         if 'UVMap' not in uvs:
@@ -824,7 +900,7 @@ def main():
         o.data.materials.append(cmat)
         for p in o.data.polygons:
             p.material_index = 0
-            p.use_smooth = True if o is not body else p.use_smooth
+            p.use_smooth = True if o is not body and o not in door_obs.values() else p.use_smooth
 
     # nodes and empties
     root = link(bpy.data.objects.new('car', None))
@@ -836,8 +912,9 @@ def main():
     tg.data.transform(Matrix.Translation(-Vector(hz)))
     tg.location = Vector(hz)
     tg['hinge'] = [1.0, 0.0, 0.0]
+    hinge_doors(door_obs, doors)
     lr.name = lr.data.name = 'lamp_rear'
-    nodes = [body] + [wheel_obs[k] for k in ('FL', 'FR', 'RL', 'RR')] + [hub_obj, tg] + \
+    nodes = [body] + [wheel_obs[k] for k in ('FL', 'FR', 'RL', 'RR')] + list(door_obs.values()) + [hub_obj, tg] + \
             [panes[k] for k in range(8)] + [lf, lr, shell]
     bpy.context.view_layer.update()                       # matrix_world of the objects moved above
     for o in nodes:
@@ -902,7 +979,7 @@ def main():
         if not ok:
             fail.append(name)
     log(f'track      front {tr[0]:.3f} rear {tr[1]:.3f} (real {C["TRACK"][0]:.3f} / {C["TRACK"][1]:.3f})')
-    log(f'triangles  body {body_tris} (limit {TRIS_BODY}) {"ok" if body_tris <= TRIS_BODY else "FAIL"}; ' +
+    log(f'triangles  body + doors {body_tris} (limit {TRIS_BODY}) {"ok" if body_tris <= TRIS_BODY else "FAIL"}; ' +
         ', '.join(f'{o.name} {tris(o)}' for o in nodes + wheel_meshes if o.type == 'MESH' and o is not body))
     if body_tris > TRIS_BODY:
         fail.append('triangles')

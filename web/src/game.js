@@ -303,6 +303,8 @@ export function setupGame(ctx) {
       const h = V.hud(seat.c);
       const tyres = [0, 1, 2, 3].map((i) => ((h.flat >> i) & 1 ? '○' : '●')).join('');
       text = `${CAR_NAME} · ${Math.round(h.kmh)} км/ч · ${h.gear} · двигатель ${h.engine}% · шины ${tyres} · вид: ${VIEW_NAMES[seat.view]} (V)`;
+      if (h.stalled) text += ' · двигатель заглох (вода)';
+      if (h.boom !== null) text += ` · ВЗРЫВ ЧЕРЕЗ ${Math.ceil(h.boom)} с — E выйти`;
       const keys = ['E — выйти', 'V — вид'];
       if (seat.s === 1 || seat.s === 2 || seat.s === 4) keys.push('Q — высунуться');
       if (seat.s === 0) keys.push('L — фары', 'H — гудок');
@@ -330,8 +332,8 @@ export function setupGame(ctx) {
 
   /** The modules of the own weapon `w`. */
   const ownMods = (w) => (w === testWeapon && testMods) || kit.m[w];
-  /** The modules of weapon `w` in the hands of another player. */
-  const modsOf = (pl, w) => pl?.mods?.[w] ?? defaultMods(w);
+  /** The modules of weapon `w` in the hands of another player; undefined for empty hands. */
+  const modsOf = (pl, w) => (GUNS[w] ? pl?.mods?.[w] ?? defaultMods(w) : undefined);
 
   const nameOf = (id) => (id === myId ? myName : players.get(id)?.name) ?? `Игрок ${id}`;
 
@@ -450,7 +452,34 @@ export function setupGame(ctx) {
     }
   }
 
-  const _st = { pos: null, yaw: 0, pitch: 0, crouched: false, prone: false, vel: null, onFloor: true };
+  const _st = { pos: null, yaw: 0, pitch: 0, crouched: false, prone: false, vel: null, onFloor: true, thrown: undefined };
+
+  // Player `pl` flies out of a car from `at` (vehicles.throwPoint). The actor goes there at once: a `kill` of the same
+  // crash makes a ragdoll of it, outside the car and with its velocity.
+  function throwPlayer(pl, at) {
+    pl.seat = null;
+    pl.track.reset(at.x, at.feet, at.z, pl.yaw, at.v.x, at.v.y, at.v.z);
+    pl.pos.set(at.x, at.feet, at.z);
+    pl.vel.copy(at.v);
+    const dir = new THREE.Vector3(at.v.x, 0, at.v.z);
+    if (dir.lengthSq() < 0.01) dir.set(-Math.sin(pl.yaw), 0, -Math.cos(pl.yaw));
+    dir.normalize();
+    pl.thrown = { axis: new THREE.Vector3(dir.z, 0, -dir.x), k: 1, h: 1.45, rest: 0, age: 0 };
+    Object.assign(_st, { pos: pl.pos, yaw: pl.yaw, pitch: pl.pitch, crouched: pl.crouched, vel: pl.vel, onFloor: false, seat: undefined, thrown: pl.thrown });
+    pl.actor.update(0.001, _st);
+  }
+  // The body in flight and on the ground; it gets up when it lay still for 1 s.
+  function moveThrownPlayer(pl, dt, onFloor) {
+    const T = pl.thrown;
+    if (!T) return undefined;
+    T.age += dt;
+    T.rest = pl.vel.lengthSq() < 0.49 ? T.rest + dt : 0;
+    T.h += ((onFloor ? 0.2 : 0.9) - T.h) * (1 - Math.exp(-8 * dt));
+    if (T.rest > 1 || T.age > 7) T.up = true;
+    if (T.up) T.k -= dt / 0.5;
+    if (T.k <= 0) pl.thrown = null;
+    return pl.thrown ?? undefined;
+  }
   function movePlayers(now, dt) {
     if (!players.size) return;
     actors.beginFrame(camera);
@@ -481,6 +510,7 @@ export function setupGame(ctx) {
       _st.prone = pl.prone;
       _st.vel = pl.vel;
       _st.onFloor = Math.abs(pl.vel.y) < 1.2;
+      _st.thrown = moveThrownPlayer(pl, dt, _st.onFloor);
       if (seatFields(_st, pl.seat && { ...pl.seat, lean: pl.lean }, pl.yaw, false)) pl.pos.copy(_st.pos);
       pl.actor.update(dt, _st);
       pl.actor.updateWounds();
@@ -897,7 +927,7 @@ export function setupGame(ctx) {
   }
 
   function tryFire(now) {
-    if (mode !== 'play' || !alive || !active || hidden || cur < 0 || reload || activeWheel?.open) { burst = 0; return; }
+    if (mode !== 'play' || !alive || !active || hidden || cur < 0 || reload || activeWheel?.open || ctx.thrown()) { burst = 0; return; }
     const seat = ctx.seatState();
     if (!seatAllows(seat)) {
       firing = false;
@@ -1398,6 +1428,7 @@ export function setupGame(ctx) {
     wheel?.hide();
     seatWheel?.hide();
     activeWheel = null;
+    ctx.land();
     // the cars: back to this page (offline), no seats
     if (V && !V.offline) {
       const seat = ctx.seatState();
@@ -1518,11 +1549,30 @@ export function setupGame(ctx) {
         if (ev.id === myId) ctx.enterSeat(ev.c, ev.s);
         else if (ev.id) {
           const pl = players.get(ev.id);
-          if (pl) pl.seat = { c: ev.c, s: ev.s };
+          if (pl) { pl.seat = { c: ev.c, s: ev.s }; pl.thrown = null; }
         }
         if (seatWheel?.open && seatCar === ev.c) seatWheel.redraw();
         break;
       }
+      case 'crash':
+        V?.crash(ev.c, ev);
+        break;
+      case 'throw': {       // a player flies out of a crashing car; the seat is free
+        if (!V?.cars[ev.c]) break;
+        const at = V.throwPoint(ev.c, ev.s, ev.way, ev.v);
+        V.setSeat(ev.c, ev.s, 0, true);
+        const pl = players.get(ev.id);
+        if (ev.id === myId) ctx.throwOut(ev.c, ev.s, at);
+        else if (pl) {
+          if (pl.lean && V.seatPane(ev.s) >= 0) V.lowerWindow(ev.c, V.seatPane(ev.s), false);
+          throwPlayer(pl, at);
+        }
+        if (seatWheel?.open && seatCar === ev.c) seatWheel.redraw();
+        break;
+      }
+      case 'cover':
+        V?.cover(ev.c, ev.left);
+        break;
       case 'cauth':
         V?.setAuth(ev.c, ev.id);
         break;
@@ -1583,6 +1633,7 @@ export function setupGame(ctx) {
         const pl = players.get(ev.id);
         if (!pl) break;
         pl.actor.respawn();
+        pl.thrown = null;
         pl.weapon = NO_WEAPON;
         pl.armored = false;
         putPlayer(pl, ev.p[0], ev.p[1], ev.p[2], ev.yaw);
@@ -1824,6 +1875,7 @@ export function setupGame(ctx) {
     if (lh && now - lh.t < 0.5) cause = lh;
     else if (lastBlast && now - lastBlast.t < 0.5) cause = { blast: lastBlast.p };
     pl.alive = false;
+    pl.thrown = null;
     pl.tag.visible = false;
     pl.actor.die(cause);
   }
@@ -1871,7 +1923,11 @@ export function setupGame(ctx) {
   const _bodies = [];
   if (V) {
     V.onRun = (c, id, v) => net.send({ t: 'run', c, id, v: Math.round(v * 100) / 100 });
-    V.onCrash = (c, v) => { if (net.connected) net.send({ t: 'crash', c, v: Math.round(v * 100) / 100 }); };
+    V.onCrash = (m) => {
+      if (net.connected) { net.send({ t: 'crash', ...m }); return; }
+      // offline: the dents, nobody flies out
+      for (const x of m.o ? [m, { ...m, ...m.o }] : [m]) V.crash(x.c, { ...x, lost: 0, dent: Math.abs(x.d[1]) <= 0.7 });
+    };
     V.onWake = (c) => net.send({ t: 'cwake', c });
     V.onRest = (c) => net.send({ t: 'crest', c });
     V.sendNow = (c) => net.sendCar(V.packState(c, carBuf));
@@ -1898,6 +1954,7 @@ export function setupGame(ctx) {
     const C = V.cars[c];
     if (C.st === 1) { toast('Машина горит'); return; }
     if (C.st === 2) { toast('Машина сгорела'); return; }
+    if (C.over) { toast('Машина перевёрнута'); return; }
     if (!seatWheel) makeSeatWheel();
     wheel?.hide();
     seatCar = c;

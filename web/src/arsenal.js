@@ -118,7 +118,7 @@ const FACTORS = {
 /** The effects of value `v` of slot `s` on gun `w` as [{ text, good }]. */
 export function effectTexts(w, s, v) {
   const M = MODS[SLOTS[s]][v], fx = M.fx ?? {}, out = [];
-  if (M.scope) out.push({ text: `увеличение ×${Math.round(24 / M.scope.field)}`, good: true });
+  if (M.scope) out.push({ text: 'увеличение', good: true });
   if (M.scope?.night) out.push({ text: 'видит в темноте', good: true }, { text: 'засвечен днём', good: false });
   if (fx.ext) out.push({ text: `магазин ${GUNS[w].ext}`, good: true });
   if (fx.quiet) out.push({ text: 'тихий, без вспышки', good: true });

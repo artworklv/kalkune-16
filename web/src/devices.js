@@ -29,7 +29,7 @@ export function createDevices({ scene, camera, lights, trace }) {
   const map = dotTexture();
   const add = { map, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false };
   const dotMat = new THREE.SpriteMaterial({ ...add, color: new THREE.Color(7, 0.35, 0.2) });
-  const glowMat = new THREE.SpriteMaterial({ ...add, color: new THREE.Color(5, 4.7, 4.1) });
+  const glowMat = new THREE.SpriteMaterial({ ...add, color: new THREE.Color(1.6, 1.5, 1.3) });
   const beamMat = new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
   const holders = new Map();      // id -> { kind, dot, beam, glow, light, seen }
   const _p = new THREE.Vector3();
@@ -40,7 +40,7 @@ export function createDevices({ scene, camera, lights, trace }) {
       h.dot = new THREE.Sprite(dotMat);
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
-      g.setAttribute('color', new THREE.BufferAttribute(new Float32Array([0.5, 0.02, 0.01, 0, 0, 0]), 3));
+      g.setAttribute('color', new THREE.BufferAttribute(new Float32Array([0.12, 0.005, 0.003, 0, 0, 0]), 3));
       h.beam = new THREE.Line(g, beamMat);
       h.beam.frustumCulled = false;
       scene.add(h.dot, h.beam);

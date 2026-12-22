@@ -705,6 +705,8 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
      * In a car: `seat` = 'drive' | 'sit', `pos` = the seat H-point (world; the pelvis bone goes there), `quat` = the car
      * quaternion, `relYaw` = the look yaw relative to the car (the upper body turns up to ±60°), `seatDead` = a dead
      * occupant (the 'Sit' pose of the whole body, the head down, no weapon; no ragdoll).
+     * Thrown out of a car: `thrown` = { axis, k, h }: the body lies (k = 1; 0 = upright) head first along its flight,
+     * turned about the horizontal `axis`, its middle `h` above the feet.
      */
     update(dt, st) {
       if (!this.alive) {
@@ -773,13 +775,23 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
         this.root.position.set(0, 0, 0);
         if (this.weaponObj) this.weaponObj.visible = true;
       }
+      if (st.thrown) {
+        const { axis, k, h } = st.thrown;
+        this.tossed = true;
+        this.group.quaternion.setFromAxisAngle(axis, k * 1.5);
+        this.group.position.y += 0.9 + k * (h - 0.9);
+        this.group.position.sub(_v.set(0, 0.9, 0).applyQuaternion(this.group.quaternion));
+      } else if (this.tossed) {
+        this.tossed = false;
+        this.group.quaternion.identity();
+      }
       // locomotion
       const s = Math.hypot(st.vel.x, st.vel.z);
       const fx = -Math.sin(st.yaw), fz = -Math.cos(st.yaw);
       const fwd = st.vel.x * fx + st.vel.z * fz;
       const side = st.vel.x * -fz + st.vel.z * fx;       // + = to the right
       let name = 'Idle', scale = 1;
-      const prone = !!st.prone;
+      const prone = !!st.prone && !st.thrown;
       this.proneT = Math.max(0, Math.min(1, this.proneT + (prone ? dt : -dt) / PRONE_TIME));
       // the legs of the bipod open by themselves when the player lies still
       this.still = prone && s < 0.2 ? this.still + dt : 0;
@@ -787,10 +799,11 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
       if (prone) {
         if (s >= 0.15) { name = 'ProneCrawl'; scale = THREE.MathUtils.clamp(s / clipSpeed('ProneCrawl', this.L.body), 0.4, 1.6); }
         else name = 'ProneIdle';
-      } else if (st.crouched) {
+      } else if (st.crouched && !st.thrown) {
         if (s >= 0.3) { name = 'CrouchWalk'; scale = THREE.MathUtils.clamp(s / clipSpeed('CrouchWalk', this.L.body), 0.6, 1.6); }
         else name = 'CrouchIdle';
-      } else if (Math.abs(st.vel.y) > 1.2 && !st.onFloor) name = 'Jump';
+      } else if (st.thrown) name = st.onFloor ? 'Idle' : 'Jump';
+      else if (Math.abs(st.vel.y) > 1.2 && !st.onFloor) name = 'Jump';
       else if (s >= 0.3) {
         name = s < 2.0 ? 'Walk' : s < 3.6 ? 'Jog' : 'Sprint';
         scale = THREE.MathUtils.clamp(s / clipSpeed(name, this.L.body), 0.6, 1.6);
@@ -1110,7 +1123,7 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
       const r = this.ragdoll;
       if (r && !r.frozen) {
         r.t += dt;
-        stepRagdoll(this, r, dt);
+        stepRagdoll(physics, r, dt);
         if (r.t > 15 || (r.t > 1.5 && r.bodies.every((b) => b.isSleeping()))) this.freezeRagdoll();
       }
       const d = this.dropped;
@@ -1665,7 +1678,7 @@ function makeRagdoll(actor, physics, hit) {
 }
 
 const _bm = new THREE.Matrix4(), _pq = new THREE.Quaternion(), _pp = new THREE.Vector3(), _rq = new THREE.Quaternion();
-function stepRagdoll(actor, r, dt) {
+function stepRagdoll(physics, r, dt) {
   // muscle tone: the death pose holds for a moment, then the body goes limp
   const k = Math.max(0, 1 - r.t / MUSCLE_S);
   if (k > 0) {
