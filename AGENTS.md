@@ -948,7 +948,7 @@ Walk test, in the page with `?debug`: walk over each jetty of `data/lake.json` t
 tools/pack_glb.sh kvartal.glb
 ```
 
-It prints the counts and each room without a lamp (`KV dark room`): there must be none. Start `bunx vite` again after it (the asset hashes). Check: a flood fill on `k16.world` from the street into each room of `k16.kvartal.parts` (steps of 0.13 m, 3 spheres of 0.27 m for the body, a step up of 0.19 m at most).
+It prints the counts and each room without a lamp (`KV dark room`): there must be none. Start `bunx vite` again after it (the asset hashes). Check: a flood fill on `k16.world` from the street into each room of `k16.kvartal.parts` (steps of 0.13 m, 3 spheres of 0.27 m for the body, a step up of 0.19 m at most). In a turned building a lattice of 0.13 m can miss the clear part of a door: if a room is not reached, move the lattice by 0.065 m on both axes before you change the model.
 After a change of a part with `cut` or of a count, run `tools/points.py` of the server and deploy both. Trees of the yards: `uv run --no-project --with numpy --with pillow python tools/extract_yards.py [--check /tmp/trees.png]` (needs `data/lidar`), then the export.
 
 ### 5.2j Rebuild the sands
