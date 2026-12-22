@@ -59,6 +59,9 @@ TEXTURES = {
     'brick_wall_006': 'pale silicate brick of the placeholder houses',
     'painted_plaster_wall': 'plastered walls of the placeholder houses',
     'concrete_wall_006': 'the concrete panels of the fence on the polygon',
+    'aerial_sand': 'the sand pit of the sands, with the tracks of tyres',
+    'gravelly_sand': 'the sand and gravel roads at the sands',
+    'gravel_stones': 'the ballast of the railways',
 }
 # 2k maps of the vest (blender/build_chars.py)
 PROP_TEXTURES = {

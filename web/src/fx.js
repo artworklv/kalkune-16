@@ -9,7 +9,7 @@ import { GUN } from './arsenal.js';
 // fx/particles.png (4 x 4 tiles) and fx/volumes.png (the flipbooks of fire, smoke and dust).
 
 const SURFACES = {
-  plaster: ['gar_slate', 'gar_slate_dark', 'gar_slate_brown', 'gar_felt', 'gar_concrete', 'gar_pebble', 'gar_floor', 'plaster', 'whitewash', 'ceiling', 'wallpaper', 'wallpaper_hall', 'kitchen_paint', 'stairpaint', 'insert', 'screen', 'stone', 'plinth', 'concrete', 'porch', 'moss', 'curb', 'terrazzo', 'roof', 'insulation', 'seam', 'k18_panel', 'k18_infill', 'k18_shield', 'k14_panel', 'k14_infill', 'k14_base', 'wt_concrete', 'wt_radome', 'k22_stone', 'k22_cast', 'k22_foundation', 'k22_closure', 'k22_bitumen', 'town_wall_plaster', 'town_wall_panel', 'town_plinth', 'town_fence', 'town_fence_far', 'town_far', 'town_curb', 'town_sleeper', 'town_pole', 'town_wallpaper', 'town_ceiling', 'town_frame', 'town_roof_felt', 'town_roof_slate',
+  plaster: ['gar_slate', 'gar_slate_dark', 'gar_slate_brown', 'gar_felt', 'gar_concrete', 'gar_pebble', 'gar_floor', 'plaster', 'whitewash', 'ceiling', 'wallpaper', 'wallpaper_hall', 'kitchen_paint', 'stairpaint', 'insert', 'screen', 'stone', 'plinth', 'concrete', 'sands_concrete', 'porch', 'moss', 'curb', 'terrazzo', 'roof', 'insulation', 'seam', 'k18_panel', 'k18_infill', 'k18_shield', 'k14_panel', 'k14_infill', 'k14_base', 'wt_concrete', 'wt_radome', 'k22_stone', 'k22_cast', 'k22_foundation', 'k22_closure', 'k22_bitumen', 'town_wall_plaster', 'town_wall_panel', 'town_plinth', 'town_fence', 'town_fence_far', 'town_far', 'town_curb', 'town_sleeper', 'town_pole', 'town_wallpaper', 'town_ceiling', 'town_frame', 'town_roof_felt', 'town_roof_slate',
     'kv_concrete', 'kv_conc_floor', 'kv_boulder', 'kv_slate', 'kv_slate_brown', 'kv_felt', 'kv_wp2', 'kv_paint_office', 'kv_paint_green', 'kv_paint_shop',
     ...['pink', 'pale', 'yellow', 'white', 'peach', 'orange', 'green', 'hut'].map((n) => `kv_plaster_${n}`)],
   brick: ['gar_brick', 'gar_redbrick', 'gar_inner', 'brick', 'k18_brick', 'k14_brick', 'k22_silicate', 'k22_rainbrick', 'town_wall_brick', 'town_wall_silicate', 'kv_brick_white', 'kv_brick_red', 'kv_brick_chimney'],
@@ -19,7 +19,7 @@ const SURFACES = {
   tile: ['tile_floor', 'tile_wall', 'kitchen_floor', 'furn_dark'],
   soft: ['gar_rubber', 'linoleum', 'town_linoleum', 'mat', 'furn_fabric', 'furn_bedding', 'furn_carpet', 'furn_carpet_wall', 'door_leather', 'kv_small'],
   asphalt: ['asphalt', 'town_asphalt', 'town_pavement', 'town_ballast'],
-  grass: ['lake_sand', 'lake_soil', 'lake_bed', 'lake_gravel', 'gar_dirt', 'grass', 'town_grass', 'dirt', 'town_dirt', 'soil', 'leaf', 'petal', 'pond_mud', 'pond_willow', 'park_floor', 'kv_sand', 'kv_chips'],
+  grass: ['lake_sand', 'lake_soil', 'lake_bed', 'lake_gravel', 'gar_dirt', 'grass', 'town_grass', 'dirt', 'town_dirt', 'soil', 'leaf', 'petal', 'pond_mud', 'pond_willow', 'park_floor', 'kv_sand', 'kv_chips', 'sands_sand', 'sands_turf', 'sands_cliff', 'sands_road'],
 };
 const SURFACE_OF = new Map();
 for (const [s, names] of Object.entries(SURFACES)) for (const n of names) SURFACE_OF.set(n, s);
