@@ -72,7 +72,7 @@ for _s, _t in (('L', 'l'), ('R', 'r')):
             BONE_MAP[f'DEF-{_f}.0{_n}.{_s}'] = f'{_g}_0{_n}_{_t}'
 CLIPS = [('Idle', 'Idle_Loop'), ('Walk', 'Walk_Loop'), ('Jog', 'Jog_Fwd_Loop'), ('Sprint', 'Sprint_Loop'),
          ('CrouchIdle', 'Crouch_Idle_Loop'), ('CrouchWalk', 'Crouch_Fwd_Loop'), ('Jump', 'Jump_Loop'),
-         ('HitChest', 'Hit_Chest'), ('HitHead', 'Hit_Head')]
+         ('HitChest', 'Hit_Chest'), ('HitHead', 'Hit_Head'), ('Sit', 'Sitting_Idle_Loop'), ('Drive', 'Driving_Loop')]
 SPEED_CLIPS = ('Walk', 'Jog', 'Sprint', 'CrouchWalk')
 
 WEAPONS = ('pm', 'ak74m', 'svd', 'rpg7')

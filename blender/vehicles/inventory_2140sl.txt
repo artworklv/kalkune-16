@@ -1,0 +1,126 @@
+# Source objects of data/sketchfab/moskvich_2140sl/model.glb (blender/build_car.py):
+# node (glTF node; #n = loose part n), materials, triangles, bbox in the car frame after the turn
+# and the scale (front +Y, origin on the ground between the axles), class (plan step 2.3), action.
+# scale 1.0001; wheel centres: FL (-0.644, 1.2, 0.308), FR (0.644, 1.2, 0.308), RL (-0.644, -1.2, 0.308), RR (0.644, -1.2, 0.308)
+AZLH_0                                     material                                    948  (-0.036,+1.848,+0.658)..(+0.037,+1.855,+0.692)  body     keep
+Body.001_2#0                               Chassi                                       40  (-0.516,+1.686,+0.327)..(+0.000,+1.686,+0.398)  body     keep
+Body.001_2#1                               Chassi                                       40  (+0.000,+1.686,+0.327)..(+0.516,+1.686,+0.398)  body     keep
+Body_1                                     Car_Paint                                 50528  (-0.758,-2.182,+0.236)..(+0.758,+1.857,+1.443)  body     keep
+Bump_3                                     Bump                                      12544  (-0.768,-2.259,+0.397)..(+0.768,+1.897,+0.582)  body     drop: plastic SL bumper
+Bump_3.001                                 Bump.001                                   3664  (-0.764,-2.250,+0.568)..(+0.751,+1.880,+0.585)  body     drop: plastic SL bumper
+Cube.001_5#0                               Bump                                          2  (-0.550,-2.185,+0.735)..(-0.550,-2.159,+0.792)  body     drop: script holder on the trunk lid
+Cube.001_5#1                               Bump                                          2  (-0.550,-2.185,+0.735)..(-0.475,-2.171,+0.739)  body     drop: script holder on the trunk lid
+Cube.001_5#10                              Bump                                          2  (+0.428,-2.174,+0.774)..(+0.428,-2.160,+0.784)  body     drop: script holder on the trunk lid
+Cube.001_5#11                              Bump                                          2  (+0.428,-2.181,+0.753)..(+0.474,-2.180,+0.755)  body     drop: script holder on the trunk lid
+Cube.001_5#12                              Bump                                          2  (+0.428,-2.181,+0.749)..(+0.474,-2.168,+0.753)  body     drop: script holder on the trunk lid
+Cube.001_5#13                              Bump                                          2  (+0.428,-2.174,+0.777)..(+0.474,-2.173,+0.784)  body     drop: script holder on the trunk lid
+Cube.001_5#14                              Bump                                          2  (+0.428,-2.168,+0.749)..(+0.474,-2.167,+0.752)  body     drop: script holder on the trunk lid
+Cube.001_5#15                              Bump                                          2  (+0.428,-2.173,+0.780)..(+0.474,-2.160,+0.784)  body     drop: script holder on the trunk lid
+Cube.001_5#16                              Bump                                          2  (+0.428,-2.167,+0.752)..(+0.474,-2.162,+0.774)  body     drop: script holder on the trunk lid
+Cube.001_5#17                              Bump                                          2  (+0.428,-2.162,+0.774)..(+0.474,-2.160,+0.780)  body     drop: script holder on the trunk lid
+Cube.001_5#18                              Bump                                          6  (+0.474,-2.181,+0.749)..(+0.474,-2.160,+0.784)  body     drop: script holder on the trunk lid
+Cube.001_5#2                               Bump                                          2  (-0.550,-2.185,+0.739)..(-0.475,-2.172,+0.792)  body     drop: script holder on the trunk lid
+Cube.001_5#3                               Bump                                          2  (-0.550,-2.172,+0.789)..(-0.475,-2.159,+0.792)  body     drop: script holder on the trunk lid
+Cube.001_5#4                               Bump                                          2  (-0.475,-2.185,+0.735)..(-0.475,-2.159,+0.792)  body     drop: script holder on the trunk lid
+Cube.001_5#5                               Bump                                          2  (+0.298,-2.180,+0.752)..(+0.298,-2.162,+0.777)  body     drop: script holder on the trunk lid
+Cube.001_5#6                               Bump                                          2  (+0.298,-2.180,+0.752)..(+0.428,-2.167,+0.755)  body     drop: script holder on the trunk lid
+Cube.001_5#7                               Bump                                          2  (+0.298,-2.174,+0.774)..(+0.428,-2.162,+0.777)  body     drop: script holder on the trunk lid
+Cube.001_5#8                               Bump                                          4  (+0.298,-2.180,+0.755)..(+0.474,-2.174,+0.777)  body     drop: script holder on the trunk lid
+Cube.001_5#9                               Bump                                          2  (+0.428,-2.181,+0.749)..(+0.428,-2.167,+0.755)  body     drop: script holder on the trunk lid
+Cube.002_6#0                               Bump                                          2  (-0.752,+0.662,+0.575)..(-0.746,+0.737,+0.629)  body     drop: plates under the SL badges
+Cube.002_6#1                               Bump                                          2  (-0.752,+0.662,+0.629)..(-0.739,+0.737,+0.630)  body     drop: plates under the SL badges
+Cube.002_6#2                               Bump                                          2  (-0.752,+0.662,+0.575)..(-0.732,+0.662,+0.630)  body     drop: plates under the SL badges
+Cube.002_6#3                               Bump                                          2  (-0.752,+0.737,+0.575)..(-0.732,+0.737,+0.630)  body     drop: plates under the SL badges
+Cube.002_6#4                               Bump                                          2  (-0.746,+0.662,+0.575)..(-0.732,+0.737,+0.576)  body     drop: plates under the SL badges
+Cube.002_6#5                               Bump                                          2  (+0.732,+0.662,+0.575)..(+0.746,+0.737,+0.576)  body     drop: plates under the SL badges
+Cube.002_6#6                               Bump                                          2  (+0.732,+0.662,+0.575)..(+0.752,+0.662,+0.630)  body     drop: plates under the SL badges
+Cube.002_6#7                               Bump                                          2  (+0.732,+0.737,+0.575)..(+0.752,+0.737,+0.630)  body     drop: plates under the SL badges
+Cube.002_6#8                               Bump                                          2  (+0.739,+0.662,+0.629)..(+0.752,+0.737,+0.630)  body     drop: plates under the SL badges
+Cube.002_6#9                               Bump                                          2  (+0.746,+0.662,+0.575)..(+0.752,+0.737,+0.629)  body     drop: plates under the SL badges
+Cube.003_7                                 Bump                                        480  (-0.831,+0.405,+0.873)..(-0.658,+0.492,+0.980)  body     keep
+Cube.003_7.001                             Mirror                                       48  (-0.819,+0.410,+0.903)..(-0.720,+0.432,+0.968)  body     keep
+Cube_4                                     Bump                                         10  (-0.039,+1.831,+0.656)..(+0.039,+1.851,+0.694)  body     keep
+Decore_8#0                                 Bump                                         40  (-0.746,-1.499,+0.800)..(-0.728,-1.320,+0.813)  body     keep
+Decore_8#1                                 Bump                                         40  (-0.742,-1.505,+0.805)..(-0.725,-1.315,+0.819)  body     keep
+Decore_8#10                                Bump                                         40  (-0.728,-1.508,+0.827)..(-0.711,-1.313,+0.841)  body     keep
+Decore_8#11                                Bump                                         40  (-0.725,-1.503,+0.833)..(-0.707,-1.320,+0.846)  body     keep
+Decore_8#12                                Bump                                         40  (-0.721,-1.497,+0.839)..(-0.704,-1.327,+0.852)  body     keep
+Decore_8#13                                Bump                                         40  (+0.704,-1.497,+0.839)..(+0.721,-1.327,+0.852)  body     keep
+Decore_8#14                                Bump                                         40  (+0.707,-1.503,+0.833)..(+0.725,-1.320,+0.846)  body     keep
+Decore_8#15                                Bump                                         40  (+0.711,-1.508,+0.827)..(+0.728,-1.313,+0.841)  body     keep
+Decore_8#16                                Bump                                         40  (+0.714,-1.508,+0.822)..(+0.732,-1.313,+0.836)  body     keep
+Decore_8#17                                Bump                                        456  (+0.698,-1.526,+0.783)..(+0.752,-1.295,+0.861)  body     keep
+Decore_8#18                                Bump                                         40  (+0.718,-1.507,+0.816)..(+0.735,-1.313,+0.830)  body     keep
+Decore_8#19                                Bump                                        128  (+0.715,-0.869,+0.523)..(+0.740,-0.325,+0.549)  body     keep
+Decore_8#2                                 Bump                                         16  (-0.740,-0.774,+0.525)..(-0.732,-0.416,+0.547)  body     keep
+Decore_8#20                                Bump                                        128  (+0.715,-0.244,+0.523)..(+0.740,+0.516,+0.549)  body     keep
+Decore_8#21                                Bump                                        128  (+0.715,+0.536,+0.523)..(+0.740,+0.835,+0.549)  body     keep
+Decore_8#22                                Bump                                         40  (+0.721,-1.507,+0.811)..(+0.739,-1.313,+0.825)  body     keep
+Decore_8#23                                Bump                                         40  (+0.725,-1.505,+0.805)..(+0.742,-1.315,+0.819)  body     keep
+Decore_8#24                                Bump                                         40  (+0.728,-1.499,+0.800)..(+0.746,-1.320,+0.813)  body     keep
+Decore_8#3                                 Bump                                         40  (-0.739,-1.507,+0.811)..(-0.721,-1.313,+0.825)  body     keep
+Decore_8#4                                 Bump                                        128  (-0.740,-0.244,+0.523)..(-0.715,+0.516,+0.549)  body     keep
+Decore_8#5                                 Bump                                         40  (-0.735,-1.507,+0.816)..(-0.718,-1.313,+0.830)  body     keep
+Decore_8#6                                 Bump                                        128  (-0.740,+0.536,+0.523)..(-0.715,+0.835,+0.549)  body     keep
+Decore_8#7                                 Bump                                        112  (-0.740,-0.869,+0.523)..(-0.715,-0.325,+0.549)  body     keep
+Decore_8#8                                 Bump                                        456  (-0.752,-1.526,+0.783)..(-0.698,-1.295,+0.861)  body     keep
+Decore_8#9                                 Bump                                         40  (-0.732,-1.508,+0.822)..(-0.714,-1.313,+0.836)  body     keep
+Grile_9                                    Bump                                        224  (-0.686,+1.786,+0.577)..(+0.686,+1.832,+0.774)  body     keep
+Grile_9.001                                Bump.001                                    320  (-0.414,+1.730,+0.598)..(+0.414,+1.850,+0.753)  body     keep
+Handel_10                                  Bump                                        328  (-0.752,-1.072,+0.818)..(+0.752,-0.104,+0.888)  body     keep
+Handel_10#0                                Rim_cap                                       2  (-0.744,-1.067,+0.828)..(-0.731,-0.956,+0.845)  body     keep
+Handel_10#1                                Rim_cap                                       2  (-0.737,-0.220,+0.844)..(-0.724,-0.109,+0.862)  body     keep
+Handel_10#2                                Rim_cap                                       2  (+0.724,-0.220,+0.844)..(+0.737,-0.109,+0.862)  body     keep
+Handel_10#3                                Rim_cap                                       2  (+0.731,-1.067,+0.828)..(+0.744,-0.956,+0.845)  body     keep
+Interior_11                                Chassi                                    33132  (-0.746,-1.971,+0.236)..(+0.746,+1.651,+1.434)  body     keep
+Light_12#0                                 Light                                         4  (-0.642,+1.880,+0.452)..(-0.450,+1.891,+0.510)  lamp     keep
+Light_12#1                                 Light                                        38  (-0.642,+1.818,+0.609)..(-0.415,+1.825,+0.747)  lamp     keep
+Light_12#2                                 Light                                       108  (-0.683,-2.186,+0.599)..(-0.356,-2.150,+0.695)  lamp     drop: sedan rear lamp
+Light_12#3                                 Light                                       108  (+0.356,-2.186,+0.599)..(+0.683,-2.150,+0.695)  lamp     drop: sedan rear lamp
+Light_12#4                                 Light                                        38  (+0.415,+1.818,+0.609)..(+0.642,+1.825,+0.747)  lamp     keep
+Light_12#5                                 Light                                         4  (+0.450,+1.880,+0.452)..(+0.642,+1.891,+0.510)  lamp     keep
+Moskvich.001_14                            material                                  25020  (+0.430,-2.181,+0.755)..(+0.474,-2.169,+0.783)  body     drop: "Moskvich" script on the trunk lid
+Moskvich_13                                material                                  84044  (+0.301,-2.180,+0.758)..(+0.421,-2.172,+0.776)  body     drop: "Moskvich" script on the trunk lid
+SL.001_18                                  material                                  11704  (+0.736,+0.665,+0.575)..(+0.753,+0.735,+0.627)  body     drop: 2140 SL badge
+SL.002_19                                  material                                  11704  (-0.547,-2.187,+0.738)..(-0.477,-2.163,+0.790)  body     drop: 2140 SL badge (rear)
+SL_17                                      material                                  11704  (-0.754,+0.663,+0.575)..(-0.737,+0.734,+0.627)  body     drop: 2140 SL badge
+Screenshot 2026-04-24 082530.001_16        Bump                                         18  (-0.152,-2.173,+0.565)..(+0.173,-2.159,+0.670)  body     drop: rear number plate (on the trunk lid)
+Screenshot 2026-04-24 082530.001_16.001    Screenshot_2026-04-24_082530                  2  (-0.148,-2.172,+0.569)..(+0.169,-2.168,+0.665)  body     drop: rear number plate (on the trunk lid)
+Screenshot 2026-04-24 082530.001_16.002    Rim_cap                                     136  (-0.140,-2.176,+0.610)..(+0.161,-2.162,+0.624)  body     drop: rear number plate (on the trunk lid)
+Screenshot 2026-04-24 082530_15            Bump                                         18  (-0.162,+1.893,+0.450)..(+0.162,+1.902,+0.555)  body     drop: front number plate (on the plastic bumper)
+Screenshot 2026-04-24 082530_15.001        Screenshot_2026-04-24_082530                  2  (-0.158,+1.901,+0.455)..(+0.158,+1.901,+0.551)  body     drop: front number plate (on the plastic bumper)
+Screenshot 2026-04-24 082530_15.002        Rim_cap                                     136  (-0.151,+1.893,+0.495)..(+0.151,+1.907,+0.509)  body     drop: front number plate (on the plastic bumper)
+Tyre.001_20#0                              Tyre                                        512  (-0.722,-1.500,+0.007)..(-0.706,-0.900,+0.608)  wheel    keep
+Tyre.001_20#0.001                          material                                    448  (-0.688,-1.383,+0.125)..(-0.675,-1.017,+0.490)  wheel    keep
+Tyre.001_20#0.002                          Rim_cap                                     416  (-0.720,-1.326,+0.181)..(-0.688,-1.074,+0.434)  wheel    keep
+Tyre.001_20#1                              Tyre                                        512  (-0.722,+0.900,+0.007)..(-0.706,+1.500,+0.608)  wheel    keep
+Tyre.001_20#1.001                          material                                    448  (-0.688,+1.017,+0.125)..(-0.675,+1.383,+0.490)  wheel    keep
+Tyre.001_20#1.002                          Rim_cap                                     416  (-0.720,+1.074,+0.181)..(-0.688,+1.326,+0.434)  wheel    keep
+Tyre.001_20#10                             Tyre                                        512  (+0.706,-1.500,+0.007)..(+0.722,-0.900,+0.608)  wheel    keep
+Tyre.001_20#10.001                         material                                    448  (+0.675,-1.383,+0.125)..(+0.688,-1.017,+0.490)  wheel    keep
+Tyre.001_20#11                             Tyre                                        512  (+0.706,+0.900,+0.007)..(+0.722,+1.500,+0.608)  wheel    keep
+Tyre.001_20#11.001                         material                                    448  (+0.675,+1.017,+0.125)..(+0.688,+1.383,+0.490)  wheel    keep
+Tyre.001_20#2                              Tyre                                        384  (-0.706,-1.508,-0.000)..(-0.581,-0.892,+0.615)  wheel    keep
+Tyre.001_20#2.001                          material                                    384  (-0.688,-1.315,+0.193)..(-0.669,-1.085,+0.422)  wheel    keep
+Tyre.001_20#2.002                          Rim_cap                                     416  (+0.688,-1.326,+0.181)..(+0.720,-1.074,+0.434)  wheel    keep
+Tyre.001_20#3                              Tyre                                        384  (-0.706,+0.892,-0.000)..(-0.581,+1.508,+0.615)  wheel    keep
+Tyre.001_20#3.001                          material                                    384  (-0.688,+1.085,+0.193)..(-0.669,+1.315,+0.422)  wheel    keep
+Tyre.001_20#3.002                          Rim_cap                                     416  (+0.688,+1.074,+0.181)..(+0.720,+1.326,+0.434)  wheel    keep
+Tyre.001_20#4                              Tyre                                        512  (-0.581,-1.500,+0.007)..(-0.567,-0.900,+0.608)  wheel    keep
+Tyre.001_20#4.001                          material                                    384  (-0.714,-1.395,+0.112)..(-0.573,-1.005,+0.503)  wheel    keep
+Tyre.001_20#5                              Tyre                                        512  (-0.581,+0.900,+0.007)..(-0.567,+1.500,+0.608)  wheel    keep
+Tyre.001_20#5.001                          material                                    384  (-0.714,+1.005,+0.112)..(-0.573,+1.395,+0.503)  wheel    keep
+Tyre.001_20#6                              Tyre                                        512  (+0.567,-1.500,+0.007)..(+0.581,-0.900,+0.608)  wheel    keep
+Tyre.001_20#6.001                          material                                    384  (+0.573,-1.395,+0.112)..(+0.714,-1.005,+0.503)  wheel    keep
+Tyre.001_20#7                              Tyre                                        512  (+0.567,+0.900,+0.007)..(+0.581,+1.500,+0.608)  wheel    keep
+Tyre.001_20#7.001                          material                                    384  (+0.573,+1.005,+0.112)..(+0.714,+1.395,+0.503)  wheel    keep
+Tyre.001_20#8                              Tyre                                        384  (+0.581,-1.508,-0.000)..(+0.706,-0.892,+0.615)  wheel    keep
+Tyre.001_20#8.001                          material                                    384  (+0.669,-1.315,+0.193)..(+0.688,-1.085,+0.422)  wheel    keep
+Tyre.001_20#9                              Tyre                                        384  (+0.581,+0.892,-0.000)..(+0.706,+1.508,+0.615)  wheel    keep
+Tyre.001_20#9.001                          material                                    384  (+0.669,+1.085,+0.193)..(+0.688,+1.315,+0.422)  wheel    keep
+Windows_21#0                               Window                                      768  (-0.641,-1.074,+0.944)..(-0.564,-0.338,+1.324)  glass    keep
+Windows_21#1                               Window                                     1024  (-0.644,-0.231,+0.944)..(-0.555,+0.477,+1.324)  glass    keep
+Windows_21#2                               Window                                     1536  (-0.608,+0.392,+1.002)..(+0.608,+0.729,+1.357)  glass    keep
+Windows_21#3                               Window                                     1280  (-0.558,-1.458,+0.985)..(+0.558,-1.150,+1.328)  glass    drop: rear window (sedan)
+Windows_21#4                               Window                                     1024  (+0.555,-0.231,+0.944)..(+0.644,+0.477,+1.324)  glass    keep
+Windows_21#5                               Window                                      768  (+0.564,-1.074,+0.944)..(+0.641,-0.338,+1.324)  glass    keep

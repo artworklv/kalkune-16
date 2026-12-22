@@ -16,7 +16,7 @@ import { RAW, CAPS, capLevels, withIndex, setLevel, positionsOf, valuesOf, decod
 export const WEAPON_IDS = ['pm', 'ak74m', 'svd', 'rpg7'];
 const FP_BIT = 1 << 15;
 const FP_MESHES = new Set(['fp_skin', 'fp_sleeve']);      // only the first-person view shows them
-const LOOPS = ['Idle', 'Walk', 'Jog', 'Sprint', 'CrouchIdle', 'CrouchWalk', 'Jump'];
+const LOOPS = ['Idle', 'Walk', 'Jog', 'Sprint', 'CrouchIdle', 'CrouchWalk', 'Jump', 'Sit', 'Drive'];
 const LOWER_BONES = /^(pelvis|thigh_[lr]|calf_[lr]|foot_[lr]|ball_[lr]|Root)$/;
 const SPINE = ['spine_01', 'spine_02', 'spine_03'];
 const UP = new THREE.Vector3(0, 1, 0);
@@ -381,7 +381,7 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
     });
     const fp = {};
     for (const id of WEAPON_IDS) fp[id] = weaponClips(clips, id, anims, key);
-    bodies[key] = { scene: gltf.scene, clips, lower, hits, fp, eye: new THREE.Vector3().fromArray(meta.eye[key]), aim: meta.aim?.[key] ?? {} };
+    bodies[key] = { scene: gltf.scene, clips, lower, hits, fp, eye: new THREE.Vector3().fromArray(meta.eye[key]), aim: meta.aim?.[key] ?? {}, sitPelvis: {} };
   }
 
   // ---- weapons: one root per weapon, forward -Z, with `muzzle`, `grip_r`, `grip_l` empties
@@ -615,6 +615,7 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
       this.dropped = null;
       this.animClock = 0;
       this.offset = 0;                // pelvis turn toward a sideways move
+      this.seated = false;            // the last update had `st.seat`
       this.yaw = 0;
       this.pitch = 0;
       this.vel = new THREE.Vector3();
@@ -622,8 +623,9 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
       this.mixer.update(0);
     }
 
-    setBase(name, scale) {
-      const armed = !!this.weapon;
+    /** `full` = the whole body from the clip, also with a weapon (the driver, a dead passenger). */
+    setBase(name, scale, full = false) {
+      const armed = !!this.weapon && !full;
       const key = `${name}|${armed}`;
       if (key !== this.baseName) {
         const clip = armed ? this.B.lower[name] : this.B.clips[name];
@@ -680,7 +682,12 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
       else if (this.weaponObj) setLevel(this.weaponObj, 1);
     }
 
-    /** Snapshot state: `pos` = feet, `vel` estimate (m/s). */
+    /**
+     * Snapshot state: `pos` = feet, `vel` estimate (m/s), `yaw`, `pitch`, `crouched`, `onFloor`.
+     * In a car: `seat` = 'drive' | 'sit', `pos` = the seat H-point (world; the pelvis bone goes there), `quat` = the car
+     * quaternion, `relYaw` = the look yaw relative to the car (the upper body turns up to ±60°), `seatDead` = a dead
+     * occupant (the 'Sit' pose of the whole body, the head down, no weapon; no ragdoll).
+     */
     update(dt, st) {
       if (!this.alive) {
         this.updateRagdoll(dt);
@@ -688,15 +695,65 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
       }
       this.group.position.copy(st.pos);
       this.yaw = st.yaw;
-      this.pitch = st.pitch;
-      this.vel.copy(st.vel);
+      this.pitch = st.seatDead ? 0 : st.pitch;
+      if (st.vel) this.vel.copy(st.vel);
       this.crouched = st.crouched;
       // visibility: sphere around the pelvis in the view, not too far
       _sphere.center.copy(st.pos);
-      _sphere.center.y += 0.9;
+      if (!st.seat) _sphere.center.y += 0.9;
       _sphere.radius = 1.3;
       const dist = _sphere.center.distanceTo(camPos);
       this.group.visible = this.shadowOnly || (dist < FAR && (dist < SHADOW_NEAR || frustum.intersectsSphere(_sphere)));
+      if (st.seat) this.updateSeated(dt, st, dist);
+      else this.updateWalking(dt, st, dist);
+    }
+
+    /** The pose in a car seat (see `update`). */
+    updateSeated(dt, st, dist) {
+      this.seated = true;
+      this.seatDead = !!st.seatDead;
+      this.group.quaternion.copy(st.quat);
+      const name = st.seat === 'drive' ? 'Drive' : 'Sit';
+      // the driver holds the wheel, a dead occupant drops the weapon pose: the whole body from the clip
+      const full = name === 'Drive' || this.seatDead || !this.weapon;
+      if (this.weaponObj) this.weaponObj.visible = !full;
+      this.offset = this.seatDead ? 0 : THREE.MathUtils.clamp(st.relYaw ?? 0, -Math.PI / 3, Math.PI / 3);
+      this.root.rotation.y = Math.PI;
+      this.root.position.copy(this.sitPelvis(name)).negate();
+      this.setBase(name, 1, full);
+      this.animate(dt, dist, full);
+    }
+
+    /**
+     * The pelvis bone of the first frame of seated clip `name` in the frame of `group` (root at the origin, turned by
+     * π), from the tracks of the clip and the rest of the bones above it. One value for each body file.
+     */
+    sitPelvis(name) {
+      const cache = this.B.sitPelvis;
+      if (cache[name]) return cache[name];
+      const clip = this.B.clips[name];
+      const at = (node, prop, out) => {
+        const t = clip.tracks.find((k) => k.name === `${node.name}.${prop}`);
+        return t ? out.fromArray(t.values, 0) : out.copy(node[prop]);
+      };
+      const m = new THREE.Matrix4(), local = new THREE.Matrix4();
+      for (let o = this.bones.pelvis; o && o !== this.root; o = o.parent) {
+        local.compose(at(o, 'position', _a), at(o, 'quaternion', _q), at(o, 'scale', _s));
+        m.premultiply(local);
+      }
+      m.premultiply(local.makeRotationY(Math.PI));
+      return (cache[name] = new THREE.Vector3().setFromMatrixPosition(m));
+    }
+
+    /** Standing, walking, crouching, jumping (see `update`). */
+    updateWalking(dt, st, dist) {
+      if (this.seated) {
+        this.seated = false;
+        this.seatDead = false;
+        this.group.quaternion.identity();
+        this.root.position.set(0, 0, 0);
+        if (this.weaponObj) this.weaponObj.visible = true;
+      }
       // locomotion
       const s = Math.hypot(st.vel.x, st.vel.z);
       const fx = -Math.sin(st.yaw), fz = -Math.cos(st.yaw);
@@ -721,6 +778,11 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
       this.offset += (target - this.offset) * Math.min(1, dt * 8);
       this.root.rotation.y = st.yaw + Math.PI - this.offset;
       this.setBase(name, scale);
+      this.animate(dt, dist, false);
+    }
+
+    /** The mixer, the weapon clips and the post-pose turns of a visible actor. `full` = no upper-body weapon pose. */
+    animate(dt, dist, full) {
       if (!this.group.visible) return;
       // far away: the animation at 15 Hz
       this.animClock += dt;
@@ -729,8 +791,8 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
       // undo the last post-pose turns: the mixer writes a bone only when its animated value changes (a still aim
       // pose never does), so without this the turns would add up every frame
       this.unpose();
-      const w = this.over.step(step);
-      if (this.aim) this.aim.setEffectiveWeight(1 - w);
+      const w = full ? 0 : this.over.step(step);
+      if (this.aim) this.aim.setEffectiveWeight(full ? 0 : 1 - w);
       this.mixer.update(step);
       this.over.place();
       this.animClock = 0;
@@ -758,9 +820,11 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
       const bones = this.bones;
       // the right axis of the actor (faces +Z locally: right = -X)
       const right = _w.set(-1, 0, 0).applyQuaternion(worldQuat(this.root, _q2));
+      // the up axis of the actor: the car can tilt
+      const up = this.seated ? _up.copy(UP).applyQuaternion(this.group.quaternion) : UP;
       // the yaw turn, then the pitch turn of each spine bone: one world turn qPitch · qYaw
-      for (const name of SPINE) this.turn(bones[name], _q.setFromAxisAngle(right, this.pitch / 3).multiply(_qy.setFromAxisAngle(UP, this.offset / 3)));
-      this.turn(bones.head, _q.setFromAxisAngle(right, this.pitch * 0.3));
+      for (const name of SPINE) this.turn(bones[name], _q.setFromAxisAngle(right, this.pitch / 3).multiply(_qy.setFromAxisAngle(up, this.offset / 3)));
+      this.turn(bones.head, _q.setFromAxisAngle(right, this.seatDead ? -1.2 : this.pitch * 0.3));
       const n = Math.ceil(dt * 120), h = dt / n;
       for (const [bone, sp] of this.springs) {
         for (let i = 0; i < n; i++) {
@@ -997,7 +1061,7 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
         const local = _box.getCenter(_w).sub(_a).applyQuaternion(_q2.copy(_q).invert());
         size.applyQuaternion(_q2);
         physics.world.createCollider(R.ColliderDesc.cuboid(Math.max(0.01, Math.abs(size.x) / 2), Math.max(0.01, Math.abs(size.y) / 2), Math.max(0.01, Math.abs(size.z) / 2))
-          .setTranslation(local.x, local.y, local.z).setDensity(800).setFriction(0.7).setCollisionGroups(0x00020001), body);
+          .setTranslation(local.x, local.y, local.z).setDensity(800).setFriction(0.7).setCollisionGroups(0x00020011), body);
         physics.track(body);
         this.dropped = { obj, body, t: 0 };
         this.weaponObj = null;
@@ -1369,7 +1433,7 @@ function lensFront(root, at, r) {
   return z;
 }
 
-const _wq = new THREE.Quaternion(), _wqi = new THREE.Quaternion(), _qy = new THREE.Quaternion();
+const _wq = new THREE.Quaternion(), _wqi = new THREE.Quaternion(), _qy = new THREE.Quaternion(), _up = new THREE.Vector3();
 /** World rotation of `o` from the quaternions of its ancestors (no matrix update; no non-uniform scale in an actor). */
 function worldQuat(o, out) {
   out.identity();
@@ -1457,7 +1521,7 @@ const MUSCLE_S = 1.0;
 function makeRagdoll(actor, physics, hit) {
   const R = physics.RAPIER, world = physics.world;
   const bodies = [], parts = {};
-  const groups = 0x00020001;      // membership: ragdoll, filter: static world
+  const groups = 0x00020011;      // membership: ragdoll, filter: static world and cars
   for (const p of BODY) {
     actor.capsule(p, _a, _b);
     const center = new THREE.Vector3().addVectors(_a, _b).multiplyScalar(0.5);

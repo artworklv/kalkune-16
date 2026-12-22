@@ -133,6 +133,19 @@ FREESOUND = {
     719244: ('serøutōnin--deprivəd', 7157894, "A gun's magazine being hit once"),
     725401: ('serøutōnin--deprivəd', 7157894, 'Inserting a rocket into an RPG-7 rocket launcher; full sequence'),
     210102: ('GrayJoy', 3278936, 'Brass bullet shell casing drop onto concrete, multiple takes'),
+    # ---- the car (Moskvich-2137): no CC0 recording of a Lada or a Moskvich exists; old European 4-cylinder cars
+    686742: ('Dokuta_Gerovv', 11310256, 'car_engine_mini_cooper_1976.wav'),
+    141240: ('lovretta', 581937, 'Renault 19 underhood acceleration'),
+    250009: ('launemax', 389377, 'old car engine start and stop'),
+    260078: ('supersnd', 3877322, 'car door opening5'),
+    842579: ('AardsReal', 13307919, 'Car Door Close 1'),
+    706221: ('aisselles', 3200333, 'very long car horn in NYC'),
+    71739: ('audible-edge', 995351, 'Chrysler LHS tire squeal 04 (04-25-2009).wav'),
+    237375: ('squareal', 1502374, 'Car Crash'),
+    807438: ('Logicogonist', 3797507, 'car crash short 1'),
+    592388: ('magnuswaker', 11537497, 'Car Crash (with Glass)'),
+    243375: ('JohnsonBrandEditing', 3229685, 'Tire Puncture Pop Hit Punch'),
+    563765: ('florianreichelt', 6253486, 'Fire Auto - car on fire'),
     # ---- the house: doors, steps, switches, rubble, the rain (replace the game packs, 2026-12-22)
     637482: ('kyles', 612689, 'door wood apartment interior open close fast slam.flac'),
     453970: ('kyles', 612689, 'door wood apartment open close with stairwell echo.flac'),
@@ -222,6 +235,9 @@ LOCAL_SOURCES = {
     'soundly': ('Soundly', 'https://getsoundly.com/', 'soundly'),
 }
 
+# Loops without the `_loop` suffix (the car, plan step 12).
+LOOPS = {'car_idle', 'car_rev', 'car_horn', 'car_skid'}
+
 GUNS = 'Prepared SFX Library/'
 
 # Output name -> the takes of that sound. A take is (source, file in the archive, start, longest length): the
@@ -296,6 +312,17 @@ SOUNDS = {
     'hurt': [(342229, None, 0.22, None), (342230,), (342231,), (719053,)],
     'death': [(173126,), (554443,)],
     'body_fall': [(187136,)],
+    # ---- the car
+    'car_idle': [(686742, None, 10.0, 6.0)],
+    'car_rev': [(141240, None, 39.0, 3.5)],
+    'car_start': [(250009, None, 0.4, 3.5)],
+    'car_door_open': [(260078,)],
+    'car_door_close': [(842579,)],
+    'car_horn': [(706221, None, 6.0, 3.0)],
+    'car_skid': [(71739, None, 11.5, 3.0)],
+    'car_crash': [(237375,), (807438,), (592388,)],
+    'tire_burst': [(243375, None, 0, 0.5)],
+    'car_fire_loop': [(563765, None, 2.0, 10.0)],
     # ---- the house
     'door_open': [(637482, None, 0, 0.9), (453970, None, 0.05, 1.2), (126044, None, 0.25, 1.2)],
     'door_close': [(637482, None, 1.82, 0.9), (453970, None, 1.78, 1.25), (453970, None, 13.76, 1.3), (114517, None, 3.58, 1.2)],
@@ -446,7 +473,7 @@ def main():
             out = f'{name}_{n + 1}.ogg' if len(takes) > 1 else f'{name}.ogg'
             src, credit, licence = source(key, member)
             short = LICENSES[licence][0]
-            convert(src, os.path.join(OUT, out), start, length, name.endswith('_loop'))
+            convert(src, os.path.join(OUT, out), start, length, name.endswith('_loop') or name in LOOPS)
             lines.append(f'{out:24s}{short:14s}{credit}')
             used.add(licence)
     head = ''.join(f'{LICENSES[k][0]:14s}{LICENSES[k][1]}\n' for k in LICENSES if k in used)

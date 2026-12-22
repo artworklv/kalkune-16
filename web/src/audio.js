@@ -67,6 +67,10 @@ const MIX = {
   jump: [0.3, 1.5, 15], land: [0.6, 2, 25], cloth: [0.3, 1, 8], punch: [0.8, 2, 25],
   hurt: [0.7, 2.5, 30], death: [0.8, 3, 40], body_fall: [0.6, 2, 25],
   door_open: [0.5, 2, 30], door_close: [0.6, 2.5, 35], door_creak: [0.3, 2, 25], switch: [0.5, 1, 12], spark: [0.6, 2, 35],
+  car_idle: [0.5, 4, 120], car_rev: [0.7, 5, 250], car_start: [0.8, 4, 120],
+  car_door_open: [0.6, 2, 40], car_door_close: [0.7, 2, 50],
+  car_horn: [0.9, 8, 400], car_skid: [0.6, 5, 150], car_crash: [1, 8, 400],
+  tire_burst: [0.9, 6, 250], car_fire_loop: [0.7, 4, 150],
   rain_loop: [0.25, 0, 0], ui_hit: [0.5, 0, 0], ui_kill: [0.5, 0, 0], ui_click: [0.4, 0, 0],
   // the ambience (ambience.js): nature, traffic far away, the flats
   wind_trees_loop: [0.55, 8, 120], wind_loop: [0.22, 0, 0],
@@ -350,7 +354,8 @@ export function setupAudio({ camera, doors }) {
   /**
    * Starts a loop at `at` that moves (a rocket). Its sound comes over a delay line of distance / 343 m/s: a source
    * that comes near is heard higher, one that goes away lower (Doppler; the change of the delay is limited to
-   * DOPPLER_MAX s/s). Returns { move(at), stop() }, or null before the sounds are loaded.
+   * DOPPLER_MAX s/s). Returns { move(at), stop(), rate(r), gain(g) }, or null before the sounds are loaded: `rate`
+   * sets the playback rate, `gain` the volume as a part of the MIX volume (both glide, 0.05 s).
    */
   function loop(name, at) {
     const takes = buffers.get(name);
@@ -358,7 +363,8 @@ export function setupAudio({ camera, doors }) {
     const [gain, ref, far] = MIX[name];
     const source = new AudioBufferSourceNode(ctx, { buffer: takes[0], loop: true });
     const line = new DelayNode(ctx, { maxDelayTime: 4 });
-    const way = route(source.connect(new GainNode(ctx, { gain })).connect(line), at, ref, far);
+    const level = new GainNode(ctx, { gain });
+    const way = route(source.connect(level).connect(line), at, ref, far);
     let delay = Math.min(3.9, way.d / SOUND_SPEED), t = ctx.currentTime;
     line.delayTime.value = delay;
     source.start();
@@ -375,6 +381,8 @@ export function setupAudio({ camera, doors }) {
         way.pan.positionZ.value = p.z;
       },
       stop() { source.stop(ctx.currentTime + delay); },      // the sound on its way still arrives
+      rate(r) { source.playbackRate.setTargetAtTime(r, ctx.currentTime, 0.05); },
+      gain(g) { level.gain.setTargetAtTime(gain * g, ctx.currentTime, 0.05); },
     };
   }
 

@@ -1,0 +1,1367 @@
+import * as THREE from 'three';
+import { OBB } from 'three/addons/math/OBB.js';
+import { Capsule } from 'three/addons/math/Capsule.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { capLevels, CAPS } from './lod.js';
+import { PoseTrack } from './remote.js';
+import { P } from './fx.js';
+
+/**
+ * The cars of the site: a red Moskvich-2137 in the yard of each house (web/public/cars.json, blender/build_car.py).
+ *
+ * Physics: a Rapier body with a raycast vehicle controller (4 wheels, rear drive, an automatic 4-speed gearbox with the
+ * real ratios and torque curve of the UZAM-412). The client that has the authority of a car (`auth` of the server, or
+ * each car offline) simulates it and sends its state 30 times a second (`packState`, binary type 6); the other clients
+ * draw it from the type-7 frames on the time line of the players (`applyRemote`, PoseTrack of remote.js) and move it
+ * as a kinematic body. The server owns the seats, the damage, the fire, the explosion and the respawn.
+ *
+ * Car frame: forward −Z, up +Y, right +X; the origin on the ground midway between the axles (as the player yaw:
+ * forward = (−sin yaw, 0, −cos yaw)). Pane indices: 0 windshield, 1 tailgate, 2..5 doors FL FR RL RR, 6..7 quarters
+ * L R. Wheels FL FR RL RR. Seats: 0 driver, 1 front right, 2 rear left, 3 rear middle, 4 rear right.
+ *
+ * `setupVehicles(...)` returns V:
+ *   cars                    the cars ({ c, group, body, hp, flat, glass, st, seats, auth, ... })
+ *   me, offline             the own id (0xffff offline: then each car is simulated here)
+ *   onRun, onCrash, onWake, onRest   hooks (game.js sends `run`, `crash`, `cwake`, `crest`)
+ *   remoteBodies            () => [{ id, pos (feet), vel, crouched }] of the living unseated remote players
+ *   create(list)            the cars of `welcome.cars` or of cars.json ({ home: [x, y|null, z, yaw], ... })
+ *   setAuth, setSeat, setDamage, fire, boom, respawn, push, breakPane, lowerWindow
+ *   setControls(c, {throttle, brake, steer, handbrake}), setLights(c, on), setHorn(c, on)
+ *   update(dt, rt)          after physics.step: the drawn poses, wheels, lamps, effects, sounds, contacts
+ *   ray(o, d, max, skip)    the car parts on a ray (bullets): [{ t, c, kind, pane, wheel, part, point, normal }]
+ *   collide(capsule)        the deepest contact of a player capsule with a car, or false
+ *   aim(ray, max), near(feet, max), seatPose, eye, exitPoint, packState, applyRemote, hud(c)
+ *   warm(at), warmEnd(), state(), hide(on), shell(c)
+ */
+
+export const CAR_HP = 600;
+export const SEAT_COUNT = 5;
+const HALF = [0.80, 0.78, 2.10];                 // the car box (half extents), as the server
+const BOX_Y = 0.78;
+const WHEELS = [[-0.6235, -1.20], [0.6235, -1.20], [-0.6185, 1.20], [0.6185, 1.20]];   // x, z of FL FR RL RR
+const CONNECT_Y = 0.41, REST = 0.22, RADIUS = 0.30, FLAT_RADIUS = 0.24, WHEEL_W = 0.17;
+const MASS = 1100;
+const TORQUE = [[800, 70], [1500, 88], [2500, 100], [3600, 108], [4500, 104], [5200, 96], [5800, 91], [6200, 80]];
+const CUTOFF = 6300, IDLE = 800, UP_RPM = 5400, DOWN_RPM = 2200, SHIFT_S = 0.35;
+// the torque at the wheels of the curve above × this: the losses that the curve of the brochure does not have
+// (tuned on the long straight of the territory: 0→100 km/h in about 17 s, top speed about 140 km/h)
+const TORQUE_SCALE = 0.95;
+// the hulls of the body start this high above the ground: a bump of the road meets the wheels, not the sills
+const HULL_FLOOR = 0.28;
+// The suspension: a step of the road compresses a raycast wheel at once; the force cap (about 4 × the static load of
+// a wheel) and the damping keep a bump at speed from launching the car
+const SUSP_COMPRESSION = 3.0, SUSP_RELAXATION = 4.5, SUSP_MAX_FORCE = 12000;
+// The raycast wheels push sideways at the ground (no roll influence in Rapier): the centre of mass is lower than the
+// real 0.50 m, and each axle has an anti-roll bar (N per m of the difference of the two suspension lengths); else a
+// camber change of a road of the territory at speed rolls the car over
+const COM_Y = 0.32, ANTI_ROLL = 26000;
+const GEARS = [3.39, 3.49, 2.04, 1.33, 1.00];    // index 0 = reverse
+const FINAL = 4.22, EFF = 0.88;
+const REVERSE_MAX = 25 / 3.6;
+// the brake force of a wheel in N (Rapier takes it as the largest impulse of a step: × dt); 40–50 m from 100 km/h
+const BRAKE_FRONT = 4300, BRAKE_REAR = 2600, HANDBRAKE = 2500, PARKED = 2500;
+const FLAT_DRAG = 1200;     // N: the rolling drag of a flat tyre (a brake on its wheel): the car pulls to its side
+const ENGINE_BRAKE = 25;
+const CD_A = 0.5 * 1.2 * 0.55 * 1.95, ROLL = 162;
+// the grip of a tyre on dry asphalt (Rapier friction slip)
+const SLIP = 1.2;
+// The steering lock (rad, less with the speed: lock / (1 + v / 12)). The plan had 0.48: its circle at 10 km/h is at
+// least 11.9 m (the path of the origin); 0.52 gives about 11 m, as the real car.
+const STEER_LOCK = 0.52;
+// A flat front tyre turns the car to its side (rad of steering at 10 m/s and more: a few metres in 100 m hands-off)
+const FLAT_PULL = 0.0011;
+const SURFACE_GRIP = { asphalt: 1, tile: 0.9, plaster: 0.9, brick: 0.9, metal: 0.7, wood: 0.7, soft: 0.6, grass: 0.55 };
+const SEND_DT = 1 / 30;
+const RUN_MIN = 4.2, CRASH_MIN = 6;
+const BOOM_R = 7, ROCKET_R = 5, C4_R = 9;
+const WINDOW_DROP = 0.45;
+const SEAT_PANE = [2, 3, 4, -1, 5];               // the door pane of each seat
+const DOOR_OF_SEAT = ['door_FL', 'door_FR', 'door_RL', 'door_RL', 'door_RR'];
+// the parts of the body for a bullet (car frame): the engine bay and the fuel tank
+const ENGINE_BOX = new THREE.Box3(new THREE.Vector3(-0.40, 0.30, -1.70), new THREE.Vector3(0.40, 0.85, -0.80));
+const TANK_BOX = new THREE.Box3(new THREE.Vector3(-0.55, 0.20, 1.35), new THREE.Vector3(0.35, 0.45, 1.85));
+const ME_OFFLINE = 0xffff;
+const UP = new THREE.Vector3(0, 1, 0);
+
+const clamp = THREE.MathUtils.clamp;
+const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+function torqueAt(rpm) {
+  if (rpm <= TORQUE[0][0]) return TORQUE[0][1];
+  for (let i = 1; i < TORQUE.length; i++) {
+    const [r1, t1] = TORQUE[i];
+    if (rpm <= r1) {
+      const [r0, t0] = TORQUE[i - 1];
+      return t0 + (t1 - t0) * (rpm - r0) / (r1 - r0);
+    }
+  }
+  return rpm >= CUTOFF ? 0 : TORQUE[TORQUE.length - 1][1];
+}
+
+const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _u = new THREE.Vector3(), _n = new THREE.Vector3();
+const _q = new THREE.Quaternion(), _qi = new THREE.Quaternion(), _qs = new THREE.Quaternion();
+const _m = new THREE.Matrix4(), _ray = new THREE.Ray(), _box = new THREE.Box3();
+const _o = new THREE.Vector3(), _d = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3();
+const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0);
+
+export async function setupVehicles({ scene, physics, world, fx, audio, lights, lods, autumn, town, pond, occlusion, gltf, spots, camera, destruction }) {
+  const RAPIER = physics.RAPIER;
+  const tpl = gltf.scene.getObjectByName('car') ?? gltf.scene;
+  tpl.updateMatrixWorld(true);
+  const toCar = new THREE.Matrix4().copy(tpl.matrixWorld).invert();
+  const local = (name, fallback) => {
+    const o = tpl.getObjectByName(name);
+    return o ? o.getWorldPosition(new THREE.Vector3()).applyMatrix4(toCar) : fallback.clone();
+  };
+  // the empties of the model (blender/build_car.py), with fallbacks from the real sizes
+  const seat = [0, 1, 2, 3, 4].map((s) => local(`seat_${s}`, new THREE.Vector3([-0.36, 0.36, -0.40, 0, 0.40][s], 0.48, s < 2 ? -0.05 : 0.75)));
+  const eyeOf = seat.map((p, s) => local(`eye_${s}`, new THREE.Vector3(p.x, p.y + 0.62, p.z + 0.08)));
+  const leanOf = { 1: local('lean_1', new THREE.Vector3(0.92, seat[1].y + 0.70, seat[1].z + 0.05)),
+    2: local('lean_2', new THREE.Vector3(-0.92, seat[2].y + 0.70, seat[2].z + 0.05)),
+    4: local('lean_4', new THREE.Vector3(0.92, seat[4].y + 0.70, seat[4].z + 0.05)) };
+  const exitL = local('exit_L', new THREE.Vector3(-1.25, 0.05, 0.25)), exitR = local('exit_R', new THREE.Vector3(1.25, 0.05, 0.25));
+  const lightFront = local('light_front', new THREE.Vector3(0, 1, -9.1));
+  const enginePt = local('engine', new THREE.Vector3(0, 0.75, -1.35));
+  const fuelPt = local('fuel', new THREE.Vector3(-0.1, 0.32, 1.6));
+  const exhaustPt = local('exhaust', new THREE.Vector3(0.45, 0.25, 2.1));
+  const roofY = new THREE.Box3().setFromObject(tpl.getObjectByName('body') ?? tpl).max.y || 1.525;
+
+  // the ray shell: closed, windows open; the colliders and the bullet test use it
+  const shellNode = tpl.getObjectByName('ray_shell');
+  let shellGeo = null;
+  if (shellNode?.isMesh) {
+    shellGeo = shellNode.geometry.clone().applyMatrix4(_m.multiplyMatrices(toCar, shellNode.matrixWorld));
+    shellGeo.computeBoundingSphere();
+    shellNode.visible = false;
+  }
+  // three hulls of the shell above the wheels: nose, cabin, tail; and their boxes for the players
+  const hulls = [[], [], []];
+  if (shellGeo) {
+    const pos = shellGeo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+      if (y < HULL_FLOOR) continue;
+      hulls[z < -0.9 ? 0 : z <= 1.4 ? 1 : 2].push(x, y, z);
+    }
+  }
+  const boxes = hulls.map((h, k) => {
+    const b = new THREE.Box3();
+    for (let i = 0; i < h.length; i += 3) b.expandByPoint(_v.set(h[i], h[i + 1], h[i + 2]));
+    if (b.isEmpty()) {
+      const z0 = [-HALF[2], -0.9, 1.4][k], z1 = [-0.9, 1.4, HALF[2]][k];
+      b.set(new THREE.Vector3(-HALF[0], 0.25, z0), new THREE.Vector3(HALF[0], k === 1 ? 2 * BOX_Y : 0.95, z1));
+    }
+    return b;
+  });
+
+  // Fewer draw calls: the tailgate (it does not open) goes into the body; the tyre and the rim of a wheel are one mesh
+  // (`userData.rim` = the rim alone: a burnt wheel). The steering wheel casts no shadow (it is inside).
+  const merged = (meshes, parent) => mergeGeometries(meshes.map((m) => {
+    m.updateMatrix();
+    const g = m.geometry.clone();
+    g.applyMatrix4(m.parent === parent ? m.matrix : _m.copy(parent.matrixWorld).invert().multiply(m.matrixWorld));
+    for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'tangent'].includes(k)) g.deleteAttribute(k);
+    return g;
+  }), false);
+  const bodyNode = tpl.getObjectByName('body'), tailNode = tpl.getObjectByName('tailgate');
+  if (bodyNode?.isMesh && tailNode?.isMesh && tailNode.material === bodyNode.material) {
+    const g = merged([bodyNode, tailNode], bodyNode.parent);
+    if (g) {
+      g.applyMatrix4(_m.copy(bodyNode.matrix).invert());
+      bodyNode.geometry = g;
+      tailNode.removeFromParent();
+    }
+  }
+  const lodJobs = [];
+  const wheelGeo = {};      // FL.. -> { full, rim } (not in userData: a clone copies userData as JSON)
+  for (const w of ['FL', 'FR', 'RL', 'RR']) {
+    const node = tpl.getObjectByName(`wheel_${w}`);
+    const tyre = node?.getObjectByName(`tyre_${w}`), rim = node?.getObjectByName(`rim_${w}`);
+    if (!tyre?.isMesh || !rim?.isMesh || tyre.parent !== node || rim.parent !== node) continue;
+    const both = merged([tyre, rim], node), alone = merged([rim], node);
+    if (!both || !alone) continue;
+    const mesh = new THREE.Mesh(both, tyre.material);
+    mesh.name = `wheelmesh_${w}`;
+    wheelGeo[w] = { full: both, rim: alone };
+    tyre.removeFromParent();
+    rim.removeFromParent();
+    node.add(mesh);
+    lodJobs.push(capLevels(alone, CAPS.hard));
+  }
+  tpl.getObjectByName('steering')?.traverse((o) => { o.castShadow = false; });
+  // the levels of detail of the body and the wheels; the burnt paint
+  tpl.traverse((o) => {
+    if (!o.isMesh || o === shellNode) return;
+    if (o.name === 'body' || o.parent?.name === 'body' || /^wheel_/.test(o.name) || /^wheel_/.test(o.parent?.name ?? '')) lodJobs.push(capLevels(o.geometry, CAPS.hard));
+  });
+  let bodyMat = null;
+  tpl.traverse((o) => { if (o.isMesh && o.material.name === 'k16_car_body') bodyMat = o.material; });
+  bodyMat ??= new THREE.MeshStandardMaterial({ name: 'k16_car_body', color: 0xa61b16, roughness: 0.38 });
+  const burnt = bodyMat.clone();
+  burnt.name = 'k16_car_burnt';
+  burnt.color.multiplyScalar(0.12);
+  burnt.roughness = 0.95;
+  burnt.metalness = 0.3;
+  const burntHolder = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.01, 0.01), burnt);
+  burntHolder.visible = false;
+  tpl.add(burntHolder);
+  autumn.patch(tpl);
+  lights.patchTree(tpl);
+  await Promise.all(lodJobs);
+
+  const V = {
+    cars: [], extra: [], me: ME_OFFLINE, offline: true,
+    onRun: null, onCrash: null, onWake: null, onRest: null, remoteBodies: () => [],
+  };
+  let rt = Infinity;              // the server time of the time line (the players)
+  let hidden = false;
+
+  // ---------------------------------------------------------------- one car
+  function makeCar(c, home) {
+    const group = tpl.clone(true);
+    group.name = `car_${c}`;
+    group.position.set(0, 0, 0);
+    group.quaternion.identity();
+    const node = (n) => group.getObjectByName(n);
+    const wheels = ['wheel_FL', 'wheel_FR', 'wheel_RL', 'wheel_RR'].map((n, i) => {
+      const o = node(n) ?? new THREE.Group();
+      if (!o.parent) { o.position.set(WHEELS[i][0], RADIUS, WHEELS[i][1]); group.add(o); }
+      // the wheel mesh (tyre and rim), or the separate tyre meshes of another model
+      const key = ['FL', 'FR', 'RL', 'RR'][i];
+      const mesh = o.getObjectByName(`wheelmesh_${key}`) ?? null;
+      const tyres = [];
+      if (!mesh) o.traverse((m) => { if (m.isMesh && /tyre|tire|rubber/i.test(m.material.name + m.name)) tyres.push(m); });
+      return { node: o, base: o.position.clone(), q0: o.quaternion.clone(), mesh, geo: wheelGeo[key] ?? null, burnt: false, tyres };
+    });
+    const panes = [];
+    for (let i = 0; i < 8; i++) {
+      const o = node(`glass_${i}`);
+      panes.push(o ? { node: o, y0: o.position.y, drop: 0, target: 0, broken: false, crack: false, first: 0, count: 0, index: null } : null);
+    }
+    // own copies of the glass and lamp materials: the lamps and the broken panes of each car
+    const holder = new THREE.Group();
+    const own = new Map();
+    group.traverse((o) => {
+      if (!o.isMesh) return;
+      const n = o.material.name;
+      if (n === 'k16_car_glass' || n === 'k16_car_lamp_front' || n === 'k16_car_lamp_rear') {
+        let m = own.get(n);
+        if (!m) {
+          m = o.material.clone();
+          own.set(n, m);
+          holder.add(new THREE.Mesh(burntHolder.geometry, m));
+        }
+        o.material = m;
+      }
+      if (o.name === 'ray_shell' || o === group.getObjectByName('ray_shell')) o.visible = false;
+      else if (o.isMesh) { o.castShadow = n !== 'k16_car_lamp_front' && n !== 'k16_car_lamp_rear'; o.receiveShadow = true; }
+    });
+    autumn.patch(holder);
+    lights.patchTree(holder);
+    const glassMat = own.get('k16_car_glass');
+    // a shot from inside meets the back of a pane: both sides
+    if (glassMat) { glassMat.transparent = true; glassMat.opacity = 0.35; glassMat.depthWrite = false; glassMat.side = THREE.DoubleSide; }
+    // the lamps glow by `emissiveIntensity` (draw): the file has the strength 0, thus a black emissive colour
+    own.get('k16_car_lamp_front')?.emissive.setHex(0xfff2dc);
+    own.get('k16_car_lamp_rear')?.emissive.setHex(0xff1e10);
+    for (const m of [own.get('k16_car_lamp_front'), own.get('k16_car_lamp_rear')]) if (m) m.emissiveIntensity = 0;
+    for (const p of panes) if (p) p.node.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.renderOrder = 2; } });
+    // all panes in one mesh (one draw call): a pane is a range of its vertices and of its index. The pane nodes stay,
+    // invisible, for the rays of the bullets; a broken pane leaves the index, a lowered one moves its vertices down.
+    let glassMesh = null;
+    const paneMeshes = panes.filter((p) => p?.node.isMesh);
+    if (glassMat && paneMeshes.length === panes.filter(Boolean).length && paneMeshes.length) {
+      const g = merged(paneMeshes.map((p) => p.node), group);
+      if (g) {
+        let v = 0;
+        for (const p of paneMeshes) {
+          const pg = p.node.geometry;
+          p.first = v;
+          p.count = pg.attributes.position.count;
+          const idx = pg.index ? pg.index.array : Array.from({ length: p.count }, (_, k) => k);
+          p.index = Uint32Array.from(idx, (k) => k + v);
+          v += p.count;
+        }
+        g.userData.base = g.attributes.position.array.slice();
+        glassMesh = new THREE.Mesh(g, glassMat);
+        glassMesh.name = 'glass';
+        glassMesh.renderOrder = 2;
+        glassMesh.castShadow = false;
+        glassMesh.receiveShadow = true;
+        group.add(glassMesh);
+        for (const p of paneMeshes) p.node.visible = false;
+      }
+    }
+    const bodyMeshes = [];
+    group.traverse((o) => { if (o.isMesh && o.material === bodyMat) bodyMeshes.push(o); });
+    const steering = node('steering');
+    const axis = steering?.userData.axis ? new THREE.Vector3().fromArray(steering.userData.axis).normalize() : new THREE.Vector3(0, 0.45, 0.89).normalize();
+    const doors = {};
+    for (const n of ['door_FL', 'door_FR', 'door_RL', 'door_RR']) {
+      const o = node(n);
+      if (o) doors[n] = { node: o, q0: o.quaternion.clone(), axis: new THREE.Vector3().fromArray(o.userData.hinge ?? [0, 1, 0]).normalize(), a: 0, target: 0, sign: n.endsWith('L') ? -1 : 1 };
+    }
+    scene.add(group);
+
+    const C = {
+      c, home: home.slice(), group, wheels, panes, steering, steerAxis: axis, steerQ0: steering?.quaternion.clone() ?? null, doors,
+      lampFront: own.get('k16_car_lamp_front') ?? null, lampRear: own.get('k16_car_lamp_rear') ?? null, glassMat, bodyMeshes,
+      body: null, ctl: null, colliders: [],
+      auth: 0, seats: [0, 0, 0, 0, 0], hp: CAR_HP, flat: 0, glass: 0, st: 0, left: 0,
+      input: { throttle: 0, brake: 0, steer: 0, handbrake: 0 }, lights: false, horn: false,
+      rpm: 0, gear: 1, shiftT: 0, steer: 0, spin: [0, 0, 0, 0], susp: [0.11, 0.11, 0.11, 0.11], braking: false, reverse: false,
+      grip: [1, 1, 1, 1], gripT: 0, stalled: false,
+      pos: new THREE.Vector3(), quat: new THREE.Quaternion(), vel: new THREE.Vector3(), prevV: new THREE.Vector3(), hasPrev: false,
+      track: new PoseTrack(), bytes: new Uint8Array(34), asleep: true, restT: 0, restSent: false,
+      runs: new Map(), crashAt: -1e9, wakeAt: new Map(), ensureAt: new THREE.Vector3(1e9, 0, 0), ensureT: 0,
+      smokeT: 0, fireT: 0, burnUntil: 0, fireLight: null, headlight: null, sounds: {}, engineOn: false,
+      shell: null, obb: new OBB(), time: 0, glassMesh,
+    };
+    // the bullet shell: invisible, in the group (its matrix follows the car)
+    if (shellGeo) {
+      C.shell = new THREE.Mesh(shellGeo, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+      C.shell.visible = false;
+      group.add(C.shell);
+    }
+    lods.add(group);
+    placeHome(C);
+    makeBody(C);
+    return C;
+  }
+
+  function groundAt(x, z, from) {
+    _ray.origin.set(x, from, z);
+    _ray.direction.set(0, -1, 0);
+    const d = world.rayDistance(_ray, 80);
+    return d < 80 ? from - d : destruction.terrain.surfaceY(x, z);
+  }
+
+  function placeHome(C) {
+    const [x, y, z, yaw] = C.home;
+    const gy = y ?? groundAt(x, z, 40);
+    C.home[1] = gy;
+    C.pos.set(x, gy + 0.02, z);
+    C.quat.setFromAxisAngle(UP, yaw);
+    C.vel.set(0, 0, 0);
+    C.track.reset(C.pos.x, C.pos.y, C.pos.z, C.quat, C.vel, null);
+    C.group.position.copy(C.pos);
+    C.group.quaternion.copy(C.quat);
+    C.group.updateMatrixWorld(true);
+    C.ensureAt?.set(1e9, 0, 0);      // the static world at the new place at once (update)
+    C.ensureT = 0;
+  }
+
+  function makeBody(C) {
+    const desc = RAPIER.RigidBodyDesc.dynamic().setTranslation(C.pos.x, C.pos.y, C.pos.z)
+      .setRotation(C.quat).setCanSleep(true).setAngularDamping(0.3);      // the air drag is in stepCar
+    const body = physics.world.createRigidBody(desc);
+    body.setAdditionalMassProperties(MASS, { x: 0, y: COM_Y, z: -0.15 }, { x: 1797, y: 1810, z: 426 }, { x: 0, y: 0, z: 0, w: 1 }, true);
+    for (let k = 0; k < 3; k++) {
+      const h = hulls[k];
+      let d = h.length >= 12 ? RAPIER.ColliderDesc.convexHull(new Float32Array(h)) : null;
+      if (!d) {
+        const b = boxes[k];
+        b.getCenter(_v);
+        b.getSize(_w);
+        d = RAPIER.ColliderDesc.cuboid(_w.x / 2, _w.y / 2, _w.z / 2).setTranslation(_v.x, _v.y, _v.z);
+      }
+      C.colliders.push(physics.world.createCollider(d.setDensity(0).setFriction(0.4).setRestitution(0.1).setCollisionGroups(0x0010001f), body));
+    }
+    const ctl = physics.world.createVehicleController(body);
+    ctl.indexUpAxis = 1;
+    ctl.setIndexForwardAxis = 2;
+    for (let i = 0; i < 4; i++) {
+      // the axle +X: the forward of a wheel (contact normal × axle) is then −Z, the front of the car
+      ctl.addWheel({ x: WHEELS[i][0], y: CONNECT_Y, z: WHEELS[i][1] }, { x: 0, y: -1, z: 0 }, { x: 1, y: 0, z: 0 }, REST, RADIUS);
+      ctl.setWheelSuspensionStiffness(i, 22);
+      ctl.setWheelSuspensionCompression(i, SUSP_COMPRESSION);
+      ctl.setWheelSuspensionRelaxation(i, SUSP_RELAXATION);
+      ctl.setWheelMaxSuspensionTravel(i, 0.18);
+      ctl.setWheelMaxSuspensionForce(i, SUSP_MAX_FORCE);
+      ctl.setWheelFrictionSlip(i, SLIP);
+      ctl.setWheelSideFrictionStiffness(i, 1);
+    }
+    C.body = body;
+    C.ctl = ctl;
+    physics.track(body);
+    setKind(C);
+  }
+
+  // the cars of the warm-up (`extra`) are never simulated: kinematic, at their place
+  const mine = (C) => !C.extra && (V.offline || (C.auth !== 0 && C.auth === V.me));
+  const driverMe = (C) => C.seats[0] !== 0 && C.seats[0] === V.me;
+
+  function setKind(C) {
+    const dyn = mine(C);
+    const type = dyn ? RAPIER.RigidBodyType.Dynamic : RAPIER.RigidBodyType.KinematicPositionBased;
+    if (C.body.bodyType() === type) return;
+    C.body.setBodyType(type, true);
+    if (dyn) {
+      C.body.setLinvel(C.vel, true);
+      C.ensureAt.set(1e9, 0, 0);
+      physics.ensureStatic(C.pos, 6);
+    }
+  }
+
+  // ---------------------------------------------------------------- simulation (mine cars), before each Rapier step
+  function stepCar(C, dt) {
+    const body = C.body, ctl = C.ctl;
+    if (C.st === 2) {         // a wreck rolls and stops; no drive
+      for (let i = 0; i < 4; i++) { ctl.setWheelEngineForce(i, 0); ctl.setWheelBrake(i, PARKED * dt); }
+      ctl.updateVehicle(dt, undefined, 0x00100011, (col) => col.parent() !== body);
+      return;
+    }
+    const lv = body.linvel();
+    _v.set(lv.x, lv.y, lv.z);
+    const r = body.rotation();
+    _q.set(r.x, r.y, r.z, r.w);
+    const fwd = _w.set(0, 0, -1).applyQuaternion(_q);
+    const vf = _v.dot(fwd), speed = _v.length();
+    const drive = driverMe(C) && C.st === 0;
+    const inp = C.input;
+    const throttleKey = drive ? inp.throttle : 0, brakeKey = drive ? inp.brake : 0;
+    // the gear: S at a stop = reverse, W in reverse at a stop = first
+    if (drive) {
+      if (C.gear !== 0 && brakeKey > 0 && vf < 1 && throttleKey === 0) C.gear = 0;
+      else if (C.gear === 0 && throttleKey > 0 && vf > -1) C.gear = 1;
+    }
+    const rev = C.gear === 0;
+    const throttle = rev ? brakeKey : throttleKey;
+    let brakeIn = 0;
+    if (!rev && brakeKey > 0 && vf >= 1) brakeIn = brakeKey;
+    if (throttleKey > 0 && vf < -1) brakeIn = Math.max(brakeIn, throttleKey);
+    if (rev && throttleKey > 0) brakeIn = Math.max(brakeIn, throttleKey);
+    // the engine
+    const ratio = GEARS[C.gear] * FINAL;
+    const wheelRpm = Math.abs(vf) / RADIUS * 60 / (2 * Math.PI);
+    let rpm = wheelRpm * ratio;
+    const engineOn = drive && !C.stalled;
+    let torque = 0;
+    if (engineOn) {
+      if ((C.gear <= 1) && rpm < 1200) rpm = 1200 + throttle * 2000;
+      rpm = Math.max(rpm, IDLE);
+      torque = rpm >= CUTOFF ? 0 : torqueAt(rpm) * TORQUE_SCALE * throttle;
+      // the automatic gearbox
+      C.shiftT = Math.max(0, C.shiftT - dt);
+      if (!rev && C.shiftT === 0) {
+        if (rpm > UP_RPM && C.gear < 4) { C.gear++; C.shiftT = SHIFT_S; }
+        else if (rpm < DOWN_RPM && C.gear > 1) { C.gear--; C.shiftT = SHIFT_S; }
+      }
+      if (C.shiftT > 0) torque = 0;
+      if (rev && -vf > REVERSE_MAX) torque = 0;
+    } else rpm = 0;
+    C.rpm = rpm;
+    C.engineOn = engineOn;
+    let force = torque * ratio * EFF / RADIUS / 2 * (rev ? -1 : 1);
+    // the engine brake: no throttle in a gear
+    if (engineOn && throttle === 0 && Math.abs(vf) > 1) force -= Math.sign(vf) * ENGINE_BRAKE * ratio / RADIUS / 2;
+    const parked = !drive && speed < 2;
+    const hand = drive ? inp.handbrake : 0;
+    C.braking = brakeIn > 0;
+    C.reverse = rev && engineOn;
+    // the steering
+    const target = (drive ? inp.steer : 0) * STEER_LOCK / (1 + speed / 12);
+    // + = to the left: the flat front left tyre (bit 0) pulls left, the flat front right (bit 1) right
+    const pull = (((C.flat & 1) ? 1 : 0) - ((C.flat & 2) ? 1 : 0)) * FLAT_PULL * Math.min(1, Math.max(0, vf) / 10);
+    const rate = (target !== 0 ? 1.8 : 2.6) * dt;
+    C.steer += clamp(target - C.steer, -rate, rate);
+    // the surface under each wheel, each 0.1 s
+    C.gripT -= dt;
+    const wet = autumn.state().wet > 0.5 ? 0.8 : 1;
+    if (C.gripT <= 0) {
+      C.gripT = 0.1;
+      for (let i = 0; i < 4; i++) {
+        _a.set(WHEELS[i][0], CONNECT_Y, WHEELS[i][1]).applyQuaternion(_q);
+        const t = body.translation();
+        _ray.origin.set(t.x + _a.x, t.y + _a.y, t.z + _a.z);
+        _ray.direction.set(0, -1, 0);
+        const hit = { tri: null };
+        world.rayDistance(_ray, 1, null, hit);
+        C.grip[i] = hit.tri ? SURFACE_GRIP[hit.tri.surface] ?? 0.9 : 0.55;
+      }
+      // the water of the pond under the engine deeper than 0.45 m: it stalls
+      _a.copy(enginePt).applyQuaternion(_q);
+      const t = body.translation();
+      C.stalled = pond.depth(t.x + _a.x, t.z + _a.z, t.y) > 0.45;
+    }
+    for (let i = 0; i < 4; i++) {
+      const flat = (C.flat >> i) & 1, front = i < 2;
+      ctl.setWheelRadius(i, flat ? FLAT_RADIUS : RADIUS);
+      ctl.setWheelFrictionSlip(i, SLIP * C.grip[i] * wet * (flat ? 0.35 : 1));
+      ctl.setWheelSideFrictionStiffness(i, (flat ? 0.5 : 1) * (!front && hand ? 0.5 : 1));
+      ctl.setWheelEngineForce(i, front ? 0 : force);
+      let brake = brakeIn * (front ? BRAKE_FRONT : BRAKE_REAR);
+      if (!front && hand) brake = Math.max(brake, HANDBRAKE);
+      if (!front && parked) brake = Math.max(brake, PARKED);
+      if (flat) brake = Math.max(brake, FLAT_DRAG);
+      ctl.setWheelBrake(i, brake * dt);
+      if (front) ctl.setWheelSteering(i, C.steer + pull);
+    }
+    // air drag and rolling resistance
+    let contact = false;
+    for (let i = 0; i < 4; i++) contact ||= ctl.wheelIsInContact(i);
+    if (speed > 0.05) {
+      const drag = (CD_A * speed * speed + (contact ? ROLL : 0)) * dt / speed;
+      body.applyImpulse({ x: -_v.x * drag, y: -_v.y * drag, z: -_v.z * drag }, true);
+    }
+    ctl.updateVehicle(dt, undefined, 0x00100011, (col) => col.parent() !== body);
+    antiRoll(C, dt);
+    // a crash: the change of the velocity in one step, without gravity
+    if (C.hasPrev) {
+      _a.subVectors(_v, C.prevV);
+      _a.y += 9.81 * dt;
+      const dv = _a.length();
+      if (dv > CRASH_MIN && C.time - C.crashAt > 0.5) {
+        C.crashAt = C.time;
+        V.onCrash?.(C.c, dv);
+        audio.play('car_crash', C.pos);
+      }
+    }
+    C.prevV.copy(_v);
+    C.hasPrev = true;
+  }
+
+  // The anti-roll bars: the body over the more compressed wheel of an axle is pushed up, over the other wheel down
+  // (at their hard points). `_q` = the rotation of the body (stepCar).
+  function antiRoll(C, dt) {
+    const ctl = C.ctl, body = C.body;
+    for (const [l, r] of [[0, 1], [2, 3]]) {
+      if (!ctl.wheelIsInContact(l) || !ctl.wheelIsInContact(r)) continue;
+      const diff = (ctl.wheelSuspensionLength(r) ?? REST) - (ctl.wheelSuspensionLength(l) ?? REST);      // + = l compressed more
+      const j = ANTI_ROLL * diff * dt;
+      if (Math.abs(j) < 1e-3) continue;
+      _u.set(0, 1, 0).applyQuaternion(_q);
+      const hl = ctl.wheelHardPoint(l), hr = ctl.wheelHardPoint(r);
+      body.applyImpulseAtPoint({ x: _u.x * j, y: _u.y * j, z: _u.z * j }, hl, true);
+      body.applyImpulseAtPoint({ x: -_u.x * j, y: -_u.y * j, z: -_u.z * j }, hr, true);
+    }
+  }
+
+  physics.beforeStep((dt) => {
+    for (const C of V.cars) {
+      C.time += dt;
+      if (!C.body) continue;
+      if (mine(C)) {
+        if (town && !town.ready(C.pos.x, C.pos.z)) {
+          // outside the site the tile under the car is still loading: it waits, without gravity; the stop is no crash
+          C.body.setLinvel({ x: 0, y: 0, z: 0 }, false);
+          C.body.setAngvel({ x: 0, y: 0, z: 0 }, false);
+          if (C.body.gravityScale() !== 0) C.body.setGravityScale(0, false);
+          C.hasPrev = false;
+          continue;
+        }
+        if (C.body.gravityScale() !== 1) C.body.setGravityScale(1, true);
+        if (C.body.isSleeping() && !driverMe(C)) { C.hasPrev = false; continue; }
+        stepCar(C, dt);
+      } else {
+        C.body.setNextKinematicTranslation(C.pos);
+        C.body.setNextKinematicRotation(C.quat);
+      }
+    }
+  });
+
+  // ---------------------------------------------------------------- authority, seats, controls
+  function setAuth(c, id) {
+    const C = V.cars[c];
+    if (!C) return;
+    // `was` = the body is simulated here now (also when `offline` changed before this call)
+    const was = C.body.bodyType() === RAPIER.RigidBodyType.Dynamic;
+    C.auth = id;
+    const now = mine(C);
+    if (now && !was) {
+      // the velocity of the time line goes on in the simulation
+      C.body.setTranslation(C.pos, true);
+      C.body.setRotation(C.quat, true);
+      physics.track(C.body);
+    }
+    // another client simulates it from here: the time line starts at the pose of this page (no snap back)
+    if (!now && was) C.track.reset(C.pos.x, C.pos.y, C.pos.z, C.quat, C.vel, null);
+    setKind(C);
+    if (now !== was) {
+      C.hasPrev = false;
+      C.restT = 0;
+      C.restSent = false;
+      if (mine(C)) {
+        const now = performance.now() / 1000;
+        for (const b of recent) if (now - b.t < 0.5) push(b.p, b.kind, C);
+      }
+    }
+  }
+
+  function setSeat(c, s, id) {
+    const C = V.cars[c];
+    if (!C || s < 0 || s >= SEAT_COUNT) return;
+    const was = C.seats[s];
+    C.seats[s] = id;
+    if (s === 0) {
+      if (id) { C.restT = 0; C.restSent = false; C.body?.wakeUp(); }
+      if (id && id === V.me && C.st === 0) audio.play('car_start', C.pos);
+      if (!id) { C.input.throttle = C.input.brake = C.input.steer = C.input.handbrake = 0; C.horn = false; }
+    }
+    const door = C.doors[DOOR_OF_SEAT[s]];
+    if (door && was !== id) {
+      door.target = 1;
+      door.close = 0.35;
+      audio.play('car_door_open', C.pos);
+    }
+  }
+
+  // ---------------------------------------------------------------- damage
+  function breakPane(c, i, point = null, dir = null) {
+    const C = V.cars[c] ?? V.extra.find((x) => x.c === c);
+    const p = C?.panes[i];
+    if (!p || p.broken) return;
+    C.group.updateMatrixWorld(true);
+    const at = point ? point.clone() : p.node.getWorldPosition(new THREE.Vector3());
+    if (i === 0) {
+      // the laminated windshield cracks and stays; bullets pass through
+      if (point) {
+        _n.copy(dir ?? _v.set(0, 0, -1)).negate();
+        fx.decalOnDoor(C.group, at, _n, 6, p.crack ? 0.25 : 0.35);
+      }
+      p.crack = true;
+      audio.play('glass_break', at, 0.6);
+      return;
+    }
+    p.broken = true;
+    glassIndex(C);
+    fx.particles({ n: 26, p: at, v: dir ? _v.copy(dir).multiplyScalar(1.5) : null, spread: 2.2, tile: P.glitter, color: 0xdde8e4, size: [0.02, 0.03], life: [1.5, 3], gravity: 1, drag: 0.4, spin: 10, floor: at.y - 1.2, hold: true });
+    audio.play('glass_break', at);
+    audio.play('glass_shards', at, 1, 0.25);
+  }
+
+  function setDamage(c, { hp, flat, glass }) {
+    const C = V.cars[c];
+    if (!C) return;
+    if (hp !== undefined) C.hp = hp;
+    if (glass !== undefined) {
+      for (let i = 0; i < 8; i++) if ((glass >> i) & 1 && !((C.glass >> i) & 1)) breakPane(c, i);
+      C.glass = glass;
+    }
+    if (flat !== undefined) {
+      for (let i = 0; i < 4; i++) {
+        if ((flat >> i) & 1 && !((C.flat >> i) & 1)) {
+          C.group.updateMatrixWorld(true);
+          audio.play('tire_burst', C.wheels[i].node.getWorldPosition(_v));
+        }
+      }
+      C.flat = flat;
+      squash(C);
+    }
+  }
+
+  // a flat tyre: lower at its bottom; a burnt one is gone (the rims stay)
+  function squash(C) {
+    let swapped = false;
+    for (let i = 0; i < 4; i++) {
+      const flat = (C.flat >> i) & 1, W = C.wheels[i];
+      if (W.mesh && W.geo) {
+        const burnt = C.st === 2;
+        if (W.burnt !== burnt) { W.burnt = burnt; W.mesh.geometry = burnt ? W.geo.rim : W.geo.full; swapped = true; }
+        W.mesh.scale.y = !burnt && flat ? 0.85 : 1;
+      }
+      for (const t of W.tyres) t.scale.set(1, C.st === 2 ? 0 : flat ? 0.85 : 1, C.st === 2 ? 0 : 1);
+    }
+    if (swapped) lods.add(C.group);      // the levels of the new wheel geometry
+  }
+
+  // The panes in the one glass mesh: the index of the whole panes, and the vertices of the lowered ones. Without the
+  // merged mesh (another model) each pane node is drawn by itself.
+  function glassIndex(C) {
+    if (!C.glassMesh) {
+      for (const p of C.panes) if (p) p.node.visible = !p.broken;
+      return;
+    }
+    let n = 0;
+    for (const p of C.panes) if (p && !p.broken) n += p.index.length;
+    const idx = new Uint32Array(n);
+    n = 0;
+    for (const p of C.panes) if (p && !p.broken) { idx.set(p.index, n); n += p.index.length; }
+    C.glassMesh.geometry.setIndex(new THREE.BufferAttribute(idx, 1));
+  }
+  function glassDrop(C, p) {
+    p.node.position.y = p.y0 - WINDOW_DROP * p.drop;
+    if (!C.glassMesh) return;
+    const a = C.glassMesh.geometry.attributes.position, base = C.glassMesh.geometry.userData.base;
+    const dy = -WINDOW_DROP * p.drop;
+    for (let k = p.first * 3 + 1, end = (p.first + p.count) * 3; k < end; k += 3) a.array[k] = base[k] + dy;
+    a.needsUpdate = true;
+  }
+
+  function fire(c, left) {
+    const C = V.cars[c];
+    if (!C || C.st === 2) return;
+    C.st = 1;
+    C.burnUntil = performance.now() / 1000 + left;
+    C.fireLight ??= lights.flash('carfire', C.pos);
+    C.sounds.fire ??= audio.loop('car_fire_loop', C.pos);
+  }
+
+  function endFire(C) {
+    C.fireLight?.end();
+    C.fireLight = null;
+    C.sounds.fire?.stop();
+    C.sounds.fire = null;
+  }
+
+  function burntLook(C, on) {
+    for (const m of C.bodyMeshes) m.material = on ? burnt : bodyMat;
+    for (const p of C.panes) if (p && on) p.broken = true;
+    glassIndex(C);
+    squash(C);
+    if (on) setLights(C.c, false);
+  }
+
+  function boom(c, p) {
+    const C = V.cars[c];
+    if (!C) return;
+    endFire(C);
+    C.st = 2;
+    C.hp = 0;
+    C.glass = 0xff;
+    C.flat = 0x0f;
+    C.smokeUntil = performance.now() / 1000 + 60;
+    destruction.blast(p, 2, 0, 0);
+    audio.blast('c4', _v.fromArray(p));
+    lights.flash('c4', _v.fromArray(p));
+    burntLook(C, true);
+    stopEngine(C);
+    if (mine(C)) {
+      setKind(C);
+      C.body.wakeUp();
+      _a.copy(fuelPt).applyQuaternion(C.quat).add(C.pos);
+      C.body.applyImpulseAtPoint({ x: 0, y: MASS * 6, z: 0 }, _a, true);
+      C.body.applyTorqueImpulse({ x: (Math.random() * 2 - 1) * 600, y: (Math.random() * 2 - 1) * 600, z: (Math.random() * 2 - 1) * 600 }, true);
+    }
+  }
+
+  function respawn(c, home = null) {
+    const C = V.cars[c];
+    if (!C) return;
+    endFire(C);
+    if (home) C.home = home.slice();
+    C.st = 0;
+    C.hp = CAR_HP;
+    C.flat = C.glass = 0;
+    C.smokeUntil = 0;
+    C.seats.fill(0);
+    for (const p of C.panes) if (p) { p.broken = p.crack = false; p.drop = p.target = 0; glassDrop(C, p); }
+    glassIndex(C);
+    C.group.userData.fxDecals?.parent?.remove(C.group.userData.fxDecals);
+    C.group.userData.fxDecals = null;
+    burntLook(C, false);
+    setLights(c, false);
+    stopEngine(C);
+    placeHome(C);
+    C.body.setTranslation(C.pos, true);
+    C.body.setRotation(C.quat, true);
+    C.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    C.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    physics.track(C.body);
+    C.gear = 1;
+    C.rpm = 0;
+    C.restT = 0;
+    C.restSent = false;
+    C.hasPrev = false;
+  }
+
+  // The blasts of the last 0.5 s: the server can give the authority of a resting car after its blast (`cauth` after
+  // `boom`); the car then takes the push at once (setAuth).
+  const recent = [];
+  /** A blast at `p` pushes the mine cars near it. `kind` = 'rocket' | 'c4' | 'car'. */
+  function push(p, kind, only = null) {
+    const now = performance.now() / 1000;
+    if (!only) {
+      while (recent.length && now - recent[0].t > 0.5) recent.shift();
+      recent.push({ p: [...p], kind, t: now });
+    }
+    const R = kind === 'c4' ? C4_R : kind === 'car' ? BOOM_R : ROCKET_R;
+    const strength = kind === 'rocket' ? 3 : 8;
+    _o.fromArray(p);
+    for (const C of only ? [only] : V.cars) {
+      if (!mine(C)) continue;
+      const centre = _a.set(0, BOX_Y, 0).applyQuaternion(C.quat).add(C.pos);
+      const d = centre.distanceTo(_o);
+      if (d >= R) continue;
+      const k = 1 - d / R;
+      _d.subVectors(centre, _o).normalize();
+      const pt = nearestBoxPoint(C, _o, _b);
+      C.body.wakeUp();
+      C.body.applyImpulseAtPoint({ x: _d.x * MASS * strength * k, y: _d.y * MASS * strength * k + MASS * 2 * k, z: _d.z * MASS * strength * k }, pt, true);
+    }
+  }
+
+  // the point of the car box nearest to the world point `p` (world)
+  function nearestBoxPoint(C, p, out) {
+    _qi.copy(C.quat).invert();
+    out.subVectors(p, C.pos).applyQuaternion(_qi);
+    out.set(clamp(out.x, -HALF[0], HALF[0]), clamp(out.y, BOX_Y - HALF[1], BOX_Y + HALF[1]), clamp(out.z, -HALF[2], HALF[2]));
+    return out.applyQuaternion(C.quat).add(C.pos);
+  }
+
+  // ---------------------------------------------------------------- lamps, sounds
+  function setLights(c, on) {
+    const C = V.cars[c] ?? V.extra.find((x) => x.c === c);
+    if (!C) return;
+    C.lights = on;
+    if (on && !C.headlight) C.headlight = lights.flash('headlight', _v.copy(lightFront).applyQuaternion(C.quat).add(C.pos));
+    if (!on && C.headlight) { C.headlight.end(); C.headlight = null; }
+  }
+  function setHorn(c, on) {
+    const C = V.cars[c];
+    if (C) C.horn = on;
+  }
+  function stopEngine(C) {
+    for (const k of ['idle', 'rev', 'skid', 'horn']) { C.sounds[k]?.stop(); C.sounds[k] = null; }
+    C.rpm = 0;
+    C.engineOn = false;
+  }
+
+  function sounds(C, dt, throttle) {
+    const d = C.pos.distanceTo(camera.position);
+    const on = C.rpm > 0 && d < 250;
+    const S = C.sounds;
+    if (on) {
+      S.idle ??= audio.loop('car_idle', C.pos);
+      S.rev ??= audio.loop('car_rev', C.pos);
+      S.idle?.move(C.pos);
+      S.rev?.move(C.pos);
+      S.idle?.rate?.(clamp(C.rpm / 800, 0.8, 2.0));
+      S.idle?.gain?.(1 - smooth(1200, 2500, C.rpm));
+      S.rev?.rate?.(clamp(C.rpm / 3000, 0.6, 2.0));
+      S.rev?.gain?.(smooth(1200, 2500, C.rpm) * (0.5 + 0.5 * throttle));
+    } else {
+      for (const k of ['idle', 'rev']) { S[k]?.stop(); S[k] = null; }
+    }
+    // the skid: the side slip of the fastest-sliding wheel
+    let slip = 0;
+    if (mine(C) && C.body.bodyType() === RAPIER.RigidBodyType.Dynamic) {
+      const lv = C.body.linvel();
+      _v.set(lv.x, lv.y, lv.z);
+      _w.set(1, 0, 0).applyQuaternion(C.quat);
+      slip = Math.abs(_v.dot(_w));
+      if (C.input.handbrake && driverMe(C)) slip += 0.4 * _v.length();
+    }
+    const g = clamp((slip - 2) / 4, 0, 1);
+    if (g > 0.02 && d < 150) {
+      S.skid ??= audio.loop('car_skid', C.pos);
+      S.skid?.move(C.pos);
+      S.skid?.gain?.(g);
+    } else if (S.skid) { S.skid.stop(); S.skid = null; }
+    if (C.horn && C.st === 0 && d < 400) {
+      S.horn ??= audio.loop('car_horn', C.pos);
+      S.horn?.move(C.pos);
+    } else if (S.horn) { S.horn.stop(); S.horn = null; }
+    S.fire?.move(C.pos);
+  }
+
+  // ---------------------------------------------------------------- the frame
+  const _feet = new THREE.Vector3(), _cap = new THREE.Vector3();
+  function update(dt, time) {
+    rt = time;
+    const now = performance.now() / 1000;
+    for (const C of [...V.cars, ...V.extra]) {
+      let throttle = C.input.throttle;
+      if (C.body && mine(C) && C.body.bodyType() === RAPIER.RigidBodyType.Dynamic) {
+        physics.pose(C.body, C.pos, C.quat);
+        const lv = C.body.linvel();
+        C.vel.set(lv.x, lv.y, lv.z);
+        for (let i = 0; i < 4; i++) C.susp[i] = C.ctl.wheelSuspensionLength(i) ?? REST;
+        // the static world under the car and on the way ahead: small blocks, so that the queue of the cells to build
+        // (2 a step) keeps up at speed; the floor cells at each centre are built at once
+        // (also each 5 s at rest: physics.js drops a cell 30 s after its last use, and a car on its springs never sleeps)
+        C.ensureT -= dt;
+        if (C.pos.distanceToSquared(C.ensureAt) > 1 || C.ensureT <= 0) {
+          physics.ensureStatic(C.pos, 3);
+          for (const k of [0.3, 0.6]) physics.ensureStatic(_a.copy(C.vel).multiplyScalar(k).add(C.pos), 2.5);
+          C.ensureAt.copy(C.pos);
+          C.ensureT = 5;
+        }
+        // at rest without a driver: the last frame with the asleep flag, then `crest`
+        const av = C.body.angvel();
+        // (a car on its springs keeps a small vertical velocity of the step: gravity against the suspension impulse)
+        const still = Math.hypot(C.vel.x, C.vel.z) < 0.05 && Math.abs(C.vel.y) < 0.12 && Math.hypot(av.x, av.y, av.z) < 0.05;
+        if (C.seats[0] === 0 && still) {
+          C.restT += dt;
+          if (C.restT > 1 && !C.restSent && !V.offline) {
+            C.restSent = true;
+            C.asleep = true;
+            V.sendNow?.(C.c);
+            V.onRest?.(C.c);
+          }
+        } else { C.restT = 0; C.restSent = false; C.asleep = false; }
+        if (C.body.isSleeping() && C.seats[0] === 0) C.asleep = true;
+        if (C.pos.y < -60) respawn(C.c);
+      } else if (C.body) {
+        // a car of another client: its time line
+        const bytes = C.track.sample(rt === Infinity ? 1e12 : rt, C.pos, C.quat, C.vel);
+        if (bytes) readBytes(C, bytes);
+        throttle = C.remoteThrottle ?? 0;
+      }
+      draw(C, dt, now, throttle);
+      if (C.vel.lengthSq() > 0.25 && C.pos.distanceToSquared(camera.position) < 900) occlusion.hold();
+    }
+    if (V.cars.length) contacts(dt);
+  }
+
+  // the bytes of a frame (34, as `packState` from byte 2) that the drawing needs: steer, rpm, lamps, gear, suspension
+  function readBytes(C, b) {
+    C.steer = ((b[26] << 24) >> 24) / 100;
+    C.rpm = b[27] * 40;
+    const f = b[28];
+    C.braking = !!(f & 1);
+    if (!!(f & 2) !== C.lights && C.st !== 2) setLights(C.c, !!(f & 2));
+    C.horn = !!(f & 4);
+    C.reverse = !!(f & 8);
+    C.remoteThrottle = f & 16 ? 1 : 0;
+    C.asleep = !!(f & 32);
+    C.gear = b[29] === 255 ? 1 : b[29];
+    for (let i = 0; i < 4; i++) C.susp[i] = b[30 + i] / 100;
+  }
+
+  function draw(C, dt, now, throttle) {
+    const g = C.group;
+    g.visible = !hidden;
+    g.position.copy(C.pos);
+    g.quaternion.copy(C.quat);
+    // the wheels: spin, steer, suspension
+    _w.set(0, 0, -1).applyQuaternion(C.quat);
+    const vf = C.vel.dot(_w);
+    for (let i = 0; i < 4; i++) {
+      const W = C.wheels[i];
+      const r = (C.flat >> i) & 1 ? FLAT_RADIUS : RADIUS;
+      C.spin[i] += vf / r * dt;
+      W.node.position.set(W.base.x, CONNECT_Y - C.susp[i] + (r - RADIUS), W.base.z);
+      _qs.setFromAxisAngle(X, -C.spin[i]);
+      W.node.quaternion.setFromAxisAngle(Y, i < 2 ? C.steer : 0).multiply(_qs).multiply(W.q0);
+    }
+    if (C.steering) C.steering.quaternion.setFromAxisAngle(C.steerAxis, C.steer * 8).multiply(C.steerQ0);
+    // the lamps
+    if (C.lampFront) C.lampFront.emissiveIntensity = C.lights ? 1.6 : 0;
+    if (C.lampRear) C.lampRear.emissiveIntensity = C.braking ? 2.0 : C.lights ? 0.6 : 0;
+    if (C.headlight) C.headlight.pos.copy(lightFront).applyQuaternion(C.quat).add(C.pos);
+    // the windows that go down
+    for (const p of C.panes) {
+      if (!p || p.drop === p.target) continue;
+      const s = dt / 0.5;
+      p.drop = Math.abs(p.target - p.drop) <= s ? p.target : p.drop + Math.sign(p.target - p.drop) * s;
+      glassDrop(C, p);
+    }
+    // the doors of a seat that changed
+    for (const D of Object.values(C.doors)) {
+      if (D.close !== undefined && D.target === 1 && (D.close -= dt) <= 0 && D.a >= 1) { D.target = 0; D.close = undefined; audio.play('car_door_close', C.pos); }
+      if (D.a !== D.target) {
+        const s = dt / 0.35;
+        D.a = Math.abs(D.target - D.a) <= s ? D.target : D.a + Math.sign(D.target - D.a) * s;
+        D.node.quaternion.setFromAxisAngle(D.axis, D.sign * D.a * 1.22).multiply(D.q0);
+      }
+    }
+    g.updateMatrixWorld(true);
+    // smoke and fire at the engine
+    if (C.st === 1 || C.hp < 240 || (C.st === 2 && now < (C.smokeUntil ?? 0))) {
+      _a.copy(enginePt).applyQuaternion(C.quat).add(C.pos);
+      C.smokeT -= dt;
+      if (C.smokeT <= 0) {
+        C.smokeT = C.st === 1 ? 0.08 : 0.15;
+        const black = C.st !== 0 || C.hp < 120;
+        fx.particles({ n: 1, p: _a, v: _v.set(0, 1.4, 0), spread: 0.4, tile: P.smokeBook, color: black ? 0x2a2622 : 0x9a968e, alpha: black ? 0.7 : 0.45, size: [0.4, 2.2], life: [1.8, 3.2], drag: 0.6, spin: 0.6 });
+        if (C.st === 1) fx.particles({ n: 1, p: _a, v: _v.set(0, 1.0, 0), spread: 0.3, tile: P.fireBook, color: 0xffffff, size: [0.5, 1.1], life: [0.5, 0.8], drag: 1, additive: true });
+      }
+      if (C.fireLight) C.fireLight.pos.copy(_a).y += 0.4;
+    }
+    sounds(C, dt, throttle);
+  }
+
+  // ---------------------------------------------------------------- contacts of the mine cars: players, other cars
+  function contacts() {
+    const bodies = V.remoteBodies();
+    for (const C of V.cars) {
+      if (!mine(C) || C.st === 2 && C.vel.lengthSq() < 1) continue;
+      if (C.vel.lengthSq() < 0.5) continue;
+      for (const pl of bodies) {
+        if (pl.pos.distanceToSquared(C.pos) > 36) continue;
+        _cap.copy(pl.pos);
+        const top = pl.crouched ? 0.88 : 1.75;
+        const hit = capsuleBoxes(C, _cap.x, _cap.y + 0.3, _cap.y + top - 0.3, _cap.z, 0.3);
+        if (!hit) continue;
+        const vr = _v.copy(C.vel).sub(pl.vel ?? _w.set(0, 0, 0)).dot(hit.normal);
+        if (vr <= RUN_MIN) continue;
+        const last = C.runs.get(pl.id) ?? -1e9;
+        if (C.time - last < 1) continue;
+        C.runs.set(pl.id, C.time);
+        V.onRun?.(C.c, pl.id, vr);
+        C.body.applyImpulseAtPoint({ x: -hit.normal.x * 80 * vr * 0.5, y: 0, z: -hit.normal.z * 80 * vr * 0.5 }, hit.point, true);
+      }
+      // another car at rest without a client: it wakes (the server gives this page its authority)
+      for (const D of V.cars) {
+        if (D === C || D.auth !== 0 || D.pos.distanceToSquared(C.pos) > 49) continue;
+        if (!obbOf(C, 0.3).intersectsOBB(obbOf(D, 0, _obb2))) continue;
+        const at = C.wakeAt.get(D.c) ?? -1e9;
+        if (C.time - at < 2) continue;
+        C.wakeAt.set(D.c, C.time);
+        V.onWake?.(D.c);
+      }
+    }
+  }
+  const _obb2 = new OBB();
+  function obbOf(C, grow, out = C.obb) {
+    out.center.set(0, BOX_Y, 0).applyQuaternion(C.quat).add(C.pos);
+    out.halfSize.set(HALF[0] + grow, HALF[1] + grow, HALF[2] + grow);
+    out.rotation.setFromMatrix4(_m.makeRotationFromQuaternion(C.quat));
+    return out;
+  }
+
+  // The deepest contact of a vertical capsule (x, z; sphere centres from y0 to y1, radius r) with the 3 boxes of car
+  // C: { normal (world, from the car out), depth, point } or null.
+  const _hit = { normal: new THREE.Vector3(), depth: 0, point: new THREE.Vector3() };
+  const _seg = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  function capsuleBoxes(C, x, y0, y1, z, r) {
+    _qi.copy(C.quat).invert();
+    let best = 0;
+    for (let k = 0; k < 5; k++) _seg[k].set(x, y0 + (y1 - y0) * k / 4, z).sub(C.pos).applyQuaternion(_qi);
+    for (const b of boxes) {
+      for (const p of _seg) {
+        _u.copy(p).clamp(b.min, b.max);
+        _d.subVectors(p, _u);
+        const dist = _d.length();
+        let depth, nx, ny, nz;
+        if (dist > 1e-6) {
+          if (dist >= r) continue;
+          depth = r - dist;
+          nx = _d.x / dist; ny = _d.y / dist; nz = _d.z / dist;
+        } else {
+          // the centre inside the box: out along the nearest face
+          const faces = [p.x - b.min.x, b.max.x - p.x, p.y - b.min.y, b.max.y - p.y, p.z - b.min.z, b.max.z - p.z];
+          let f = 0;
+          for (let i = 1; i < 6; i++) if (faces[i] < faces[f]) f = i;
+          depth = faces[f] + r;
+          nx = f === 0 ? -1 : f === 1 ? 1 : 0; ny = f === 2 ? -1 : f === 3 ? 1 : 0; nz = f === 4 ? -1 : f === 5 ? 1 : 0;
+        }
+        if (depth <= best) continue;
+        best = depth;
+        _hit.depth = depth;
+        _hit.normal.set(nx, ny, nz).applyQuaternion(C.quat);
+        _hit.point.copy(_u).applyQuaternion(C.quat).add(C.pos);
+      }
+    }
+    return best > 0 ? _hit : null;
+  }
+
+  /** The deepest contact of the player capsule with a car: { normal, depth } (reused) or false. */
+  const _res = { normal: new THREE.Vector3(), depth: 0 };
+  function collide(capsule) {
+    let best = null;
+    for (const C of V.cars) {
+      if (hidden || C.pos.distanceToSquared(capsule.start) > 36) continue;
+      const h = capsuleBoxes(C, capsule.start.x, capsule.start.y, capsule.end.y, capsule.start.z, capsule.radius);
+      if (h && (!best || h.depth > best.depth)) {
+        best = _res;
+        _res.normal.copy(h.normal);
+        _res.depth = h.depth;
+      }
+    }
+    return best ?? false;
+  }
+
+  // ---------------------------------------------------------------- rays (bullets, rockets, the aim)
+  const rc = new THREE.Raycaster();
+  const _hits = [];
+  /**
+   * The car parts on the ray (origin `o`, unit `d`, length `max`), except car `skip`: the panes up to the first solid
+   * part (body or wheel), and that part; nearest first. A hit: { t, c, kind ('pane'|'body'|'wheel'), pane, wheel,
+   * part (0 body, 1 engine, 2 tank, 3 + w tyre), point, normal (against the ray) }.
+   */
+  function ray(o, d, max, skip = -1) {
+    const out = [];
+    for (const C of V.cars) {
+      if (C.c === skip || hidden || !C.shell) continue;
+      // the sphere round the car
+      _a.set(0, BOX_Y, 0).applyQuaternion(C.quat).add(C.pos);
+      _ray.set(o, d);
+      if (_ray.distanceSqToPoint(_a) > 2.4 * 2.4) continue;
+      const tc = _a.sub(o).dot(d);
+      if (tc < -2.4 || tc > max + 2.4) continue;
+      rc.set(o, d);
+      rc.near = 0;
+      rc.far = max;
+      let solid = null;
+      _hits.length = 0;
+      C.shell.raycast(rc, _hits);
+      for (const h of _hits) {
+        if (!solid || h.distance < solid.t) {
+          _n.copy(h.face.normal).transformDirection(C.shell.matrixWorld);
+          if (_n.dot(d) > 0) _n.negate();
+          solid = { t: h.distance, c: C.c, kind: 'body', pane: -1, wheel: -1, part: 0, point: h.point.clone(), normal: _n.clone() };
+        }
+      }
+      // the wheels: cylinders across the car
+      _qi.copy(C.quat).invert();
+      const lo = _o.copy(o).sub(C.pos).applyQuaternion(_qi), ld = _d.copy(d).applyQuaternion(_qi);
+      for (let w = 0; w < 4; w++) {
+        const W = C.wheels[w];
+        const r = (C.flat >> w) & 1 ? FLAT_RADIUS : RADIUS;
+        const cy = W.node.position.y, cz = W.node.position.z, cx = W.node.position.x;
+        const oy = lo.y - cy, oz = lo.z - cz;
+        // the tread (the side of the cylinder), then the two flat sides (a shot from the side of the car)
+        let t = Infinity;
+        const A = ld.y * ld.y + ld.z * ld.z, B = 2 * (oy * ld.y + oz * ld.z), K = oy * oy + oz * oz - r * r;
+        const disc = B * B - 4 * A * K;
+        if (A > 1e-9 && disc >= 0) {
+          const tt = (-B - Math.sqrt(disc)) / (2 * A);
+          if (tt >= 0 && Math.abs(lo.x + tt * ld.x - cx) <= WHEEL_W / 2) t = tt;
+        }
+        let cap = false;
+        if (Math.abs(ld.x) > 1e-6) {
+          for (const side of [-1, 1]) {
+            const tt = (cx + side * WHEEL_W / 2 - lo.x) / ld.x;
+            if (tt < 0 || tt >= t) continue;
+            const y = oy + tt * ld.y, z = oz + tt * ld.z;
+            if (y * y + z * z <= r * r) { t = tt; cap = true; }
+          }
+        }
+        if (t > max || (solid && t >= solid.t)) continue;
+        if (cap) _n.set(-Math.sign(ld.x), 0, 0).applyQuaternion(C.quat);
+        else _n.set(0, oy + t * ld.y, oz + t * ld.z).normalize().applyQuaternion(C.quat);
+        solid = { t, c: C.c, kind: 'wheel', pane: -1, wheel: w, part: 3 + w, point: _v.copy(o).addScaledVector(d, t).clone(), normal: _n.clone() };
+      }
+      if (solid?.kind === 'body') {
+        // the engine bay and the fuel tank behind the panel, within 1 m
+        const lp = _u.copy(solid.point).sub(C.pos).applyQuaternion(_qi);
+        _ray.set(lp, ld);
+        const e = _ray.intersectBox(ENGINE_BOX, _b);
+        if (e && e.distanceTo(lp) < 1 || ENGINE_BOX.containsPoint(lp)) solid.part = 1;
+        else {
+          const f = _ray.intersectBox(TANK_BOX, _b);
+          if (f && f.distanceTo(lp) < 1 || TANK_BOX.containsPoint(lp)) solid.part = 2;
+        }
+      }
+      // the panes before the solid part
+      for (let i = 0; i < 8; i++) {
+        const p = C.panes[i];
+        if (!p || p.broken || p.drop > 0.5) continue;
+        _hits.length = 0;
+        p.node.traverse((m) => { if (m.isMesh) m.raycast(rc, _hits); });
+        let h = null;
+        for (const x of _hits) if (!h || x.distance < h.distance) h = x;
+        if (!h || (solid && h.distance > solid.t + 0.02)) continue;
+        _n.copy(h.face.normal).transformDirection(h.object.matrixWorld);
+        if (_n.dot(d) > 0) _n.negate();
+        out.push({ t: h.distance, c: C.c, kind: 'pane', pane: i, wheel: -1, part: -1, point: h.point.clone(), normal: _n.clone() });
+      }
+      if (solid) out.push(solid);
+    }
+    out.sort((a, b) => a.t - b.t);
+    // the panes and the first solid part of all cars
+    const first = out.findIndex((h) => h.kind !== 'pane');
+    if (first >= 0) out.length = first + 1;
+    return out;
+  }
+
+  /** The car on the view ray within `max`, or −1. */
+  function aim(r, max) {
+    const hits = ray(r.origin, r.direction, max);
+    const h = hits.find((x) => x.kind !== 'pane') ?? hits[0];
+    return h ? h.c : -1;
+  }
+
+  /** The nearest car whose box is within `max` of the feet, or −1. */
+  function near(feet, max) {
+    let best = -1, bd = max;
+    for (const C of V.cars) {
+      if (C.pos.distanceToSquared(feet) > 36) continue;
+      _qi.copy(C.quat).invert();
+      _v.copy(feet).sub(C.pos).applyQuaternion(_qi);
+      _v.y = clamp(_v.y, 0, 1.5);
+      _u.copy(_v).clamp(_a.set(-HALF[0], 0, -HALF[2]), _b.set(HALF[0], 1.5, HALF[2]));
+      const dist = _u.distanceTo(_v);
+      if (dist < bd) { bd = dist; best = C.c; }
+    }
+    return best;
+  }
+
+  // ---------------------------------------------------------------- seats and views
+  /** The seat point (H-point; leaning: the lean point − 0.70 m) and the car rotation. */
+  function seatPose(c, s, lean, pos, quat) {
+    const C = V.cars[c];
+    if (lean && leanOf[s]) pos.copy(leanOf[s]).y -= 0.70;
+    else pos.copy(seat[s]);
+    pos.applyQuaternion(C.quat).add(C.pos);
+    quat.copy(C.quat);
+    return pos;
+  }
+  /** The eye of seat `s` (game point). */
+  function eye(c, s, lean, out) {
+    const C = V.cars[c];
+    return out.copy(lean && leanOf[s] ? leanOf[s] : eyeOf[s]).applyQuaternion(C.quat).add(C.pos);
+  }
+  /** A free place to stand beside the car for the player of seat `s`: { x, feet, z }. */
+  const _capsule = new Capsule(new THREE.Vector3(), new THREE.Vector3(), 0.3);
+  function exitPoint(c, s) {
+    const C = V.cars[c];
+    const left = s === 0 || s === 2 || s === 3;
+    const sz = seat[s].z;
+    const cands = [
+      [left ? exitL.x : exitR.x, sz], [left ? exitR.x : exitL.x, sz], [0, HALF[2] + 0.6],
+    ];
+    for (const [x, z] of cands) {
+      _v.set(x, 0.05, z).applyQuaternion(C.quat).add(C.pos);
+      _ray.origin.set(_v.x, _v.y + 1.2, _v.z);
+      _ray.direction.set(0, -1, 0);
+      const dist = world.rayDistance(_ray, 2.4);
+      if (dist >= 2.4) continue;
+      const feet = _ray.origin.y - dist;
+      _capsule.start.set(_v.x, feet + 0.35, _v.z);
+      _capsule.end.set(_v.x, feet + 1.75 - 0.3, _v.z);
+      const r = world.capsuleIntersect(_capsule);
+      if (!(r && r.depth > 0.02) && !collide(_capsule)) return { x: _v.x, feet, z: _v.z };
+    }
+    _v.set(0, roofY + 0.05, 0.3).applyQuaternion(C.quat).add(C.pos);
+    return { x: _v.x, feet: _v.y, z: _v.z };
+  }
+
+  /** Lowers (`on`) or raises pane `pane` of car `c` (0.5 s). */
+  function lowerWindow(c, pane, on) {
+    const p = V.cars[c]?.panes[pane];
+    if (p) p.target = on ? 1 : 0;
+  }
+
+  // ---------------------------------------------------------------- the wire format (36 B, type 6)
+  function packState(c, out) {
+    const C = V.cars[c];
+    const dv = new DataView(out.buffer, out.byteOffset, 36);
+    const t = C.body.translation(), r = C.body.rotation(), lv = C.body.linvel();
+    dv.setUint8(0, 6);
+    dv.setUint8(1, c);
+    dv.setInt32(2, Math.round(t.x * 100), true);
+    dv.setInt32(6, Math.round(t.y * 100), true);
+    dv.setInt32(10, Math.round(t.z * 100), true);
+    const sq = r.w < 0 ? -1 : 1;      // one sign of the quaternion: the bytes do not change at rest
+    dv.setInt16(14, Math.round(clamp(sq * r.x, -1, 1) * 32767), true);
+    dv.setInt16(16, Math.round(clamp(sq * r.y, -1, 1) * 32767), true);
+    dv.setInt16(18, Math.round(clamp(sq * r.z, -1, 1) * 32767), true);
+    dv.setInt16(20, Math.round(clamp(sq * r.w, -1, 1) * 32767), true);
+    const asleep = C.asleep || C.body.isSleeping();
+    dv.setInt16(22, asleep ? 0 : clamp(Math.round(lv.x * 100), -32767, 32767), true);
+    dv.setInt16(24, asleep ? 0 : clamp(Math.round(lv.y * 100), -32767, 32767), true);
+    dv.setInt16(26, asleep ? 0 : clamp(Math.round(lv.z * 100), -32767, 32767), true);
+    dv.setInt8(28, clamp(Math.round(C.steer * 100), -127, 127));
+    dv.setUint8(29, clamp(Math.round(C.rpm / 40), 0, 255));
+    const f = (C.braking ? 1 : 0) | (C.lights ? 2 : 0) | (C.horn ? 4 : 0) | (C.reverse ? 8 : 0)
+      | (C.input.throttle > 0 && driverMe(C) ? 16 : 0) | (asleep ? 32 : 0) | (C.input.handbrake && driverMe(C) ? 64 : 0);
+    dv.setUint8(30, f);
+    dv.setUint8(31, C.engineOn ? C.gear : 255);
+    for (let i = 0; i < 4; i++) dv.setUint8(32 + i, clamp(Math.round(C.susp[i] * 100), 0, 255));
+    return out;
+  }
+
+  const _qr = new THREE.Quaternion(), _vr = new THREE.Vector3(), _body = new Uint8Array(34);
+  /** A car of a type-7 frame: server time `t`, the 34 body bytes at `off` of `view`. */
+  function applyRemote(c, t, view, off) {
+    const C = V.cars[c];
+    if (!C || mine(C)) return;
+    const x = view.getInt32(off, true) / 100, y = view.getInt32(off + 4, true) / 100, z = view.getInt32(off + 8, true) / 100;
+    _qr.set(view.getInt16(off + 12, true), view.getInt16(off + 14, true), view.getInt16(off + 16, true), view.getInt16(off + 18, true)).normalize();
+    _vr.set(view.getInt16(off + 20, true) / 100, view.getInt16(off + 22, true) / 100, view.getInt16(off + 24, true) / 100);
+    for (let i = 0; i < 34; i++) _body[i] = view.getUint8(off + i);
+    C.track.push(t, x, y, z, _qr, _vr, _body);
+  }
+
+  // ---------------------------------------------------------------- the list of cars
+  function create(list) {
+    for (const C of V.cars) removeCar(C);
+    V.cars.length = 0;
+    list.forEach((e, c) => V.cars.push(makeCar(c, e.home)));
+    return V.cars;
+  }
+  function removeCar(C) {
+    endFire(C);
+    stopEngine(C);
+    setLights(C.c, false);
+    scene.remove(C.group);
+    if (C.body) physics.remove(C.body);
+    if (C.ctl) physics.world.removeVehicleController(C.ctl);
+  }
+
+  /** The state of `welcome.cars` (CarInfo of the server). */
+  function fromWelcome(list) {
+    if (list.length !== V.cars.length) create(list.map((e) => ({ home: e.home })));
+    V.offline = false;
+    for (const e of list) {
+      const C = V.cars[e.c];
+      C.home = e.home.slice();
+      respawn(e.c);
+      C.pos.fromArray(e.p);
+      C.quat.fromArray(e.q).normalize();
+      C.track.reset(C.pos.x, C.pos.y, C.pos.z, C.quat, _v.set(0, 0, 0), null);
+      C.body.setTranslation(C.pos, true);
+      C.body.setRotation(C.quat, true);
+      physics.track(C.body);
+      C.auth = -1;
+      setAuth(e.c, e.auth);
+      setKind(C);
+      e.seats.forEach((id, s) => { C.seats[s] = id; });
+      C.hp = e.hp;
+      setDamage(e.c, { flat: e.flat, glass: e.glass });
+      if (e.st === 1) fire(e.c, e.left);
+      if (e.st === 2) { C.st = 2; burntLook(C, true); setKind(C); }
+    }
+  }
+
+  /** The HUD of car `c`: km/h, gear text, engine %, flat tyres. */
+  function hud(c) {
+    const C = V.cars[c];
+    _w.set(0, 0, -1).applyQuaternion(C.quat);
+    const kmh = Math.abs(C.vel.dot(_w)) * 3.6;
+    const gear = !C.engineOn && C.rpm === 0 ? 'N' : C.gear === 0 ? 'R' : String(C.gear);
+    return { kmh, gear, engine: Math.max(0, Math.round(C.hp / 6)), flat: C.flat, st: C.st };
+  }
+
+  // ---------------------------------------------------------------- warm-up (main.js warmUp)
+  function warm(at) {
+    const base = V.cars.length + 10;
+    for (let k = 0; k < 2; k++) {
+      const C = makeCar(base + k, [at.x - 3 + 6 * k, null, at.z + 7, Math.PI / 2]);
+      C.extra = true;
+      setKind(C);
+      V.extra.push(C);
+    }
+    const [A, B] = V.extra;
+    breakPane(A.c, 2);
+    breakPane(A.c, 0, A.pos.clone().setY(A.pos.y + 1.1), new THREE.Vector3(0, 0, 1));
+    A.flat = 1;
+    squash(A);
+    setLights(A.c, true);
+    A.braking = true;
+    B.fireLight = lights.flash('carfire', B.pos);
+    B.st = 1;
+    burntLook(B, true);
+  }
+  function warmEnd() {
+    for (const C of V.extra) removeCar(C);
+    V.extra.length = 0;
+    for (const C of V.cars) respawn(C.c);
+  }
+
+  function state() {
+    return V.cars.map((C) => {
+      const h = hud(C.c);
+      return {
+        c: C.c, pos: C.pos.toArray().map((v) => +v.toFixed(2)), kmh: +h.kmh.toFixed(1), gear: h.gear, rpm: Math.round(C.rpm), hp: C.hp,
+        flat: C.flat, glass: C.glass, st: C.st, seats: [...C.seats], auth: C.auth, mine: mine(C), asleep: C.asleep || C.body.isSleeping(),
+      };
+    });
+  }
+
+  Object.assign(V, {
+    create, fromWelcome, setAuth, setSeat, setDamage, fire, boom, respawn, push, breakPane, lowerWindow,
+    setControls(c, ctl) { const C = V.cars[c]; if (C) Object.assign(C.input, ctl); if (C && (ctl.throttle || ctl.steer || ctl.brake)) C.body.wakeUp(); },
+    setLights, setHorn, update, ray, collide, aim, near, seatPose, eye, exitPoint, packState, applyRemote, hud, warm, warmEnd, state,
+    isMine: (c) => !!V.cars[c] && mine(V.cars[c]),
+    yaw(c) { _w.set(0, 0, -1).applyQuaternion(V.cars[c].quat); return Math.atan2(-_w.x, -_w.z); },
+    seatPane: (s) => SEAT_PANE[s],
+    roofY, boxes,
+    hide(on) { hidden = !!on; for (const C of V.cars) C.group.visible = !hidden; },
+    shell: (c) => V.cars[c] ? [0, 1, 2].map((k) => { const o = new OBB().fromBox3(boxes[k]); return o.applyMatrix4(_m.compose(V.cars[c].pos, V.cars[c].quat, _v.set(1, 1, 1))); }) : null,
+  });
+  if (spots) create(spots.map((s) => ({ home: [s.x, null, s.z, s.yaw] })));
+  return V;
+}

@@ -179,6 +179,18 @@ hurt_4.ogg              CC0 1.0       unfa, "Oof (original)", https://freesound.
 death_1.ogg             CC0 1.0       Replix, "Death sound (male)", https://freesound.org/s/173126/
 death_2.ogg             CC0 1.0       Blankened, "Male Death Sound", https://freesound.org/s/554443/
 body_fall.ogg           CC0 1.0       000600, "BodyFall.wav", https://freesound.org/s/187136/
+car_idle.ogg            CC0 1.0       Dokuta_Gerovv, "car_engine_mini_cooper_1976.wav", https://freesound.org/s/686742/
+car_rev.ogg             CC0 1.0       lovretta, "Renault 19 underhood acceleration", https://freesound.org/s/141240/
+car_start.ogg           CC0 1.0       launemax, "old car engine start and stop", https://freesound.org/s/250009/
+car_door_open.ogg       CC0 1.0       supersnd, "car door opening5", https://freesound.org/s/260078/
+car_door_close.ogg      CC0 1.0       AardsReal, "Car Door Close 1", https://freesound.org/s/842579/
+car_horn.ogg            CC0 1.0       aisselles, "very long car horn in NYC", https://freesound.org/s/706221/
+car_skid.ogg            CC0 1.0       audible-edge, "Chrysler LHS tire squeal 04 (04-25-2009).wav", https://freesound.org/s/71739/
+car_crash_1.ogg         CC0 1.0       squareal, "Car Crash", https://freesound.org/s/237375/
+car_crash_2.ogg         CC0 1.0       Logicogonist, "car crash short 1", https://freesound.org/s/807438/
+car_crash_3.ogg         CC0 1.0       magnuswaker, "Car Crash (with Glass)", https://freesound.org/s/592388/
+tire_burst.ogg          CC0 1.0       JohnsonBrandEditing, "Tire Puncture Pop Hit Punch", https://freesound.org/s/243375/
+car_fire_loop.ogg       CC0 1.0       florianreichelt, "Fire Auto - car on fire", https://freesound.org/s/563765/
 door_open_1.ogg         CC0 1.0       kyles, "door wood apartment interior open close fast slam.flac", https://freesound.org/s/637482/
 door_open_2.ogg         CC0 1.0       kyles, "door wood apartment open close with stairwell echo.flac", https://freesound.org/s/453970/
 door_open_3.ogg         CC BY 4.0     mhtaylor67, "Office Door Closing", https://freesound.org/s/126044/
