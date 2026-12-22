@@ -25,9 +25,10 @@ canvas.gl { display: block; }
 #hint { position: absolute; left: 50%; top: calc(50% + 28px); transform: translateX(-50%); font-size: 14px; padding: 4px 10px; border-radius: 4px; background: rgba(15, 22, 24, .7); display: none; }
 #minimap { position: absolute; right: 14px; top: 12px; border-radius: 8px; background: rgba(15, 22, 24, .72); }
 #bigmap { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); width: min(1200px, 96vw); border-radius: 8px; background: rgba(240, 244, 243, .95); display: none; }
-#stats, #feed, #toast, #dead, #online, #clock { position: absolute; padding: 8px 12px; background: rgba(15, 22, 24, .72); border-radius: 6px; font-size: 15px; line-height: 1.4; }
-#stats:empty, #feed:empty, #toast:empty, #dead:empty, #online:empty, #clock:empty { display: none; }
+#stats, #car, #feed, #toast, #dead, #online, #clock { position: absolute; padding: 8px 12px; background: rgba(15, 22, 24, .72); border-radius: 6px; font-size: 15px; line-height: 1.4; }
+#stats:empty, #car:empty, #feed:empty, #toast:empty, #dead:empty, #online:empty, #clock:empty { display: none; }
 #stats { left: 14px; bottom: 14px; font-weight: 600; }
+#car { left: 50%; bottom: 14px; transform: translateX(-50%); font-weight: 600; text-align: center; white-space: pre-line; }
 #feed { left: 14px; top: 60px; max-width: 40vw; }
 #online { right: 14px; top: 262px; }
 #clock { right: 14px; top: 300px; }

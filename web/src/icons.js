@@ -88,3 +88,61 @@ function viewTurn(model, view) {
   }
   return turn;
 }
+
+/**
+ * The icon of seat `seat` (0 driver, 1 front right, 2 rear left, 3 rear middle, 4 rear right) of the Moskvich-2137 for
+ * the seat wheel: the car from above (4.165 × 1.55 m, the front on the right), the 2 front seats, the rear bench of 3,
+ * the steering wheel; the selected seat in red. `width` × `height` CSS pixels (× `ratio`).
+ */
+export function drawSeatIcon(seat, width, height, ratio = 1) {
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(width * ratio);
+  canvas.height = Math.round(height * ratio);
+  const g = canvas.getContext('2d');
+  const pad = 3 * ratio;
+  const k = Math.min((canvas.width - 2 * pad) / 4.165, (canvas.height - 2 * pad) / 1.55);
+  const cx = canvas.width / 2, cy = canvas.height / 2;
+  // car x (m, + = front) and y (m, + = right side) into the canvas: the front on the right, the right side down
+  const X = (x) => cx + x * k, Yc = (y) => cy + y * k;
+  const rect = (x0, y0, x1, y1, r) => {
+    g.beginPath();
+    g.roundRect(X(x0), Yc(y0), (x1 - x0) * k, (y1 - y0) * k, r * k);
+  };
+  g.lineWidth = 1.2 * ratio;
+  rect(-2.08, -0.775, 2.08, 0.775, 0.3);
+  g.fillStyle = 'rgba(40, 44, 46, 0.85)';
+  g.fill();
+  g.strokeStyle = 'rgba(220, 225, 228, 0.9)';
+  g.stroke();
+  // the windshield and the tailgate glass
+  g.beginPath();
+  g.moveTo(X(0.95), Yc(-0.62));
+  g.quadraticCurveTo(X(1.1), Yc(0), X(0.95), Yc(0.62));
+  g.moveTo(X(-1.95), Yc(-0.6));
+  g.lineTo(X(-1.95), Yc(0.6));
+  g.stroke();
+  // seats: driver front left = the top of the icon (the left side of the car); its front to the right
+  const seats = [
+    [0.05, -0.62, 0.62, -0.08], [0.05, 0.08, 0.62, 0.62],
+    [-0.95, -0.66, -0.4, -0.24], [-0.95, -0.21, -0.4, 0.21], [-0.95, 0.24, -0.4, 0.66],
+  ];
+  seats.forEach(([x0, y0, x1, y1], s) => {
+    rect(x0, y0, x1, y1, 0.08);
+    g.fillStyle = s === seat ? '#c8352c' : 'rgba(150, 156, 160, 0.9)';
+    g.fill();
+    if (s === seat) {
+      g.strokeStyle = '#fff';
+      g.lineWidth = 2 * ratio;
+      g.stroke();
+      g.lineWidth = 1.2 * ratio;
+      g.strokeStyle = 'rgba(220, 225, 228, 0.9)';
+    }
+  });
+  // the steering wheel in front of seat 0
+  g.beginPath();
+  g.ellipse(X(0.78), Yc(-0.35), 0.06 * k, 0.2 * k, 0, 0, 2 * Math.PI);
+  g.strokeStyle = '#e8e8e8';
+  g.lineWidth = 2 * ratio;
+  g.stroke();
+  return canvas;
+}

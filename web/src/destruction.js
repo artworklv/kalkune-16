@@ -622,7 +622,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
   }
   const rodMat = new THREE.MeshStandardMaterial({ color: 0x4b3326, roughness: 0.62, metalness: 0.55 });
   light.patch(rodMat);
-  const PIECE_GROUP = 0x00080009;          // physics.js: member 0x0008, collides with the static world and pieces
+  const PIECE_GROUP = 0x00080019;          // physics.js: member 0x0008, collides with the static world, pieces and cars
   const PIECE_LIFE = 9, MAX_BODIES = 160, IMPACT = 3.5;
   const pieces = [];       // of all houses: { obj, body (null: at rest), age, H }
   const _Y = new THREE.Vector3(0, 1, 0), _X = new THREE.Vector3(1, 0, 0), _Z = new THREE.Vector3(0, 0, 1);

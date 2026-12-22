@@ -119,7 +119,23 @@ FREESOUND = {
     719244: ('serøutōnin--deprivəd', 7157894, "A gun's magazine being hit once"),
     725401: ('serøutōnin--deprivəd', 7157894, 'Inserting a rocket into an RPG-7 rocket launcher; full sequence'),
     210102: ('GrayJoy', 3278936, 'Brass bullet shell casing drop onto concrete, multiple takes'),
+    # ---- the car (Moskvich-2137): no CC0 recording of a Lada or a Moskvich exists; old European 4-cylinder cars
+    686742: ('Dokuta_Gerovv', 11310256, 'car_engine_mini_cooper_1976.wav'),
+    141240: ('lovretta', 581937, 'Renault 19 underhood acceleration'),
+    250009: ('launemax', 389377, 'old car engine start and stop'),
+    260078: ('supersnd', 3877322, 'car door opening5'),
+    842579: ('AardsReal', 13307919, 'Car Door Close 1'),
+    706221: ('aisselles', 3200333, 'very long car horn in NYC'),
+    71739: ('audible-edge', 995351, 'Chrysler LHS tire squeal 04 (04-25-2009).wav'),
+    237375: ('squareal', 1502374, 'Car Crash'),
+    807438: ('Logicogonist', 3797507, 'car crash short 1'),
+    592388: ('magnuswaker', 11537497, 'Car Crash (with Glass)'),
+    243375: ('JohnsonBrandEditing', 3229685, 'Tire Puncture Pop Hit Punch'),
+    563765: ('florianreichelt', 6253486, 'Fire Auto - car on fire'),
 }
+
+# Loops without the `_loop` suffix (the car, plan step 12).
+LOOPS = {'car_idle', 'car_rev', 'car_horn', 'car_skid'}
 
 GUNS = 'Prepared SFX Library/'
 
@@ -194,6 +210,17 @@ SOUNDS = {
     'hurt': [(342229, None, 0.22, None), (342230,), (342231,), (719053,)],
     'death': [(173126,), (554443,)],
     'body_fall': [(187136,)],
+    # ---- the car
+    'car_idle': [(686742, None, 10.0, 6.0)],
+    'car_rev': [(141240, None, 39.0, 3.5)],
+    'car_start': [(250009, None, 0.4, 3.5)],
+    'car_door_open': [(260078,)],
+    'car_door_close': [(842579,)],
+    'car_horn': [(706221, None, 6.0, 3.0)],
+    'car_skid': [(71739, None, 11.5, 3.0)],
+    'car_crash': [(237375,), (807438,), (592388,)],
+    'tire_burst': [(243375, None, 0, 0.5)],
+    'car_fire_loop': [(563765, None, 2.0, 10.0)],
     # ---- the house
     'door_open': [('k-rpg', 'Audio/doorOpen_1.ogg'), ('k-rpg', 'Audio/doorOpen_2.ogg')],
     'door_close': [('k-rpg', f'Audio/doorClose_{i}.ogg') for i in (1, 2, 4)],
@@ -308,7 +335,7 @@ def main():
         for n, (key, member, start, length) in enumerate(take + (None, 0, None)[len(take) - 1:] for take in takes):
             out = f'{name}_{n + 1}.ogg' if len(takes) > 1 else f'{name}.ogg'
             src, credit = source(key, member)
-            convert(src, os.path.join(OUT, out), start, length, name.endswith('_loop'))
+            convert(src, os.path.join(OUT, out), start, length, name.endswith('_loop') or name in LOOPS)
             lines.append(f'{out:24s}{credit}')
     with open(os.path.join(OUT, 'LICENSE.txt'), 'w', encoding='utf-8') as fh:
         fh.write('All files in this folder are CC0 (public domain): https://creativecommons.org/publicdomain/zero/1.0/\n'

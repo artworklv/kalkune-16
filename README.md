@@ -31,6 +31,26 @@ wheel. While the wheel is open, the mouse moves its pointer, not the view, and t
 R reloads. An empty magazine reloads by itself; a weapon change stops a reload (the magazine keeps its rounds).
 T C4 fuse (radio or timer 5–30 s), F radio detonator, E on a charge defuses it.
 Right mouse button aims down the sights (the SVD shows its PSO-1 scope); in the sights Shift holds the breath (up to 4 s).
+Cars: E at a Moskvich-2137 opens the seat wheel (5 seats with icons; 1–5 or a click selects); E again gets out. The
+driver: W throttle, S brake (at a stop: reverse), A/D steering, Space handbrake, L headlamps, H horn. V changes the view:
+from the eye, from behind the car, a drone that circles it. Q (front right and rear side seats) leans out of the
+window; the RPG-7 fires only out of the window, the driver does not shoot, C4 cannot be planted from a car.
+
+## The cars
+
+A red Moskvich-2137 (AZLK wagon, 1976–85) stands in the yard of houses 16, 18, 20, 14 and 22 (`web/public/cars.json`).
+`web/src/vehicles.js` drives it with a Rapier raycast vehicle: rear drive, the torque curve of the UZAM-412 (× 0.95),
+the real ratios of the 4-speed gearbox (an automatic shift), the real mass and wheelbase. On the long straight of the
+territory: 0→100 km/h in about 16 s, about 137 km/h top speed, 49 m to a stop from 100 km/h (dry), a turning circle of
+11.4 m at 10 km/h. A tyre can be flat (it pulls to its side: about 3 m in 100 m at 45 km/h), each of the 8 panes breaks (the windshield only cracks),
+the body takes the damage of bullets (an engine hit × 1.5, a tank hit can set it on fire), rockets, C4 and crashes: at
+0 HP it burns for 10 s and explodes, at −300 HP at once; the wreck is new at its home place after 120 s. A bullet goes
+through up to 4 panels of a body (slower; the player behind takes 0.7 × the damage for each panel). A car that runs
+over a player from 15 km/h does damage by the speed and pushes the player (`knock`); a dead player falls as a ragdoll.
+The client that drives a car (or the first one near a resting car: `cauth` of the server) simulates it and sends its
+state (binary type 6); the others draw it on the time line of the players (type 7). Protocol 6: the server README.
+The model: `blender/build_car.py` converts the Sketchfab model "AZLH-2140 SL Moskvich" (zhe_kan, CC BY 4.0,
+`web/public/LICENSE_car.txt`) into the 2137 wagon.
 
 ## Shooting
 
@@ -369,6 +389,9 @@ then `tools/publish_town.sh` (the owner: ssh to the host).
    writes `data/glb/chars_m.glb`, `chars_f.glb`, `web/public/chars_meta.json` and `web/public/weapon_anims.json` (the
    magazine and bolt tracks of the clips). It reads the grips from `data/glb/weapons.glb` and the first-person clips
    from `blender/weapons/w_<w>_fp.json`.
+   `/Applications/Blender.app/Contents/MacOS/Blender -b -P blender/build_car.py` — writes `data/glb/car.glb` (the
+   Moskvich-2137 from the Sketchfab model of `blender/vehicles/sources.json`) and the previews
+   `blender/previews/car_*.png`; `CAR_FAST=1` bakes at 512 px.
 7. `tools/pack_glb.sh` — packs each GLB of `data/glb/` into `web/public/` (KTX2 textures, meshopt buffers). It needs
    gltfpack 1.3 (the macOS binary of https://github.com/zeux/meshoptimizer/releases; on `PATH`, in
    `~/.local/bin/`, or `GLTFPACK=<path>`). Run it after each Blender build of steps 3–6.

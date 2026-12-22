@@ -25,6 +25,7 @@ import { setupOcclusion } from './occlusion.js';
 import { setupBeacon } from './beacon.js';
 import { setupPond } from './pond.js';
 import { setupTown } from './town.js';
+import { setupVehicles } from './vehicles.js';
 
 // World: three x = along the building (0..64 m, sections A..D), y = up, z = plan depth
 // (0 = entrance facade axis, 9.8 = rear facade axis), as exported by blender/build_k16.py.
@@ -103,11 +104,20 @@ addEventListener('keydown', (e) => {
   // a name is being typed: its letters must not move the player or open the plan
   if (e.target === nameInput) { if (e.code === 'Enter') startPlay(); return; }
   keys[e.code] = true;
-  if (e.code === 'KeyE' && canAct() && !game?.defuse()) interact();
+  if (e.code === 'KeyE') {
+    if (seat) game?.leaveSeat();
+    else if (canAct() && !game?.defuse()) {
+      // a car in front or beside: the seat wheel (before doors, switches and curtains)
+      const c = vehicles && game ? carInReach() : -1;
+      if (c >= 0) game.openSeats(c);
+      else interact();
+    }
+  }
+  if (seat && !e.repeat) seatKey(e.code);
   if (e.code === 'KeyF') game?.detonate();
   if (e.code === 'KeyT') game?.cycleFuse();
-  if (e.code === 'KeyR') game?.reload();
-  if (e.code.startsWith('Digit')) game?.selectWeapon(+e.code[5] - 1);
+  if (e.code === 'KeyR' && !(seat && seat.s === 0)) game?.reload();
+  if (e.code.startsWith('Digit')) game?.digit(+e.code[5] - 1);
   if (e.code === 'KeyM') { mapOpen = !mapOpen; bigCanvas.style.display = mapOpen ? 'block' : 'none'; }
   if (e.code === 'KeyP') openEnvMenu();
   if (e.code === 'Space') e.preventDefault();
@@ -120,6 +130,12 @@ document.addEventListener('mousemove', (e) => {
   // the open weapon wheel takes the mouse: the view stands
   if (game?.wheelOpen) { game.wheelMove(e.movementX, e.movementY); return; }
   const f = 0.0022 * (game?.sensitivity ?? 1);     // slower in the sights (zoom) and in the scope
+  if (seat) {
+    seatLook(-e.movementX * f, -e.movementY * f);
+    mouseDX += e.movementX * f;
+    mouseDY += e.movementY * f;
+    return;
+  }
   yaw -= e.movementX * f;
   pitch = THREE.MathUtils.clamp(pitch - e.movementY * f, -1.5, 1.5);
   mouseDX += e.movementX * f;
@@ -290,6 +306,7 @@ let beacon = null;          // the red light on the mast of the water tower (bea
 let trees = null;           // billboard trees of the yard and the horizon (trees.js)
 let pond = null;            // the pond in the yard of house 16 and its willows (pond.js)
 let town = null;            // the territory round the site: streamed tiles, the far layer (town.js)
+let vehicles = null;        // the cars: Moskvich-2137 in the yard of each house (vehicles.js)
 let townMeta = null;        // web/public/town_meta.json
 
 // ---------------------------------------------------------------- graphics options (start panel), kept in localStorage
@@ -393,6 +410,8 @@ async function load() {
   const loader = gltfLoader;
   const c4 = loader.loadAsync(asset('c4.glb'));
   const fixtures = loader.loadAsync(asset('lights.glb'));
+  const carModel = loader.loadAsync(asset('car.glb'));
+  const carSpots = fetch(asset('cars.json')).then((r) => r.json());
   const gltf = await loader.loadAsync(asset('k16.glb'), (e) => {
     if (e.total) progress(0.9 * e.loaded / e.total, `Загрузка модели… ${(e.loaded / 1048576).toFixed(1)} МБ`);
   });
@@ -506,6 +525,9 @@ async function load() {
   progress(0.95, 'Загрузка персонажей…');
   lods = createLods({ camera, zoom });
   lods.enabled = gfx.lod;
+  // the cars: offline each car is simulated here; `welcome.cars` of the server replaces them (game.js)
+  vehicles = await setupVehicles({ scene, physics, world, fx, audio, lights, lods, autumn, town, pond, occlusion, destruction, camera,
+    gltf: await carModel, spots: (await carSpots).cars });
   actors = await loadActors({ scene, camera, physics, fx, fpLayer: FP_LAYER, scope: autumn.scope, light: lights, lods, onProgress: (p) => progress(0.95 + 0.05 * p), files: actorFiles });
   actors.setHairCoverage(gfx.aa);
   renderer.shadowMap.needsUpdate = true;
@@ -803,6 +825,7 @@ function collide() {
   respond(glass.collide(player));       // whole window panes
   respond(lights.collide(player));      // the open leaves of the stair panels
   respond(trees.collide(player));       // the trunks of the trees
+  respond(vehicles.collide(player));    // the bodies of the cars
   collideDoors();
 }
 // `lid`: the contact is a hatch lid. A closed lid stops the climber below it; it does not crouch him (standFree does
@@ -963,6 +986,12 @@ const ray = new THREE.Raycaster();
 ray.layers.enable(LEAF_LAYER);
 ray.far = 2.4;
 let aimed = null, aimedSwitch = null, aimedPanel = null, aimedCurtain = null;
+// The car in reach of key E: on the view ray within 2.6 m, or its box within 2.2 m of the feet; −1 = none.
+function carInReach() {
+  ray.setFromCamera({ x: 0, y: 0 }, camera);
+  const c = vehicles.aim(ray.ray, 2.6);
+  return c >= 0 ? c : vehicles.near(_feet.set(player.start.x, player.start.y - RADIUS, player.start.z), 2.2);
+}
 function updateAim() {
   ray.setFromCamera({ x: 0, y: 0 }, camera);
   // a door in a hole is gone; one behind a wall is out of reach
@@ -996,8 +1025,132 @@ function updateAim() {
     const what = { entrance: 'дверь в подъезд', basement: 'дверь в подвал', apt_door: 'дверь квартиры', balcony: 'балконную дверь', door: 'дверь', gate: 'ворота', hatch: 'люк' }[aimed.kind] || 'дверь';
     hintEl.textContent = `E — ${aimed.target ? 'закрыть' : 'открыть'} ${what}`;
     hintEl.style.display = 'block';
-  } else hintEl.style.display = 'none';
+  } else {
+    // a car under the crosshair
+    const c = vehicles.aim(ray.ray, 2.6);
+    const st = c >= 0 ? vehicles.cars[c].st : -1;
+    if (st >= 0) {
+      hintEl.textContent = st === 0 ? 'E — сесть в машину (Москвич-2137)' : st === 1 ? 'Машина горит' : 'Машина сгорела';
+      hintEl.style.display = 'block';
+    } else hintEl.style.display = 'none';
+  }
 }
+
+// ---------------------------------------------------------------- the seat in a car
+// `seat` = { c, s, view, lean } of the own player, or null. The capsule sits at the seat (crouched, for the chest of
+// the server); the mouse turns the head against the car (seatYaw, seatPitch) or the camera of the outer views.
+let seat = null, lastView = 'fp';
+let seatYaw = 0, seatPitch = 0, camYaw = 0, droneTheta = 0, droneH = 9;
+const VIEWS = ['fp', 'tp', 'drone'];
+const LEAN_SIDE = { 1: -Math.PI / 2, 2: Math.PI / 2, 4: -Math.PI / 2 };
+const _sp = new THREE.Vector3(), _sq = new THREE.Quaternion(), _carQ = new THREE.Quaternion(), _e = new THREE.Euler(0, 0, 0, 'YXZ');
+function enterSeat(c, s) {
+  seat = { c, s, view: lastView, lean: false };
+  seatYaw = seatPitch = 0;
+  camYaw = vehicles.yaw(c);
+  droneTheta = camYaw;
+  crouched = true;
+  setHeight(CROUCH_H);
+  placeSeated();
+  game.refreshWeapon();
+}
+// `keep` = the player died in the seat: the respawn places him
+function exitSeat(c, s, keep = false) {
+  if (!seat) return;
+  if (seat.lean) vehicles.lowerWindow(c, vehicles.seatPane(s), false);
+  seat = null;
+  if (!keep) {
+    const p = vehicles.exitPoint(c, s);
+    const carVel = vehicles.cars[c].vel;
+    placePlayer(p.x, p.feet, p.z, yaw);
+    velocity.copy(carVel);
+  }
+  crouched = false;
+  setHeight(STAND_H);
+  if (!standFree()) { crouched = true; setHeight(CROUCH_H); }
+  pitch = THREE.MathUtils.clamp(pitch, -1.5, 1.5);
+  game.refreshWeapon();
+}
+function seatKey(code) {
+  const C = vehicles.cars[seat.c];
+  if (code === 'KeyV') {
+    seat.view = lastView = VIEWS[(VIEWS.indexOf(seat.view) + 1) % VIEWS.length];
+    if (seat.view !== 'fp') { seatPitch = THREE.MathUtils.clamp(seatPitch, -0.3, 0.9); camYaw = vehicles.yaw(seat.c) + seatYaw; }
+    game.refreshWeapon();
+  }
+  if (code === 'KeyQ' && LEAN_SIDE[seat.s] !== undefined) {
+    seat.lean = !seat.lean;
+    vehicles.lowerWindow(seat.c, vehicles.seatPane(seat.s), seat.lean);
+    if (seat.lean) seatYaw = THREE.MathUtils.clamp(seatYaw, LEAN_SIDE[seat.s] - 1.75, LEAN_SIDE[seat.s] + 1.75);
+  }
+  if (code === 'KeyL' && seat.s === 0) vehicles.setLights(seat.c, !C.lights);
+}
+function seatLook(dYaw, dPitch) {
+  if (!seat) return;
+  if (seat.view === 'drone') {
+    droneTheta += dYaw;
+    droneH = THREE.MathUtils.clamp(droneH - dPitch * 6, 4, 20);
+    return;
+  }
+  seatYaw += dYaw;
+  if (seat.view === 'tp') {
+    seatPitch = THREE.MathUtils.clamp(seatPitch + dPitch, -0.3, 0.9);
+    return;
+  }
+  if (seat.lean) {
+    const side = LEAN_SIDE[seat.s];
+    seatYaw = THREE.MathUtils.clamp(seatYaw, side - 1.75, side + 1.75);
+    seatPitch = THREE.MathUtils.clamp(seatPitch + dPitch, -1.0, 1.2);
+  } else {
+    seatYaw -= 2 * Math.PI * Math.round(seatYaw / (2 * Math.PI));
+    seatPitch = THREE.MathUtils.clamp(seatPitch + dPitch, -0.9, 0.6);
+  }
+}
+// The capsule at the seat, the world yaw and pitch of the head, the velocity of the car.
+function placeSeated() {
+  const C = vehicles.cars[seat.c];
+  vehicles.seatPose(seat.c, seat.s, seat.lean, _sp, _sq);
+  const feet = _sp.y - 0.45;
+  player.start.set(_sp.x, feet + RADIUS + 0.02, _sp.z);
+  player.end.copy(player.start).y += height - 2 * RADIUS;
+  velocity.copy(C.vel);
+  yaw = vehicles.yaw(seat.c) + seatYaw;
+  pitch = seatPitch;
+}
+const _seatState = { c: 0, s: 0, view: 'fp', lean: false };
+function seatState() {
+  if (!seat) return null;
+  Object.assign(_seatState, seat);
+  return _seatState;
+}
+// The camera in a car: the eye of the seat, behind the car, or a drone that circles it.
+const _tgt = new THREE.Vector3();
+function seatCamera(dt) {
+  const C = vehicles.cars[seat.c];
+  if (seat.view === 'fp') {
+    vehicles.eye(seat.c, seat.s, seat.lean, camera.position);
+    camera.position.add(destruction.shake(_shake));
+    _carQ.copy(C.quat);
+    camera.quaternion.copy(_carQ).multiply(_sq.setFromEuler(_e.set(seatPitch, seatYaw, 0, 'YXZ')));
+    return;
+  }
+  _tgt.copy(C.pos).y += 1.0;
+  if (seat.view === 'tp') {
+    const want = vehicles.yaw(seat.c) + seatYaw;
+    const turn = want - camYaw;
+    camYaw += (turn - 2 * Math.PI * Math.round(turn / (2 * Math.PI))) * (1 - Math.exp(-4 * dt));
+    _d.set(0, 1.4 + 3 * Math.sin(seatPitch), 6.5).applyAxisAngle(UP_AXIS, camYaw);
+    const len = _d.length();
+    _ray.set(_tgt, _d.divideScalar(len));
+    const free = Math.max(0.5, world.rayDistance(_ray, len) - 0.3);
+    camera.position.copy(_tgt).addScaledVector(_d, Math.min(len, free));
+  } else {
+    droneTheta += 0.25 * dt;
+    camera.position.set(C.pos.x + 14 * Math.sin(droneTheta), C.pos.y + droneH, C.pos.z + 14 * Math.cos(droneTheta));
+  }
+  camera.lookAt(_tgt);
+}
+const UP_AXIS = new THREE.Vector3(0, 1, 0);
 // A door opens away from the player, so the swinging leaf never sweeps through them. A door with a fixed swing
 // opens into its room, as built, unless the player stands inside its sweep there (e.g. in a small toilet).
 function interact() {
@@ -1503,7 +1656,8 @@ function updatePerf(now) {
   perfEl.textContent = `FPS ${fps} · PING ${ping == null ? '—' : `${Math.round(ping)} мс`} · 3D ${Math.round(autumn.scale * 100)}%`;
 }
 const _ray = new THREE.Ray(), _shake = new THREE.Vector3();
-function syncCamera() {
+function syncCamera(dt = 0) {
+  if (seat) { seatCamera(dt); return; }
   camera.position.copy(player.end);
   camera.position.y += RADIUS - EYE_DROP;
   camera.position.add(destruction.shake(_shake));
@@ -1524,6 +1678,7 @@ function frame(now = performance.now()) {
     if (active) {
       const sub = 5;
       if (game.mode === 'spec') fly(dt);
+      else if (seat) driveControls(true);
       else if (game.mode !== 'play' || game.alive) {
         for (let i = 0; i < sub; i++) {
           controls(dt / sub);
@@ -1541,16 +1696,20 @@ function frame(now = performance.now()) {
     trees.update(dt);
     town.update(dt);
     pond.update(dt);
+    if (seat && !active) driveControls(false);
     physics.step(dt);
+    // the cars after the physics: their drawn poses; the own seat moves with its car
+    vehicles.update(dt, game.serverTime(now / 1000));
+    if (seat) placeSeated();
     glass.update(dt);
     fx.update(dt);
-    syncCamera();
+    syncCamera(dt);
     audio.update();
     autumn.update(dt);
     const env = autumn.state();
     audio.weather(env.rain, env.wet);
     beacon.update(dt, env.day);
-    if (active && canAct()) updateAim();
+    if (active && canAct() && !seat) updateAim();
     else {
       aimed = aimedSwitch = aimedCurtain = null;
       hintEl.style.display = 'none';
@@ -1600,6 +1759,14 @@ function frame(now = performance.now()) {
   autumn.render();
   res.end();
   requestAnimationFrame(frame);
+}
+
+// The keys of the driver: throttle W, brake (and reverse) S, steering A/D, handbrake Space, horn H.
+function driveControls(on) {
+  if (seat.s !== 0) return;
+  const k = (code) => (on && keys[code] ? 1 : 0);
+  vehicles.setControls(seat.c, { throttle: k('KeyW'), brake: k('KeyS'), steer: k('KeyA') - k('KeyD'), handbrake: k('Space') });
+  vehicles.setHorn(seat.c, !!k('KeyH'));
 }
 
 const _feet = new THREE.Vector3(), _view = { yaw: 0, pitch: 0, crouched: false };
@@ -1687,8 +1854,17 @@ const loadWorld = () => loading ??= load().then(async () => {
   game = setupGame({
     scene, camera, world, destruction, c4Models, doors, doorsOn, audio, place: placePlayer, onMode, onRebuild, meta,
     actors, fx, glass, physics, fpLayer: FP_LAYER, leafLayer: LEAF_LAYER, fpCamera, autumn, lights, curtains, velocity, lods,
+    vehicles, enterSeat, exitSeat, seatState,
+    // the start of an own shot: the eye of the seat in a car (also in the views from outside), else the camera
+    shotOrigin: (out) => (seat ? vehicles.eye(seat.c, seat.s, seat.lean, out) : out.copy(camera.position)),
+    // a car ran over the own player: the push of the server
+    knock: (v) => {
+      velocity.add(v);
+      onFloor = false;
+    },
     // recoil turns the view (rad)
     turn: (dYaw, dPitch) => {
+      if (seat) { seatLook(dYaw, dPitch); return; }
       yaw += dYaw;
       pitch = THREE.MathUtils.clamp(pitch + dPitch, -1.5, 1.5);
     },
@@ -1722,6 +1898,39 @@ const loadWorld = () => loading ??= load().then(async () => {
       fx, glass, physics, houses, curtains, shadows, props, occlusion, lod: lods, beacon, res, trees, pond, town, townMeta, doorsOn, doorMeshes,
       place: placePlayer,
       look: (y, p = 0) => { yaw = y; pitch = p; },
+      vehicles: Object.assign(vehicles, {
+        /** Seat `s` of car `c` (the seat wheel: online through the server, offline at once). */
+        sit: (c, s) => game.sitIn(c, s),
+        leave: () => game.leaveSeat(),
+        view: (name) => { if (seat && VIEWS.includes(name)) { seat.view = lastView = name; game.refreshWeapon(); } },
+        lean: (on) => { if (seat && !!on !== seat.lean) seatKey('KeyQ'); },
+        /** The head in the seat: yaw against the car (rad, + = left), pitch. */
+        look: (y, p = 0) => { seatYaw = y; seatPitch = p; },
+        /**
+         * `seconds` of driving the own car (seat 0) with the controls `ctl` in steps of 1/60 s (also in a hidden
+         * tab): [{ t, kmh, gear, x, y, z }] each 0.5 s.
+         */
+        run(seconds, ctl = {}) {
+          if (!seat) return null;
+          const out = [];
+          const n = Math.round(seconds * 60);
+          for (let i = 0; i <= n; i++) {
+            vehicles.setControls(seat.c, { throttle: 0, brake: 0, steer: 0, handbrake: 0, ...ctl });
+            if (i % 30 === 0) {
+              const h = vehicles.hud(seat.c), p = vehicles.cars[seat.c].pos;
+              out.push({ t: i / 60, kmh: +h.kmh.toFixed(1), gear: h.gear, x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2) });
+            }
+            if (i === n) break;
+            town.update(1 / 60);
+            physics.step(1 / 60);
+            vehicles.update(1 / 60, Infinity);
+            placeSeated();
+            syncCamera(1 / 60);
+          }
+          vehicles.setControls(seat.c, { throttle: 0, brake: 0, steer: 0, handbrake: 0 });
+          return out;
+        },
+      }),
       interact: () => { updateAim(); interact(); },
       map: (on) => { mapOpen = on; bigCanvas.style.display = on ? 'block' : 'none'; },
       env: autumn,

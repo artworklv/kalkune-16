@@ -115,6 +115,9 @@ export const FLASHES = {
   arc: { color: 0xc4d6ff, power: 8, range: 4, life: 0.07 },                     // an electric arc (`flare`): one crackle
   rico: { color: 0xffd08a, power: 1.5, range: 2.5, life: 0.04 },                // sparks of a bullet ricochet
   glance: { color: 0xffc070, power: 30, range: 8, life: 0.12 },                 // a rocket glancing off
+  // the headlamps of a car (vehicles.js): a held light 7 m ahead of the bumper; no spot light (one RE_Direct loop)
+  headlight: { color: 0xfff0d0, power: 30, range: 16, hold: true },
+  carfire: { color: 0xff7a2a, power: 60, range: 14, flicker: 0.5, hold: true },  // a burning car
 };
 const flashLife = (d) => Math.max(d.life ?? 0, d.tail?.life ?? 0);
 const flashRgb = new Map();      // colour number -> THREE.Color in the working colour space

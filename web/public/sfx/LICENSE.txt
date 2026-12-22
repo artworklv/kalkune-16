@@ -172,6 +172,18 @@ hurt_4.ogg              unfa, "Oof (original)", https://freesound.org/s/719053/
 death_1.ogg             Replix, "Death sound (male)", https://freesound.org/s/173126/
 death_2.ogg             Blankened, "Male Death Sound", https://freesound.org/s/554443/
 body_fall.ogg           000600, "BodyFall.wav", https://freesound.org/s/187136/
+car_idle.ogg            Dokuta_Gerovv, "car_engine_mini_cooper_1976.wav", https://freesound.org/s/686742/
+car_rev.ogg             lovretta, "Renault 19 underhood acceleration", https://freesound.org/s/141240/
+car_start.ogg           launemax, "old car engine start and stop", https://freesound.org/s/250009/
+car_door_open.ogg       supersnd, "car door opening5", https://freesound.org/s/260078/
+car_door_close.ogg      AardsReal, "Car Door Close 1", https://freesound.org/s/842579/
+car_horn.ogg            aisselles, "very long car horn in NYC", https://freesound.org/s/706221/
+car_skid.ogg            audible-edge, "Chrysler LHS tire squeal 04 (04-25-2009).wav", https://freesound.org/s/71739/
+car_crash_1.ogg         squareal, "Car Crash", https://freesound.org/s/237375/
+car_crash_2.ogg         Logicogonist, "car crash short 1", https://freesound.org/s/807438/
+car_crash_3.ogg         magnuswaker, "Car Crash (with Glass)", https://freesound.org/s/592388/
+tire_burst.ogg          JohnsonBrandEditing, "Tire Puncture Pop Hit Punch", https://freesound.org/s/243375/
+car_fire_loop.ogg       florianreichelt, "Fire Auto - car on fire", https://freesound.org/s/563765/
 door_open_1.ogg         Kenney, https://kenney.nl/assets/rpg-audio (doorOpen_1.ogg)
 door_open_2.ogg         Kenney, https://kenney.nl/assets/rpg-audio (doorOpen_2.ogg)
 door_close_1.ogg        Kenney, https://kenney.nl/assets/rpg-audio (doorClose_1.ogg)

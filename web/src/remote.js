@@ -75,6 +75,73 @@ export class Track {
 }
 
 /**
+ * The poses of one car, by server time (the type-7 frames): position, rotation, velocity and the 34 bytes of the
+ * frame (rpm, lamps, gear, steer, suspension), which `sample` gives back from the newer pose.
+ */
+export class PoseTrack {
+  s = [];                        // { t, x, y, z, qx, qy, qz, qw, vx, vy, vz, bytes }, t rising
+  free = [];
+  _qa = new THREE.Quaternion();
+  _qb = new THREE.Quaternion();
+
+  take(t, x, y, z, q, v, bytes) {
+    const e = this.free.pop() ?? { bytes: new Uint8Array(34) };
+    e.t = t; e.x = x; e.y = y; e.z = z;
+    e.qx = q.x; e.qy = q.y; e.qz = q.z; e.qw = q.w;
+    e.vx = v.x; e.vy = v.y; e.vz = v.z;
+    if (bytes) e.bytes.set(bytes);
+    return e;
+  }
+
+  /** One pose that holds at each time (a spawn, the start). */
+  reset(x, y, z, q, v, bytes) {
+    const s = this.s;
+    while (s.length) this.free.push(s.pop());
+    s.push(this.take(-Infinity, x, y, z, q, v, bytes));
+  }
+
+  /** The pose of the server time `t`; `q` and `v` have x, y, z (w). `bytes` = the 34 body bytes or null. */
+  push(t, x, y, z, q, v, bytes) {
+    const s = this.s, last = s[s.length - 1];
+    if (!last) { s.push(this.take(t, x, y, z, q, v, bytes)); return; }
+    if ((x - last.x) ** 2 + (y - last.y) ** 2 + (z - last.z) ** 2 > 100) { this.reset(x, y, z, q, v, bytes); return; }
+    if (t <= last.t + 0.002) {        // the same pose again (a key frame), or 2 frames of one moment
+      last.x = x; last.y = y; last.z = z;
+      last.qx = q.x; last.qy = q.y; last.qz = q.z; last.qw = q.w;
+      last.vx = v.x; last.vy = v.y; last.vz = v.z;
+      if (bytes) last.bytes.set(bytes);
+      return;
+    }
+    if (t - last.t > HOLD_GAP) {
+      const hold = this.take(t - STEP, last.x, last.y, last.z, { x: last.qx, y: last.qy, z: last.qz, w: last.qw }, { x: 0, y: 0, z: 0 }, last.bytes);
+      s.push(hold);
+    }
+    s.push(this.take(t, x, y, z, q, v, bytes));
+    while (s.length > MAX) this.free.push(s.shift());
+  }
+
+  /** Writes the pose at the server time `rt` to `pos`, `quat`, `vel`; returns the bytes of the newer pose. */
+  sample(rt, pos, quat, vel) {
+    const s = this.s;
+    while (s.length > 2 && s[1].t <= rt) this.free.push(s.shift());
+    const a = s[0], b = s[1];
+    if (!a) return null;
+    const hold = !b || rt <= a.t ? a : rt >= b.t ? b : a.t === -Infinity ? a : null;
+    if (hold) {
+      pos.set(hold.x, hold.y, hold.z);
+      quat.set(hold.qx, hold.qy, hold.qz, hold.qw);
+      if (b) vel.set(0, 0, 0); else vel.set(hold.vx, hold.vy, hold.vz);
+      return hold.bytes;
+    }
+    const k = (rt - a.t) / (b.t - a.t);
+    pos.set(a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k, a.z + (b.z - a.z) * k);
+    vel.set(a.vx + (b.vx - a.vx) * k, a.vy + (b.vy - a.vy) * k, a.vz + (b.vz - a.vz) * k);
+    quat.copy(this._qa.set(a.qx, a.qy, a.qz, a.qw)).slerp(this._qb.set(b.qx, b.qy, b.qz, b.qw), k);
+    return b.bytes;
+  }
+}
+
+/**
  * The clock of the time line: server time − page time, from the snapshots that had the shortest way (`best`). The
  * time line follows it slowly, so that one early or late snapshot does not move the players.
  */
@@ -93,6 +160,8 @@ export function createPlayout() {
       off += (best - off) * Math.min(1, 4 * dt);
       return now + off - BUFFER;
     },
+    /** The server time to show at `now`, without a step of the clock offset (a second reader in the same frame). */
+    peek(now) { return off === null ? Infinity : now + off - BUFFER; },
     reset() { best = off = null; },
   };
 }

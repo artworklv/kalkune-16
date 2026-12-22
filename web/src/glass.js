@@ -20,7 +20,7 @@ const BODY_AREA = 0.003;
 const GLITTER_AREA = 0.0003;
 const SPLIT_AREA = 0.06;
 const SIDE_COLOR = [0.55, 0.75, 0.65];
-const GROUP_SHARD = 0x00040001;     // member 0x0004, collides with 0x0001 (static world)
+const GROUP_SHARD = 0x00040011;     // member 0x0004, collides with 0x0001 (static world) and 0x0010 (cars)
 
 function mulberry32(a) {
   return () => {
