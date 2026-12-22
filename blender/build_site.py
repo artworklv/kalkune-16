@@ -72,6 +72,12 @@ TRACK_WT = [(-21.16, -10.1), (-45.45, -10.03), (-74.73, -13.97), (-81.87, -13.08
             (-99.19, 35.16), (-102.65, 47.48), (-102.69, 62.78), (-102.37, 78.39), (-120.31, 155.05), (-115.46, 161.61),
             (-142.57, 158.08)]
 TRACK_W = 3.5
+# The dirt road south of the park behind house 16 (OpenStreetMap track 716932426, the east branch from the junction
+# north-west of the water tower to the border of the site; its last point is 0.1 m outside the site on the line to
+# (129.01, 265.74), as the first point of Kalkūnes iela) and the path from the north-west end of the parking place of
+# house 20 (the end of TRACK) along the south edge of the park to this road (the satellite image). Section 2k.
+TRACK_PARK = [(-115.46, 161.61), (-87.64, 167.56), (7.59, 169.70), (25.82, 176.38), (40.39, 186.33), (100.33, 240.10)]
+PATH_PARK = [(67.0, 134.5), (56.4, 151.5), (47.1, 170.8), (40.39, 186.33)]
 TILE = 64.0                 # the ground goes to the game in tiles of this size (frustum culling)
 
 H = None                    # the ground of the game: game heights on the nodes of the scan grid (`levels`)
@@ -266,8 +272,9 @@ def ways(k18, k14, wt, k22):
     the roads at house 14 (see roads_k14), the road from the parking place of house 20 to the junction (way
     716932375), the road from the junction to the street (way 716932374) and Kalkūnes iela (way 1298791183; its first
     point is 0.1 m outside the site, on the line of the road: the town road meets it at the border). The dirt: the
-    track to the water tower (TRACK_WT, to its gate), the paths in its fenced yard (build_randene.py `paths`) and the
-    paths from the track to house 22 (build_k22.py `paths`)."""
+    track to the water tower (TRACK_WT, to its gate), the paths in its fenced yard (build_randene.py `paths`), the
+    paths from the track to house 22 (build_k22.py `paths`), the dirt road south of the park behind house 16
+    (TRACK_PARK) and the path from the parking place of house 20 to it (PATH_PARK)."""
     global WAYS
     if WAYS is not None:
         return WAYS
@@ -285,6 +292,8 @@ def ways(k18, k14, wt, k22):
         ([(145.2, -9.1), (173.4, -45.0)], 5.0, 'street', A),
         ([(10.2, -240.1), (12.8, -236.9), (56.4, -184.9), (94.1, -139.7), (173.4, -45.0), (265.0, 62.8), (318.6, 128.4)], 6.5, 'main', A),
         (TRACK_WT + [(gx + 0.6, gz)], TRACK_W, 'track', D),
+        (TRACK_PARK, TRACK_W, 'track', D),
+        (PATH_PARK, 1.4, 'path', D),
     ]
     WAYS += [(line, 1.4, 'path', D) for line in wt.paths()]
     WAYS += [(line, width, 'track' if width >= 3 else 'path', D) for line, width in k22.paths()]
@@ -312,8 +321,8 @@ def roads(k18, k14):
 
 def tracks(wt, k22):
     """The dirt of the site: polygons of game (x, z). The track to the water tower (TRACK_WT, to its gate), the
-    paths in its fenced yard (build_randene.py `paths`) and the paths from the track to house 22 (build_k22.py
-    `paths`)."""
+    paths in its fenced yard (build_randene.py `paths`), the paths from the track to house 22 (build_k22.py
+    `paths`), the road south of the park (TRACK_PARK) and the path to it (PATH_PARK)."""
     out = []
     for pts, width, cls, surface in WAYS:
         if surface == 'dirt':
@@ -374,18 +383,20 @@ def _curb(k, g, X0, X1, Y0, Y1, step=1.0):
 
 
 def ground(k, k18, k14, wt, k22):
-    """The ground of the site: grass, asphalt and dirt in one surface on the heights of `levels`, without overlaps (two
-    faces in one plane flicker), open over the basements of the 4 houses, in tiles of TILE metres (solid__K0_<i>_<j>).
-    The curbs of the two drives stand on it (in the last tile object)."""
+    """The ground of the site: grass, asphalt, dirt, the mud of the pond and the leaf litter of the park (build_park.py)
+    in one surface on the heights of `levels`, without overlaps (two faces in one plane flicker), open over the
+    basements of the 4 houses, in tiles of TILE metres (solid__K0_<i>_<j>). The curbs of the two drives stand on it
+    (in the last tile object)."""
     blender = lambda poly: [(x, -z) for x, z in poly]
     holes = [rect(*HOUSE)] + [rect(X0, -Y1, X1, -Y0) for X0, X1, Y0, Y1 in k18.ground_holes()] + [[at20(*p) for p in rect(*HOUSE)]]
     holes = [blender(p) for p in holes + k14.ground_holes() + k22.ground_holes()]
     paved = [blender(p) for p in roads(k18, k14) + [f['poly'] for f in MODEL.fillets if f['surface'] == 'asphalt']]
     dirty = [blender(p) for p in tracks(wt, k22) + k.POND.paths(k) + [f['poly'] for f in MODEL.fillets if f['surface'] != 'asphalt']]
     muddy = [blender(k.POND.mud_poly(k))]          # the floor of the pond basin: mud and fallen leaves (build_pond.py)
+    leafy = [blender(p) for p in k.PARK.floor()]   # the leaf litter under the canopy of the park (build_park.py)
     outer = blender(rect(*GROUND))
     verts, faces = [], []
-    for poly in [outer] + holes + paved + dirty + muddy:
+    for poly in [outer] + holes + paved + dirty + muddy + leafy:
         pts = [Vector(p) for p in poly]
         if sum(a.x * b.y - b.x * a.y for a, b in zip(pts, pts[1:] + pts[:1])) < 0:
             pts.reverse()
@@ -401,10 +412,11 @@ def ground(k, k18, k14, wt, k22):
     asphalt = _in_any(paved, cx, cy)
     dirt = _in_any(dirty, cx, cy)
     mud = ~asphalt & ~dirt & _in_any(muddy, cx, cy)
-    # distance of each vertex to the nearest border of two surfaces (grass / asphalt / dirt / mud), in the vertex
-    # colour: min(d / 2 m, 1). autumn.js blends a soft verge there. Border points each 0.2 m in a KD tree.
+    litter = ~asphalt & ~dirt & ~mud & _in_any(leafy, cx, cy)
+    # distance of each vertex to the nearest border of two surfaces (grass / asphalt / dirt / mud / litter), in the
+    # vertex colour: min(d / 2 m, 1). autumn.js blends a soft verge there. Border points each 0.2 m in a KD tree.
     from mathutils.kdtree import KDTree
-    mid = np.where(asphalt, 0, np.where(dirt, 1, np.where(mud, 3, 2)))
+    mid = np.where(asphalt, 0, np.where(dirt, 1, np.where(mud, 3, np.where(litter, 4, 2))))
     edge = {}
     for fi in np.nonzero(keep)[0]:
         f = list(out_faces[fi])
@@ -435,7 +447,7 @@ def ground(k, k18, k14, wt, k22):
             g.C = []
             tiles[key] = (g, {})
         g, index = tiles[key]
-        mat = 'asphalt' if asphalt[fi] else 'dirt' if dirt[fi] else 'pond_mud' if mud[fi] else 'grass'
+        mat = 'asphalt' if asphalt[fi] else 'dirt' if dirt[fi] else 'pond_mud' if mud[fi] else 'park_floor' if litter[fi] else 'grass'
         pts = [(V[i, 0], V[i, 1], Hv[i]) for i in f]
         for i, p in zip(f, pts):
             if i not in index:
@@ -539,26 +551,34 @@ def place_trees(k, k18, k14, wt, k22):
     trees stand on the ground of the game. Two zones: the yard (the crater map) and the horizon (the rest of the ground,
     12 m and more from the crater map). Random places with a least distance, where a value noise is high (groups and
     gaps), not within BLEND of a platform (10 m at the water tower; this also keeps the trees from the heaps of a
-    collapse), 2.5 m of the asphalt, 2.0 m of the dirt tracks and 1.5 m of the spawn bands of the server. The kinds
+    collapse), 2.5 m of the asphalt, 2.0 m of the dirt tracks and 1.5 m of the spawn bands of the server, and not in
+    the park behind house 16: its trees come from the laser scan (build_park.py `trees`, the zone `park`). The kinds
     are those of web/public/trees/trees.json (blender/build_trees.py), in its order."""
     path = os.path.join(ROOT, 'web', 'public', 'trees', 'trees.json')
     if not os.path.exists(path):
         raise SystemExit(f'{path} is missing: run blender/build_trees.py first')
     if H is None:
         raise RuntimeError('place_trees: call levels() first')
-    names = list(json.load(open(path, encoding='utf-8'))['kinds'])
+    kinds_table = json.load(open(path, encoding='utf-8'))['kinds']
+    names = list(kinds_table)
     rng = np.random.default_rng(2016)
     plats = [PLATFORM16] + [tuple(r) for r in k18.platform() + k14.platform() + k22.platform()]
     wt_plats = [tuple(r) for r in wt.platform()]
     paved, dirty = roads(k18, k14), tracks(wt, k22) + k.POND.paths(k)
     ring = [(0.0, 0.0)] + [(math.cos(a), math.sin(a)) for a in np.arange(8) * math.pi / 4]
+    park = k.PARK.clear()
 
-    def free(x, z):
+    def free(x, z, zone=True):
+        """`zone`: the rules of the 2 random zones (the pond with its willows at 2 m, out of the park); without it the
+        rules of the site only (the park trees have their own distance to the willows)."""
+        x, z = np.asarray(x, float), np.asarray(z, float)
         ok = _rect_dist(plats, x, z) >= BLEND
         ok &= _rect_dist([PLATFORM16], *local20(x, z)) >= BLEND
         ok &= _rect_dist(wt_plats, x, z) >= 10.0
         ok &= _rect_dist(SPAWN_BANDS, x, z) >= 1.5
-        ok &= k.POND.clear_of(x, z, 2.0)      # the pond and its willows (build_pond.py)
+        if zone:
+            ok &= k.POND.clear_of(x, z, 2.0)      # the pond and its willows (build_pond.py)
+            ok &= ~_inside(park, x, z)
         for cx, cz in ring:
             ok &= ~_in_any(paved, x + 2.5 * cx, z + 2.5 * cz)
             ok &= ~_in_any(dirty, x + 2.0 * cx, z + 2.0 * cz)
@@ -597,6 +617,9 @@ def place_trees(k, k18, k14, wt, k22):
         counts[zone] = (len(placed), made)
     for px, pz, scale in k14.bushes():
         rows.append([names.index('lilac'), px, round(height(px, pz) - 0.05, 2), pz, round(float(rng.uniform(0, 2 * math.pi)), 3), scale])
+    prow, made = k.PARK.trees(k, names, kinds_table, height, lambda x, z: bool(free(np.array([x]), np.array([z]), False)[0]))
+    rows += prow
+    counts['park'] = (len(prow), made)
     TREES.update(kinds=names, list=rows)
     for zone, (n, made) in counts.items():
         print(f'trees: {zone} {n} ({", ".join(f"{a} {b}" for a, b in sorted(made.items()))})')

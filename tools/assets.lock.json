@@ -207,6 +207,18 @@
   "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/concrete_wall_008/concrete_wall_008_rough_1k.jpg",
   "sha256": "2344fe72c4dc2fb9e4ce9b47079524ee8969f22c4af4bee85667511073fbf14a"
  },
+ "data/polyhaven/textures/forest_leaves_03_diff_1k.jpg": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/forest_leaves_03/forest_leaves_03_diff_1k.jpg",
+  "sha256": "9e6604b5958dfa46a6353a8358774e0d35dc0b8dd4c926570eef3134d7d9d92c"
+ },
+ "data/polyhaven/textures/forest_leaves_03_nor_gl_1k.jpg": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/forest_leaves_03/forest_leaves_03_nor_gl_1k.jpg",
+  "sha256": "b3055048b1f1ef26cd2b42ce7abea1e17f875e8fd31e449fe132546ab102f9d9"
+ },
+ "data/polyhaven/textures/forest_leaves_03_rough_1k.jpg": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/forest_leaves_03/forest_leaves_03_rough_1k.jpg",
+  "sha256": "cfb813d68cceff30343356592b54e54920318ad08c395b7b22af1fbd0f9f1707"
+ },
  "data/polyhaven/textures/leafy_grass_diff_1k.jpg": {
   "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/leafy_grass/leafy_grass_diff_1k.jpg",
   "sha256": "cfa40bc9d9417d1852db8753a8d5917f110c40101179f63543c382e39bc05e4a"

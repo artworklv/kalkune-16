@@ -154,10 +154,11 @@ export function createAmbience({ audio, camera, lights, doors, curtains, trees, 
   }
 
   // ---------------------------------------------------------------- the trees and the roads
-  // the willows of the pond: points of their leaf cards, a small weight each
+  // the willows of the pond and behind house 16: points of their leaf cards, a small weight each
   const willows = [];
-  const leaves = root.getObjectByName('pond_leaves');
-  if (leaves) {
+  for (const name of ['pond_leaves', 'pond_leaves_house']) {
+    const leaves = root.getObjectByName(name);
+    if (!leaves) continue;
     leaves.updateWorldMatrix(true, false);
     const pos = leaves.geometry.attributes.position;
     for (let i = 0; i < pos.count; i += 97) willows.push(new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(leaves.matrixWorld));

@@ -15,7 +15,7 @@ const SURFACES = {
   tile: ['tile_floor', 'tile_wall', 'kitchen_floor', 'furn_dark'],
   soft: ['linoleum', 'town_linoleum', 'mat', 'furn_fabric', 'furn_bedding', 'furn_carpet', 'door_leather'],
   asphalt: ['asphalt', 'town_asphalt', 'town_pavement', 'town_ballast'],
-  grass: ['grass', 'town_grass', 'dirt', 'town_dirt', 'soil', 'leaf', 'petal', 'pond_mud', 'pond_willow'],
+  grass: ['grass', 'town_grass', 'dirt', 'town_dirt', 'soil', 'leaf', 'petal', 'pond_mud', 'pond_willow', 'park_floor'],
 };
 const SURFACE_OF = new Map();
 for (const [s, names] of Object.entries(SURFACES)) for (const n of names) SURFACE_OF.set(n, s);

@@ -192,6 +192,8 @@ const WEATHER = {
   k16_pond_bark: { wet: 0.8 },
   k16_pond_cut: { wet: 0.8 },
   k16_pond_willow: { wet: 0.5 },
+  // the leaf litter of the park behind house 16 (build_park.py)
+  k16_park_floor: { macro: 0.2, wet: 0.9, puddles: 0.4, leaves: 1 },
   // house 18
   k16_k18_brick: { macro: 0.16, wet: 0.7 },
   k16_k18_door: { wet: 0.4 },

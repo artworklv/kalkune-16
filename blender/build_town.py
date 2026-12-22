@@ -455,7 +455,7 @@ def water_levels():
 def site_border():
     x0, z0, x1, z1 = SITE
     sides = [((x0, z0), (x1, z0)), ((x1, z0), (x1, z1)), ((x1, z1), (x0, z1)), ((x0, z1), (x0, z0))]
-    polys = S.roads(k16.K18, k16.K14) + S.tracks(k16.WT, k16.K22) + k.POND.paths(k) + [k.POND.mud_poly(k)]
+    polys = S.roads(k16.K18, k16.K14) + S.tracks(k16.WT, k16.K22) + k.POND.paths(k) + [k.POND.mud_poly(k)] + k.PARK.floor()
     out = []
     for (ax, az), (bx, bz) in sides:
         L = math.hypot(bx - ax, bz - az)

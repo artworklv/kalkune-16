@@ -466,11 +466,13 @@ K14 = load_part('build_k14')        # Kalkūnes iela 14, the fourth house
 WT = load_part('build_randene')     # the water tower of Randene, the fifth structure (house index 4)
 K22 = load_part('build_k22')        # Kalkūnes iela 22, the unfinished house (house index 5)
 POND = load_part('build_pond')      # the pond in the yard of house 16 and its willows (no house: the yard)
+PARK = load_part('build_park')      # the park behind house 16 (data/park.json): billboard trees and leaf litter
 MATDEF.update(K18.MATDEF)
 MATDEF.update(K14.MATDEF)
 MATDEF.update(WT.MATDEF)
 MATDEF.update(K22.MATDEF)
 MATDEF.update(POND.MATDEF)
+MATDEF.update(PARK.MATDEF)
 TINT.update(K18.TINT)
 TINT.update(K14.TINT)
 FURN = load_part('build_furniture')     # Soviet furniture in the flats of all houses
@@ -2289,6 +2291,7 @@ def write_meta():
         wt={**WT.meta(), 'ground': SITE.ground_grid(WT.GROUND_GRID, 2.0)},
         k22=K22.meta(),
         pond=POND.meta(),
+        park=PARK.meta(),
         houses=HOUSES,
         curtains=CURTAINS,
         ground=SITE.ground_meta(),
@@ -2311,6 +2314,7 @@ def main():
     WT.textures(types.SimpleNamespace(**globals()), T)
     K22.textures(types.SimpleNamespace(**globals()), T)
     POND.textures(types.SimpleNamespace(**globals()), T)
+    PARK.textures(types.SimpleNamespace(**globals()), T)
     mats = make_materials(T)
     collect_rooms()
     for lvl in LEVELS:

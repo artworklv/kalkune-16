@@ -1,6 +1,7 @@
-"""The pond in the yard of house 16 and the willows round it (owner requirement 46). build_k16.py loads this file and
-calls it; build_site.py asks it for the basin (`carve`), the mud (`mud`), the paths (`paths`) and the place of the
-billboard trees (`clear_of`). Section 2i of AGENTS.md has the decisions.
+"""The pond in the yard of house 16 and the willows round it (owner requirement 46), and the 3 willows behind house
+16 in front of the park (owner requirement 52, section 2k: the same willow builder, WILLOWS `house_*`). build_k16.py
+loads this file and calls it; build_site.py asks it for the basin (`carve`), the mud (`mud`), the paths (`paths`) and
+the place of the billboard trees (`clear_of`). Section 2i of AGENTS.md has the decisions.
 
 Sources:
 - The owner: the point 55.846246671667494, 26.485586484319875 (game x 29.6, z -31.9: `lks` of tools/extract_ground.py
@@ -62,6 +63,11 @@ WILLOWS = [
     dict(name='middle', at=(37.8, -28.7), h=14.0, r=5.2, crown=(-4.2, 0.6), stems=2, lean=30, cards=2, keep=0.8, trunk=0.22),
     dict(name='bush_south', at=(39.0, -40.6), h=7.5, r=3.4, crown=(0.0, 0.0), stems=6, lean=22, cards=2, keep=0.75, trunk=0.07),
     dict(name='bush_east', at=(36.6, -46.8), h=6.2, r=3.0, crown=(0.0, 0.0), stems=5, lean=24, cards=2, keep=0.75, trunk=0.06),
+    # the willows behind house 16, in front of the park (owner, 2026-12-22: "a willow almost as high as the house");
+    # the scan tops (tools/extract_park.py): (44.5, 38.5) 17.2 m, (40.5, 29.5) 13.2 m, (50.5, 29.5) 11.9 m
+    dict(name='house_c', at=(44.5, 38.5), h=15.5, r=8.0, crown=(0.0, 0.0), stems=3, lean=12, cards=2, keep=0.85, trunk=0.34),
+    dict(name='house_b', at=(40.5, 29.5), h=13.0, r=6.0, crown=(0.0, 0.0), stems=2, lean=16, cards=2, keep=0.85, trunk=0.24),
+    dict(name='house_d', at=(50.5, 29.5), h=12.0, r=5.5, crown=(0.0, 0.0), stems=3, lean=18, cards=2, keep=0.85, trunk=0.22),
 ]
 CROWN_BASE = 0.22        # the crown of a big willow starts at this part of its height
 SINK = 0.3               # the stems start this far in the ground
@@ -681,23 +687,28 @@ def brush_pile(k, coll):
 def build(k, coll, mats):
     """The objects of the pond, after build_site.py `levels` (the heights of the ground): solid__K0_pond (the bark,
     the stump, the logs, the bench, the poles: they collide), deco__K0_pond (the wire), pond_leaves (the leaf cards of
-    the willows), pond_water, deco__K0_brush."""
-    gs, gd, gl = k.Geo(), k.Geo(), k.Geo()
+    the willows), pond_water, deco__K0_brush. The willows behind house 16 (`house_*`) are their own objects,
+    solid__K0_park (the bark) and pond_leaves_house (the cards, the same material): the frustum culls each group by
+    itself (the pond is 60 m from them)."""
+    gs, gd, gl, gs2, gl2 = k.Geo(), k.Geo(), k.Geo(), k.Geo(), k.Geo()
     rng = k.rng_for('pond_cards')
     counts = {}
     for w in WILLOWS:
+        house = w['name'].startswith('house_')
+        bark, leaf = (gs2, gl2) if house else (gs, gl)
         tubes, hangs = willow(k, w)
         for pts, rs in tubes:
-            tube(gs, pts, rs)
-        n0 = len(gl.F)
-        cards(gl, hangs, rng, 0.7 if w['trunk'] < 0.1 else 1.0)
-        counts[w['name']] = (len(tubes), (len(gl.F) - n0) // 4)
+            tube(bark, pts, rs)
+        n0 = len(leaf.F)
+        cards(leaf, hangs, rng, 0.7 if w['trunk'] < 0.1 else 1.0)
+        counts[w['name']] = (len(tubes), (len(leaf.F) - n0) // 4)
     stump_and_logs(k, gs)
     bench(k, gs)
     poles(k, gs, gd)
-    for name, g in (('solid__K0_pond', gs), ('deco__K0_pond', gd), ('pond_leaves', gl), ('pond_water', water(k))):
+    for name, g in (('solid__K0_pond', gs), ('deco__K0_pond', gd), ('pond_leaves', gl), ('pond_water', water(k)),
+                    ('solid__K0_park', gs2), ('pond_leaves_house', gl2)):
         ob = k.make_object(name, g, coll, mats)
-        if name != 'pond_leaves':
+        if not name.startswith('pond_leaves'):
             # the rings of a tube share their vertices (the corners keep their uv and normal): about 4 times fewer
             # vertices in the GLB. Not the leaves: the 2 faces of a card have the same corners.
             import bmesh
@@ -708,7 +719,7 @@ def build(k, coll, mats):
             bm.free()
     brush = brush_pile(k, coll)
     STATE['counts'] = counts
-    print('pond: willows (tubes, cards)', counts, '| bark faces', len(gs.F), '| leaf faces', len(gl.F),
+    print('pond: willows (tubes, cards)', counts, '| bark faces', len(gs.F) + len(gs2.F), '| leaf faces', len(gl.F) + len(gl2.F),
           '| brush', len(brush.data.polygons), 'faces')
 
 
@@ -737,13 +748,14 @@ def _check(out_dir):
     k.WT.textures(k, T)
     k.K22.textures(k, T)
     k.POND.textures(k, T)
+    k.PARK.textures(k, T)
     mats = k.make_materials(T)
     k.SITE.levels(k, k.K18, k.K14, k.WT, k.K22)
     for name, g in k.SITE.ground(k, k.K18, k.K14, k.WT, k.K22):
         k.make_object(name, g, coll, mats)
     k.POND.build(k, coll, mats)
     os.makedirs(out_dir, exist_ok=True)
-    keep = [o for o in coll.objects if 'pond' in o.name or 'brush' in o.name]
+    keep = [o for o in coll.objects if 'pond' in o.name or 'park' in o.name or 'brush' in o.name]
     bpy.ops.object.select_all(action='DESELECT')
     for o in keep:
         o.select_set(True)

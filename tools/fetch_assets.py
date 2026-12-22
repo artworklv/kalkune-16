@@ -44,6 +44,8 @@ TEXTURES = {
     # the pond in the yard of house 16 and its willows (blender/build_pond.py), after the owner's photo
     'bark_willow': 'the bark of the willows, the stump and the logs at the pond',
     'brown_mud_leaves_01': 'the floor and the low banks of the pond basin: mud with fallen leaves',
+    # the park behind house 16 (blender/build_park.py)
+    'forest_leaves_03': 'the leaf litter of the park behind house 16 under the closed canopy',
     # the territory (blender/build_town.py): the placeholder houses and the fence
     'brick_wall_006': 'pale silicate brick of the placeholder houses',
     'painted_plaster_wall': 'plastered walls of the placeholder houses',

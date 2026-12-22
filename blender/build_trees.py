@@ -1,4 +1,4 @@
-"""Billboard trees of the site (web/src/trees.js): 6 kinds of trees and a lilac bush of late October in Latvia, modelled here with
+"""Billboard trees of the site (web/src/trees.js): 6 kinds of trees, a lilac bush and a white willow of late October in Latvia, modelled here with
 random branches and leaf cards (no downloaded model) and rendered from the side into one atlas with alpha.
 
   /Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P blender/build_trees.py
@@ -9,7 +9,8 @@ bottom) and web/public/trees/trees.json:
 `uv` is the rectangle of the tree in the atlas: v0 is the foot of the trunk, the middle of u0..u1 is the axis of the
 trunk. `w` and `h` are the width and the height of this rectangle in metres, `trunk` is the radius of the trunk at
 the ground (the collision of trees.js; the radius of KINDS × the width scale of `fit`). The order of `kinds` is the
-kind index of k16_meta.json `trees` (build_site.py `place_trees`).
+kind index of k16_meta.json `trees` (build_site.py `place_trees`) and of the tiles of the territory (build_town.py):
+a new kind goes to the end of KINDS.
 
 The tile has the colour of a grey sky light (0.8) and a soft key light from the front and above: the game lights the
 cards again (trees.js), so the tile has only a mild shading. Around each tree the colour spreads into the transparent
@@ -39,6 +40,7 @@ KINDS = {
     'spruce': dict(h=20.0, w=7.0, trunk=0.20),
     'pine': dict(h=18.0, w=8.0, trunk=0.18),
     'lilac': dict(h=2.7, w=3.3, trunk=0.05),      # a bush of many stems, still green in late October
+    'willow': dict(h=14.0, w=13.0, trunk=0.30),     # the white willows of the park behind house 16 (build_park.py)
 }
 
 # Deciduous kinds: crown base (part of h), the height of the widest crown (part of the crown), primary branches, their
@@ -60,6 +62,11 @@ DECIDUOUS = {
     'lilac': dict(base=0.10, widest=0.50, n1=56, a1=(25, 60), bend=0.10, up=(0.04, 0.03, 0.0), n2=(4, 7), n3=(3, 5),
                   keep=0.80, leaf=0.075, leaves=('#4c6b34', '#587a3b', '#3f5a2c', '#6d8440', '#8a8a3c'),
                   bark=('#6a6056', '#5a5048'), marks=None, stems=8, lean=(8, 38)),
+    # Salix alba in late October (85% of the leaves stay, as the willows of the pond): a wide crown of several stems,
+    # the twigs hang (the up tendency of the 3rd order is negative), narrow grey-green leaves with some yellow.
+    'willow': dict(base=0.18, widest=0.45, n1=28, a1=(40, 70), bend=0.10, up=(0.03, -0.25, -0.65), n2=(6, 9), n3=(5, 8),
+                   keep=0.85, leaf=0.15, leaves=('#8a9a4a', '#a3ad5c', '#b9b36a', '#c9bb55', '#7f8e49'),
+                   bark=('#6b6257', '#5a524a'), marks=None, stems=3),
 }
 CONIFER = {
     'spruce': dict(leaves=('#2f4a2c', '#26402a', '#38553a', '#2b4528'), bark=('#4e3e33', '#4e3e33')),
@@ -497,7 +504,7 @@ def main():
         rows, cols = np.nonzero(solid)
         half = float(np.max(np.abs(cols + 0.5 - TW / 2))) + 1.0
         top = float(rows.max()) + 1.0
-        col, row = n % COLS, ROWS - 1 - n // COLS          # the first 3 kinds in the upper row
+        col, row = n % COLS, ROWS - 1 - n // COLS          # the first COLS kinds in the upper row
         x0, y0 = col * TW, row * TH
         atlas[y0:y0 + TH, x0:x0 + TW] = bleed(tile)
         A = (TW * COLS, TH * ROWS)

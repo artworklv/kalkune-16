@@ -50,7 +50,7 @@ float pondLeaf(vec2 p, float scale, float density, inout vec3 col) {
 
 /**
  * @param {object} o
- * @param {THREE.Object3D} o.root      the scene of k16.glb (the nodes `pond_water` and `pond_leaves`)
+ * @param {THREE.Object3D} o.root      the scene of k16.glb (the nodes `pond_water`, `pond_leaves` and `pond_leaves_house`)
  * @param {object} o.meta              k16_meta.json: `pond` {water, poly, box, depth}
  * @param {object} o.autumn            autumn.js: `state()` (the rain)
  * @returns {{ update(dt: number): void, slow(x: number, feet: number, z: number): number, wading(feet: THREE.Vector3): boolean,
@@ -61,6 +61,8 @@ export function setupPond({ root, meta, autumn }) {
   const [bx0, bz0, bx1, bz1] = P.box;
   const time = { value: 0 }, rain = { value: 0 }, wind = { value: 0.4 };
   const water = root.getObjectByName('pond_water'), leaves = root.getObjectByName('pond_leaves');
+  // the willows behind house 16 (build_pond.py WILLOWS `house_*`): their own mesh with the same material
+  const leavesHouse = root.getObjectByName('pond_leaves_house');
 
   // ---------------------------------------------------------------- the water
   /**
@@ -213,7 +215,8 @@ export function setupPond({ root, meta, autumn }) {
     },
     state() {
       // a leaf card is 2 parts with 2 faces each: 8 triangles
-      return { water: P.water, rain: rain.value, wind: wind.value, cards: leaves.geometry.index.count / 24, waterTriangles: water.geometry.index.count / 3 };
+      const cards = (leaves.geometry.index.count + (leavesHouse?.geometry.index.count ?? 0)) / 24;
+      return { water: P.water, rain: rain.value, wind: wind.value, cards, waterTriangles: water.geometry.index.count / 3 };
     },
     /** Graphics option `aa` (4 × MSAA): the leaf cards use alpha to coverage, smoother edges. */
     get aa() { return lm.alphaToCoverage; },

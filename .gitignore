@@ -46,3 +46,5 @@ data/town/cadastre/
 data/town/varis/
 data/town/dist/
 data/town/types/*.answer.json
+
+data/park/esri/

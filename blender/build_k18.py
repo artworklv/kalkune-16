@@ -1576,6 +1576,7 @@ def _check(out_dir):
     k.WT.textures(k, T)
     k.K22.textures(k, T)
     k.POND.textures(k, T)
+    k.PARK.textures(k, T)
     mats = k.make_materials(T)
     build(k)
     for name, g in objects(k):

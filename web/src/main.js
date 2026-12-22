@@ -1238,6 +1238,15 @@ function roomAt(level, x, z, levels = meta.levels) {
 // House 18 (`k18` of k16_meta.json). A rectangle is [x0, z0, x1, z1].
 const inRect = ([x0, z0, x1, z1], x, z, pad = 0) => x > x0 - pad && x < x1 + pad && z > z0 - pad && z < z1 + pad;
 const rectDist = (x0, z0, x1, z1, x, z) => Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(z0 - z, 0, z - z1));
+/** A game point inside a ring [[x, z], ...] (even-odd): the park behind house 16 (`park.poly` of k16_meta.json). */
+function inPoly(ring, x, z) {
+  let hit = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [ax, az] = ring[i], [bx, bz] = ring[j];
+    if ((az > z) !== (bz > z) && x < ax + (z - az) / (bz - az) * (bx - ax)) hit = !hit;
+  }
+  return hit;
+}
 let rects18 = null, bounds18 = null;     // all rectangles of house 18 (inside and loggias) and their bounds
 function levelAt18(feet) {
   const f = meta.k18.floors;
@@ -1395,7 +1404,9 @@ function updateHud() {
   // the territory outside the site rectangle (town.js): the settlement, the street, the house, the fence, the water
   if (html === null) html = town.loc(x, z, feet);
   if (html === null && x < -48) html = '<b>Randene</b> · Kalkūnes pagasts';
-  html ??= x > 70 ? `<b>Двор</b> · ${meta.k18.name}, Kalkūni` : pond.where(x, z, feet) ?? locK16(x, z, feet, '', 'Kalkūnes iela 16');
+  html ??= x > 70 ? `<b>Двор</b> · ${meta.k18.name}, Kalkūni` : pond.where(x, z, feet)
+    ?? (inPoly(meta.park.poly, x, z) ? '<b>Двор</b> · Kalkūnes iela 16, Kalkūni · в парке' : null)
+    ?? locK16(x, z, feet, '', 'Kalkūnes iela 16');
   if (onLadder) html += ladder?.tower ? ' · вертикальная лестница' : ' · лестница к люку';
   // the placeholder house the player looks at (within 80 m) replaces the place
   aimedHouse = canAct() ? town.aim(_aimRay.set(camera.position, camera.getWorldDirection(_aimDir))) : null;
