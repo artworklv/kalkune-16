@@ -1967,6 +1967,8 @@ let loading = null;
 // variant, stops the game for seconds.
 const WARM_ALL = 4;
 const WARM_MIN = 2.5, WARM_QUIET = 20, WARM_MAX = 15, WARM_STEP = 0.2;
+// each gun and module is drawn once (game.warmDone), also past WARM_MAX on a slow machine, at most this long
+const WARM_GUNS = 45;
 async function warmUp() {
   progress(1, 'Подготовка эффектов…');
   const canvas = renderer.domElement;
@@ -2038,7 +2040,7 @@ async function warmEffects() {
   });
   let warmN = 0;
   let quiet = 0, programs = renderer.info.programs.length, age = 0, last = performance.now();
-  while (age < WARM_MAX && (age < WARM_MIN || quiet < WARM_QUIET || !game.warmDone)) {
+  while ((age < WARM_GUNS && !game.warmDone) || (age < WARM_MAX && (age < WARM_MIN || quiet < WARM_QUIET))) {
     if (warmN === WARM_ALL) cullAgain();
     destruction.forceCut = (warmN++ & 1) === 0;
     game.warmFrame();

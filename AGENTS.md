@@ -130,11 +130,11 @@ These requirements come from the owner. Do not change them without an instructio
 55. The cars (owner, 2026-12-22). A car that drives into water (pond, river, lake) stalls and stays there. An overturned car explodes after 10 s; everybody in it and near it dies; put back on its wheels it does not explode.
 56. Shader grass (owner, 2026-12-22): in the park and in the fields, with few polygons, by the most efficient method, so that it has little effect on the FPS. The owner approved the look, also of the short lawns at the houses.
 56. A car that hits a tree, a building or another car at speed bends where it was hit. From 60 km/h its occupants fly out through the windshield, or in a side impact through the side (the doors fly off). The same rules apply to the car that was hit. The damage of a thrown player goes with the speed; a survivor lies for about 1 s and gets up.
-55. More weapons (owner, 2026-12-22): ТТ, Desert Eagle, АС ВАЛ, M16A4, АКС-74У, MP5, РПК-74М, ПКП «Печенег», M249, with models, clips and sounds. A player carries 2 main weapons, a pistol, the RPG-7 and C4, chosen in the inventory at any time; all weapons are free. This replaces requirement 8 "with all weapons".
-56. Each weapon can be modified in the inventory (key I): sights, suppressor and more modules, with pros and cons. All players see and hear them. The sights are modelled by us.
-57. A player can lie down (key Z). A gun with a bipod opens it when the player lies; shooting is then easier.
 58. The garages (owner, 2026-12-22): the garages north of house 14 as on the map and on Street View, with the car ramp (эстакада) and the pipe fence along the road. The gates open. Inside is a lamp (different lamps in different garages) with a switch.
 59. The life of the garages (owner, 2026-12-22): while the players do not see them, some garages open or close, and a car stands in some of them (its size must fit). In the evening an open garage has its light on.
+60. More weapons (owner, 2026-12-22): ТТ, Desert Eagle, АС ВАЛ, M16A4, АКС-74У, MP5, РПК-74М, ПКП «Печенег», M249, with models, clips and sounds. A player carries 2 main weapons, a pistol, the RPG-7 and C4, chosen in the inventory at any time; all weapons are free. This replaces requirement 8 "with all weapons".
+61. Each weapon can be modified in the inventory (key I): sights, suppressor and more modules, with pros and cons. All players see and hear them. The sights are modelled by us.
+62. A player can lie down (key Z). A gun with a bipod opens it when the player lies; shooting is then easier.
 
 ## 2a. Build decisions
 
@@ -293,7 +293,7 @@ The agents made these decisions. The owner did not ask for them. Change a decisi
    - The 4 nearest cars press the grass down (else it stands in the cabin).
    - Option "Трава" (`grass` in `k16.gfx`), on by default.
    - Cost: about 77 000 triangles (87 538 at most in a turn of the camera at 2 places) and 3 draw calls. GPU time of the grass alone 0.7 to 1.1 ms at 2400 × 1350 on an M1 Pro that other programs loaded: measure it again on an idle machine. To make it cheaper, first reduce `REACH[2]` to 40.
-87. Arsenal (requirements 55 and 56; the numbers are agent values). `web/src/arsenal.json` is the one table of the 14 weapons and of the modules for the page and the server (`tools/points.py` of the server copies it to `data/arsenal.json`: run it after each change, and deploy both). The index of a gun is its wire number: append, do not move (0 pm, 1 ak74m, 2 svd, 3 rpg7, 4 c4, 5 tt, 6 deagle, 7 val, 8 m16, 9 aks74u, 10 mp5, 11 rpk74m, 12 pkp, 13 m249). The value of a module slot (sight, muzzle, under, side, mag, ammo, skin) is the index in its list. The numbers of decision 81 are in this table now. `effective(w, mods)` of `arsenal.js` merges them.
+92. Arsenal (requirements 60 and 61; the numbers are agent values). `web/src/arsenal.json` is the one table of the 14 weapons and of the modules for the page and the server (`tools/points.py` of the server copies it to `data/arsenal.json`: run it after each change, and deploy both). The index of a gun is its wire number: append, do not move (0 pm, 1 ak74m, 2 svd, 3 rpg7, 4 c4, 5 tt, 6 deagle, 7 val, 8 m16, 9 aks74u, 10 mp5, 11 rpk74m, 12 pkp, 13 m249). The value of a module slot (sight, muzzle, under, side, mag, ammo, skin) is the index in its list. The numbers of decision 81 are in this table now. `effective(w, mods)` of `arsenal.js` merges them.
    - The kit `{k: [main 1, main 2, pistol], m: modules of each gun}` is in `localStorage` (`k16.kit`, 3 presets `k16.kits`). `join` and `kit` send it; the server checks each value, refuses a gun outside the kit, and fills no magazine at a change. A bullet keeps the numbers of its shot.
    - Kill codes of the cars: 200 (explosion), 201 (run over).
    - Protocol 8: `kit`, `m` of each player, state flags bit 2 = lies, bit 3 = laser or light on (snapshot bits 4 and 5).
@@ -671,7 +671,7 @@ A flat ID of house 18 is `<block>-<level>-<L/M/R>`, for example `B2-F2-L`. `L` i
 | `web/src/remote.js` | The time line of the other players: `Track` (the poses of a player by server time) and the clock of the time line (`createPlayout`, `BUFFER`). |
 | `web/src/game.js` | Multiplayer: the other players, weapons, armor, items, rockets, C4 charges, combat HUD. |
 |`web/src/destruction.js`|Wall holes (shader cut, collision, liners), balconies that break off, debris, fire, smoke, dust.|
-|`web/src/arsenal.json`, `web/src/arsenal.js`|The weapons, the modules and their numbers (decision 87); the kit of the player.|
+|`web/src/arsenal.json`, `web/src/arsenal.js`|The weapons, the modules and their numbers (decision 92); the kit of the player.|
 |`web/src/attachments.js`|The modules, the paints and the extended magazine on a weapon model.|
 |`web/src/devices.js`|The lasers and the lights on the guns of all players.|
 |`web/src/inventory.js`|The inventory (key I). Debug: `k16.inv.open()`, `.close()`, `.state()`, `.set(gun, slot, id)`, `.carry(slot, gun)`, `.select(gun)`.|

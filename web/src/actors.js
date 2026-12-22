@@ -385,7 +385,16 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
     root.quaternion.identity();
     root.updateMatrixWorld(true);
     // A clone keeps the mesh of the file until `lods.add`: the first-person weapon has the mesh of the file.
-    root.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = true; lodJobs.push(capLevels(o.geometry, CAPS.hard)); } });
+    root.traverse((o) => {
+      if (!o.isMesh) return;
+      // the baked colour map has all colours: vertex colours of a source model tint it again and need shader programs
+      // of their own (the warm-up shows each skin on one gun only)
+      for (const name of Object.keys(o.geometry.attributes)) if (name.startsWith('color')) o.geometry.deleteAttribute(name);
+      o.material.vertexColors = false;
+      o.castShadow = false;
+      o.receiveShadow = true;
+      lodJobs.push(capLevels(o.geometry, CAPS.hard));
+    });
     weapons[id] = root;
     if (id === 'pg7v') continue;
     // the sight line from the empties of the file (root at rest: local = weapon space)
