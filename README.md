@@ -398,7 +398,7 @@ then `tools/publish_town.sh` (the owner: ssh to the host).
 
 ## Sounds
 
-`web/src/audio.js` plays the sound effects of `web/public/sfx/` (187 files, mono Ogg Vorbis, 2.8 MB, all CC0).
+`web/src/audio.js` plays the sound effects of `web/public/sfx/` (mono Ogg Vorbis; CC0, CC BY and CC BY-NC).
 A sound of another player comes from its place. The page loads the sounds together with the model.
 
 - The way of a sound: it arrives later with the distance (343 m/s), the air takes its high tones, a wall between it
@@ -421,10 +421,20 @@ A sound of another player comes from its place. The page loads the sounds togeth
   quiet in a crouch), a jump, a landing, a crouch, pain, death.
 - House: doors, wall switches, curtains, a pane that breaks and its shards, the glass and the sparks of a broken lamp or
   meter, and the rain (louder in heavy rain, quiet and dull in the house, silent in dry weather).
+- Ambience (`web/src/ambience.js`): the wind in the 3 densest groups of trees round the player (also the willows of the
+  pond) and birds in them by day (hooded crows, jackdaws, magpies, tits, sparrows), a tawny owl at night; the wind of
+  the weather (stronger high up, on a roof or the water tower); crows and dogs far away; the hum of the main roads and
+  streets of the territory and single cars that pass on them (much traffic in the rush hours, little at night). The
+  sounds of the open air are dull and quiet in a house.
+- Flats: a flat where somebody is at home (its lamps by the night schedule, or by day) has a TV, music, a vacuum cleaner
+  or a washing machine, and talk, laughter, dishes, steps, coughs, a toilet, a baby, a dog, children or a quarrel. In
+  the stair hall they come from behind the flat doors: dull through the door, duller from the floor above or below.
+  When a flat door opens, the flat falls silent for 90 s. In the evening the lit windows of the yard sound too.
 
-`python3 tools/fetch_sounds.py` makes the files again from Kenney, OpenGameArt and Freesound. Needs `ffmpeg`.
-`web/public/sfx/LICENSE.txt` gives the source of each file. The files `glass_crunch` and `punch` have no use yet: the
-game has no steps on broken glass and no blow.
+`python3 tools/fetch_sounds.py` makes the files again from Kenney, OpenGameArt and Freesound. Needs `ffmpeg`. The game
+is non-commercial: the files are CC0, CC BY or CC BY-NC (`AGENTS.md`, decision 15); `web/public/sfx/LICENSE.txt` gives
+the licence, the author and the source of each file. The files `glass_crunch` and `punch` have no use yet: the game
+has no steps on broken glass and no blow.
 
 ## Time of day, weather and light
 

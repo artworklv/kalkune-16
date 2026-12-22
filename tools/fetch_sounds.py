@@ -1,9 +1,11 @@
-"""Download free sound effects (all CC0) and write game-ready files into web/public/sfx/.
+"""Download free sound effects and write game-ready files into web/public/sfx/.
 
-Sources: Kenney packs, OpenGameArt files and Freesound previews. LICENSE.txt in the output folder lists the
-source of each file. Output: mono Ogg Vorbis, 44.1 kHz, peak at -3 dBFS, silence cut at both ends. A name that
-ends in `_loop` keeps its full length. index.json gives the number of takes of each sound to web/src/audio.js,
-which also needs a row for each name in its table `MIX`.
+Sources: Kenney packs, OpenGameArt files, Freesound previews, parts of the Sonniss GameAudioGDC bundles and files
+of the Soundly Free library (exported from the Soundly app into data/sfx/<key>/, not in git). The game is
+non-commercial (AGENTS.md, decision 15): each source has one licence of `LICENSES`. LICENSE.txt in the output
+folder lists the licence, the author and the source of each file. Output: mono Ogg Vorbis, 44.1 kHz, peak at
+-3 dBFS, silence cut at both ends. A name that ends in `_loop` keeps its full length. index.json gives the number
+of takes of each sound to web/src/audio.js, which also needs a row for each name in its table `MIX`.
 
 Needs `ffmpeg` and a `tar` that reads 7z (bsdtar, the `tar` of macOS). The downloads (about 230 MB) stay in
 ~/.cache/k16-sfx; set K16_SFX_CACHE for another folder.
@@ -23,20 +25,32 @@ UA = {'User-Agent': 'Mozilla/5.0 (k16-build; Kalkunes iela 16 game)'}
 KENNEY = 'https://kenney.nl/assets/'
 OGA = 'https://opengameart.org/content/'
 OGA_FILES = 'https://opengameart.org/sites/default/files/'
+LOCAL = os.path.join(ROOT, 'data', 'sfx')
 
-# key -> (author, page, download URL). A Kenney pack has no fixed URL: the site signs a new link for each download,
-# and only for a request that comes from the page of the pack.
+# Licence key -> (short name, URL). Only these licences are permitted (AGENTS.md, decision 15). CC BY and CC BY-NC
+# need the author and the link of each file: LICENSE.txt has them.
+LICENSES = {
+    'cc0': ('CC0 1.0', 'https://creativecommons.org/publicdomain/zero/1.0/'),
+    'by-3.0': ('CC BY 3.0', 'https://creativecommons.org/licenses/by/3.0/'),
+    'by-4.0': ('CC BY 4.0', 'https://creativecommons.org/licenses/by/4.0/'),
+    'by-nc-3.0': ('CC BY-NC 3.0', 'https://creativecommons.org/licenses/by-nc/3.0/'),
+    'by-nc-4.0': ('CC BY-NC 4.0', 'https://creativecommons.org/licenses/by-nc/4.0/'),
+    'sonniss': ('Sonniss GDC', 'https://sonniss.com/gdc-bundle-license/'),
+    'soundly': ('Soundly Free', 'https://getsoundly.com/faq/how-can-i-use-the-sounds/'),
+}
+
+# key -> (author, page, download URL[, licence key]); the licence is 'cc0' if not given. A Kenney pack has no fixed
+# URL: the site signs a new link for each download, and only for a request that comes from the page of the pack.
+# A part of a Sonniss bundle is a zip of 2-3 GB (the links and the track list are on https://sonniss.com/gameaudiogdc/):
+#   'gdc24-3': ('Sonniss GameAudioGDC 2024', 'https://sonniss.com/gameaudiogdc/',
+#               'https://downloads.sonniss.com/Sonniss.com-GDC2024-GameAudioBundle3of9.zip', 'sonniss'),
 PACKS = {
     'k-impact': ('Kenney', KENNEY + 'impact-sounds', None),
-    'k-rpg': ('Kenney', KENNEY + 'rpg-audio', None),
-    'k-scifi': ('Kenney', KENNEY + 'sci-fi-sounds', None),
     'k-ui': ('Kenney', KENNEY + 'interface-sounds', None),
     'firearm': ('Ben Jaszczak et al., The Free Firearm Sound Library', OGA + 'the-free-firearm-sound-library', OGA_FILES + 'Prepared%20SFX%20Library.7z'),
     'impact': ('qubodup', OGA + 'impact', OGA_FILES + 'qubodupImpact.7z'),
     'breaking': ('rubberduck', OGA + '75-cc0-breaking-falling-hit-sfx', OGA_FILES + 'sfx_breaking_and_falling.zip'),
-    'sfx100': ('rubberduck', OGA + '100-cc0-sfx-2', OGA_FILES + 'sfx_100_v2.zip'),
     'bang': ('rubberduck', OGA + '25-cc0-bang-firework-sfx', OGA_FILES + '25-CC0-bang-sfx.zip'),
-    'rain': ('Ylmir', OGA + 'rain-loopable', OGA_FILES + 'Rain%20OGG.zip'),
     'glass': ('Till Behrend', OGA + 'glass-break', OGA_FILES + 'glass_breaking.wav'),
     'chunky': ('Joth', OGA + 'chunky-explosion', OGA_FILES + 'Chunky%20Explosion.mp3'),
 }
@@ -132,6 +146,93 @@ FREESOUND = {
     592388: ('magnuswaker', 11537497, 'Car Crash (with Glass)'),
     243375: ('JohnsonBrandEditing', 3229685, 'Tire Puncture Pop Hit Punch'),
     563765: ('florianreichelt', 6253486, 'Fire Auto - car on fire'),
+    # ---- the house: doors, steps, switches, rubble, the rain (replace the game packs, 2026-12-22)
+    637482: ('kyles', 612689, 'door wood apartment interior open close fast slam.flac'),
+    453970: ('kyles', 612689, 'door wood apartment open close with stairwell echo.flac'),
+    126044: ('mhtaylor67', 2258946, 'Office Door Closing', 'by-4.0'),
+    114517: ('matucha', 739478, 'DOOR Apartment Wood INT open close soft near MG.wav', 'by-4.0'),
+    460542: ('coosemek', 9023730, 'Door Creak', 'by-3.0'),
+    475485: ('o_ciz', 7009965, 'Door_wood_creak_1.wav'),
+    813653: ('Wavewire', 17559721, 'WoodDoor_Creak_04', 'by-4.0'),
+    459964: ('florianreichelt', 6253486, 'Footsteps on concrete'),
+    119914: ('ftpalad', 1990698, 'Footsteps on Wooden Floor.aif'),
+    318888: ('el-bee', 1194189, 'Footsteps on wooden floor.wav', 'by-4.0'),
+    329600: ('InspectorJ', 5121236, 'Footsteps, Dry Leaves, D.wav', 'by-4.0'),
+    854489: ('serøutōnin--deprivəd', 7157894, 'Isolated footstep sounds on extremely wet grass // Walking on wet grass w/ extremely wet rustling sounds'),
+    833456: ('darceyprodanovic', 16837934, 'Boot footstep on grass and leaves', 'by-4.0'),
+    722318: ('redjamie7', 14157871, 'footsteps while raining concrete', 'by-4.0'),
+    531566: ('patchytherat', 5911297, 'puddle footsteps.wav'),
+    553238: ('NachtmahrTV', 5620304, 'Walking through puddle'),
+    462598: ('Eelke', 670687, 'boots on aluminum ladder 01', 'by-4.0'),
+    50637: ('cbakos', 103482, 'OldWallSwitchON.wav', 'by-4.0'),
+    383842: ('deleted_user_7146007', 7146007, 'Old Light Switch'),
+    571213: ('TRP', 97550, '181115 Light switches clicks chains on off old house foley LONDON ON.flac'),
+    536421: ('Rudmer_Rotteveel', 4921277, 'Setting Electronic Timer Multiple Beeps'),
+    567249: ('iwanPlays', 7108319, 'Bricks/Stones/Rocks/Gravel Falling'),
+    77086: ('Benboncan', 634166, 'Bricks Falling 2.wav', 'by-4.0'),
+    692099: ('newlocknew', 5828667, 'DESTRClpse_House Wall Collapse.With And Without Demolition Ball.Close Up_EM.mp3', 'by-nc-4.0'),
+    752629: ('modusmogulus', 15956618, 'Grenade Open Field High Quality 2'),
+    324677: ('140084', 5586339, 'HittingBoxingBag.wav', 'by-nc-4.0'),
+    366475: ('Genevieve_Lupke', 6731073, 'Punching Bag_01.wav', 'by-nc-3.0'),
+    276600: ('insanity54', 464940, 'body_hit.wav'),
+    463643: ('alec_mackay', 6551032, 'buckles straps velcro.wav'),
+    536231: ('Rudmer_Rotteveel', 4921277, 'Velcro Pull 01'),
+    334219: ('WasabiWielder', 4290188, 'Clothes Rustling 1'),
+    641387: ('WhiteFire43', 14113815, 'Clothing Ruffle 04.wav'),
+    669487: ('xkeril', 13504080, 'Rain on roofs'),
+    # ---- the ambience: trees, birds, wind, dogs and traffic far away
+    361431: ('klankbeeld', 1648170, 'wind in trees 4-5 bft 160929_0994.wav', 'by-4.0'),
+    553733: ('Globofonia', 4905159, 'wind open field'),
+    404687: ('straget', 7707368, 'Hooded crow.wav'),
+    75162: ('nigelcoop', 1088850, 'crow.wav'),
+    33193: ('dobroide', 8043, '20070325.jackdaw.mono.03.wav', 'by-4.0'),
+    24586: ('acclivity', 37876, 'Jackdaws.flac', 'by-nc-4.0'),
+    19925: ('acclivity', 37876, 'Magpie.flac', 'by-nc-4.0'),
+    555096: ('naturenotesuk', 7455632, 'Eurasian Magpie Calling'),
+    626298: ('klankbeeld', 1648170, 'Great Tit Koolmees.wav', 'by-4.0'),
+    509707: ('acclivity', 37876, 'BlueTit.mp3', 'by-nc-4.0'),
+    53702: ('inchadney', 28867, 'great tit.WAV', 'by-4.0'),
+    24789: ('ermine', 15220, '061101_7-30_sparrow_chirp.wav', 'by-nc-3.0'),
+    30338: ('ERH', 215874, 'sparrows.wav', 'by-4.0'),
+    628949: ('Kimskell', 3311539, 'Sparrows01.wav'),
+    202917: ('sean.townsend', 1635617, 'Tawny Owl - Male', 'by-3.0'),
+    202918: ('sean.townsend', 1635617, 'Tawny Owl - Female', 'by-3.0'),
+    518976: ('andersmmg', 5408716, 'Distant Dog Barks', 'by-4.0'),
+    653983: ('Garuda1982', 2061858, 'distant dog barking at night forest lake in summer', 'by-4.0'),
+    360616: ('klankbeeld', 1648170, 'Dogs night village 01 160823_00.wav', 'by-4.0'),
+    219877: ('klankbeeld', 1648170, 'city hum 3am winter 140217_0090.wav', 'by-4.0'),
+    505374: ('klankbeeld', 1648170, 'car passing 40km 004.wav', 'by-4.0'),
+    553259: ('NachtmahrTV', 5620304, 'passing car'),
+    441881: ('brunobegot', 1933193, 'car passing by.wav'),
+    # ---- the flats: TV, music, voices, household
+    725654: ('newlocknew', 5828667, 'AMBHome_TV.Apartment On The Floor above.Reinforced Concrete Floors 1_EM', 'by-nc-4.0'),
+    198285: ('unfa', 1038806, 'Party behind the wall (bass musical noises)'),
+    688038: ('tonijsstrods', 7993693, 'People chatting in a house party'),
+    179776: ('Zabuhailo', 2580450, 'peopleTalks2.flac', 'by-4.0'),
+    177411: ('klankbeeld', 1648170, 'room-tone talking next room SHORT 130104_01.wav', 'by-4.0'),
+    15294: ('Ch0cchi', 33253, 'SMALL GROUP LAUGHTER.wav', 'by-3.0'),
+    337001: ('tim.kahn', 7037, 'laughter 01.wav', 'by-4.0'),
+    319492: ('YleArkisto', 4415905, 'Naurua, ryhmä / Laughter, group of people laughing, increasing, interior', 'by-4.0'),
+    740207: ('ShaharDavis', 3256267, 'neighbors shouting'),
+    803535: ('clod111', 36474, 'baby daughter crying', 'by-4.0'),
+    442655: ('josephvm', 6940680, 'baby girl crying'),
+    105088: ('Benboncan', 634166, 'Dog Barking 2.wav', 'by-4.0'),
+    376394: ('wjoojoo', 93137, 'family001.wav', 'by-4.0'),
+    33986: ('moxobna', 43834, 'dishes.wav'),
+    209009: ('OwlStorm', 140737, 'Kitchen Dish Clank'),
+    404329: ('InspectorJ', 5121236, 'Toilet Flush, European, Distant, Lid Up.wav', 'by-4.0'),
+    451241: ('wlabarron', 3782735, 'Thumping/fighting from upstairs'),
+    210592: ('Yuval', 770707, "neighbour's footsteps"),
+    266019: ('joedeshon', 1218676, 'double_cough_01.wav', 'by-4.0'),
+    743360: ('qubodup', 71257, 'Strong Double Cough'),
+    637928: ('kyles', 612689, 'vacuum cleaner nasty hum heard through ceiling.flac'),
+    27166: ('dobroide', 8043, '20061205.washing.machine.spinning.flac', 'by-4.0'),
+}
+
+# key -> (author, page, licence key) of the files in data/sfx/<key>/. The Soundly Free library has no download URL:
+# export the file from the Soundly app. Its licence forbids to give the source files away: data/sfx/ is not in git.
+LOCAL_SOURCES = {
+    'soundly': ('Soundly', 'https://getsoundly.com/', 'soundly'),
 }
 
 # Loops without the `_loop` suffix (the car, plan step 12).
@@ -140,8 +241,9 @@ LOOPS = {'car_idle', 'car_rev', 'car_horn', 'car_skid'}
 GUNS = 'Prepared SFX Library/'
 
 # Output name -> the takes of that sound. A take is (source, file in the archive, start, longest length): the
-# source is a key of PACKS or a Freesound id, the times are in seconds. The output files are <name>_<n>.ogg; a
-# name with one take has no number. A `_loop` name with a length crossfades its end into its start (LOOP_FADE s).
+# source is a key of PACKS or LOCAL_SOURCES or a Freesound id, the times are in seconds. The output files are
+# <name>_<n>.ogg; a name with one take has no number. A `_loop` name with a length crossfades its end into its
+# start (LOOP_FADE s).
 SOUNDS = {
     # ---- weapons: one shot each. Three layers that web/src/audio.js blends by the distance to the shooter: the shot
     # recorded near the shooter (also the own shot), the shot recorded in front of the shooter at mid distance
@@ -171,17 +273,17 @@ SOUNDS = {
     'ak_bolt': [(675008, None, t, 0.75) for t in (0.12, 2.2, 4.36)],
     'rpg_round_in': [(725401, None, t, 0.45) for t in (3.7, 4.08)],
     'rpg_seat': [(725401, None, 6.45, 0.5), (725401, None, 7.4, 0.6)],
-    'c4_blast': [('k-scifi', f'Audio/lowFrequency_explosion_00{i}.ogg') for i in range(2)],
-    'c4_beep': [('k-ui', 'Audio/select_001.ogg')],
-    'collapse': [('k-scifi', f'Audio/explosionCrunch_00{i}.ogg') for i in range(5)],
+    'c4_blast': [(752629, None, 0, 4.0)],
+    'c4_beep': [(536421, None, 1.5, 0.15)],
+    'collapse': [(567249, None, 0, 3.7), (77086,), (692099, None, 1.5, 4.0)],
     'dry_fire': [(674568, None, 0.04, None), (725402,)],
     'shell': [(347603,)] + [(210102, None, t, 0.6) for t in (2.25, 4.0, 7.5, 10.1)],
     'weapon_pickup': [(464529,)],
     'weapon_switch': [(405538,)],
-    'armor_pickup': [('k-rpg', 'Audio/clothBelt.ogg')],
+    'armor_pickup': [(463643, None, 6.78, 2.0), (536231,)],
     # ---- what a bullet hits
     'hit_flesh': [('impact', 'qubodupImpact/qubodupImpactMeat01.flac'), ('impact', 'qubodupImpact/qubodupImpactMeat02.flac'), (138480,), (660769,)],
-    'hit_armor': [('k-impact', f'Audio/impactSoft_medium_00{i}.ogg') for i in range(2)],
+    'hit_armor': [(324677, None, 0.15, 0.3), (366475, None, 2.08, 0.35), (276600, None, 0.15, 0.5)],
     'hit_wall': [('impact', 'qubodupImpact/qubodupImpactStone.flac'), (321478,), ('k-impact', 'Audio/impactMining_000.ogg'), ('k-impact', 'Audio/impactMining_001.ogg')],
     'wall_debris': [('breaking', f'bfh1_rock_falling_0{i}.ogg') for i in (1, 3)],
     'hit_wood': [(319226,), (319228,), ('impact', 'qubodupImpact/qubodupImpactWood.flac'), ('k-impact', 'Audio/impactWood_medium_000.ogg'), ('k-impact', 'Audio/impactPlank_medium_000.ogg')],
@@ -198,14 +300,14 @@ SOUNDS = {
     'rocket_glance': [(201094,), (530486,), (54850, None, 1.45, 1.0), (54850, None, 2.88, 1.0)],
     'scrape': [(321488,)],
     # ---- the player
-    'step_concrete': [('k-impact', f'Audio/footstep_concrete_00{i}.ogg') for i in range(5)],
-    'step_wood': [('k-impact', f'Audio/footstep_wood_00{i}.ogg') for i in range(5)],
-    'step_grass': [('k-impact', f'Audio/footstep_grass_00{i}.ogg') for i in range(5)],
-    'step_wet': [('sfx100', f'sfx100v2_footstep_wet_0{i}.ogg') for i in (1, 2, 3)],
-    'step_ladder': [('k-impact', f'Audio/impactMetal_light_00{i}.ogg') for i in range(4)],
+    'step_concrete': [(459964, None, t, 0.4) for t in (8.7, 12.66, 14.98, 15.94, 18.14)],
+    'step_wood': [(119914, None, t, 0.45) for t in (1.7, 2.26, 2.8)] + [(318888, None, t, 0.5) for t in (2.06, 2.98)],
+    'step_grass': [(329600, None, 10.28, 0.45), (329600, None, 15.7, 0.45), (854489, None, 11.8, 0.5), (854489, None, 7.34, 0.5), (833456,)],
+    'step_wet': [(722318, None, 3.06, 0.45), (722318, None, 7.36, 0.45), (531566, None, 7.26, 0.55), (553238, None, 5.96, 0.45)],
+    'step_ladder': [(462598, None, t, 0.5) for t in (0.62, 1.32, 2.04, 4.12)],
     'jump': [(808213,), (808215,), (808216,)],
     'land': [(364690,), ('k-impact', 'Audio/impactSoft_heavy_000.ogg')],
-    'cloth': [('k-rpg', 'Audio/cloth1.ogg'), ('k-rpg', 'Audio/cloth2.ogg')],
+    'cloth': [(334219, None, 0, 0.68), (334219, None, 0.84, 0.75), (641387, None, 3.2, 0.5)],
     'punch': [('k-impact', f'Audio/impactPunch_heavy_00{i}.ogg') for i in range(3)] + [(399183,)],
     'hurt': [(342229, None, 0.22, None), (342230,), (342231,), (719053,)],
     'death': [(173126,), (554443,)],
@@ -222,12 +324,39 @@ SOUNDS = {
     'tire_burst': [(243375, None, 0, 0.5)],
     'car_fire_loop': [(563765, None, 2.0, 10.0)],
     # ---- the house
-    'door_open': [('k-rpg', 'Audio/doorOpen_1.ogg'), ('k-rpg', 'Audio/doorOpen_2.ogg')],
-    'door_close': [('k-rpg', f'Audio/doorClose_{i}.ogg') for i in (1, 2, 4)],
-    'door_creak': [('k-rpg', 'Audio/creak1.ogg'), ('k-rpg', 'Audio/creak2.ogg')],
-    'rain_loop': [('rain', '3.ogg')],
-    'switch': [('k-ui', f'Audio/switch_00{i}.ogg') for i in (2, 5)],
+    'door_open': [(637482, None, 0, 0.9), (453970, None, 0.05, 1.2), (126044, None, 0.25, 1.2)],
+    'door_close': [(637482, None, 1.82, 0.9), (453970, None, 1.78, 1.25), (453970, None, 13.76, 1.3), (114517, None, 3.58, 1.2)],
+    'door_creak': [(460542,), (475485,), (813653, None, 0.5, 1.25)],
+    'rain_loop': [(669487, None, 20.0, 18.0)],
+    'switch': [(50637, None, 0.04, 0.3), (383842, None, 0.26, 0.25), (571213, None, 4.96, 0.25)],
     'spark': [(396470, None, t, d) for t, d in ((1.0, 0.45), (4.2, 0.8), (7.6, 1.2))],
+    # ---- the ambience (web/src/ambience.js): trees, birds, the open air, the roads far away
+    'wind_trees_loop': [(361431, None, 10.0, 18.0)],
+    'wind_loop': [(553733, None, 40.0, 16.0)],
+    'bird_crow': [(404687, None, t, 0.8) for t in (4.05, 15.05, 55.2)] + [(75162, None, 0, 1.0)],
+    'bird_jackdaw': [(33193, None, 0.45, 0.75), (33193, None, 3.1, 0.8), (33193, None, 5.7, 0.9), (24586, None, 2.85, 0.9)],
+    'bird_magpie': [(19925, None, 2.45, 2.65), (19925, None, 9.0, 2.0), (555096, None, 14.3, 1.1)],
+    'bird_tit': [(626298,), (509707, None, 5.05, 0.9), (53702, None, 8.8, 1.5)],
+    'bird_sparrow': [(24789, None, 5.0, 4.0), (30338, None, 12.75, 2.2), (628949, None, 3.1, 1.1)],
+    'owl': [(202917, None, 6.6, 2.3), (202918, None, 4.2, 0.75)],
+    'dog_far': [(518976,), (653983, None, 5.8, 1.7), (360616, None, 18.4, 2.9)],
+    'traffic_far_loop': [(219877, None, 241.0, 18.0)],
+    'car_pass': [(505374, None, 3.0, 5.0), (553259, None, 1.0, 5.0), (441881, None, 41.3, 5.5)],
+    # ---- the flats: through a flat door in the stair hall, through a window from the yard (ambience.js)
+    'flat_tv_loop': [(725654, None, 20.0, 15.0)],
+    'flat_music_loop': [(198285, None, 45.0, 15.0)],
+    'flat_vacuum_loop': [(637928, None, 52.0, 12.0)],
+    'flat_wash_loop': [(27166, None, 100.0, 12.0)],
+    'flat_talk': [(688038, None, 71.0, 3.3), (688038, None, 79.0, 3.5), (179776, None, 16.0, 3.5), (177411, None, 89.5, 3.5)],
+    'flat_laugh': [(15294, None, 0.6, 3.4), (337001, None, 0.2, 3.4), (319492, None, 7.9, 2.8)],
+    'flat_argue': [(740207, None, 190.4, 3.8), (740207, None, 205.0, 3.8)],
+    'flat_baby': [(803535, None, 1.45, 3.0), (803535, None, 14.4, 1.8), (442655, None, 4.4, 2.9)],
+    'flat_dog': [(105088, None, 0.75, 0.7), (105088, None, 7.5, 0.7), (105088, None, 13.9, 1.2)],
+    'flat_kids': [(376394, None, 892.9, 3.2), (376394, None, 829.6, 2.3), (376394, None, 501.4, 2.8)],
+    'flat_dishes': [(33986, None, 0.28, 0.6), (33986, None, 3.3, 0.5), (33986, None, 6.2, 1.15), (209009,)],
+    'flat_flush': [(404329, None, 0.3, 4.7)],
+    'flat_thump': [(451241, None, 2.35, 0.6), (451241, None, 8.15, 0.6), (210592, None, 12.4, 2.4)],
+    'flat_cough': [(266019,), (743360,)],
     # ---- HUD
     'ui_hit': [('k-ui', 'Audio/tick_001.ogg')],
     'ui_kill': [('k-ui', 'Audio/confirmation_001.ogg')],
@@ -274,17 +403,24 @@ def unpack(archive, folder):
 
 
 def source(key, member=None):
-    """Path of the source file of a take, and its line for LICENSE.txt."""
+    """Path of the source file of a take, its line for LICENSE.txt and its licence key."""
     if key in FREESOUND:
-        user, uid, title = FREESOUND[key]
+        user, uid, title, *licence = FREESOUND[key]
         path = download(f'freesound-{key}.ogg', f'https://cdn.freesound.org/previews/{key // 1000}/{key}_{uid}-hq.ogg')
-        return path, f'{user}, "{title}", https://freesound.org/s/{key}/'
-    author, page, url = PACKS[key]
+        return path, f'{user}, "{title}", https://freesound.org/s/{key}/', licence[0] if licence else 'cc0'
+    if key in LOCAL_SOURCES:
+        author, page, licence = LOCAL_SOURCES[key]
+        path = os.path.join(LOCAL, key, member)
+        if not os.path.exists(path):
+            raise SystemExit(f'{path} is missing: export it from {page}')
+        return path, f'{author}, {page} ({os.path.basename(member)})', licence
+    author, page, url, *licence = PACKS[key]
     path = download(key + (os.path.splitext(url)[1] if url else '.zip'), url, page)
     if member:
         folder = cached(key, lambda part: unpack(path, part))
         path = os.path.join(folder, member)
-    return path, f'{author}, {page}' + (f' ({os.path.basename(member)})' if member else '')
+    credit = f'{author}, {page}' + (f' ({os.path.basename(member)})' if member else '')
+    return path, credit, licence[0] if licence else 'cc0'
 
 
 def ffmpeg(*args):
@@ -331,15 +467,19 @@ def convert(src, dst, start, length, loop):
 def main():
     os.makedirs(OUT, exist_ok=True)
     lines = []
+    used = set()
     for name, takes in SOUNDS.items():
         for n, (key, member, start, length) in enumerate(take + (None, 0, None)[len(take) - 1:] for take in takes):
             out = f'{name}_{n + 1}.ogg' if len(takes) > 1 else f'{name}.ogg'
-            src, credit = source(key, member)
+            src, credit, licence = source(key, member)
+            short = LICENSES[licence][0]
             convert(src, os.path.join(OUT, out), start, length, name.endswith('_loop') or name in LOOPS)
-            lines.append(f'{out:24s}{credit}')
+            lines.append(f'{out:24s}{short:14s}{credit}')
+            used.add(licence)
+    head = ''.join(f'{LICENSES[k][0]:14s}{LICENSES[k][1]}\n' for k in LICENSES if k in used)
     with open(os.path.join(OUT, 'LICENSE.txt'), 'w', encoding='utf-8') as fh:
-        fh.write('All files in this folder are CC0 (public domain): https://creativecommons.org/publicdomain/zero/1.0/\n'
-                 'tools/fetch_sounds.py made them from these sources (cut, mono, level).\n\n' + '\n'.join(lines) + '\n')
+        fh.write('tools/fetch_sounds.py made the files of this folder from these sources (cut, mono, level).\n'
+                 'The game is non-commercial. The licences of the files:\n\n' + head + '\n' + '\n'.join(lines) + '\n')
     with open(os.path.join(OUT, 'index.json'), 'w', encoding='utf-8') as fh:
         json.dump({name: len(takes) for name, takes in SOUNDS.items()}, fh, separators=(',', ':'))
     print(f'{len(lines)} files in {os.path.relpath(OUT, ROOT)}')
