@@ -410,7 +410,7 @@ The owner asked for the requirements 34–37. The decisions in this section are 
 19. Server. `tools/points.py` of the server writes house 14 into `data/points.json` from `meta.k14` (the rule of house 18). A `restore` gives one `rebuild` event for each house.
 20. The door from the landing of the 1st floor to the corridor has the hinge of the plan (on the left): it is 1.20 m wide, and the open leaf leaves 1.37 m of the corridor free. It is a common door (no leatherette padding): a door from a landing is a flat door only when a room of a flat is on its other side.
 21. Wall holes (`plan14` in `web/src/plans.js`). A block is a section. The body walls are concrete panels, the towers are brick (`towers` of the meta). Nothing is cut in the stair halls (`stairs`) and at the flights to the basement (`wells`, up to the ceiling of the 1st floor only: a rectangle of `stairs` can have a top height, `inStair(x, y, z)`).
-22. Lamps in the game (`kPlan` in `web/src/lights.js`): houses 18 and 14 use one code path and one grid each (10 cm cells) in the atlas of the lamps; no material gets a new texture. The basement lamp `Спуск` of house 14 is a room lamp, not a part of the stair hall: the hall light starts at the floor of the street door. The attic has no lamps.
+22. Lamps in the game (`kPlan` in `web/src/lights.js`): houses 18 and 14 use one code path and one grid each (10 cm cells) in the atlas of the lamps; no material gets a new texture. The basement lamp `Спуск` of house 14 is a room lamp, not a part of the stair hall: the hall light starts at the floor of the street door. The attic has no lamps. The loggias (F1–F5) and the yard niches (rows B1 and F1) are cut into the box of the house: `openAir` makes their cells and the faces of their walls (`EDGE_K`) the open air, and the body that hides the yard lamps ends at the wall behind the loggias (`bodyEnd`).
 23. HUD (`locK14` in `web/src/main.js`): `Kalkūnes iela 14 · Подъезд S2 · 3-й этаж · кв. S2-F3-L № 20 (2-комн.) · Комната 1`; `· 2-й этаж · лоджия`; `· вход со двора` in a niche. More than 0.6 m below the 1st floor a point in a stair hall above the ground is `Входная площадка`; each other point is the basement (the floor of D2, 0.525 m below, is the 1st floor: `Коридор`). The yard of house 14 is game x −48..12, z −92..−12 (`YARD14`). The floor plan (key M) shows house 14 with its street doors at the bottom, as house 18.
 
 ## 2g. The water tower of Randene
@@ -948,6 +948,14 @@ Owner instruction of 2026-12-22. After each change, add an entry to the changelo
 6. If a merge has a conflict in `CHANGELOG.md`, keep all entries of both sides.
 7. Do not merge a pull request without its entry.
 
+### 5.7 Size of the screenshots
+
+Owner instruction of 2026-12-22. It applies to each screenshot in git (`production/qa/evidence/`, `changelog/img/`, all other places), not to the textures of the game and of the models. Each version of a file stays in the history of the repository for ever, so compress before the first commit.
+
+1. Commit a screenshot as WebP or JPEG, never as PNG: at most 300 KB, at most 1920 px on the long side.
+2. Compress it: `magick shot.png -resize '1920x1920>' -quality 85 shot.webp`. If the file is larger than 300 KB, use a lower quality.
+3. Look at the compressed file before the commit: the detail that it proves must be visible. Commit only the compressed file.
+
 ## 6. Change a flat layout
 
 1. Read the owner plan. Write down each room, door and wall in `x_w` and plan y.
@@ -1146,6 +1154,7 @@ k16.state().loc;   // "Подъезд B · 2-й этаж · кв. B-F2-L (2-ко
 - The crater map is made at the first crater or at the first hole below the ground. Before that the map texture has one texel: a shader must not read the base ground from it for a face that shows without a crater or such a hole.
 - The numbers of doors, panes, lamps, switches, panels, meters and curtains go to the server. Their order is house 16, house 18, house 20 (`meta.houses[h]` has the counts). The entries of house 16 in `lamps`, `switches`, `panels` must come before the entries of house 18 (`h: 1`); house 20 is not in these lists: the client makes its parts from the entries of house 16. A change of the order or of the number of entries (`place_lights` in either build script, the windows in `build_level` of `build_k16.py`, the holes in `build_k18.py`) moves the numbers of house 20 too: it needs new server data and a new client at the same time.
 - `cellAt` (JS) and `k16LCell` (GLSL) in `lights.js` must give the same lamps and the same `yard` flag for a point. Run `k16.lights.checkCells(8192)` after a change of a grid rule: `differ` must be 0. (This replaces the items on `gridRow` and `setZone` below.)
+- In houses 18 and 14 a surface reads the cell of the lamps 5 mm in front of it (`FACE_K` in `lights.js`), because many wall faces lie exactly on the edge of 2 cells of 10 cm: without it the rounding of the GPU selects one of the 2 cells for each pixel, and the wall shows noise. The rules of the stair halls (`rule` in `kPlan`) use the surface itself: no visible face may lie on their edge. A part of a house that is cut into its box (a loggia, a niche) must be open air in the grid, else the lamp of the room behind the wall shines on it.
 - The stair halls of house 18 for the lamps come from the field `rooms` of its stair bulbs (the hall from the wall with the street doors to the end of the landing), not from the rooms named `Площадка`. The open porch of house 18 is inside this rectangle: the stair bulbs light it.
 - `lights.js` reads `destruction.js` only in `wreck(h)`. It needs `holes` and `cellAt(x, y, z)` of the house.
 - A point above the roof inside the footprint of a house is not open air for a flash (`open` = 2): such a flash does not light the yard.
