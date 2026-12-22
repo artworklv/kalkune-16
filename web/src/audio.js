@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { asset } from './assets.js';
+import ARSENAL from './arsenal.json';
 
 // Sound effects. tools/fetch_sounds.py makes the files in public/sfx/ and the list of them (index.json).
 // A sound with a position is heard from that place (PannerNode). A sound without a position is a sound of the
@@ -31,33 +32,55 @@ export function surfaceOf(materialName = '') {
 // Sound of a bullet on a surface, and of a foot on a floor. A surface that is not here is a wall or concrete.
 const IMPACT = { flesh: 'hit_flesh', armor: 'hit_armor', wood: 'hit_wood', glass: 'hit_glass', metal: 'hit_metal' };
 const STEP = { wood: 'step_wood', soft: 'step_wood', grass: 'step_grass', metal: 'step_ladder' };
-// The shot of each weapon index of game.js: the recording near the shooter, at mid distance and far away; the
-// volume and the speed of the far recording (a pistol is lighter, the SVD deeper); the dulling of the own ears.
-const SHOT_LAYERS = [
-  { near: 'pistol', mid: 'pistol_mid', far: 'shot_far', farGain: 0.55, farRate: 1.15, expose: 0.05 },
-  { near: 'ak', mid: 'ak_mid', far: 'shot_far', farGain: 0.85, farRate: 1, expose: 0.06 },
-  { near: 'rifle', mid: 'rifle_mid', far: 'shot_far', farGain: 1, farRate: 0.9, expose: 0.12 },
-  { near: 'rocket_launch', mid: 'rocket_launch', far: 'explosion_far', farGain: 0.6, farRate: 1.25, expose: 0.35 },
-];
+// The shot of each gun of arsenal.json: the recording near the shooter, at mid distance and far away; `rate` = the
+// speed of the near and the mid recording (a short barrel sounds higher, a heavy one deeper); the volume and the
+// speed of the far recording (a pistol is lighter, the SVD deeper); the dulling of the own ears; `clank` = the volume
+// of the bolt and the belt over the near recording.
+const SHOT_LAYERS = {
+  pm: { near: 'pistol', mid: 'pistol_mid', far: 'shot_far', rate: 1, farGain: 0.55, farRate: 1.15, expose: 0.05 },
+  ak74m: { near: 'ak', mid: 'ak_mid', far: 'shot_far', rate: 1, farGain: 0.85, farRate: 1, expose: 0.06 },
+  svd: { near: 'rifle', mid: 'rifle_mid', far: 'shot_far', rate: 1, farGain: 1, farRate: 0.9, expose: 0.12 },
+  rpg7: { near: 'rocket_launch', mid: 'rocket_launch', far: 'explosion_far', rate: 1, farGain: 0.6, farRate: 1.25, expose: 0.35 },
+  tt: { near: 'tt', mid: 'tt_mid', far: 'shot_far', rate: 1, farGain: 0.6, farRate: 1.12, expose: 0.05 },
+  deagle: { near: 'magnum', mid: 'magnum_mid', far: 'shot_far', rate: 0.85, farGain: 0.75, farRate: 1, expose: 0.09 },
+  m16: { near: 'ar', mid: 'ar_mid', far: 'shot_far', rate: 1, farGain: 0.85, farRate: 1.05, expose: 0.06 },
+  aks74u: { near: 'ak', mid: 'ak_mid', far: 'shot_far', rate: 1.08, farGain: 0.8, farRate: 1.08, expose: 0.07 },
+  mp5: { near: 'smg', mid: 'smg_mid', far: 'shot_far', rate: 1, farGain: 0.55, farRate: 1.15, expose: 0.045 },
+  rpk74m: { near: 'ak', mid: 'ak_mid', far: 'shot_far', rate: 0.95, farGain: 0.9, farRate: 0.97, expose: 0.06 },
+  pkp: { near: 'rifle', mid: 'rifle_mid', far: 'shot_far', rate: 1, farGain: 1, farRate: 0.9, expose: 0.08, clank: 0.4 },
+  m249: { near: 'ar', mid: 'ar_mid', far: 'shot_far', rate: 0.95, farGain: 0.9, farRate: 0.97, expose: 0.065, clank: 0.4 },
+};
+const QUIET_EXPOSE = 0.01;      // the dulling of the own ears by a shot with a suppressor
 const NEAR_END = [15, 50];      // m: the near recording fades out between these distances
 const FAR_START = [90, 250];    // m: the far recording fades in between these distances
-// The sounds of the magazine and the action at the events of the first-person clips (actors.js), for each weapon.
+// The sounds of the magazine and the action at the events of the first-person clips (actors.js), for each gun: the
+// sound, or [sound, speed]. The feed cover of a machine gun is the magazine of the AK, slower.
+const PM_FOLEY = { mag_out: 'pm_mag_out', mag_in: 'pm_mag_in', bolt: 'pm_slide' };
+const AK_FOLEY = { mag_out: 'ak_mag_out', mag_in: 'ak_mag_in', bolt: 'ak_bolt' };
+const AR_FOLEY = { mag_out: 'ar_mag_out', mag_in: 'ar_mag_in', bolt: 'ar_bolt' };
+const BELT_FOLEY = { cover_open: ['ak_mag_out', 0.75], cover_close: ['ak_mag_in', 0.75], belt: 'shell', bolt: 'lmg_bolt' };
 const FOLEY = {
-  pm: { mag_out: 'pm_mag_out', mag_in: 'pm_mag_in', bolt: 'pm_slide' },
-  ak74m: { mag_out: 'ak_mag_out', mag_in: 'ak_mag_in', bolt: 'ak_bolt' },
-  svd: { mag_out: 'ak_mag_out', mag_in: 'ak_mag_in', bolt: 'ak_bolt' },
+  pm: PM_FOLEY, tt: PM_FOLEY, deagle: PM_FOLEY,
+  ak74m: AK_FOLEY, svd: AK_FOLEY, val: AK_FOLEY, aks74u: AK_FOLEY, mp5: AK_FOLEY, rpk74m: AK_FOLEY,
+  m16: AR_FOLEY,
+  pkp: { ...AK_FOLEY, ...BELT_FOLEY }, m249: { ...AR_FOLEY, ...BELT_FOLEY },
   rpg7: { round_in: 'rpg_round_in', mag_in: 'rpg_seat' },
 };
-const FOLEY_RATE = { svd: 0.9 };      // the heavier parts of the SVD sound lower
+const FOLEY_RATE = { svd: 0.9, deagle: 0.85, mp5: 1.15 };      // heavier parts sound lower, light ones higher
 
 // name: [volume, distance with the full volume (m), distance where the sound is not played (m)]
 const MIX = {
   pistol: [0.9, 10, 700], ak: [0.9, 12, 900], rifle: [1, 14, 1200],
   pistol_mid: [0.9, 10, 700], ak_mid: [0.9, 12, 900], rifle_mid: [1, 14, 1200], shot_far: [0.35, 14, 1500],
+  ar: [0.9, 12, 900], smg: [0.9, 10, 700], tt: [0.9, 10, 700], magnum: [1, 12, 900],
+  ar_mid: [0.9, 12, 900], smg_mid: [0.9, 10, 700], tt_mid: [0.9, 10, 700], magnum_mid: [1, 12, 900],
+  supp_pistol: [0.45, 4, 160], supp_rifle: [0.5, 5, 250], lmg_clank: [1, 4, 60],
   rocket_launch: [0.9, 12, 1200], rocket_fly_loop: [0.6, 6, 600], explosion: [1, 25, 2500], explosion_far: [0.6, 25, 3000],
   c4_blast: [1, 40, 2500], c4_beep: [0.35, 1.5, 25], collapse: [1, 40, 1500], ear_ring: [0.35, 0, 0],
   pm_mag_out: [0.6, 1.5, 20], pm_mag_in: [0.65, 1.5, 20], pm_slide: [0.7, 1.5, 25],
   ak_mag_out: [0.6, 1.5, 20], ak_mag_in: [0.7, 1.5, 25], ak_bolt: [0.7, 1.5, 25], rpg_round_in: [0.6, 1.5, 20], rpg_seat: [0.6, 1.5, 20],
+  ar_mag_out: [0.6, 1.5, 20], ar_mag_in: [0.7, 1.5, 25], ar_bolt: [0.7, 1.5, 25], lmg_bolt: [0.75, 1.5, 25],
+  bipod: [0.5, 1.5, 20], light_click: [0.4, 1, 12],
   dry_fire: [0.5, 1, 10], shell: [0.25, 1, 10], weapon_pickup: [0.6, 2, 15], weapon_switch: [0.45, 1.5, 12], armor_pickup: [0.6, 2, 15],
   hit_flesh: [0.8, 3, 40], hit_armor: [0.8, 3, 40], hit_wall: [0.7, 3, 50], wall_debris: [0.4, 2, 25], hit_wood: [0.7, 3, 50],
   hit_glass: [0.7, 3, 50], glass_break: [0.9, 5, 70], glass_shards: [0.6, 3, 40], glass_crunch: [0.4, 1.5, 12],
@@ -420,29 +443,44 @@ export function setupAudio({ camera, doors }) {
   }
 
   /**
-   * A shot of weapon `w` (0..3). `at` = the muzzle of another player; null = the own shot. A shot of another player
-   * blends its 3 recordings by the distance; a shot near the ears dulls them (the own shot more in a room).
+   * A shot of gun `w` (the index in arsenal.json). `at` = the muzzle of another player; null = the own shot. A shot of
+   * another player blends its 3 recordings by the distance; a shot near the ears dulls them (the own shot more in a
+   * room). `quiet` = the gun has a suppressor (a built-in one is known here): one recording, not heard far away.
    */
-  function shot(w, at = null) {
-    const L = SHOT_LAYERS[w];
-    if (!L) return;
+  function shot(w, at = null, quiet = false) {
+    const gun = ARSENAL.guns[w];
+    if (!gun) return;
+    const L = SHOT_LAYERS[gun.id];
+    const supp = (quiet || gun.quiet) && (gun.cls === 'pistol' || gun.id === 'mp5' ? 'supp_pistol' : 'supp_rifle');
+    if (!L && !supp) return;
+    const expose = supp ? QUIET_EXPOSE : L.expose;
     if (!at) {
-      play(L.near);
-      if (w < 3) {      // the case falls on the floor: loud on wood and stone, soft on grass and carpets
+      if (supp) play(supp);
+      else {
+        play(L.near, null, 1, 0, null, L.rate);
+        if (L.clank) play('lmg_clank', null, L.clank);
+      }
+      if (gun.v0) {      // the case falls on the floor: loud on wood and stone, soft on grass and carpets
         _x.copy(camera.position).y -= 1.55;
         const floor = house ? floorAt(_x) : 'plaster';
         play('shell', null, floor === 'grass' || floor === 'soft' ? 0.25 : 1, 0.35 + Math.random() * 0.2);
       }
-      deafen(L.expose * (place === 'room' ? 2.5 : 1), 0, SHOT_DEAF_MAX);
+      deafen(expose * (place === 'room' ? 2.5 : 1), 0, SHOT_DEAF_MAX);
       return;
     }
     const d = at.distanceTo(camera.position);
-    const near = 1 - smooth(NEAR_END[0], NEAR_END[1], d), far = smooth(FAR_START[0], FAR_START[1], d);
-    if (near > 0) play(L.near, at, near);
-    if (L.mid !== L.near) play(L.mid, at, Math.max(0, 1 - near - far));
-    else if (near < 1) play(L.near, at, 1 - near - far);
-    if (far > 0) play(L.far, at, far * L.farGain, 0, null, L.farRate);
-    if (d < 5) deafen(L.expose * 0.6 * (1 - d / 5), ctx.currentTime + d / SOUND_SPEED, SHOT_DEAF_MAX);
+    if (supp) play(supp, at);
+    else {
+      const near = 1 - smooth(NEAR_END[0], NEAR_END[1], d), far = smooth(FAR_START[0], FAR_START[1], d);
+      if (near > 0) {
+        play(L.near, at, near, 0, null, L.rate);
+        if (L.clank) play('lmg_clank', at, near * L.clank);
+      }
+      if (L.mid !== L.near) play(L.mid, at, Math.max(0, 1 - near - far), 0, null, L.rate);
+      else if (near < 1) play(L.near, at, 1 - near - far, 0, null, L.rate);
+      if (far > 0) play(L.far, at, far * L.farGain, 0, null, L.farRate);
+    }
+    if (d < 5) deafen(expose * 0.6 * (1 - d / 5), ctx.currentTime + d / SOUND_SPEED, SHOT_DEAF_MAX);
   }
 
   /**
@@ -461,10 +499,12 @@ export function setupAudio({ camera, doors }) {
     deafen(step, ctx.currentTime + d / SOUND_SPEED);
   }
 
-  /** The sound of the magazine or the action of weapon `id` (pm, ak74m, svd, rpg7) at the clip event `event`. */
+  /** The sound of the magazine or the action of gun `id` (arsenal.json) at the clip event `event`. */
   function foley(id, event, at = null) {
-    const name = FOLEY[id]?.[event];
-    if (name) play(name, at, 1, 0, null, FOLEY_RATE[id] ?? 1);
+    const sound = FOLEY[id]?.[event];
+    if (!sound) return;
+    const [name, rate] = Array.isArray(sound) ? sound : [sound, FOLEY_RATE[id] ?? 1];
+    play(name, at, 1, 0, null, rate);
   }
 
   /** A bullet hits `surface` (a class of surfaceOf, 'flesh' or 'armor') at `at`; null = the own body. */

@@ -6,7 +6,7 @@
 const PROD_URL = 'wss://k16.70-34-221-126.sslip.io/ws';
 const DEV_URL = 'ws://127.0.0.1:8787/ws';
 const TWO_PI = 2 * Math.PI;
-export const PROTO = 8;         // number of the wire format (PROTO of the server): `join` sends it
+export const PROTO = 9;         // number of the wire format (PROTO of the server): `join` sends it
 
 const v3 = (view, at) => [view.getFloat32(at, true), view.getFloat32(at + 4, true), view.getFloat32(at + 8, true)];
 function list(view, at, n) {
@@ -101,7 +101,7 @@ export function createNet({ onOpen, onClose, onEvent, onSnapshot, onCars }) {
     send(obj) { if (isOpen()) ws.send(JSON.stringify(obj)); },
     /**
      * Feet position in metres, yaw and pitch in radians, flags bit0 = crouched, bit1 = leans out of a car window,
-     * weapon 0..4 or 255. A state that is
+     * bit2 = lies, bit3 = the laser or the light of the gun is on, weapon = its number or 255. A state that is
      * equal to the last one is not sent: the server sends a player to the others only when its state changed.
      */
     sendState(x, y, z, yaw, pitch, flags, weapon) {
