@@ -2,6 +2,10 @@
 
 The newest entry is at the top. Each entry links to a page in [`changelog/`](changelog/) with the details and the screenshots.
 
+## 2026-12-23
+
+- The rest of the houses of Kalkūni near the site: 46 houses, most of them in yards that no photo shows; halls, stores and offices of the works. [Details](changelog/2026-12-23-detail-z1-h03-h09.md)
+
 ## 2026-12-22
 
 - The works at Komunālā iela and Ķieģeļu iela: 25 more houses after Street View, 5 arched steel hangars with gates, workshops, concrete and sheet fences. The curb of Komunālā iela has no holes. [Details](changelog/2026-12-22-detail-z1-h02.md)

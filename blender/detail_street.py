@@ -2376,19 +2376,25 @@ def railway(R, town, G, keep, inst, solid, col, street):
         tint = (0.42, 0.36, 0.30)
         for q in range(n):
             a, b = -half + 2 * half * q / n, -half + 2 * half * (q + 1) / n - 0.015
+            row = []
             for o0, o1, t0, t1 in ((-0.64, 0.64, 0.215, 0.215), (0.80, 1.36, 0.215, 0.205), (-1.36, -0.80, 0.205, 0.215)) + (((1.36, 2.35, 0.205, -0.03), (-2.35, -1.36, -0.03, 0.205)) if not twin else ()):
                 P = [(w.at(sw)[0] + ux * s - uz * o, w.at(sw)[1] + uz * s + ux * o, t) for s, o, t in ((a, o0, t0), (b, o0, t0), (b, o1, t1), (a, o1, t1))]
                 ys = G.height([p[0] for p in P], [p[1] for p in P])
-                if np.isnan(ys).any():
-                    continue
+                if not np.isnan(ys).any():
+                    row.append((o0, o1, P, ys))
+            sides = [o for o0, o1, *_ in row for o in (o0, o1)]
+            for o0, o1, P, ys in row:
+                hidden = [sides.count(o0) > 1, False, sides.count(o1) > 1, False]          # where a plank meets its ramp there is no face
                 top = [(p[0], float(y) + p[2], p[1]) for p, y in zip(P, ys)]
                 low = [(p[0], float(y) - 0.12, p[1]) for p, y in zip(P, ys)]
                 if (top[1][0] - top[0][0]) * (top[2][2] - top[0][2]) - (top[2][0] - top[0][0]) * (top[1][2] - top[0][2]) > 0:
-                    top, low = top[::-1], low[::-1]
+                    top, low, hidden = top[::-1], low[::-1], [hidden[2], hidden[1], hidden[0], hidden[3]]
                 v = [t * (0.85 + 0.3 * h01(c['x'], q, o0)) for t in tint]
                 solid.quad(top, WOOD, v)
                 for k in range(4):
                     m = (k + 1) % 4
+                    if hidden[k]:
+                        continue
                     solid.quad([low[k], low[m], top[m], top[k]], WOOD, [t * 0.7 for t in v])
         if c['barrier']:
             for so, sg in ((8, 1), (8, -1), (-8, 1), (-8, -1)):

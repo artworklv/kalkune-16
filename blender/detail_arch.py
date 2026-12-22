@@ -121,6 +121,8 @@ class Arch:
         self._arch_ramp(gate)
         if n:
             self._arch_hall(zones, holes, gate, near, masonry)
+        c = self._arch_curve()
+        self.bodies.append((self.rect, [(self._q(0, p[2] + q[2], p[3] + q[3]), (p[2] + q[2]) * p[0] + (p[3] + q[3]) * p[1] - 0.04) for p, q in zip(c, c[1:])]))
         self._annexes()
 
     def _arch_gate(self, doors):

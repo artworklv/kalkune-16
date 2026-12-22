@@ -1,0 +1,137 @@
+{
+ "tile": [
+  19,
+  10
+ ],
+ "segments": [
+  {
+   "id": 1298791183,
+   "s0": 200.0,
+   "s1": 225.0,
+   "road": {
+    "surface": "asphalt_patched",
+    "width": 5.0,
+    "wear": 2,
+    "potholes": 1,
+    "ruts": null,
+    "puddles": 0,
+    "shoulder": "grass",
+    "loose_stone": 1,
+    "marking": "none"
+   },
+   "manholes": 0,
+   "features": [
+    {
+     "kind": "bench",
+     "side": "left",
+     "d": 6.5,
+     "s": 215.5
+    },
+    {
+     "kind": "road_sign",
+     "side": "right",
+     "d": 5,
+     "s": 204.5
+    }
+   ],
+   "photos": [
+    {
+     "file": "r1298791183_8f_2011-09.webp",
+     "date": "2011-09",
+     "pano": "PycL1LxQ-12LSi0OvwXXPQ",
+     "dist": 4
+    },
+    {
+     "file": "r1298791183_8b_2011-09.webp",
+     "date": "2011-09",
+     "pano": "PycL1LxQ-12LSi0OvwXXPQ",
+     "dist": 4
+    }
+   ]
+  },
+  {
+   "id": 1298791183,
+   "s0": 225.0,
+   "s1": 250.0,
+   "road": {
+    "surface": "asphalt_patched",
+    "width": 5.0,
+    "wear": 2,
+    "potholes": 1,
+    "ruts": null,
+    "puddles": 0,
+    "shoulder": "grass",
+    "loose_stone": 1,
+    "marking": "none"
+   },
+   "manholes": 0,
+   "features": [
+    {
+     "kind": "bus_stop",
+     "side": "left",
+     "d": 6,
+     "s": 228.5
+    },
+    {
+     "kind": "bench",
+     "side": "left",
+     "d": 6.5,
+     "s": 231.5
+    },
+    {
+     "kind": "road_sign",
+     "side": "right",
+     "d": 5,
+     "s": 246.5
+    }
+   ],
+   "photos": [
+    {
+     "file": "r1298791183_9f_2011-09.webp",
+     "date": "2011-09",
+     "pano": "3n0IBS4IOb_6GvR9tnQBKw",
+     "dist": 7.2
+    },
+    {
+     "file": "r1298791183_9b_2011-09.webp",
+     "date": "2011-09",
+     "pano": "3n0IBS4IOb_6GvR9tnQBKw",
+     "dist": 7.2
+    }
+   ]
+  },
+  {
+   "id": 1298791183,
+   "s0": 250.0,
+   "s1": 275.0,
+   "road": {
+    "surface": "asphalt_patched",
+    "width": 5.0,
+    "wear": 2,
+    "potholes": 1,
+    "ruts": null,
+    "puddles": 0,
+    "shoulder": "grass",
+    "loose_stone": 1,
+    "marking": "none"
+   },
+   "manholes": 0,
+   "features": [],
+   "photos": [
+    {
+     "file": "r1298791183_10f_2011-09.webp",
+     "date": "2011-09",
+     "pano": "XMNiCSEDwxd-jo8z2DuLwA",
+     "dist": 1.4
+    },
+    {
+     "file": "r1298791183_10b_2011-09.webp",
+     "date": "2011-09",
+     "pano": "XMNiCSEDwxd-jo8z2DuLwA",
+     "dist": 1.4
+    }
+   ]
+  }
+ ],
+ "fields": []
+}

@@ -38,6 +38,149 @@ def offset_chain(chain, t):
     return [cross_lines(*ls[0], *base)] + [cross_lines(*a, *b) for a, b in zip(ls, ls[1:])] + [cross_lines(*ls[-1], *base)]
 
 
+# ----------------------------------------------------------------------------- houses that touch
+APART = 0.004               # two planes of two houses that are nearer than this are one
+TILT = math.cos(math.radians(3.0))
+TINY = 2e-5                 # m2
+
+
+def _area(p):
+    a = np.array([v[:3] for v in p])
+    return float(np.linalg.norm(np.cross(a[1:-1] - a[0], a[2:] - a[0]).sum(0))) / 2 if len(p) > 2 else 0.0
+
+
+def _split(p, n, c):
+    """(the part of the polygon with n x <= c, the part beyond): the numbers of a corner after its place go along."""
+    d = [n[0] * v[0] + n[1] * v[1] + n[2] * v[2] - c for v in p]
+    if max(d) <= 1e-7:
+        return p, []
+    if min(d) >= -1e-7:
+        return [], p
+    a, b = [], []
+    for i, v in enumerate(p):
+        w, e = p[i - 1], d[i - 1]
+        if (e < 0 < d[i]) or (d[i] < 0 < e):
+            t = e / (e - d[i])
+            m = tuple(x + (y - x) * t for x, y in zip(w, v))
+            a.append(m)
+            b.append(m)
+        if d[i] <= 0:
+            a.append(v)
+        if d[i] >= 0:
+            b.append(v)
+    return a, b
+
+
+def _without(p, spaces):
+    """The convex polygon without its part in the common body of the half spaces [(n, c)]: convex pieces, or None when it has
+    no part in it."""
+    out, rest = [], p
+    for n, c in spaces:
+        rest, off = _split(rest, n, c)
+        if len(rest) < 3 or _area(rest) < TINY:
+            return None
+        if len(off) > 2 and _area(off) > TINY / 4:
+            out.append(off)
+    return out
+
+
+def _solid_of(h, margin):
+    """The volumes of the shells of a house, their walls moved in by `margin`."""
+    return [[((-1, 0, 0), -(u0 + margin)), ((1, 0, 0), u1 - margin), ((0, -1, 0), -(v0 + margin)), ((0, 1, 0), v1 - margin), *roof] for (u0, v0, u1, v1), roof in h.bodies]
+
+
+def _faces_near(h, geos, to, box):
+    """[(geo number, face number, corners in the frame of `to`)] of the faces that reach into `box` (of that frame)."""
+    out = []
+    for gi, g in enumerate(geos):
+        if not g.F:
+            continue
+        P = np.array(g.V)
+        x, z = [h.O[k] + h.U[k] * P[:, 0] + h.Vd[k] * P[:, 1] for k in (0, 1)]
+        Q = np.stack([(x - to.O[0]) * to.U[0] + (z - to.O[1]) * to.U[1], (x - to.O[0]) * to.Vd[0] + (z - to.O[1]) * to.Vd[1], P[:, 2] + h.y0 - to.y0], 1)
+        out += [(gi, fi, Q[list(f)]) for fi, f in enumerate(g.F) if (Q[list(f)].min(0) <= box[1]).all() and (Q[list(f)].max(0) >= box[0]).all()]
+    return out
+
+
+def part_houses(houses, more=()):
+    """Houses that touch: what of one house stands in the walls or the roof space of the other goes (the plinth, the eave, the
+    trim, the wall itself: the other house hides it), and where two faces lie in one plane the house with the higher number
+    loses its part. Both houses are taken as they were built, so each tile gets the same result alone."""
+    pool = [*houses, *more]
+    own = lambda h: [h.geo['solid'], h.geo['deco']]
+    hull = lambda h, m: (np.min([v for g in own(h) if g.V for v in g.V], 0) - m, np.max([v for g in own(h) if g.V for v in g.V], 0) + m)
+    hulls = {h.bid: hull(h, 0.01) for h in pool}
+    corners = {i: np.array([h.world((u, v, 0))[::2] for u in (a[0], b[0]) for v in (a[1], b[1])]) for i, h, (a, b) in ((h.bid, h, hulls[h.bid]) for h in pool)}
+    made = {}
+    for h in pool:
+        h.next = [o for o in pool if o is not h and (corners[o.bid].min(0) < corners[h.bid].max(0)).all() and (corners[h.bid].min(0) < corners[o.bid].max(0)).all()]
+    for h in pool:
+        if not h.next:
+            continue
+        sets = [own(h)] + [[c['solid'], c['deco']] for c in h.chunks.values()]
+        for k, geos in enumerate(sets):
+            pieces = {}                 # (geo, face) -> its pieces: corners (place, u, v, normal)
+            for o in h.next:
+                if k and o.bid > h.bid:             # rooms that overlap: the house with the higher number gives way
+                    continue
+                near = _faces_near(h, geos, o, hulls[o.bid])
+                solids = _solid_of(o, 0.02 if not k else 0.32)
+                planes = []
+                if o.bid < h.bid:
+                    lo, hi = (np.min([q[2].min(0) for q in near], 0) - 0.01, np.max([q[2].max(0) for q in near], 0) + 0.01) if near else (None, None)
+                    for _, _, q in _faces_near(o, own(o), o, (lo, hi)) if near else ():
+                        n = np.array(k16.newell(q.tolist()))
+                        e = [(np.cross(b - a, n), a) for a, b in zip(q, np.roll(q, -1, 0)) if np.linalg.norm(b - a) > 1e-5]
+                        e = [(m / np.linalg.norm(m), a) for m, a in e]
+                        c = float(np.mean(q @ n))
+                        planes.append((n, q.min(0) - APART, q.max(0) + APART, [(tuple(n), c + APART), (tuple(-n), -c + APART)] + [(tuple(m), float(m @ a) + 5e-4) for m, a in e]))
+                N = np.array([p[0] for p in planes]) if planes else None
+                LO, HI = (np.array([p[1] for p in planes]), np.array([p[2] for p in planes])) if planes else (None, None)
+                for gi, fi, q in near:
+                    g = geos[gi]
+                    n = np.array(k16.newell(q.tolist()))
+                    cuts = list(solids)
+                    if planes:
+                        m = (np.abs(N @ n) > TILT) & (LO <= q.max(0)).all(1) & (HI >= q.min(0)).all(1)
+                        cuts += [planes[i][3] for i in np.nonzero(m)[0].tolist()]
+                    if not cuts:
+                        continue
+                    if (gi, fi) not in pieces:
+                        f = g.F[fi]
+                        pieces[(gi, fi)] = [[(*g.V[i], *g.UV[i], *g.N.get(i, (0, 0, 0))) for i in f]]
+                    todo = []
+                    for p in pieces[(gi, fi)]:
+                        a = [h.world(v[:3]) for v in p]
+                        t = [((x - o.O[0]) * o.U[0] + (z - o.O[1]) * o.U[1], (x - o.O[0]) * o.Vd[0] + (z - o.O[1]) * o.Vd[1], y - o.y0) for x, y, z in a]
+                        todo.append([(*b, *v) for b, v in zip(t, p)])
+                    for c in cuts:
+                        nxt = []
+                        for p in todo:
+                            r = _without(p, c)
+                            nxt += [p] if r is None else r
+                        todo = nxt
+                    pieces[(gi, fi)] = [[v[3:] for v in p] for p in todo]
+            for gi, g in enumerate(geos):
+                fd = {fi: ps for (q, fi), ps in pieces.items() if q == gi and not (len(ps) == 1 and len(ps[0]) == len(g.F[fi]) and all(math.dist(v[:3], g.V[i]) < 1e-9 for v, i in zip(ps[0], g.F[fi])))}
+                if not fd:
+                    continue
+                r = DGeo()
+                for fi, f in enumerate(g.F):
+                    r.part, r.keep = g.A[fi]
+                    smooth = f[0] in g.N
+                    if fi not in fd:
+                        r.poly([g.V[i] for i in f], g.M[fi], None, [g.UV[i] for i in f], [g.N[i] for i in f] if smooth else None)
+                        continue
+                    for p in fd[fi]:
+                        p = [v for i, v in enumerate(p) if math.dist(v[:3], p[i - 1][:3]) > 1e-6]
+                        if len(p) > 2 and _area(p) > 1e-6:
+                            r.poly([v[:3] for v in p], g.M[fi], None, [v[3:5] for v in p], [v[5:8] for v in p] if smooth else None)
+                made[(h.bid, k, gi)] = (g, r)
+    for g, r in made.values():              # after all of them: each cut was made with the houses as they were built
+        g.V, g.F, g.UV, g.M, g.N, g.A = r.V, r.F, r.UV, r.M, r.N, r.A
+    return pool
+
+
 class Forms:
     xf = None               # the frame of the facet that is being built: (origin, direction) in the frame of the house
 

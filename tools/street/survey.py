@@ -232,9 +232,19 @@ def fill(h, spec, notes):
         tidy(f, length_of(h, f['side']), spec, notes)
 
 
+def kind_by_size(h):
+    """The map calls most buildings a house: a store of 45 m or a block of 12 m height is none."""
+    b, short, long = h.b, min(h.L, h.W), max(h.L, h.W)
+    if h.kind == 'house':
+        if (b.get('h') or 0) > 13 or b['levels'] <= 2 and (short * long > 260 or long > 25):
+            return 'industrial'
+        return 'flats' if b['levels'] >= 3 and short >= 9 and long >= 15 else 'house'
+    return 'industrial' if h.kind == 'flats' and short > 16 else h.kind
+
+
 def by_rule(h, known):
     """The spec without a photo: the measured data, and the materials that are usual in the same street."""
-    b = h.b
+    b, h.kind = h.b, kind_by_size(h)
     mates = [s for s in known if s['road'] == h.road['id'] and not s['inferred'] and s['kind'] == h.kind]
     wall = max(collections.Counter(s['wall']['mat'] for s in mates).items(), key=lambda v: (v[1], v[0]))[0] if len(mates) >= 3 else WALL_OF[b['style']]
     colours = WALL_COLOURS[wall]
