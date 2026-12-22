@@ -619,8 +619,8 @@ export function setupGame(ctx) {
   // Distance to the first wall, door leaf or glass pane on the ray (rockets).
   function reach(o, d, range) {
     const dist = reachInfo(o, d, range).dist;
-    const pane = glass.firstPane(o, d, dist);
-    return pane ? pane.t : dist;
+    const pane = glass.firstPane(o, d, dist), town = ctx.detail?.rayParts(o, d, dist).find((x) => x.kind === 'g');
+    return Math.min(dist, pane?.t ?? Infinity, town?.dist ?? Infinity);
   }
 
   // Nearest living remote player on the ray within `far`: { pl, h: { dist, part, point } } or null.
@@ -652,7 +652,8 @@ export function setupGame(ctx) {
     const panes = glass.rayPanes(o, d, Math.min(dist, stop)).filter(before);
     const lamps = ctx.lights.rayLamps(o, d, Math.min(dist, stop)).filter(before);
     const meters = ctx.lights.rayMeters(o, d, Math.min(range, dist + 0.15, stop)).filter(before);
-    return { info, target, dist, panes, lamps, meters, car, carStop: stop };
+    const town = (ctx.detail?.rayParts(o, d, Math.min(dist, stop)) ?? []).filter(before);
+    return { info, target, dist, panes, lamps, meters, town, car, carStop: stop };
   }
 
   // ---------------------------------------------------------------- bullets in flight
@@ -679,7 +680,7 @@ export function setupGame(ctx) {
     const e = effective(w, mods);
     const b = {
       own, s, id, w, o: o.clone(), p: o.clone(), prev: new THREE.Vector3(), v: d.clone().normalize().multiplyScalar(e.v0), k: e.k, e,
-      t: 0, flown: 0, rico: 0, leg: 0, g: [], l: [], m: [], cg: [], cp: [],
+      t: 0, flown: 0, rico: 0, leg: 0, g: [], l: [], m: [], town: { g: [], l: [] }, cg: [], cp: [],
       line: streak(), whizzed: false, from, stopped: false,
     };
     b.line.material = e.tracer ? brightMat : tracerMat;
@@ -768,6 +769,13 @@ export function setupGame(ctx) {
       ctx.lights.breakMeter(x.i, d);
       b.m.push(x.i);
     }
+    // the panes and lamps of the detailed houses
+    for (const x of tr.town) {
+      const list = b.town[x.kind];
+      if (list.length >= 8) continue;
+      ctx.detail.breakParts({ [x.kind]: [x.i] }, d);
+      list.push(x.i);
+    }
     // the cars: the panes break, a panel lets the bullet through (slower), a wheel or the engine or the tank stops it
     for (const h of tr.car) {
       if (h.kind !== 'pane' || h.t > tr.dist) continue;
@@ -844,6 +852,11 @@ export function setupGame(ctx) {
     return true;
   }
 
+  /** Tells the server which panes `g` and lamps `l` of the detailed houses the own player broke. */
+  function sendBroken({ g, l }) {
+    if (g.length || l.length) net.send({ t: 'tbreak', g, l });
+  }
+
   // The end of an own bullet: tell the server, then show the hit.
   function landOwn(b, res, send = true) {
     const hit = res.car ? null : res.tr?.target ? res.tr.target.pl.id : null;
@@ -853,6 +866,7 @@ export function setupGame(ctx) {
       if (b.cp.length) ev.cp = b.cp;
       if (b.cg.length) ev.cg = b.cg;
       net.send(ev);
+      sendBroken(b.town);
     }
     dropBullet(b, true);
     // a car stopped it: the impact showed in `advance`
@@ -1187,6 +1201,11 @@ export function setupGame(ctx) {
     const g = blastGlass(point(_a), rocketRule.radius);
     const { lamps: l, meters: m } = ctx.lights.blastHits(_a, rocketRule.radius, rocketRule.hole);
     net.send({ t: 'boom', id: rid, p: point(_p), v, g, l, m });
+    if (ctx.detail) {
+      const parts = ctx.detail.blastParts(_a, rocketRule.radius, rocketRule.hole);
+      ctx.detail.breakParts(parts);
+      sendBroken(parts);
+    }
     // the server answers with `boom`; until then the rocket stays where it hit
     r.mesh.visible = false;
     r.sound?.stop();
@@ -1202,7 +1221,7 @@ export function setupGame(ctx) {
     if (r.turns >= ROCKET_GLANCE.count) return false;
     _o.copy(r.o).addScaledVector(r.d, Math.max(0, r.reach - 0.5));
     const info = reachInfo(_o, r.d, 0.6);
-    if (!info.surface || glass.firstPane(_o, r.d, info.dist)) return false;
+    if (!info.surface || glass.firstPane(_o, r.d, info.dist) || ctx.detail?.rayParts(_o, r.d, info.dist).some((x) => x.kind === 'g')) return false;
     const out = new THREE.Vector3();
     if (!rocketGlance(r.d, info.normal, Math.random, out)) return false;
     const p = info.point.clone().addScaledVector(info.normal, 0.08);
@@ -1498,6 +1517,8 @@ export function setupGame(ctx) {
     meter: (i, v) => ctx.lights.setMeter(i, v !== 0),                    // 1 = off
     curtain: (i, v) => ctx.curtains.set(i, v),                           // 1 = open
   };
+  // The radius of the wall hole of a blast: a hole in the territory (`town`) shows only at the detailed houses.
+  const holeOf = (ev) => (ev.town && !ctx.detail?.addHole(ev.p, ev.hole) ? 0 : ev.hole);
   const sendSet = (k, i, v) => net.send({ t: 'set', k, i, v });
 
   function onEvent(ev) {
@@ -1534,6 +1555,7 @@ export function setupGame(ctx) {
           panels: tb.panel.map(([i]) => i), off: tb.meter.map(([i]) => i), meters: ev.meters ?? [],
         });
         ctx.curtains.setServer(tb.curtain);
+        ctx.detail?.setServer(ev.town);
         // the cars as the server has them: places, seats, authority, damage
         if (V) {
           V.me = myId;
@@ -1743,8 +1765,9 @@ export function setupGame(ctx) {
         const p = new THREE.Vector3().fromArray(ev.p);
         removeRocket(ev.rid);
         const jet = r ? r.d : new THREE.Vector3(0, -1, 0);      // the PG-7V is a shaped charge: its jet goes on along the flight
-        destruction.blast(ev.p, 1, ev.hole, ev.crater ?? 0, jet);
-        if (ev.hole > 0) ctx.garages.wreck(p, ev.hole);
+        const hole = holeOf(ev);
+        destruction.blast(ev.p, 1, hole, ev.crater ?? 0, jet);
+        if (hole > 0) ctx.garages.wreck(p, hole);
         blastMark(p, jet, 'heat', true);
         for (const i of ev.g ?? []) glass.breakPane(i, null, null, 3, p);
         if (ev.g?.length) glassSound(p);
@@ -1752,7 +1775,7 @@ export function setupGame(ctx) {
         for (const i of ev.m ?? []) ctx.lights.breakMeter(i, null);
         lastBlast = { p, t: clock() };
         audio.blast('rocket', p, r?.owner === myId);
-        if (ev.hole > 0) audio.play('wall_debris', p, 1, 0.3);
+        if (hole > 0) audio.play('wall_debris', p, 1, 0.3);
         V?.push(ev.p, 'rocket');
         break;
       }
@@ -1764,7 +1787,8 @@ export function setupGame(ctx) {
       case 'blast': {
         const c = charges.get(ev.id);
         removeCharge(ev.id);
-        destruction.blast(ev.p, 3, ev.hole, ev.crater ?? 0);
+        const hole = holeOf(ev);
+        destruction.blast(ev.p, 3, hole, ev.crater ?? 0);
         const p = new THREE.Vector3().fromArray(ev.p);
         if (ev.hole > 0) ctx.garages.wreck(p, ev.hole);
         blastMark(p, c ? _n.fromArray(c.n).negate() : _n.set(0, -1, 0), 'c4');
@@ -1777,8 +1801,9 @@ export function setupGame(ctx) {
         for (const i of wreck.lamps) ctx.lights.breakLamp(i, null);
         for (const i of wreck.meters) ctx.lights.breakMeter(i, null);
         lastBlast = { p, t: clock() };
+        ctx.detail?.breakParts(ctx.detail.blastParts(p, c4Rule.hole, c4Rule.hole));
         audio.blast('c4', p);
-        if (ev.hole > 0) audio.play('wall_debris', p, 1, 0.3);
+        if (hole > 0) audio.play('wall_debris', p, 1, 0.3);
         V?.push(ev.p, 'c4');
         showStats();
         break;
@@ -1799,6 +1824,22 @@ export function setupGame(ctx) {
       }
       case 'set':
         TABLES[ev.k]?.(ev.i, ev.v, ev.at);
+        break;
+      case 'tset':          // a door or a switch of a detailed house
+        if (ev.k === 'door') ctx.detail?.setDoor(ev.i, ev.v);
+        else ctx.detail?.setSwitch(ev.i, ev.v !== 0, ev.at);
+        break;
+      case 'tbreak':
+        ctx.detail?.breakParts(ev);
+        break;
+      case 'tmend':
+        ctx.detail?.mendParts(ev);
+        break;
+      case 'theal':
+        ctx.detail?.heal(ev.n);
+        break;
+      case 'treset':
+        ctx.detail?.reset();
         break;
       case 'relamp':
         ctx.lights.mend(ev.i ?? []);
@@ -2646,6 +2687,13 @@ export function setupGame(ctx) {
     /** The own player used wall switch `i`. */
     onSwitch(i, on) {
       if (mode === 'play' && serverLights) sendSet('sw', i, on ? 1 : 0);
+    },
+    /** The own player turned door `i` of a detailed house to the angle `a`, or used its switch `i`. */
+    onTownDoor(i, a) {
+      if (mode === 'play') net.send({ t: 'tset', k: 'door', i, v: a });
+    },
+    onTownSwitch(i, on) {
+      if (mode === 'play' && serverLights) net.send({ t: 'tset', k: 'sw', i, v: on ? 1 : 0 });
     },
     /** The own player opened or closed stair panel `i`. */
     onPanel(i, open) {

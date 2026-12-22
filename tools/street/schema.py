@@ -1,0 +1,215 @@
+#!/usr/bin/env python3
+"""The JSON schemas of the survey: `data/detail/spec/<bid>.json`, `data/detail/street/<i>_<j>.json`, `data/detail/blocks.json`.
+
+`*_ANSWER` are the parts that a model fills. `for_api` strips them to the keywords that structured outputs accept
+(the ranges move into the descriptions). The files add the measured parts and are checked with the full ranges.
+    uv run --no-project --with jsonschema python tools/street/schema.py [file ...]      default: all files of data/detail
+"""
+import copy, glob, json, os, sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+DETAIL = os.path.join(ROOT, 'data', 'detail')
+
+WALLS = ['brick_red', 'silicate', 'plaster', 'panel', 'boards_h', 'boards_v', 'log']
+ROOFS = ['gable', 'hip', 'half_hip', 'flat', 'shed']
+ROOF_MATS = ['slate', 'tile', 'metal', 'felt']
+SIDES = ['street', 'left', 'right', 'back']
+KINDS = ['house', 'flats', 'public', 'industrial']
+WINDOWS = ['one_sash', 'two_sash', 'three_sash', 'small_panes', 'plastic', 'attic', 'shop', 'glass_block', 'balcony_door']
+DOORS = ['board', 'panel', 'padded', 'glazed', 'metal']
+FEATURES = ['porch', 'veranda', 'dormer', 'lean_to', 'antenna', 'gas_pipe', 'meter_box', 'downpipe', 'number_plate',
+            'woodpile', 'bench', 'letterbox', 'ladder', 'rain_barrel', 'shutters', 'steps']
+FENCES = ['picket', 'sheet', 'chainlink', 'concrete', 'brick_posts']
+PLANTS = ['lilac', 'rowan', 'shrub', 'hedge', 'fir', 'pine', 'birch', 'apple', 'flowers', 'vine']
+SURFACES = ['asphalt', 'asphalt_patched', 'concrete_slab', 'gravel', 'dirt', 'dirt_grass', 'sett']
+SHOULDERS = ['grass', 'gravel', 'dirt', 'curb']
+MARKINGS = ['none', 'centre_dashed', 'centre_solid', 'edge_lines', 'zebra']
+STREET_FEATURES = ['signal', 'km_post', 'switch', 'hut', 'wagon', 'bus_stop', 'bench', 'bin', 'road_sign', 'culvert',
+                   'transformer', 'hydrant', 'well']
+FIELDS = ['stubble', 'ploughed', 'meadow', 'hay', 'winter_crop', 'fallow', 'potato', 'orchard', 'wasteland']
+PROPS = ['hay_roll', 'haystack', 'seeder', 'harrow', 'tractor_wreck', 'trailer_wreck', 'concrete_ring', 'hunting_tower',
+         'silage_pit', 'old_pole', 'pasture_fence', 'trough', 'scarecrow', 'campfire', 'goal', 'apple_tree', 'foundation',
+         'well', 'trig_sign']
+
+
+def num(lo, hi, text=''):
+    return {'type': 'number', 'minimum': lo, 'maximum': hi, 'description': f'{text} ({lo}..{hi})'.strip()}
+
+
+def whole(lo, hi, text=''):
+    return {**num(lo, hi, text), 'type': 'integer'}
+
+
+def one(names, text=''):
+    return {'type': 'string', 'enum': list(names), **({'description': text} if text else {})}
+
+
+def many(item, most, text='', least=0):
+    return {'type': 'array', 'items': item, 'maxItems': most, 'minItems': least, 'description': f'{text} (at most {most})'.strip()}
+
+
+def maybe(s):
+    return {'anyOf': [s, {'type': 'null'}]}
+
+
+def obj(props, optional=()):
+    return {'type': 'object', 'properties': props, 'required': [k for k in props if k not in optional], 'additionalProperties': False}
+
+
+YES = {'type': 'boolean'}
+TEXT = {'type': 'string'}
+HEX = {'type': 'string', 'pattern': '^#[0-9a-f]{6}$', 'description': 'sRGB colour as "#rrggbb", lower case: the paint in neutral light, without shadow'}
+UNIT = num(0, 1, 'centre along the facade seen from outside, 0 = left end, 1 = right end')
+
+WINDOW = obj({'u': UNIT, 'floor': whole(0, 9, '0 = ground storey; the attic is the number above the last storey'),
+              'w': num(0.3, 6, 'width, m'), 'h': num(0.3, 3.5, 'height, m'),
+              'sill': num(0, 2.2, 'sill above the floor of its storey, m'), 'type': one(WINDOWS)})
+DOOR = obj({'u': UNIT, 'style': one(DOORS), 'canopy': YES})
+FACADE = {'side': one(SIDES), 'win': many(WINDOW, 400), 'door': maybe(DOOR),
+          'balcony': many(obj({'u': UNIT, 'floor': whole(0, 9)}), 200)}
+FENCE = obj({'type': one(FENCES), 'h': num(0.5, 2.6, 'height, m'), 'colour': HEX,
+             'setback': num(0, 25, 'distance from the edge of the carriageway, m'),
+             'gate_u': num(-1, 2, 'centre of the gate along the street facade; outside 0..1 = beside the house')})
+PLANT = obj({'kind': one(PLANTS), 'u': num(-0.5, 1.5, 'along the street facade'), 'dist': num(0.3, 25, 'in front of the facade, m'),
+             'h': num(0.2, 20, 'height, m')})
+BAY = obj({'side': one(SIDES), 'u': UNIT, 'w': num(1.6, 6.5, 'outer width along the facade, m'), 'd': num(0.5, 3.2, 'how far it stands out, m'),
+           'chamfer': num(0, 1.5, 'cut corners at 45 degrees, m along the facade; 0 = square'), 'storeys': whole(1, 9, 'from the ground')})
+HOUSE = {
+    'visible': YES, 'confidence': num(0, 1), 'kind': one(KINDS), 'storeys': whole(1, 9, 'full storeys, without the attic'), 'attic': YES,
+    'wall': obj({'mat': one(WALLS), 'colour': HEX, 'colour2': maybe(HEX), 'wear': whole(0, 3)}),
+    'plinth_h': num(0, 1.6, 'visible height of the plinth, m'),
+    'roof': obj({'shape': one(ROOFS), 'mat': one(ROOF_MATS), 'colour': HEX,
+                 'ridge': maybe(one(['along', 'across'], 'along = parallel to the street facade')), 'chimneys': whole(0, 6)}),
+    'frame_colour': HEX, 'nalichnik': YES,
+    'features': many(obj({'kind': one(FEATURES), 'side': one(SIDES), 'u': UNIT,
+                          'w': num(0.8, 8, 'only a dormer: its width, m; from 2 m on its wall stands on the wall of the facade')}, optional=('w',)), 16),
+    'fence': maybe(FENCE), 'plants': many(PLANT, 16), 'entrances': whole(1, 12, 'street doors of stair halls; 1 for a house'),
+}
+HOUSE_ANSWER = obj({**HOUSE, 'facades': many(obj(FACADE), 4, 'only the facades that the photos show')})
+PHOTO = obj({'file': TEXT, 'date': TEXT, 'pano': TEXT, 'dist': num(0, 400)})
+ROOMS = ['kitchen', 'living', 'bed', 'hall', 'bath', 'corridor', 'stair', 'office', 'store', 'shop', 'workshop']
+LAYOUT_ROOM = obj({'name': {'type': 'string', 'description': 'Russian name for the HUD'}, 'kind': one(ROOMS),
+                   'u0': num(0, 400), 'v0': num(0, 400), 'u1': num(0, 400), 'v1': num(0, 400),
+                   'flat': whole(-1, 200, '-1 = common parts, else the number of the flat on this floor'),
+                   'section': whole(0, 11, 'number of the entrance, 0 from the left')})
+LAYOUT_DOOR = {'type': 'array', 'items': {'type': 'integer'}, 'minItems': 2, 'maxItems': 2,
+               'description': 'the two room numbers (positions in `rooms`) that the door joins; -1 = the street'}
+HERO_ANSWER = obj({'floors': many(obj({'levels': many(whole(0, 9), 9, 'the storeys with this plan'), 'rooms': many(LAYOUT_ROOM, 120),
+                                       'doors': many(LAYOUT_DOOR, 160)}), 4)})
+LAYOUT = obj({'floors': many(obj({'level': whole(0, 9), 'rooms': many(LAYOUT_ROOM, 120, least=1), 'doors': many(LAYOUT_DOOR, 160)}), 9, least=1)})
+SPEC = obj({
+    'id': whole(0, 99999), 'addr': maybe(TEXT), 'inferred': {**YES, 'description': 'true: no usable photo, made by rule'},
+    'road': maybe({'type': 'integer', 'description': 'id of the road in town.json that the street facade faces'}),
+    'street_normal': {'type': 'array', 'items': num(-1, 1), 'minItems': 2, 'maxItems': 2,
+                      'description': 'outward normal (x, z) of the street facade in the game frame'},
+    'length': num(1, 400, 'length of the street facade (rect), m'), 'width': num(1, 400, 'depth of the house (rect), m'),
+    **HOUSE,
+    'facades': many(obj({**FACADE, 'inferred': YES}), 4, least=4),
+    'photos': many(PHOTO, 12), 'notes': many(TEXT, 20, 'what the code changed against the answer'),
+    'bays': many(BAY, 4, 'parts of a facade that stand out with windows and a roof of their own; the windows of `facades` in their width belong to them'),
+    'needs_review': YES, 'layout': {**LAYOUT, 'description': 'hero.py: explicit rooms, passes detail_plans.validate'},
+}, optional=('bays', 'needs_review', 'layout'))
+
+ROAD = {
+    'surface': maybe(one(SURFACES)), 'width': maybe(num(1.5, 16, 'carriageway, m')), 'wear': maybe(whole(0, 3)),
+    'potholes': maybe(whole(0, 3)),
+    'ruts': maybe(obj({'depth': num(0.01, 0.12, 'm'), 'gauge': num(1.2, 2.2, 'between the two ruts, m'), 'grass_mid': YES})),
+    'puddles': maybe(whole(0, 3)), 'shoulder': maybe(one(SHOULDERS)), 'loose_stone': maybe(whole(0, 3)), 'marking': maybe(one(MARKINGS)),
+}
+SIDE_FEATURE = {'kind': one(STREET_FEATURES), 'side': one(['left', 'right']), 'd': num(0, 40, 'from the axis of the road, m')}
+STREET_ANSWER = obj({'segments': many(obj({
+    'n': whole(0, 200, 'number of the point, as in the caption of its photos'), 'road': obj(ROAD), 'manholes': whole(0, 3),
+    'features': many(obj({**SIDE_FEATURE, 'ahead': num(-13, 13, 'along the axis from the point, forward positive, m')}), 8)}), 12)})
+SEGMENT = obj({'id': {'type': 'integer', 'description': 'id of the road in town.json'},
+               's0': num(0, 99999, 'arc length along the road, m'), 's1': num(0, 99999), 'road': obj(ROAD), 'manholes': maybe(whole(0, 3)),
+               'features': maybe(many(obj({**SIDE_FEATURE, 's': num(0, 99999)}), 16)), 'photos': many(PHOTO, 4)}, optional=('photos',))
+
+POINT = {'type': 'array', 'items': {'type': 'number'}, 'minItems': 2, 'maxItems': 2}
+PX = {'type': 'array', 'items': num(0, 1000), 'minItems': 2, 'maxItems': 2, 'description': '[right, down] in the picture'}
+FIELD_ANSWER = obj({'fields': many(obj({
+    'ring': many(PX, 24, 'outline inside the red line'), 'kind': one(FIELDS),
+    'rows': num(0, 180, 'direction of the rows or of the mowing, degrees clockwise from the top of the picture'),
+    'tracks': many(many(PX, 16), 6, 'wheel tracks and foot paths'), 'ditches': many(many(PX, 16), 4),
+    'shrubs': many(obj({'at': PX, 'r': num(0.5, 15, 'radius, m')}), 40, 'groups of shrubs and trees'),
+    'props': many(obj({'kind': one(PROPS), 'at': PX, 'yaw': num(0, 360, 'clockwise from the top of the picture')}), 14, 'invented'),
+    'story': {'type': 'string', 'description': 'one line in Russian'}}), 4)})
+RING = many(POINT, 400, least=3)
+FIELD = obj({'ring': RING, 'holes': many(RING, 40), 'kind': one(FIELDS),
+             'rows_deg': num(0, 180, 'direction of the rows from +x toward +z'),
+             'tracks': many(many(POINT, 40, least=2), 20), 'ditches': many(many(POINT, 40, least=2), 20),
+             'shrubs': many({'type': 'array', 'items': {'type': 'number'}, 'minItems': 3, 'maxItems': 3}, 60),
+             'props': many(obj({'kind': one(PROPS), 'x': {'type': 'number'}, 'z': {'type': 'number'},
+                                'yaw': num(-7, 7, 'rotation.y, rad')}), 20),
+             'story': {'type': 'string', 'minLength': 8}, 'inferred': YES})
+STREET = obj({'tile': many(whole(0, 99), 2, least=2), 'segments': many(SEGMENT, 400), 'fields': many(FIELD, 40)})
+
+AREA = obj({'tile': many(whole(0, 99), 2, least=2), 'area': num(1, 70000), 'ring': RING, 'holes': many(RING, 40)})
+BLOCK = obj({'id': {'type': 'string', 'pattern': '^z[1-6]-[hf][0-9]{2,3}$'}, 'zone': whole(1, 6), 'kind': one(['houses', 'fields']),
+             'tiles': many(many(whole(0, 99), 2, least=2), 40, least=1), 'houses': many(whole(0, 99999), 25),
+             'fields': many(AREA, 60), 'status': one(['todo', 'done']), 'pr': maybe({'type': 'integer'}), 'cost': num(0, 12)})
+BLOCKS = obj({'zones': many(obj({'n': whole(1, 6), 'name': TEXT, 'houses': whole(0, 9999), 'flats': whole(0, 999),
+                                 'blocks': whole(0, 999), 'fields': whole(0, 9999), 'field_ha': num(0, 2000)}), 6, least=6),
+              'blocks': many(BLOCK, 900), 'rest': {'type': 'object', 'description': 'dwellings in no zone of the owner or with no road near: reason -> ids',
+                                                  'additionalProperties': many(whole(0, 99999), 9999)}})
+
+REVIEW_ANSWER = obj({
+    'score': whole(0, 10, '10 = the same house'), 'artifacts': many(obj({'what': TEXT, 'where': TEXT}), 12, 'errors of the 3D model itself'),
+    'fixes': many(obj({'op': one(['replace', 'add', 'remove']), 'path': {'type': 'string', 'description': 'JSON pointer into the spec, as /wall/colour'},
+                       'value': {'type': 'string', 'description': 'the new value as JSON text; "null" for remove'}}), 20)})
+PROP_ANSWER = obj({'code': {'type': 'string', 'description': 'Python source of `def build(g, k):`'}})
+
+DROP = {'minimum', 'maximum', 'minItems', 'maxItems', 'pattern', 'minLength'}
+
+
+def for_api(s):
+    """The schema without the keywords that structured outputs refuse."""
+    if isinstance(s, list):
+        return [for_api(v) for v in s]
+    if not isinstance(s, dict):
+        return s
+    return {k: ({n: for_api(p) for n, p in v.items()} if k == 'properties' else for_api(v)) for k, v in s.items() if k not in DROP}
+
+
+def clamp(value, s):
+    """The answer with its numbers inside the ranges and its lists cut: the API does not enforce them."""
+    if 'anyOf' in s:
+        return None if value is None else clamp(value, s['anyOf'][0])
+    t = s.get('type')
+    if t == 'object':
+        return {k: clamp(v, s['properties'][k]) for k, v in value.items()}
+    if t == 'array':
+        return [clamp(v, s['items']) for v in value[:s.get('maxItems')]]
+    if t in ('number', 'integer') and 'minimum' in s:
+        value = min(s['maximum'], max(s['minimum'], value))
+        return int(round(value)) if t == 'integer' else value
+    if s is HEX or s.get('pattern') == HEX['pattern']:
+        return value.lower()
+    return copy.copy(value)
+
+
+def errors(value, s):
+    import jsonschema
+    v = jsonschema.Draft202012Validator(s)
+    return [f'{"/".join(str(p) for p in e.absolute_path)}: {e.message[:200]}' for e in v.iter_errors(value)]
+
+
+def schema_of(path):
+    if os.path.basename(path) == 'blocks.json':
+        return BLOCKS
+    return {'spec': SPEC, 'street': STREET}[os.path.basename(os.path.dirname(os.path.abspath(path)))]
+
+
+def main():
+    files = sys.argv[1:] or sorted(glob.glob(os.path.join(DETAIL, 'blocks.json')) + glob.glob(os.path.join(DETAIL, 'spec', '*.json'))
+                                   + glob.glob(os.path.join(DETAIL, 'street', '*.json')))
+    bad = 0
+    for f in files:
+        for e in errors(json.load(open(f, encoding='utf-8')), schema_of(f)):
+            bad += 1
+            print(f'{os.path.relpath(f, ROOT)}: {e}')
+    print(f'{len(files)} files, {bad} errors')
+    sys.exit(bad > 0)
+
+
+if __name__ == '__main__':
+    main()

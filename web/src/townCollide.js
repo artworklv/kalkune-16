@@ -1,12 +1,14 @@
 import * as THREE from 'three';
 import { SITE } from './destruction.js';
 import { surfaceOf } from './fx.js';
+import { KEEP_BIT } from './detail.js';
 
 // The collision of the streamed tiles of the territory (town.js, townWorker.js). A tile keeps the typed arrays of
 // the worker (positions, indices, the triangles by 8 m column, the height field); `gather*` fill THREE.Triangle
 // objects from a shared pool (reused in each call, as the octree reuses its triangles) with the tags of the houses'
 // triangles (`k16h` = SITE, `surface`, `seeThrough`), and `k16town` = the id of the placeholder house (-1 for the
-// ground, the fence, the shore). destruction.js `world` joins these triangles to the octree's.
+// ground, the fence, the shore). A triangle of a detailed house (detail.js) has `k16dt` when the holes cut it, a pane of
+// it has its number in `k16pane` (else -1). destruction.js `world` joins these triangles to the octree's.
 
 const COLS = 32, HF_N = 129;
 const pool = [];
@@ -28,6 +30,8 @@ function take(mesh, t) {
   tri.seeThrough = mesh.seeThrough;
   tri.k16town = mesh.fid ? mesh.fid[idx[t]] : -1;
   tri.k16n = null;
+  tri.k16pane = mesh.pane ? mesh.fid1[idx[t]] : -1;
+  tri.k16dt = mesh.cut && mesh.fid1[idx[t]] < KEEP_BIT;
   return tri;
 }
 
@@ -36,7 +40,9 @@ export class TileCollision {
   constructor(r, tile) {
     this.tile = tile;
     this.meshes = r.meshes.map((m) => ({
-      pos: m.pos, idx: m.idx, fid: m.fid, surface: surfaceOf(m.material), seeThrough: m.material === 'k16_town_shore',
+      pos: m.pos, idx: m.idx, fid: m.fid, fid1: m.fid1, surface: surfaceOf(m.material),
+      seeThrough: m.material === 'k16_town_shore' || m.material === 'k16_dt_glass',      // a bullet breaks the pane and flies on
+      pane: m.material === 'k16_dt_glass', cut: !!m.fid1 && /^k16_dt_(ex|in)_/.test(m.material),
     }));
     this.cellStart = r.col.cellStart;
     this.cellTri = r.col.cellTri;
@@ -113,12 +119,13 @@ export class TileCollision {
   }
 
   /** [a, b, c] Vector3 triples (new vectors) of the triangles inside the box (physics.js static cells). */
-  rapier(box, out) {
+  rapier(box, out, detail) {
     const tmp = [];
     this.gatherBox(box.min.x, box.min.z, box.max.x, box.max.z, tmp);
     for (const t of tmp) {
       if (t.seeThrough || !box.intersectsTriangle(t)) continue;
-      out.push([t.a.clone(), t.b.clone(), t.c.clone()]);
+      if (t.k16dt && detail?.nearHole(t)) detail.solidParts(t, box, out);
+      else out.push([t.a.clone(), t.b.clone(), t.c.clone()]);
     }
     used = 0;
   }
@@ -138,7 +145,8 @@ export class TileCollision {
 export class TownCollision {
   constructor(tiles) {
     this.grid = tiles;           // { x0, z0, size }
-    this.map = new Map();        // "i,j" -> TileCollision
+    this.map = new Map();        // "i,j" -> TileCollision; "n:<house>:<chunk>" -> an interior (detail.js)
+    this.detail = null;          // detail.js: the holes and the broken panes
   }
 
   key(x, z) {
@@ -198,7 +206,7 @@ export class TownCollision {
   }
 
   rapier(box, out) {
-    for (const t of this._tiles(box.min.x, box.min.z, box.max.x, box.max.z, _scratch2)) t.rapier(box, out);
+    for (const t of this._tiles(box.min.x, box.min.z, box.max.x, box.max.z, _scratch2)) t.rapier(box, out, this.detail);
   }
 
   /** The tile under the point is loaded with collision. */

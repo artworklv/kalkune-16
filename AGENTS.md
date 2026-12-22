@@ -44,6 +44,8 @@ Make each change in a separate git worktree, never in the main checkout (section
 |pylon|One of the 3 concrete legs of the water tower, at 0°, 120° and 240° of its frame. A pylon point is (r, t): r along its axis from O, t across it. Pylon 0 has the shaft.|
 |shaft|The hollow inside of pylon 0 (r 5.4..6.8, t −0.9..0.9) with the vertical ladder from the ground to the platform.|
 |house 22|Kalkūnes iela 22: an unfinished 5-storey shell in the form of an L (wings A and B, link J), house index 5, key `22` (section 2h).|
+|detailed house|A house of the territory with rooms, made after Street View (section 2s). It replaces the placeholder house of its tile.|
+|block of the detailed streets|At most 25 houses or some fields that are made and released together (`data/detail/blocks.json`).|
 |garages|The 13 rows of brick garages north of house 14: 117 boxes, house index 6, key `G` (section 2n).|
 |quarter|The 15 buildings at Kalkūnes iela and Jubilejas iela: houses 7, 9, 11, sheds, the shop, the youth centre, Augustplatz, the boiler house, the water tower at Ķieģeļu iela, the shelter. One house for the server: the last index (now 7), key `KV` (section 2p). The buildings of the yards are parts of it too.|
 |yards|The farmstead Kalkūnes iela 10, houses 12, 17 and 19 with their sheds, the substation 14A, the playground, the parking places and what stands between them (section 2r).|
@@ -147,6 +149,11 @@ These requirements come from the owner. Do not change them without an instructio
 66. The sands (Пески; owner, 2026-12-22, the point 55.83682685116155, 26.495719960140306): a legendary place. Details by Google Street View: the pillars, the reinforcement, the sand, the railway, the bushes, the relief. New bushes and trees are made for this place.
 67. The garages can be destroyed (owner, 2026-12-22).
 68. The yards (owner, 2026-12-22, the point 55.84582370461014, 26.485548625990283): add the objects that the map and Street View show round this point and that the model does not have, with the details of the yards. The pictures of 2011 are the source (the owner: not older than 2011). Do not add a house a second time. The buildings can be destroyed, and have rooms and light.
+69. The detailed streets (owner, 2026-12-22): the streets round the site are modelled one after the other from Google Street View: Kalkūnes iela, Nīderkūni, Lower Kalkūni, Randene, Grīva, the north. Each house that Street View shows can be entered: rooms with a logical plan, lamps, doors, furniture; it breaks. Sheds, garages and houses without a photo get a better facade only. The requirements 49 (closed houses) and 51 (nothing breaks) hold only for the houses that are not detailed yet.
+70. The look of the detailed houses and streets: the year 2011 with the spirit of the USSR.
+71. The main criterion of the detailed streets: no z-fighting, no overlapping faces, no artefacts. They block a merge; the FPS does not. The textures are small (512 px walls and ground, 256 px furniture).
+72. The roads have their real type and surface (owner, 2026-12-22): asphalt, gravel, dirt, slabs; potholes; a dirt road has ruts, a gravel road has loose stone.
+73. A field is modelled from the aerial photo and with a rich imagination (owner, 2026-12-22): no empty lawns.
 
 ## 2a. Build decisions
 
@@ -631,6 +638,21 @@ The owner asked for requirement 68. The decisions in this section are agent deci
 6. Trees. `trees` of `kvartal.json` replaces the trees of the meta inside the `clear` rings at the load (`kvartal.js`); `k16_meta.json` keeps the old ones.
 7. Not in the model: the industrial buildings east of Kalkūnes iela (x > 190), Komunālā iela 79, 81, 83 and 104, Kalkūnes iela 4 and 6. The pavilion at (11.3, −19.2) was not there in 2011. Parked cars of the pictures are left out: a new car moves the car numbers of the server.
 
+## 2s. The detailed streets
+
+The owner asked for the requirements 69 to 73 and answered the questions of the plan (2026-12-22): Street View is only a reference, no picture of Google goes into git or into a texture; merge and deployment go without a question when the checks pass; the API budget is $330. The other decisions are agent decisions. Change a decision when an owner instruction or a better source requires it.
+
+1. Layers. The tiles of `build_town.py` do not change. A detail layer lies on them in `web/public/detail/` (in git, GitHub Pages): `d_<i>_<j>.glb` = the facades, the windows and the street of a tile; `n_<house>_<chunk>.glb` = an interior (a private house has one chunk, a block of flats one for each section and storey); `web/public/detail_parts.glb` = the materials with their textures, the door leaves, the props. `web/public/detail.json` (written by `tools/pack_detail.sh`) tells the placeholder houses to drop, the trees to clear, and the number of rooms and panes of each house.
+2. Client. `townWorker.js` merges the detail file into the tile: it drops the triangles of the placeholder houses (`_FEATURE_ID_0`), puts the new road in place of the ground triangles `gcut` (only when the ground is the one it was made for) and gives each room and pane its number. Without the file the placeholder houses show. `detail.js` loads an interior within 45 m of its box (2 at a time) and drops it beyond 65 m. An outer door opens only when its interior is there (`Загрузка…`).
+3. Numbers. The id of a house is its `id` in `data/town/town.json`: it stays when the tiles are built again (the place in the list `houses` of `town_meta.json` does not; `i` there is the id). A house that is not there any more (a model took its place, `REMOVED` in `kv_site.py`) stays out. A part of a detailed house has the number id × 1024 + part (rooms, panes, doors: at most 1023 each). The server keeps the state without a list of the houses (`src/game/town.rs`, protocol 11): a new block needs no release of the server.
+4. Light. A room has one lamp, in 2 texels of `k16DtRooms`; the materials `in_` take the light of the room of their surface (`_feature_id_1`). The nearest lamps are real lights with shadows (`lights.setExternal`). A window whose interior is not loaded glows from the same texels. The schedule is in `detail.js` (`night`).
+5. Holes. The 32 holes nearest to the camera cut the materials `ex_` and `in_` in the shader (`K16DT_CUT`, only while a hole is near); the collision has the same spheres. `keep` in the feature id marks what no hole cuts (stairs, the plinth below the floor). A floor is cut only 0.35 m inside the sphere. The server keeps 1024 holes; a new one mends the oldest one.
+6. Houses. `blender/build_detail.py` builds a house in the frame of its rectangle from `data/detail/spec/<house>.json` (the survey) or by rule. `blender/detail_plans.py` makes the plans (templates by area, a validator: each room can be reached, has its door, a window where it needs one). The plans and the furniture are invented; names, faces and car numbers are never taken from a photo.
+7. Roads. `blender/detail_street.py`: the road between its borders is a new mesh with a relief of at most 12 cm (ruts, potholes); its border has the vertices of the base ground, so there is no gap. A dirt road always has ruts, a gravel road the tracks of the wheels. `solid__rd_*` collides: the cars feel it.
+8. Fields. `blender/detail_field.py`: outline, direction of the rows, tracks and ditches from the orthophoto of 2010–2011 (LĢIA, open data), a focal scene and small groups by a hash and the `story` of the survey.
+9. Pipeline. `tools/street/` (its README has the steps): blocks of at most 25 houses, capture, survey, plans, review. Each request goes through `api.py` with a ledger: $12 for a block, $330 in total. `inferred: true` in a spec = no photo shows the house.
+10. Checks. `tools/check_detail.py` (geometry, before the export) and `tools/street/play.mjs` (in the game: doubled faces for each pixel of a view, with a planted face as the control). Both must be empty.
+
 ## 3. Directions
 
 The owner checks each layout by left and right. Always give left and right from the view of the player. Give the place where the player stands and the direction that the player looks.
@@ -776,6 +798,11 @@ A flat ID of house 18 is `<block>-<level>-<L/M/R>`, for example `B2-F2-L`. `L` i
 |`blender/build_attachments.py`|The models of the modules. Writes `data/glb/attachments.glb`.|
 |`web/src/wheel.js`|The weapon wheel on the middle mouse button (decision 81).|
 |`web/src/icons.js`|The weapon icons of the wheel, drawn from the game models into 2D canvases (decision 81).|
+|`web/src/detail.js`|The detailed houses of the territory (section 2s): materials, rooms, lamps, doors, holes, interiors that stream.|
+|`blender/build_detail.py`, `detail_plans.py`, `detail_furn.py`, `detail_tex.py`|The houses of the detail layer: geometry, plans, furniture, materials.|
+|`blender/detail_street.py`, `detail_field.py`, `detail_field_props.py`, `detail_props/`|The roads, fences, plants, railway and fields of the detail layer, and their props.|
+|`tools/street/`, `data/detail/`|The survey pipeline and its data (blocks, specs, streets).|
+|`tools/build_block.sh`, `tools/check_detail.py`, `tools/pack_detail.sh`, `tools/town_ground.mjs`|Check, build and pack a block; the ground of a published tile.|
 |`web/src/physics.js`|The Rapier world: static colliders from the octree, fixed time step.|
 |`web/src/terrain.js`|Craters and the soil: height map, crater mesh, soil plates at the basement walls, soil shader, soil collision.|
 |`web/src/noise.js`|The value noise and the seeded random numbers that GLSL and JS share.|
@@ -961,6 +988,16 @@ uv run tools/extract_sands.py --check /tmp/sands.png                            
 
 Then section 5.2g from `--far --parts` on. After a change of the plants also `build_trees.py` and `tools/pack_glb.sh trees.glb`. The same sources give the same tiles byte for byte, on macOS and on Linux (exception: 4 tiles at the lake, by the rounding of `sin`): compare the packed tiles with the ones online to see what a change touches.
 Walk test, in the page with `?debug`: from the track (game x 1230, z −383) walk through the sand up to the heath (1204, −353); a pier, a leg of a frame and a cabinet stop the player.
+
+### 5.2k Build a block of the detailed streets
+
+```sh
+tools/street/route.py, capture.js, survey.py          # the data: tools/street/README.md
+blender -b --factory-startup -P blender/build_detail.py -- --parts     # after a change of the materials or parts
+tools/build_block.sh z1-h01                           # check (stops at a fault), build, pack: about 1.5 min
+```
+
+Look at it in the page with `?debug` (`?nodetail` shows the placeholder houses). `k16.detail.state()`: houses, loaded chunks, lit rooms, holes. Then `check()` of `tools/street/play.mjs`: `doubled` must be `[]` and `missed` `[]`. A headless Chromium needs the GPU (`--use-angle=gl`) and a timer in place of `requestAnimationFrame` (it gives 2 frames a second there).
 
 ### 5.3 Read the plan data without a build
 

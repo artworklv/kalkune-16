@@ -29,6 +29,7 @@ import { setupOcclusion } from './occlusion.js';
 import { setupBeacon } from './beacon.js';
 import { setupPond } from './pond.js';
 import { setupTown } from './town.js';
+import { setupDetail } from './detail.js';
 import { createWorldMap, MAP_W, MAP_H } from './worldMap.js';
 import { createGarages } from './garages.js';
 import { createSigns } from './signs.js';
@@ -55,6 +56,7 @@ const LEVEL_NAMES = { B1: 'Подвал', F1: '1-й этаж', F2: '2-й эта�
 
 const DEBUG = new URLSearchParams(location.search).has('debug');
 const NOCULL = new URLSearchParams(location.search).has('nocull');      // no occlusion culling (to compare)
+const NODETAIL = new URLSearchParams(location.search).has('nodetail');  // the placeholder houses everywhere (to compare)
 const $ = (id) => document.getElementById(id);
 const overlay = $('overlay');
 const playBtn = $('play');
@@ -356,6 +358,7 @@ let kvartal = null;         // the quarter at Jubilejas iela: its buildings, roo
 let garages = null;         // the garages: gates, light of the day, colliders, HUD (garages.js)
 let inventory = null;       // the weapons and their modules (inventory.js, key I)
 let ambience = null;        // trees, birds, wind, traffic far away, the sounds of the flats (ambience.js)
+let detail = null;          // the detailed houses of the territory (detail.js); null = there are none
 let townMeta = null;        // web/public/town_meta.json
 
 // ---------------------------------------------------------------- graphics options (start panel), kept in localStorage
@@ -424,6 +427,7 @@ async function load() {
   audio.load();           // the game does not wait for the sounds
   const actorFiles = fetchActorFiles(gltfLoader);      // the characters and weapons download in parallel
   const townMetaReq = fetch(asset('town_meta.json')).then((r) => r.json());
+  const catalogReq = NODETAIL ? { tiles: {} } : fetch(asset('detail.json')).then((r) => r.json());
   const kvReq = fetch(asset('kvartal.json')).then((r) => r.json()), kvModel = gltfLoader.loadAsync(asset('kvartal.glb')), townParts = gltfLoader.loadAsync(asset('town_parts.glb'));
   meta = await (await fetch(asset('k16_meta.json'))).json();
   // the quarter is the last house: its doors, panes, lamps and switches have the numbers after all others
@@ -539,7 +543,10 @@ async function load() {
   }
   doors.sort((a, b) => a.house - b.house || a.node.userData.n - b.node.userData.n);      // n: the export order of Blender (build_k16.py main)
   gridDoors();
-  gltf.scene.add(createSigns(gltf.scene.children.filter((o) => /^solid__K0_-?\d+_-?\d+$/.test(o.name))));
+  townMeta = await townMetaReq;
+  const catalog = await catalogReq, T = townMeta.tiles;
+  gltf.scene.add(createSigns(gltf.scene.children.filter((o) => /^solid__K0_-?\d+_-?\d+$/.test(o.name)),
+    (x, z) => `${Math.floor((x - T.x0) / T.size)},${Math.floor((z - T.z0) / T.size)}` in catalog.tiles));
   autumn.patch(gltf.scene);
   // the water and the willow leaves of the pond: after the weather patch, before the light of the lamps
   pond = setupPond({ root: gltf.scene, meta, autumn });
@@ -558,7 +565,7 @@ async function load() {
   garages = createGarages({ meta, doors, lights, physics, group: GROUP_STATIC, camera, turn: turnDoor, audio, holes: destruction.house(6), ground: destruction.terrain.surfaceY,
     // a leaf that flew off lies at another place now
     lies: (d) => addToCells(doorGrid, d.at.x, d.at.z, d.reach, DOOR_CELL, d), place: placeDoor });
-  audio.garages(garages.inside);
+  audio.garages((p) => garages.inside(p) || !!detail?.houseAt(p.x, p.y, p.z));
   lights.addFixtures((await fixtures).scene);
   audio.scan(gltf.scene, destruction);
   // before batchCells: it takes the nodes of the ground out of the scene
@@ -588,7 +595,6 @@ async function load() {
   props.lod = gfx.lod;
   batches.push(...props.batches);
   trees = await setupTrees({ scene, meta, camera, renderer, terrain: destruction.terrain, gltfLoader, light: vertexLight, scope: autumn.scope });
-  townMeta = await townMetaReq;
   grass.addHouses(townMeta.houses);
   worldMap = createWorldMap({ meta, k20, wt, kvartal });
   fx = createFx({ scene, octree, world, light: lights, ambient: autumn.light });
@@ -601,7 +607,10 @@ async function load() {
   // the territory round the site: after the collision, the lights, the trees and the pond (its materials take their patches)
   reeds = createReeds({ renderer, scene, camera, autumn, lights });
   reeds.enabled = gfx.grass;
-  town = await setupTown({ scene, renderer, camera, townMeta, gltfLoader, k16Root: gltf.scene, lights, autumn, destruction, physics, trees, pond, occlusion, grass, reeds, velocity: () => velocity, parts: townParts });
+  if (Object.keys(catalog.tiles).length) {
+    detail = await setupDetail({ scene, renderer, camera, gltfLoader, catalog, townHouses: townMeta.houses, fixtures: (await fixtures).scene, lights, destruction, physics, autumn, audio, fx, occlusion });
+  }
+  town = await setupTown({ scene, renderer, camera, townMeta, gltfLoader, k16Root: gltf.scene, lights, autumn, destruction, physics, trees, pond, occlusion, grass, reeds, detail, velocity: () => velocity, parts: townParts });
   ambience = createAmbience({ audio, camera, lights, doors, curtains, trees, townMeta, pond: meta.pond, root: gltf.scene });
   progress(0.95, 'Загрузка персонажей…');
   lods = createLods({ camera, zoom });
@@ -848,7 +857,7 @@ function doorsOn(o, d, len) {
   doorStamp++;
   _qo = o; _qd = d; _qlen = len;
   walkCells(o.x, o.z, o.x + d.x * len, o.z + d.z * len, DOOR_CELL, visitDoorCell);
-  return _nearMeshes;
+  return detail ? detail.doorsOn(o, d, len, _nearMeshes) : _nearMeshes;
 }
 
 // ---------------------------------------------------------------- player
@@ -983,7 +992,11 @@ const _lid = { normal: new THREE.Vector3(), depth: 0 };
 // A door leaf pushes the player sideways only. A hatch lid pushes in each direction: the closed lid stops the climber
 // below it and carries a player who stands on it.
 function collideDoors() {
-  for (const door of doors) {
+  collideLeaves(doors);
+  if (detail) collideLeaves(detail.doors);
+}
+function collideLeaves(list) {
+  for (const door of list) {
     const n = door.node;
     if (!n.visible || door.broken) continue;
     if (Math.abs(door.at.x - player.start.x) > 3 || Math.abs(door.at.z - player.start.z) > 3 || Math.abs(door.at.y - player.start.y) > 3) continue;
@@ -1202,7 +1215,7 @@ function updateAim() {
   const wall = world.rayDistance(_ray, ray.far);
   aimed = hit && hit.distance <= wall + 0.05 ? hit.object.userData.door : null;
   // a wall switch or a stair panel wins when it is nearer than the door
-  const sw = lights.aimSwitch(ray.ray);
+  const sw = lights.aimSwitch(ray.ray) ?? detail?.aimSwitch(ray.ray);
   aimedSwitch = sw && sw.dist <= wall + 0.1 && (!aimed || sw.dist < hit.distance) ? sw : null;
   const pn = aimedSwitch ? null : lights.aimPanel(ray.ray);
   aimedPanel = pn && pn.dist <= wall + 0.1 && (!aimed || pn.dist < hit.distance) ? pn : null;
@@ -1221,6 +1234,9 @@ function updateAim() {
     const p = aimedPanel, where = p.apt ? `в кв. ${p.apt}` : 'на площадке';
     hintEl.textContent = p.meter < 0 ? `E — ${p.open ? 'закрыть' : 'открыть'} щиток`
       : p.broken ? `Счётчик разбит: нет света ${where}` : `E — ${p.off ? 'включить' : 'отключить'} свет ${where}`;
+    hintEl.style.display = 'block';
+  } else if (aimed?.house?.def && !detail.usable(aimed)) {      // the rooms behind it are not there yet
+    hintEl.textContent = 'Загрузка…';
     hintEl.style.display = 'block';
   } else if (aimed) {
     const what = { entrance: 'дверь в подъезд', basement: 'дверь в подвал', refuse: 'дверь мусорокамеры', apt_door: 'дверь квартиры', balcony: 'балконную дверь', door: 'дверь', gate: 'ворота', garage: 'ворота гаража', lift: 'ворота гаража', hatch: 'люк' }[aimed.kind] || 'дверь';
@@ -1388,6 +1404,10 @@ function interact() {
     game?.onCurtain(aimedCurtain.i, curtains.toggle(aimedCurtain.i));
     return;
   }
+  if (aimedSwitch?.town) {
+    game?.onTownSwitch(aimedSwitch.i, detail.toggle(aimedSwitch.i));
+    return;
+  }
   if (aimedSwitch) {
     game?.onSwitch(aimedSwitch.i, lights.toggle(aimedSwitch.i));
     return;
@@ -1398,7 +1418,7 @@ function interact() {
     else if (!broken) game?.onMeter(meter, lights.useMeter(meter));
     return;
   }
-  if (!aimed) return;
+  if (!aimed || (aimed.town !== undefined && !detail.usable(aimed))) return;
   const gate = garages.toggle(aimed);       // the leaves of a garage move together
   if (gate) {
     for (const [i, v] of gate) game?.onDoor(i, v);
@@ -1406,7 +1426,7 @@ function interact() {
   }
   if (aimed.target) {
     aimed.target = 0;
-    game?.onDoor(doors.indexOf(aimed), 0);
+    sendDoor(aimed);
     return;
   }
   if (aimed.hatch) {        // a hatch lid opens upward only
@@ -1422,14 +1442,26 @@ function interact() {
   const away = Math.abs(aimed.openAngle) * (toward > 0 ? -1 : 1);
   const inSweep = Math.hypot(p.x, p.z) < 2 * Math.hypot(dx, dz) + RADIUS + 0.1;
   aimed.target = aimed.fixed && (Math.sign(aimed.openAngle) === Math.sign(away) || !inSweep) ? aimed.openAngle : away;
-  game?.onDoor(doors.indexOf(aimed), aimed.target);
+  sendDoor(aimed);
+}
+// The own player turned the door `d`: a door of the site has its index as number, one of the territory `town`.
+function sendDoor(d) {
+  if (d.town === undefined) { game?.onDoor(doors.indexOf(d), d.target); return; }
+  detail.useDoor(d);
+  game?.onTownDoor(d.town, d.target);
 }
 function animateDoors(dt) {
-  for (const d of doors) {
+  turnDoors(doors, dt);
+  if (detail) turnDoors(detail.doors, dt);
+}
+function turnDoors(list, dt) {
+  for (const d of list) {
     if (d.angle === d.target) continue;
+    const was = d.angle;
     const s = Math.sign(d.target - d.angle) * dt * 2.6;
     d.angle = Math.abs(d.target - d.angle) <= Math.abs(s) ? d.target : d.angle + s;
     turnDoor(d);
+    if (d.town !== undefined) detail.turned(d, was);
     renderer.shadowMap.needsUpdate = true;
     if (d.at.distanceToSquared(camera.position) < 900) occlusion.hold();      // the door shows what was behind it
   }
@@ -1638,7 +1670,7 @@ function updateHud() {
     ?? locK16(x, z, feet, '', 'Kalkūnes iela 16');
   if (onLadder) html += ladder?.tower ? ' · вертикальная лестница' : ' · лестница к люку';
   // the placeholder house the player looks at (within 80 m) replaces the place
-  aimedHouse = canAct() ? town.aim(_aimRay.set(camera.position, camera.getWorldDirection(_aimDir))) : null;
+  aimedHouse = canAct() && !detail?.houseAt(x, feet + 1, z) ? town.aim(_aimRay.set(camera.position, camera.getWorldDirection(_aimDir))) : null;
   if (aimedHouse) html = `<b>Дом</b> · ${aimedHouse}`;
   if (html !== lastLoc) { locEl.innerHTML = html; lastLoc = html; }
 }
@@ -1974,6 +2006,7 @@ function frame(now = performance.now()) {
     props.update(dt);
     trees.update(dt);
     town.update(dt);
+    detail?.update(dt);
     reeds.update(dt);
     pond.update(dt);
     if (seat && !active) driveControls(false);
@@ -2084,6 +2117,7 @@ async function warmUp() {
     lights.warm(null);
     trees?.warmEnd();
     town?.warmEnd();
+    detail?.warmEnd();
     reeds?.warmEnd();
     destruction.forceCut = null;
     autumn.warmShadows(false);
@@ -2110,6 +2144,7 @@ async function warmEffects() {
   placePlayer(at.x, at.feet, at.z, at.yaw);
   trees.warm(at);
   town.warmStart(at);
+  detail?.warmStart(at, false);
   reeds.warm(at);
   pitch = at.pitch;
   // the free real lamp lights draw their shadow maps at the warm-up site and at a lamp of each house
@@ -2130,6 +2165,7 @@ async function warmEffects() {
   destruction.forceCut = false;
   const nocut = renderer.compileAsync(scene, camera);
   destruction.forceCut = true;
+  detail?.setCutting(true);
   const cut = renderer.compileAsync(scene, camera);
   renderer.setRenderTarget(null);
   for (const o of hidden) o.visible = false;
@@ -2149,6 +2185,7 @@ async function warmEffects() {
   while ((age < WARM_GUNS && !game.warmDone) || (age < WARM_MAX && (age < WARM_MIN || quiet < WARM_QUIET))) {
     if (warmN === WARM_ALL) cullAgain();
     destruction.forceCut = (warmN++ & 1) === 0;
+    detail?.setCutting(destruction.forceCut);
     game.warmFrame();
     renderer.shadowMap.needsUpdate = true;        // the shadow programs of the new casters too
     await new Promise((done) => {
@@ -2170,7 +2207,7 @@ const loadWorld = () => loading ??= load().then(async () => {
     scene, camera, world, destruction, c4Models, doors, doorsOn, audio, onMode, onRebuild, meta,
     place: (...at) => { thrown = null; endProne(); placePlayer(...at); },
     actors, fx, glass, physics, fpLayer: FP_LAYER, leafLayer: LEAF_LAYER, fpCamera, autumn, lights, curtains, velocity, lods,
-    vehicles, garages, enterSeat, exitSeat, seatState,
+    vehicles, garages, detail, enterSeat, exitSeat, seatState,
     throwOut, thrown: () => !!thrown, land: () => { thrown = null; },
     waterOver,
     // the start of an own shot: the eye of the seat in a car (also in the views from outside), else the camera
@@ -2235,7 +2272,7 @@ const loadWorld = () => loading ??= load().then(async () => {
     // scripted play for automated checks: k16.place(x, feetY, z, yaw), k16.keys.KeyW = true, k16.state()
     window.k16 = {
       keys, doors, octree, world, destruction, player, THREE, velocity, collide, collideDoors, step, controls, renderer, scene, camera,
-      fx, glass, physics, houses, curtains, kvartal, shadows, props, occlusion, lod: lods, beacon, res, trees, grass, pond, town, townMeta, doorsOn, doorMeshes, ambience, worldMap, garages,
+      fx, glass, physics, houses, curtains, kvartal, shadows, props, occlusion, lod: lods, beacon, res, trees, grass, pond, town, townMeta, detail, doorsOn, doorMeshes, ambience, worldMap, garages,
       place: placePlayer,
       look: (y, p = 0) => { yaw = y; pitch = p; },
       vehicles: Object.assign(vehicles, {

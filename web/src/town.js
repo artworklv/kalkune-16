@@ -54,11 +54,13 @@ vec3 k16TownGlow(float h2) { return mix(vec3(1.0, 0.82, 0.54), vec3(0.87, 0.91, 
  * @param {object} o.occlusion         occlusion.js: hold
  * @param {object} o.grass             grass.js: addTile, removeTile
  * @param {object} o.reeds             reeds.js: addTile, removeTile
+ * @param {object | null} o.detail     detail.js: the detailed houses
  * @param {() => THREE.Vector3} o.velocity   the velocity of the player (the look-ahead of the loading)
  */
-export async function setupTown({ scene, renderer, camera, townMeta, gltfLoader, k16Root, lights, autumn, destruction, physics, trees, pond, occlusion, grass, reeds, velocity, parts }) {
+export async function setupTown({ scene, renderer, camera, townMeta, gltfLoader, k16Root, lights, autumn, destruction, physics, trees, pond, occlusion, grass, reeds, detail, velocity, parts }) {
   const M = townMeta;
   const T = M.tiles, SITE = M.site;
+  const houseOf = new Map([...M.houses].reverse().map((h) => [h.i, h]));      // the id in the tiles -> the house
   const built = new Set(M.built = T.built.map(([i, j]) => `${i},${j}`));
   const params = new URLSearchParams(location.search);
   const local = ['127.0.0.1', 'localhost'].includes(location.hostname);
@@ -192,9 +194,12 @@ export async function setupTown({ scene, renderer, camera, townMeta, gltfLoader,
   const loading = new Map();       // key -> { id, worker, i, j }
   const done = [];                 // results waiting for integration
   let nextId = 0;
+  const asked = new Map();         // id -> the answer of a chunk of detail.js
   for (let w = 0; w < nWorkers; w++) {
     const worker = new Worker(new URL('./townWorker.js', import.meta.url), { type: 'module' });
     worker.onmessage = ({ data }) => {
+      const chunk = asked.get(data.id);
+      if (chunk) { asked.delete(data.id); chunk(data); return; }
       const key = `${data.i},${data.j}`;
       const l = loading.get(key);
       if (!l || l.id !== data.id) return;
@@ -208,6 +213,16 @@ export async function setupTown({ scene, renderer, camera, townMeta, gltfLoader,
   const tiles = new Map();         // key -> { i, j, meshes, inst, tc, grid, key }
   const collision = new TownCollision(T);
   world.setTown(collision);
+  detail?.attach({
+    collision,
+    /** The interior `url` of a house, decoded by a worker; `then` gets its answer. Returns a function that cancels it. */
+    fetchChunk(msg, then) {
+      const id = ++nextId, worker = workers[id % workers.length];
+      asked.set(id, then);
+      worker.postMessage({ op: 'chunk', id, ...msg });
+      return () => { if (asked.delete(id)) worker.postMessage({ op: 'cancel', id }); };
+    },
+  });
   physics.addSource((box, out) => collision.rapier(box, out));
 
   // ---------------------------------------------------------------- planning
@@ -259,7 +274,7 @@ export async function setupTown({ scene, renderer, camera, townMeta, gltfLoader,
       const id = ++nextId;
       const worker = workers[w++ % workers.length];
       loading.set(key, { id, worker, i, j });
-      worker.postMessage({ op: 'load', id, i, j, url: tileUrl(i, j), tile: { x0: T.x0 + T.size * i, z0: T.z0 + T.size * j, size: T.size } });
+      worker.postMessage({ op: 'load', id, i, j, url: tileUrl(i, j), tile: { x0: T.x0 + T.size * i, z0: T.z0 + T.size * j, size: T.size }, detail: detail?.tile(key) ?? null });
     }
   }
 
@@ -285,7 +300,7 @@ export async function setupTown({ scene, renderer, camera, townMeta, gltfLoader,
       if (m.uv2) g.setAttribute('uv2', new THREE.BufferAttribute(m.uv2, 2));
       if (m.fid) g.setAttribute('_feature_id_0', new THREE.BufferAttribute(m.fid, 1));
       if (m.fid1) g.setAttribute('_feature_id_1', new THREE.BufferAttribute(m.fid1, 1));
-      let mat = mats[m.material];
+      let mat = mats[m.material] ?? detail?.materials[m.material];
       if (m.name.startsWith('water__')) mat = m.material === 'k16_lake_water' ? lake : river;
       if (mat === lake) tile.lake = true;
       if (!mat) { console.warn('town: no material', m.material); continue; }
@@ -296,7 +311,7 @@ export async function setupTown({ scene, renderer, camera, townMeta, gltfLoader,
       const mesh = new THREE.Mesh(g, mat);
       mesh.name = m.name;
       mesh.matrixAutoUpdate = false;
-      mesh.castShadow = !m.name.startsWith('glass__') && !m.name.startsWith('water__');
+      mesh.castShadow = !m.name.startsWith('glass__') && !m.name.startsWith('water__') && !m.name.startsWith('blind__') && !mat.transparent;
       mesh.receiveShadow = true;
       mesh.userData.k16static = true;
       if (m.name.startsWith('glass__')) { mesh.renderOrder = 1; mesh.castShadow = false; }
@@ -329,6 +344,7 @@ export async function setupTown({ scene, renderer, camera, townMeta, gltfLoader,
     }
     scene.add(group);
     tile.group = group;
+    detail?.addTile(key, d.detail, group);
     // the trees of the tile
     const rows = [];
     for (let k = 0; k + 5 < d.trees.length; k += 6) rows.push([d.trees[k], d.trees[k + 1], d.trees[k + 2], d.trees[k + 3], d.trees[k + 4], d.trees[k + 5]]);
@@ -350,6 +366,7 @@ export async function setupTown({ scene, renderer, camera, townMeta, gltfLoader,
     stall = Math.max(stall, performance.now() - t0);
   }
   function unload(tile) {
+    detail?.removeTile(tile.key);
     scene.remove(tile.group);
     grass.removeTile(tile.key);
     for (const mesh of tile.meshes) mesh.geometry.dispose();
@@ -408,8 +425,10 @@ export async function setupTown({ scene, renderer, camera, townMeta, gltfLoader,
       } else if (roamX === roamX) { roamX = roamZ = NaN; autumn.setRoam(null); }
     },
     /** The HUD text of a game point outside the site rectangle, or null inside it. */
-    loc(x, z) {
+    loc(x, z, feet) {
       if (inSite(x, z)) return null;
+      const room = detail?.loc(x, z, feet);
+      if (room) return `<b>${this.address(room.house)}</b>${room.name ? ` · ${room.name}` : ''}`;
       if (!collision.solidAt(x, z) && !built.has(`${Math.floor((x - T.x0) / T.size)},${Math.floor((z - T.z0) / T.size)}`)) return '<b>Лес</b> · за оградой';
       const spot = (M.spots ?? []).find((s) => (s.x - x) ** 2 + (s.z - z) ** 2 < s.r * s.r);      // a place with a name of its own (build_sands.py)
       if (spot) return `<b>${spot.name}</b> · ${spot.note}`;
@@ -446,7 +465,7 @@ export async function setupTown({ scene, renderer, camera, townMeta, gltfLoader,
     },
     /** The address text of house `bid` (town_meta houses), or the type when it has none. */
     address(bid) {
-      const h = M.houses[bid];
+      const h = houseOf.get(bid);
       if (!h) return null;
       return h.a >= 0 ? M.addr[h.a] : { a: 'жилой дом', h: 'дом', g: 'гараж', s: 'сарай', i: 'промышленное здание', p: 'общественное здание', r: 'магазин', c: 'церковь' }[h.t] ?? 'здание';
     },

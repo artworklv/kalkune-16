@@ -391,6 +391,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
   }
   // a low site face outside its house (grass, asphalt, curb, porch, bench): it goes where the ground changed
   const groundGone = (t, x, z) => terrain.dugAt(x, z) && insts[t.k16h & 7].lowSite(t);
+  let detail = null;      // the holes and the broken panes of the detailed houses (detail.js), set by setDetail
   let town = null;        // the collision of the streamed tiles of the territory (townCollide.js), set by setTown
   const SOIL = { surface: 'grass' };     // `hit.tri` of a ray that hits the soil
   const _n1 = new THREE.Vector3();
@@ -398,7 +399,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
   const _cap = new Capsule(), _res = { normal: new THREE.Vector3(), depth: 0 }, _sres = { normal: new THREE.Vector3(), depth: 0 };
   let holeGen = 0;      // + 1 at each change of the holes of a house (fx.js: the decal sweep)
   const world = {
-    get holeGen() { return holeGen; },
+    get holeGen() { return holeGen + (detail?.holeGen ?? 0); },
     /**
      * Same result as Octree.capsuleIntersect, without the wall triangles inside holes; with the soil.
      */
@@ -417,6 +418,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
           const H = insts[tag];
           if (H.cutting && H.holed(t, cap.radius * 0.85, cap.start, cap.end)) continue;
         }
+        if (inTown && detail?.capsulePasses(t, cap)) continue;
         if (dig && groundGone(t, cap.start.x, cap.start.z)) continue;
         const r = octree.triangleCapsuleIntersect(cap, t);
         if (r) {
@@ -457,6 +459,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
           const H = insts[tag];
           if (H.cutting && H.holed(t, sphere.radius, _sphere.center)) continue;
         }
+        if (inTown && detail?.spherePasses(t, _sphere)) continue;
         if (dig && groundGone(t, _sphere.center.x, _sphere.center.z)) continue;
         const r = octree.triangleSphereIntersect(_sphere, t);
         if (r) {
@@ -497,6 +500,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
           const H = insts[tag];
           if (H.cutting && (H.brokenOff(t) || H.rayCut(t, _hit.x, _hit.y, _hit.z))) continue;
         }
+        if (t.k16dt && detail?.cuts(t, _hit)) continue;
         if (dig && groundGone(t, _hit.x, _hit.z)) continue;
         best = d;
         bestTri = t;
@@ -526,11 +530,15 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     setTown(t) {
       town = t;
     },
+    /** The detailed houses of the territory (detail.js). */
+    setDetail(d) {
+      detail = d;
+    },
     /** Signed distance (metres, +1 = far) of a game point to the holes of the houses. */
     sdf(x, y, z) {
       let d = 1;
       for (const H of insts) if (H.holes.length) d = Math.min(d, H.sdfW(x, y, z));
-      return d;
+      return detail ? Math.min(d, detail.sdf(x, y, z)) : d;
     },
     /**
      * Rigid-body physics (physics.js): the solid parts of triangle `t` inside the cell `box` as [a, b, c] triples.

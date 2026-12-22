@@ -1596,7 +1596,8 @@ def write_meta():
         cx, cz = b['c']
         r = max(math.hypot(x - cx, z - cz) for x, z in b['pts'])
         y0, ye = house_y(b)
-        houses.append(dict(a=addr_index.get(b['addr'], -1) if b['addr'] is not None else -1, c=[round(cx, 1), round(cz, 1)], r=round(r, 1),
+        # `i` = the id in the feature ids of the tiles; the place in this list is another number (houses are left out)
+        houses.append(dict(i=b['id'], a=addr_index.get(b['addr'], -1) if b['addr'] is not None else -1, c=[round(cx, 1), round(cz, 1)], r=round(r, 1),
                            t=b['type'][:1], y=[round(y0, 2), round(ye, 2)], p=[v for x, z in b['pts'] for v in (dm(x), dm(z))]))
     meta = dict(
         version='dev', base='https://k16.70-34-221-126.sslip.io/town',

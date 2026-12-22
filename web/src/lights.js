@@ -1444,11 +1444,13 @@ void main() {
     light.shadow.needsUpdate = true;        // the first frame makes the map
     light.shadow.camera.layers.enable(3);   // layer 3: the shadow body of the own player (actors.js)
     scene.add(light);
-    return { light, lamp: -1, want: -1, w: 0, moved: false, cast: NaN };
+    return { light, lamp: null, want: null, w: 0, moved: false, cast: NaN };
   });
   renderer.shadowMap.needsUpdate = true;
   autumn.sun.shadow.camera.layers.enable(3);      // the own player has a shadow from the sun too
   const _cand = [];
+  let external = null;      // detail.js: pushes the lit lamps of the detailed houses near the camera, with their `score`
+  const rowOf = (l) => (l.writeRow ? l.writeRow() : writeRow(l));
 
   // The 3 lamps that get a real light: the lamps of the room of the camera first, then the nearest. A floor slab
   // stops the light: only the lamps of the floor of the camera count, and in a stair hall (it is open from floor to
@@ -1468,19 +1470,23 @@ void main() {
       }
     }
     _cand.length = n;
+    if (external) {
+      external(_cand);
+      for (let k = n; k < _cand.length; k++) if (_cand[k].slot) _cand[k].score -= KEEP;
+    }
     _cand.sort((a, b) => a.score - b.score);
-    if (n > POOL) _cand.length = POOL;
+    if (_cand.length > POOL) _cand.length = POOL;
     for (const s of slots) {
-      if (s.want >= 0 && !_cand.includes(lamps[s.want])) {
-        lamps[s.want].slot = false;
-        s.want = -1;
+      if (s.want && !_cand.includes(s.want)) {
+        s.want.slot = false;
+        s.want = null;
       }
     }
     for (const l of _cand) {
       if (l.slot) continue;
-      const free = slots.find((s) => s.want < 0);
+      const free = slots.find((s) => !s.want);
       if (!free) break;
-      free.want = l.i;
+      free.want = l;
       l.slot = true;
     }
   }
@@ -1489,24 +1495,24 @@ void main() {
       if (s.lamp !== s.want) {
         s.w = Math.max(0, s.w - dt / FADE_S);
         if (s.w === 0) {
-          if (s.lamp >= 0) {
-            lamps[s.lamp].w = 0;
-            writeRow(lamps[s.lamp]);
+          if (s.lamp) {
+            s.lamp.w = 0;
+            rowOf(s.lamp);
           }
           s.lamp = s.want;
-          if (s.lamp >= 0) {
-            const l = lamps[s.lamp];
+          if (s.lamp) {
+            const l = s.lamp;
             s.light.position.copy(l.pos);
             s.light.color.copy(l.color);
             s.light.distance = l.def.range;
             s.moved = true;
           }
         }
-      } else if (s.lamp >= 0 && s.w < 1) s.w = Math.min(1, s.w + dt / FADE_S);
-      const l = s.lamp >= 0 ? lamps[s.lamp] : null;
+      } else if (s.lamp && s.w < 1) s.w = Math.min(1, s.w + dt / FADE_S);
+      const l = s.lamp;
       if (l && l.w !== s.w) {
         l.w = s.w;
-        writeRow(l);
+        rowOf(l);
       }
       s.light.intensity = l ? l.def.power * l.level * s.w : 0;
     }
@@ -1517,7 +1523,7 @@ void main() {
     let key = 0;
     for (const p of casters) {
       const d2 = p.distanceToSquared(l.pos);
-      if (d2 > l.def.range * l.def.range || (d2 > CAST_NEAR * CAST_NEAR && !lampAt(p.x, p.y + 1, p.z).includes(l.i))) continue;
+      if (d2 > l.def.range * l.def.range || (d2 > CAST_NEAR * CAST_NEAR && !l.room && !lampAt(p.x, p.y + 1, p.z).includes(l.i))) continue;
       key += 1e6 + Math.round(p.x * 50) + 3 * Math.round(p.y * 50) + 7 * Math.round(p.z * 50) + Math.round(pose * 30);
     }
     return key;
@@ -1527,7 +1533,7 @@ void main() {
   let warmAt = null, warmTurn = 0;
   function warm(points) {
     warmAt = points && [...points, ...houses.map((H) => H.lamps[0]?.pos).filter(Boolean)];
-    for (const s of slots) if (s.lamp < 0) s.light.position.set(0, -100, 0);
+    for (const s of slots) if (!s.lamp) s.light.position.set(0, -100, 0);
   }
   // Which shadow maps are drawn in this frame. `casters` = the places of the players and of the bodies that move.
   // `shadow.needsUpdate` of a light = its map with the building is drawn again; `shadowMaps.moved` = only the bodies
@@ -1536,7 +1542,7 @@ void main() {
   function shadows(casters, pose) {
     if (warmAt) {
       for (const s of slots) {
-        if (s.lamp >= 0) continue;
+        if (s.lamp) continue;
         s.light.position.copy(warmAt[warmTurn++ % warmAt.length]);
         s.light.shadow.needsUpdate = true;
       }
@@ -1547,13 +1553,13 @@ void main() {
     let pick = null;
     for (let k = 0; k < POOL; k++) {
       const s = slots[(nextCaster + k) % POOL];
-      if (s.lamp < 0) continue;
+      if (!s.lamp) continue;
       if (all || s.moved) {
         s.light.shadow.needsUpdate = true;
         s.moved = false;
-        s.cast = castKey(lamps[s.lamp], casters, pose);
+        s.cast = castKey(s.lamp, casters, pose);
       } else if (!pick && s.light.intensity > 0) {
-        const key = castKey(lamps[s.lamp], casters, pose);
+        const key = castKey(s.lamp, casters, pose);
         if (key !== s.cast) {
           s.cast = key;
           pick = s;
@@ -2199,6 +2205,8 @@ void main() {
     patch, patchTree, unpatched, addFixtures,
     /** The light in the open air for a shader of its own (grass.js): `glsl` has `vec3 k16YardLight(vec3 gamePoint)`. */
     yard: { uniforms, glsl: YARD_GLSL },
+    /** `fn(out)` pushes lamps that this file does not know (detail.js) into the choice of the real lights. */
+    setExternal(fn) { external = fn; },
     /** `world` and `destruction` of destruction.js, audio.js, fx.js. */
     attach(o) { ({ world, destruction, audio, fx } = o); },
     update, lampAt, checkCells, rayLamps, breakLamp, mend, setServer, setOverride, aimSwitch, toggle, rebuild, flash,
@@ -2207,7 +2215,7 @@ void main() {
     warm,
     state: () => ({
       lamps: lamps.length, lit: lamps.reduce((n, l) => n + l.lit, 0), broken: lamps.reduce((n, l) => n + l.broken, 0),
-      gone: lamps.reduce((n, l) => n + l.gone, 0), switches: switches.length, real: slots.filter((s) => s.lamp >= 0).map((s) => s.lamp),
+      gone: lamps.reduce((n, l) => n + l.gone, 0), switches: switches.length, real: slots.filter((s) => s.lamp).map((s) => (s.lamp.room ? `d${s.lamp.room.key}` : s.lamp.i)),
       flashes: fxLights.length, halos: haloMesh.count,
       open: panels.filter((p) => p.open).map((p) => p.i), off: meters.filter((m) => m.off).map((m) => m.i),
       deadMeters: meters.filter((m) => m.broken).map((m) => m.i),
