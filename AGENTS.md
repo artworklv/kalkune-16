@@ -916,6 +916,14 @@ Owner instruction of 2026-12-22. After each change, add an entry to the changelo
 6. If a merge has a conflict in `CHANGELOG.md`, keep all entries of both sides.
 7. Do not merge a pull request without its entry.
 
+### 5.7 Size of the screenshots
+
+Owner instruction of 2026-12-22. It applies to each screenshot in git (`production/qa/evidence/`, `changelog/img/`, all other places), not to the textures of the game and of the models. Each version of a file stays in the history of the repository for ever, so compress before the first commit.
+
+1. Commit a screenshot as WebP or JPEG, never as PNG: at most 300 KB, at most 1920 px on the long side.
+2. Compress it: `magick shot.png -resize '1920x1920>' -quality 85 shot.webp`. If the file is larger than 300 KB, use a lower quality.
+3. Look at the compressed file before the commit: the detail that it proves must be visible. Commit only the compressed file.
+
 ## 6. Change a flat layout
 
 1. Read the owner plan. Write down each room, door and wall in `x_w` and plan y.
