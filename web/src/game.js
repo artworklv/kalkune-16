@@ -39,6 +39,7 @@ const KIND_KEYS = ['doors', 'panes', 'lamps', 'switches', 'panels', 'meters', 'c
 const FUSES = [0, 5, 10, 20, 30];      // C4 fuse choices in seconds; 0 = radio
 const DEFUSE_REACH = 2.2;
 const SEND_DT = 1 / 30;                // state rate = server tick
+const SPEC_DT = 0.25;       // s between two eyes of a spectator
 const RESPAWN = 5;                     // seconds, as on the server
 const TWO_PI = 2 * Math.PI;
 const STREAK = 2.5;                    // m: length of the visible streak of a bullet
@@ -1464,6 +1465,7 @@ export function setupGame(ctx) {
         const tb = ev.tables;
         for (const d of ctx.doors) d.target = 0;
         for (const [i, v] of tb.door) TABLES.door(i, v);
+        ctx.garages.snap();
         // the houses as the server has them: holes and craters
         destruction.setHoles(ev.holes, ev.craters);
         // the clock, the weather, the used switches and the broken lamps (a server without them sends nothing)
@@ -1549,7 +1551,10 @@ export function setupGame(ctx) {
         break;
       }
       case 'cspawn':
-        V?.respawn(ev.c);
+        V?.respawn(ev.c, ev.home);
+        break;
+      case 'gates':        // gates of the garages that nobody saw stand at another angle now
+        ctx.garages.snap(ev.d);
         break;
       case 'knock':        // a car ran over the own player
         ctx.knock(new THREE.Vector3().fromArray(ev.v));
@@ -2440,6 +2445,12 @@ export function setupGame(ctx) {
           const f = ctx.feet(), v = ctx.view();
           net.sendState(f.x, f.y, f.z, v.yaw, v.pitch, (v.crouched ? 1 : 0) | (seat?.lean ? 2 : 0), cur < 0 ? NO_WEAPON : cur);
         }
+      }
+      // the eye of a spectator: the server changes the garages only where nobody looks (no other page gets it)
+      if (mode === 'spec' && net.connected && welcomed && now - lastSend >= SPEC_DT) {
+        lastSend = now;
+        const f = ctx.feet(), v = ctx.view();
+        net.sendState(f.x, f.y, f.z, v.yaw, v.pitch, 0, NO_WEAPON);
       }
       // the cars that this page simulates: 30 frames a second while awake or driven
       if (V && net.connected && welcomed && now - lastCarSend >= SEND_DT) {

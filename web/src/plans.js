@@ -1,6 +1,7 @@
 // The plan of a house for the wall holes (destruction.js), in the frame of the house (houses.js).
 // Houses 16 and 20 have the plan '16', house 18 has the plan '18', house 14 has the plan '14', the water tower has
-// the plan 'WT', house 22 has the plan '22'. A plan gives:
+// the plan 'WT', house 22 has the plan '22', the garages have
+// the plan 'G' (nothing is cut). A plan gives:
 //
 // - `out`: the rectangles [x0, z0, x1, z1] of the outer wall faces (the footprint is their union);
 // - `stairs`: the stair halls inside their walls (nothing is cut there), `keeps`: the same a little wider (the
@@ -333,6 +334,16 @@ export function plan22(k) {
     brick: 'k16_k22_silicate',
     brickShare: 0.35,         // light silicate brick and stone panels: little of the debris has the colour of red brick
     drive: null,
+  });
+}
+
+/** The garages: no walls that holes cut (all their cells are yard cells). A footprint far below the site. */
+export function planG() {
+  const out = [[-60, 1000, -59, 1001]];
+  return finish({
+    key: 'G', out, stairs: [[-60, 1000, -59, 1001]], keeps: [[-60, 1000, -59, 1001]], planes: [-100], yFloor: -100, yOut: 1000,
+    levels: ['G'], blockAt: () => 0, levelAt: () => 0, nBlocks: 1, walls: [], slabs: [], balconies: [],
+    field: { min: [-60, -100, 1000], n: [4, 4, 4] }, ground: -100, footing: -101, brick: 'k16_gar_brick', brickShare: 0.3, drive: null,
   });
 }
 

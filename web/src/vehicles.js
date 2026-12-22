@@ -8,6 +8,10 @@ import { GROUP_STATIC } from './physics.js';
 import { PoseTrack } from './remote.js';
 import { P } from './fx.js';
 
+// the cars from this id on live in the garages (cars.json has the ones of the yard); paints of the Soviet catalogue
+const YARD_CARS = 5;
+const PAINTS = ['#c9c2ae', '#2f5d8a', '#5d6f4a', '#b9851f', '#d8d6cd', '#6f1d1b', '#7f96a3', '#3a4a3c'];
+
 /**
  * The cars of the site: a red Moskvich-2137 in the yard of each house (web/public/cars.json, blender/build_car.py).
  *
@@ -233,6 +237,7 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
 
   const V = {
     cars: [], extra: [], me: ME_OFFLINE, offline: true,
+    boxed: null,                  // (place of a car) => true: a closed garage hides it (garages.js `hides`)
     onRun: null, onCrash: null, onWake: null, onRest: null, remoteBodies: () => [],
   };
   let rt = Infinity;              // the server time of the time line (the players)
@@ -260,16 +265,19 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
       const o = node(`glass_${i}`);
       panes.push(o ? { i, node: o, p0: o.position.clone(), q0: o.quaternion.clone(), drop: 0, target: 0, broken: false, crack: false, first: 0, count: 0, index: null } : null);
     }
-    // own copies of the glass and lamp materials: the lamps and the broken panes of each car
+    // own copies of the glass and lamp materials: the lamps and the broken panes of each car; the cars of the
+    // garages (the ids after those of the yard) have the paint of their owner
     const holder = new THREE.Group();
     const own = new Map();
     group.traverse((o) => {
       if (!o.isMesh) return;
       const n = o.material.name;
-      if (n === 'k16_car_glass' || n === 'k16_car_lamp_front' || n === 'k16_car_lamp_rear') {
+      const paint = c < YARD_CARS || n !== 'k16_car_body' ? null : PAINTS[(c - YARD_CARS) % PAINTS.length];
+      if (n === 'k16_car_glass' || n === 'k16_car_lamp_front' || n === 'k16_car_lamp_rear' || paint) {
         let m = own.get(n);
         if (!m) {
           m = o.material.clone();
+          if (paint) m.color.set(paint);
           own.set(n, m);
           holder.add(new THREE.Mesh(burntHolder.geometry, m));
         }
@@ -1329,7 +1337,7 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
 
   function draw(C, dt, now, throttle) {
     const g = C.group;
-    g.visible = !hidden;
+    g.visible = !hidden && !V.boxed?.(C.pos);
     g.position.copy(C.pos);
     g.quaternion.copy(C.quat);
     // the wheels: spin, steer, suspension
