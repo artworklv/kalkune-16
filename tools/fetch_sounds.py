@@ -9,12 +9,15 @@ of takes of each sound to web/src/audio.js, which also needs a row for each name
 
 Needs `ffmpeg` and a `tar` that reads 7z (bsdtar, the `tar` of macOS). The downloads (about 230 MB) stay in
 ~/.cache/k16-sfx; set K16_SFX_CACHE for another folder.
+
+`python3 tools/fetch_sounds.py swim gasp` makes only the files of these names; the other files stay as they are.
 """
 import json
 import os
 import re
 import shutil
 import subprocess
+import sys
 import urllib.request
 import zipfile
 
@@ -239,6 +242,29 @@ FREESOUND = {
     743360: ('qubodup', 71257, 'Strong Double Cough'),
     637928: ('kyles', 612689, 'vacuum cleaner nasty hum heard through ceiling.flac'),
     27166: ('dobroide', 8043, '20061205.washing.machine.spinning.flac', 'by-4.0'),
+    # ---- the water: a lake, a pool, a bathtub; the car in the water
+    637823: ('kyles', 612689, 'splash body dive into water pool.flac'),
+    628350: ('Urkki69', 12244617, 'Jump into water'),
+    280220: ('yurkobb', 2023784, 'jump-into-water-02.flac'),
+    438845: ('craigsmith', 2524442, 'G54-26-Person Swimming.wav'),
+    861369: ('ChristopherJngs', 8154783, 'Splashing Footsteps Shallow Water'),
+    221764: ('Motion_S', 3299593, 'Water Wading.wav', 'by-4.0'),
+    366159: ('DCSFX', 6725579, 'Underwater [Loop] AMB.wav'),
+    398808: ('InspectorJ', 5121236, 'Bubbling, Large, A.wav', 'by-4.0'),
+    119915: ('ftpalad', 1990698, 'Gargling Underwater.aif'),
+    169931: ('u3190', 1316584, 'Gasp Inhale'),
+    389996: ('morganveilleux', 6987210, 'man holds breath- gasp'),
+    675947: ('craigsmith', 2524442, 'S31-17 Bullets hitting water.wav'),
+    519008: ('Sheyvan', 3248005, 'Water Explosion'),
+    147879: ('ZeSoundResearchInc.', 2101444, 'DepthBomb_06.aif'),
+    442773: ('qubodup', 71257, 'Big Water Splash'),
+    529794: ('bruno.auzet', 11519060, '5 meters dive.wav'),
+    273834: ('darcydunes', 5215237, 'Big Splash.wav', 'by-4.0'),
+    453676: ('kyles', 612689, 'water waterfall small or pipe spray gushing3.flac'),
+    382639: ('bbrocer', 4297074, 'Bathtub Water Run and Fill Up.wav'),
+    267223: ('gkillhour', 3112522, 'Sinking_Submarine.wav', 'by-4.0'),
+    90794: ('kMoon', 1437582, 'Water_Bubbles_Bassy.wav', 'by-3.0'),
+    67884: ('Benboncan', 634166, 'Lake Waves 2.wav', 'by-4.0'),
 }
 
 # key -> (author, page, licence key) of the files in data/sfx/<key>/. The Soundly Free library has no download URL:
@@ -390,6 +416,24 @@ SOUNDS = {
     'flat_flush': [(404329, None, 0.3, 4.7)],
     'flat_thump': [(451241, None, 2.35, 0.6), (451241, None, 8.15, 0.6), (210592, None, 12.4, 2.4)],
     'flat_cough': [(266019,), (743360,)],
+    # ---- the water: a jump into it, the strokes of a swimmer, steps in water over the ankles, the ears and the breath
+    # under water, a bullet and a blast in it, the waves at a shore
+    'water_in': [(637823, None, 0.5, 2.2), (628350, None, 0.75, 1.6), (280220, None, 0.3, 2.0)],
+    'swim': [(438845, None, t, d) for t, d in ((8.7, 1.1), (15.2, 1.0), (21.9, 1.3), (35.3, 0.7), (38.3, 0.7))],
+    'step_wade': [(861369, None, t, 0.45) for t in (0.75, 1.25, 3.5)] + [(221764, None, 9.4, 0.6), (221764, None, 11.1, 0.7)],
+    'under_loop': [(366159, None, 20.0, 18.0)],
+    'bubbles': [(398808, None, 0.45, 1.3), (398808, None, 1.75, 1.2), (398808, None, 3.55, 1.2)],
+    'gasp': [(169931, None, 0, 0.85), (389996, None, 1.05, 0.65)],
+    'choke': [(119915, None, 0.7, 1.4), (119915, None, 2.9, 1.1), (119915, None, 4.0, 1.4)],
+    'bullet_water': [(675947, None, t, 0.6) for t in (0.85, 2.65, 4.1, 5.5, 8.4, 11.0, 13.55, 15.1)],
+    'blast_water': [(519008,), (147879, None, 0, 3.5)],
+    'shore_loop': [(67884, None, 8.0, 18.0)],
+    # ---- the car in the water: it falls in, drives through it, fills, sinks; its air comes up
+    'car_splash': [(442773,), (529794, None, 0.1, 2.4), (273834, None, 0.05, 2.0)],
+    'car_wade_loop': [(453676, None, 10.0, 8.0)],
+    'car_fill_loop': [(382639, None, 10.0, 12.0)],
+    'car_sink_loop': [(267223, None, 4.0, 7.5)],
+    'air_up_loop': [(90794, None, 1.0, 3.9)],
     # ---- HUD
     'ui_hit': [('k-ui', 'Audio/tick_001.ogg')],
     'ui_kill': [('k-ui', 'Audio/confirmation_001.ogg')],
@@ -436,24 +480,32 @@ def unpack(archive, folder):
 
 
 def source(key, member=None):
-    """Path of the source file of a take, its line for LICENSE.txt and its licence key."""
+    """Path of the source file of a take."""
     if key in FREESOUND:
-        user, uid, title, *licence = FREESOUND[key]
-        path = download(f'freesound-{key}.ogg', f'https://cdn.freesound.org/previews/{key // 1000}/{key}_{uid}-hq.ogg')
-        return path, f'{user}, "{title}", https://freesound.org/s/{key}/', licence[0] if licence else 'cc0'
+        uid = FREESOUND[key][1]
+        return download(f'freesound-{key}.ogg', f'https://cdn.freesound.org/previews/{key // 1000}/{key}_{uid}-hq.ogg')
     if key in LOCAL_SOURCES:
-        author, page, licence = LOCAL_SOURCES[key]
         path = os.path.join(LOCAL, key, member)
         if not os.path.exists(path):
-            raise SystemExit(f'{path} is missing: export it from {page}')
-        return path, f'{author}, {page} ({os.path.basename(member)})', licence
-    author, page, url, *licence = PACKS[key]
+            raise SystemExit(f'{path} is missing: export it from {LOCAL_SOURCES[key][1]}')
+        return path
+    page, url = PACKS[key][1:3]
     path = download(key + (os.path.splitext(url)[1] if url else '.zip'), url, page)
     if member:
-        folder = cached(key, lambda part: unpack(path, part))
-        path = os.path.join(folder, member)
-    credit = f'{author}, {page}' + (f' ({os.path.basename(member)})' if member else '')
-    return path, credit, licence[0] if licence else 'cc0'
+        path = os.path.join(cached(key, lambda part: unpack(path, part)), member)
+    return path
+
+
+def credit(key, member=None):
+    """The line of a take for LICENSE.txt and its licence key."""
+    if key in FREESOUND:
+        user, _, title, *licence = FREESOUND[key]
+        return f'{user}, "{title}", https://freesound.org/s/{key}/', licence[0] if licence else 'cc0'
+    if key in LOCAL_SOURCES:
+        author, page, licence = LOCAL_SOURCES[key]
+        return f'{author}, {page} ({os.path.basename(member)})', licence
+    author, page, _, *licence = PACKS[key]
+    return f'{author}, {page}' + (f' ({os.path.basename(member)})' if member else ''), licence[0] if licence else 'cc0'
 
 
 def ffmpeg(*args):
@@ -497,17 +549,19 @@ def convert(src, dst, start, length, loop, level=0):
         os.remove(src)
 
 
-def main():
+def main(only=()):
+    if unknown := set(only) - set(SOUNDS):
+        raise SystemExit(f'not in SOUNDS: {", ".join(sorted(unknown))}')
     os.makedirs(OUT, exist_ok=True)
     lines = []
     used = set()
     for name, takes in SOUNDS.items():
         for n, (key, member, start, length, level) in enumerate(take + (None, 0, None, 0)[len(take) - 1:] for take in takes):
             out = f'{name}_{n + 1}.ogg' if len(takes) > 1 else f'{name}.ogg'
-            src, credit, licence = source(key, member)
-            short = LICENSES[licence][0]
-            convert(src, os.path.join(OUT, out), start, length, name.endswith('_loop') or name in LOOPS, level)
-            lines.append(f'{out:24s}{short:14s}{credit}')
+            text, licence = credit(key, member)
+            if not only or name in only:
+                convert(source(key, member), os.path.join(OUT, out), start, length, name.endswith('_loop') or name in LOOPS, level)
+            lines.append(f'{out:24s}{LICENSES[licence][0]:14s}{text}')
             used.add(licence)
     head = ''.join(f'{LICENSES[k][0]:14s}{LICENSES[k][1]}\n' for k in LICENSES if k in used)
     with open(os.path.join(OUT, 'LICENSE.txt'), 'w', encoding='utf-8') as fh:
@@ -519,4 +573,4 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    main(sys.argv[1:])
