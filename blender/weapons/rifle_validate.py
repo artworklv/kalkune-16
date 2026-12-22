@@ -2,7 +2,7 @@
 (frames, duration, events) and checks: idle frame 0 = grip_l / grip_r (1 mm), mag and bolt identity at idle frame 0,
 fwd / palm unit and orthogonal (0.02), w rigid.
 
-    Blender -b --factory-startup -P blender/weapons/rifle_validate.py
+    Blender -b --factory-startup -P blender/weapons/rifle_validate.py [-- w_val w_m16 ...]
 """
 import bpy, json, math, os, sys
 import numpy as np
@@ -65,5 +65,6 @@ def check(root):
 
 
 if __name__ == '__main__':
-    ok = all([check('w_ak74m'), check('w_svd')])
+    roots = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else ['w_ak74m', 'w_svd']
+    ok = all([check(r) for r in roots])
     print('ALL OK' if ok else 'FAILED')

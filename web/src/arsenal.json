@@ -1,0 +1,91 @@
+{
+"slots": ["sight", "muzzle", "under", "side", "mag", "ammo", "skin"],
+"mods": {
+ "sight": [
+  {"id": "none", "name": "Механический"},
+  {"id": "kobra", "name": "Кобра", "fx": {"adsTime": 0.95}},
+  {"id": "okp7", "name": "ОКП-7", "fx": {"adsTime": 0.95}},
+  {"id": "holo", "name": "Голографический", "fx": {"adsTime": 0.95}},
+  {"id": "rmr", "name": "Мини-коллиматор", "fx": {"adsTime": 0.95}},
+  {"id": "acog", "name": "ACOG 4×", "fx": {"adsTime": 1.2, "hip": 1.1}, "scope": {"field": 8, "relief": 0.04}},
+  {"id": "pso1", "name": "ПСО-1", "fx": {"adsTime": 1.2, "hip": 1.1}, "scope": {"field": 6, "relief": 0.068}},
+  {"id": "nspu", "name": "Ночной НСПУ", "fx": {"adsTime": 1.2, "hip": 1.1}, "scope": {"field": 7, "relief": 0.045, "night": true}}
+ ],
+ "muzzle": [
+  {"id": "none", "name": "Нет"},
+  {"id": "supp", "name": "Глушитель", "fx": {"dmg": 0.95, "adsTime": 1.1, "kickP": 0.9, "kickY": 0.9, "quiet": true}},
+  {"id": "comp", "name": "Дульный компенсатор", "fx": {"kickP": 0.75, "kickY": 0.85, "hip": 1.1}}
+ ],
+ "under": [
+  {"id": "none", "name": "Нет"},
+  {"id": "vgrip", "name": "Вертикальная рукоять", "fx": {"kickP": 0.85, "kickY": 0.85, "hip": 0.9, "adsTime": 1.08}},
+  {"id": "agrip", "name": "Угловая рукоять", "fx": {"adsTime": 0.88, "kickY": 0.9}},
+  {"id": "bipod", "name": "Сошки", "fx": {"adsTime": 1.1, "bipod": true}}
+ ],
+ "side": [
+  {"id": "none", "name": "Нет"},
+  {"id": "laser", "name": "ЛЦУ", "fx": {"hip": 0.6}},
+  {"id": "light", "name": "Фонарь"}
+ ],
+ "mag": [
+  {"id": "std", "name": "Обычный"},
+  {"id": "ext", "name": "Увеличенный", "fx": {"reload": 1.2, "adsTime": 1.06, "ext": true}}
+ ],
+ "ammo": [
+  {"id": "fmj", "name": "Обычные"},
+  {"id": "ap", "name": "Бронебойные", "fx": {"dmg": 0.9, "pierce": true, "keep": 0.1}},
+  {"id": "sub", "name": "Дозвуковые", "fx": {"dmg": 0.8, "range": 0.7, "v0max": 310}},
+  {"id": "tracer", "name": "Трассирующие", "fx": {"heat": 0.8, "tracer": true}}
+ ],
+ "skin": [
+  {"id": "stock", "name": "Заводской"},
+  {"id": "black", "name": "Чёрный"},
+  {"id": "sand", "name": "Песочный"},
+  {"id": "olive", "name": "Олива"},
+  {"id": "winter", "name": "Зима"},
+  {"id": "gold", "name": "Золото"}
+ ]
+},
+"guns": [
+ {"id": "pm", "name": "ПМ", "cls": "pistol", "dmg": 25, "cd": 0.3, "mag": 8, "ext": 12, "reload": 1.8, "range": 80, "v0": 315, "k": 0.0016, "zero": 25, "modes": ["semi"],
+  "hip": 0.03, "ads": 0.003, "kick": [0.022, 0.008, 0], "heat": 0, "fov": 60, "adsTime": 0.18, "move": 1, "sway": 0.0045,
+  "recoil": [0.03, 0.08, 0], "flashSize": 0.12, "light": {"color": 16763274, "power": 5, "range": 7, "life": 0.06}, "flinch": 3.5, "push": 18, "hitWeight": 0.8, "blood": 0.25, "keep": 0.55, "rail": "picatinny", "fit": {"sight": ["rmr"], "muzzle": ["supp"], "side": ["laser", "light"]}},
+ {"id": "ak74m", "name": "АК-74М", "cls": "rifle", "dmg": 17, "cd": 0.1, "mag": 30, "ext": 45, "reload": 2.4, "range": 150, "v0": 900, "k": 0.0009, "zero": 100, "modes": ["auto", "semi"],
+  "hip": 0.04, "ads": 0.0015, "kick": [0.012, 0.006, 0.002], "heat": 0.0015, "fov": 55, "adsTime": 0.28, "move": 1, "sway": 0.003,
+  "recoil": [0.02, 0.04, 0.015], "flashSize": 0.25, "light": {"color": 16761466, "power": 8, "range": 9, "life": 0.06}, "flinch": 4.5, "push": 25, "hitWeight": 1, "blood": 0.35, "keep": 0.8, "rail": "dovetail", "fit": {"sight": ["kobra", "okp7", "holo", "acog", "pso1", "nspu"], "muzzle": ["supp", "comp"], "under": ["vgrip", "agrip"], "side": ["laser", "light"]}},
+ {"id": "svd", "name": "СВД", "cls": "rifle", "dmg": 85, "cd": 1.2, "mag": 10, "ext": 15, "reload": 2.8, "range": 400, "v0": 830, "k": 0.0006, "zero": 100, "modes": ["semi"],
+  "hip": 0.05, "ads": 0.0004, "kick": [0.045, 0.01, 0], "heat": 0, "fov": 55, "adsTime": 0.35, "move": 1, "sway": 0.0035,
+  "recoil": [0.06, 0.15, 0], "flashSize": 0.3, "light": {"color": 16761466, "power": 11, "range": 10, "life": 0.07}, "flinch": 9, "push": 60, "hitWeight": 1, "blood": 0.5, "keep": 0.9, "rail": "dovetail", "fit": {"sight": ["kobra", "okp7", "pso1", "nspu"], "muzzle": ["supp"], "under": ["bipod"]}, "def": {"sight": "pso1"}},
+ {"id": "rpg7", "name": "РПГ-7", "cls": "launcher", "dmg": 120, "cd": 2.5, "mag": 1, "reload": 3.2, "range": 320,
+  "hip": 0.025, "ads": 0.002, "kick": [0.015, 0.004, 0], "heat": 0, "fov": 60, "adsTime": 0.4, "move": 1, "sway": 0.005,
+  "recoil": [0.08, 0.1, 0], "flashSize": 0.6, "light": {"color": 16756832, "power": 70, "range": 16, "life": 0.16}, "flinch": 6, "push": 40, "hitWeight": 1, "blood": 0.5, "fit": {}},
+ {"id": "c4", "name": "C4", "cls": "charge", "dmg": 260, "cd": 1.0, "mag": 3, "reload": 2.0, "range": 9},
+ {"id": "tt", "name": "ТТ", "cls": "pistol", "dmg": 28, "cd": 0.28, "mag": 8, "ext": 12, "reload": 1.8, "range": 90, "v0": 480, "k": 0.0017, "zero": 25, "modes": ["semi"],
+  "hip": 0.03, "ads": 0.0028, "kick": [0.024, 0.008, 0], "heat": 0, "fov": 60, "adsTime": 0.18, "move": 1, "sway": 0.0045,
+  "recoil": [0.03, 0.08, 0], "flashSize": 0.14, "light": {"color": 16763274, "power": 5, "range": 7, "life": 0.06}, "flinch": 3.8, "push": 20, "hitWeight": 0.8, "blood": 0.25, "keep": 0.6, "rail": "picatinny", "fit": {"sight": ["rmr"], "muzzle": ["supp"], "side": ["laser", "light"]}},
+ {"id": "deagle", "name": "Desert Eagle", "cls": "pistol", "dmg": 48, "cd": 0.45, "mag": 7, "ext": 10, "reload": 2.1, "range": 110, "v0": 470, "k": 0.0018, "zero": 25, "modes": ["semi"],
+  "hip": 0.038, "ads": 0.003, "kick": [0.06, 0.016, 0], "heat": 0, "fov": 60, "adsTime": 0.24, "move": 1, "sway": 0.005,
+  "recoil": [0.05, 0.16, 0], "flashSize": 0.22, "light": {"color": 16761466, "power": 8, "range": 9, "life": 0.06}, "flinch": 7, "push": 40, "hitWeight": 1, "blood": 0.25, "keep": 0.7, "rail": "picatinny", "fit": {"sight": ["rmr"], "muzzle": ["comp"], "side": ["laser", "light"]}},
+ {"id": "val", "name": "АС ВАЛ", "cls": "rifle", "dmg": 22, "cd": 0.067, "mag": 20, "ext": 30, "reload": 2.6, "range": 200, "v0": 290, "k": 0.0006, "zero": 50, "modes": ["auto", "semi"],
+  "hip": 0.036, "ads": 0.0013, "kick": [0.01, 0.005, 0.001], "heat": 0.0012, "fov": 55, "adsTime": 0.26, "move": 1, "sway": 0.003,
+  "recoil": [0.02, 0.04, 0.015], "flashSize": 0, "flinch": 4.5, "push": 28, "hitWeight": 1, "blood": 0.35, "keep": 0.8, "quiet": true, "rail": "dovetail", "fit": {"sight": ["kobra", "okp7", "holo", "acog", "pso1", "nspu"], "under": ["vgrip"], "side": ["laser", "light"]}, "built": {"muzzle": "supp"}},
+ {"id": "m16", "name": "M16A4", "cls": "rifle", "dmg": 19, "cd": 0.075, "mag": 30, "ext": 45, "reload": 2.4, "range": 250, "v0": 948, "k": 0.0009, "zero": 100, "modes": ["burst", "semi"],
+  "hip": 0.042, "ads": 0.0011, "kick": [0.011, 0.005, 0.001], "heat": 0.0012, "fov": 55, "adsTime": 0.29, "move": 1, "sway": 0.003,
+  "recoil": [0.02, 0.04, 0.015], "flashSize": 0.24, "light": {"color": 16761466, "power": 8, "range": 9, "life": 0.06}, "flinch": 4.5, "push": 25, "hitWeight": 1, "blood": 0.35, "keep": 0.8, "rail": "picatinny", "fit": {"sight": ["okp7", "holo", "acog", "nspu"], "muzzle": ["supp", "comp"], "under": ["vgrip", "agrip", "bipod"], "side": ["laser", "light"]}},
+ {"id": "aks74u", "name": "АКС-74У", "cls": "rifle", "dmg": 15, "cd": 0.086, "mag": 30, "ext": 45, "reload": 2.3, "range": 110, "v0": 735, "k": 0.0011, "zero": 100, "modes": ["auto", "semi"],
+  "hip": 0.038, "ads": 0.002, "kick": [0.014, 0.008, 0.002], "heat": 0.0018, "fov": 55, "adsTime": 0.22, "move": 1, "sway": 0.0033,
+  "recoil": [0.02, 0.04, 0.015], "flashSize": 0.32, "light": {"color": 16761466, "power": 8, "range": 9, "life": 0.06}, "flinch": 4, "push": 22, "hitWeight": 1, "blood": 0.35, "keep": 0.75, "rail": "dovetail", "fit": {"sight": ["kobra", "okp7", "holo"], "muzzle": ["supp"], "side": ["laser", "light"]}},
+ {"id": "mp5", "name": "MP5", "cls": "rifle", "dmg": 14, "cd": 0.075, "mag": 30, "ext": 45, "reload": 2.2, "range": 90, "v0": 400, "k": 0.0015, "zero": 50, "modes": ["auto", "semi"],
+  "hip": 0.03, "ads": 0.0022, "kick": [0.008, 0.005, 0], "heat": 0.001, "fov": 57, "adsTime": 0.2, "move": 1, "sway": 0.003,
+  "recoil": [0.02, 0.04, 0.015], "flashSize": 0.14, "light": {"color": 16763274, "power": 5, "range": 7, "life": 0.06}, "flinch": 3.5, "push": 18, "hitWeight": 0.8, "blood": 0.25, "keep": 0.55, "rail": "picatinny", "fit": {"sight": ["okp7", "holo", "acog"], "muzzle": ["supp"], "under": ["vgrip"], "side": ["laser", "light"]}},
+ {"id": "rpk74m", "name": "РПК-74М", "cls": "heavy", "dmg": 18, "cd": 0.1, "mag": 45, "ext": 60, "reload": 2.9, "range": 300, "v0": 960, "k": 0.0009, "zero": 100, "modes": ["auto", "semi"],
+  "hip": 0.055, "ads": 0.0014, "kick": [0.015, 0.008, 0.002], "heat": 0.0014, "fov": 55, "adsTime": 0.36, "move": 0.93, "sway": 0.0045,
+  "recoil": [0.03, 0.05, 0.02], "flashSize": 0.28, "light": {"color": 16761466, "power": 8, "range": 9, "life": 0.06}, "flinch": 4.8, "push": 27, "hitWeight": 1, "blood": 0.5, "keep": 0.82, "rail": "dovetail", "fit": {"sight": ["kobra", "okp7", "acog", "pso1", "nspu"], "muzzle": ["supp", "comp"], "side": ["laser", "light"]}, "built": {"under": "bipod"}},
+ {"id": "pkp", "name": "ПКП «Печенег»", "cls": "heavy", "dmg": 26, "cd": 0.092, "mag": 100, "ext": 200, "reload": 6.0, "range": 400, "v0": 825, "k": 0.0006, "zero": 100, "modes": ["auto"],
+  "hip": 0.085, "ads": 0.0022, "kick": [0.026, 0.014, 0.003], "heat": 0.002, "fov": 55, "adsTime": 0.48, "move": 0.82, "sway": 0.006,
+  "recoil": [0.03, 0.05, 0.02], "flashSize": 0.36, "light": {"color": 16761466, "power": 11, "range": 10, "life": 0.07}, "flinch": 8, "push": 50, "hitWeight": 1, "blood": 0.5, "keep": 0.9, "rail": "dovetail", "fit": {"sight": ["kobra", "okp7", "acog", "pso1", "nspu"], "muzzle": ["supp"], "side": ["laser", "light"]}, "built": {"under": "bipod"}},
+ {"id": "m249", "name": "M249", "cls": "heavy", "dmg": 19, "cd": 0.075, "mag": 150, "ext": 200, "reload": 5.8, "range": 300, "v0": 915, "k": 0.0009, "zero": 100, "modes": ["auto"],
+  "hip": 0.08, "ads": 0.002, "kick": [0.02, 0.012, 0.002], "heat": 0.0018, "fov": 55, "adsTime": 0.46, "move": 0.84, "sway": 0.006,
+  "recoil": [0.03, 0.05, 0.02], "flashSize": 0.32, "light": {"color": 16761466, "power": 8, "range": 9, "life": 0.06}, "flinch": 5, "push": 30, "hitWeight": 1, "blood": 0.5, "keep": 0.8, "rail": "picatinny", "fit": {"sight": ["okp7", "holo", "acog", "nspu"], "muzzle": ["supp", "comp"], "under": ["vgrip"], "side": ["laser", "light"]}, "built": {"under": "bipod"}}
+]
+}

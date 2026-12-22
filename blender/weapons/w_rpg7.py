@@ -53,7 +53,7 @@ def prepare():
     print(f'w_rpg7: muzzle y {muzzle_y:.4f}, front sight {tuple(round(c, 4) for c in sight)}, rear sight top z '
           f'{rear[:, 2].max():.4f} at y {rear[rear[:, 2].argmax(), 1]:.4f}, eye y {EYE_Y}')
     return dict(parts=dict(body=[body], mag=[mag]),
-                muzzle=(0.0, muzzle_y, 0.0), sight=sight, eye=eye,
+                muzzle=(0.0, muzzle_y, 0.0), sight=sight, eye=eye, mounts=dict(muzzle=(0.0, muzzle_y, 0.0)),
                 grips={k: (tuple(p), tuple(f), tuple(n)) for k, (p, f, n) in grips.items()},
                 checks=[('length', float(length), 950.0),
                         ('warhead diameter', float(2 * np.hypot(Q[:, 0], Q[:, 2]).max() * 1000), 85.0)])

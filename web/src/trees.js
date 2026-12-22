@@ -30,8 +30,8 @@ const PART = 0.34;             // the part of the cards from L0 on
 const CARDS1 = PART * 1.15;    // the part of the list that level 1 draws (`grow` is 0 beyond it)
 const SWAP = [40, 48];         // m: the change to the impostor
 const OFF = [-2, -1];          // the same without the near parts (graphics option)
-// The trees in the field of the PSO-1 (6 degrees) count as nearer. Less than its real 4x: the main view draws them too
-const SCOPE_ZOOM = 2, SCOPE_TAN = Math.tan(THREE.MathUtils.degToRad(3.3));
+// The trees in the field of a magnifying sight count as nearer. Less than its real 4x: the main view draws them too
+const SCOPE_ZOOM = 2;
 const MIPS = 5;                // mip levels: the tiles of the atlases do not run together
 const COVER = 0.25;            // more alpha for each mip level: a far crown keeps its cover
 const CURVE = 0.35;            // the corners of a card lean outward (build_trees.py: the same number)
@@ -70,7 +70,7 @@ float cut(float a) {
  * @param {object} o.terrain                 terrain.js: `dugAt`, `gen`, `baseY`
  * @param {object} o.gltfLoader              gltf.js
  * @param {object} o.light                   vertexLight.js
- * @param {object} o.scope                   scope.js: `active`
+ * @param {object} o.scope                   scope.js: `active`, `camera`
  */
 export async function setupTrees({ scene, meta, camera, renderer, terrain, gltfLoader, light, scope }) {
   const [table, bin, gltf] = await Promise.all([
@@ -283,8 +283,8 @@ void main() {
   // the distance: the twin of distanceTo in \`place\`
   float d = distance(mid, uEye);
   toEye = (uEye - mid) / max(d, 1e-3);
-  float along = d * dot(-toEye, uFwd), room = along * ${f(SCOPE_TAN)} + R[kind] * s;
-  if (uScoped > 0.5 && along > 0.0 && d * d - along * along < room * room) d *= ${f(1 / SCOPE_ZOOM)};
+  float along = d * dot(-toEye, uFwd), room = along * uScoped + R[kind] * s;
+  if (uScoped > 0.0 && along > 0.0 && d * d - along * along < room * room) d *= ${f(1 / SCOPE_ZOOM)};
   vFade = clamp((d - uSwap.x) / (uSwap.y - uSwap.x), 0.0, 1.0);
 #endif
   if (s <= 0.0 || vFade <= 0.0) return;
@@ -537,13 +537,13 @@ void main() {
   const picked = [], byDistance = (a, b) => a.d - b.d;
   const _vp = new THREE.Matrix4(), _frustum = new THREE.Frustum(), _ball = new THREE.Sphere(), _mid = new THREE.Vector3(), _fwd = new THREE.Vector3();
   const reach = SWAP[1];
-  let scoped = false;
+  let scoped = 0;      // the tangent of half the field of the sight at the eye, 0 = none (scope.js)
   // the distance of a tree: the twin of the rule in IMPOSTOR_VERTEX. `_mid` = the middle of the tree after the call
   function distanceTo(t) {
     const eye = camera.position, d = middle(t, _mid).distanceTo(eye);
     if (!scoped) return d;
     const along = (_mid.x - eye.x) * _fwd.x + (_mid.y - eye.y) * _fwd.y + (_mid.z - eye.z) * _fwd.z;
-    const room = along * SCOPE_TAN + kinds[t.kind].crown.r * t.s;
+    const room = along * scoped + kinds[t.kind].crown.r * t.s;
     return along > 0 && d * d - along * along < room * room ? d / SCOPE_ZOOM : d;
   }
   function pick(t) {
@@ -565,11 +565,11 @@ void main() {
   /** Once in a frame, with the final camera of the frame, after vertexLight.update. */
   function place() {
     const eye = camera.position, m = camera.matrixWorld.elements;
-    scoped = scope.active;
+    scoped = scope.active ? Math.tan(THREE.MathUtils.degToRad(0.55 * scope.camera.fov)) : 0;
     uniforms.uEye.value.copy(eye);
     uniforms.uSide.value.set(m[0], m[1], m[2]);
     uniforms.uFwd.value.copy(_fwd.set(-m[8], -m[9], -m[10]));
-    uniforms.uScoped.value = scoped ? 1 : 0;
+    uniforms.uScoped.value = scoped;
     for (const levels of near) for (const inst of levels) inst.count = 0;
     picked.length = 0;
     if (volume) {

@@ -1,12 +1,16 @@
 """Builds the player characters (MakeHuman/MPFB2, CC0) with clothes, a plate carrier, retargeted Quaternius UAL
-animations (CC0) and one aim pose per weapon. Writes web/public/chars_m.glb, chars_f.glb, chars_meta.json and the
-previews blender/previews/look_<n>.png, aim_<w>_<body>.png.
+animations (CC0), the prone clips and two aim poses per weapon (standing, prone). Writes data/glb/chars_m.glb,
+chars_f.glb, web/public/chars_meta.json, weapon_anims.json and the previews blender/previews/look_<n>.png,
+aim_<w>_<body>.png, prone_<w>_<body>.png, prone_crawl_<body>.png. Needs data/glb/weapons.glb and arsenal.glb
+(blender/build_props.py) and blender/weapons/w_<w>_fp.json of each weapon.
 
 Run headless with the project Blender profile (MPFB is installed there by tools/setup_mpfb.sh):
   BLENDER_USER_RESOURCES=$PWD/.blender-user /Applications/Blender.app/Contents/MacOS/Blender -b -P blender/build_chars.py
 
 Environment: K16_BODIES=m|f|m,f (default both), K16_NO_LOOKS=1 skips the look previews (faster iteration),
-K16_FP=pm,ak74m bakes the first-person clips of these weapons only (default: each weapon with blender/weapons/w_<w>_fp.json).
+K16_FP=pm,ak74m bakes the first-person clips of these weapons only (default: all weapons),
+CHARS_ONLY=pm,ak74m builds these weapons only (for tests: the game needs all of them). A weapon of this list that is not in
+the raw GLBs gets the grips of GRIPS_PLAN and a box; without CHARS_ONLY a missing weapon or clip file stops the build.
 
 The first-person clips of the weapons (blender/weapons/w_<w>_fp.json, see blender/weapons/README.md) become the actions
 FP_<w>_<clip> of the upper body; their magazine and bolt motion goes to web/public/weapon_anims.json; previews
@@ -36,7 +40,8 @@ PREV = os.path.join(ROOT, 'blender', 'previews')
 TMP = os.path.join(tempfile.gettempdir(), 'k16_chars_tex')  # re-encoded textures; the glb embeds them
 UAL = os.path.join(ROOT, 'data', 'ual', 'AnimationLibrary_Godot_Standard.gltf')
 RAW = os.path.join(ROOT, 'data', 'glb')      # raw GLBs (not in git); tools/pack_glb.sh writes the game GLBs
-WEAPONS_GLB = os.path.join(RAW, 'weapons.glb')      # the raw file: the importer cannot read meshopt buffers
+# the raw files: the importer cannot read meshopt buffers
+WEAPON_GLBS = (os.path.join(RAW, 'weapons.glb'), os.path.join(RAW, 'arsenal.glb'))
 LINEN = os.path.join(ROOT, 'data', 'polyhaven', 'textures', 'rough_linen_{}_2k.jpg')
 PKG = 'bl_ext.user_default.mpfb'
 FPS = 30
@@ -53,9 +58,12 @@ LOOKS = [
     ('f', 'Женщина · футболка и джинсы', 'female_casualsuit01', 'shoes06', 'bob02'),
     ('f', 'Женщина · спорт', 'female_sportsuit01', 'shoes05', 'ponytail01'),
 ]
+# prone = the height of the pelvis bone when the character lies on its belly (prone_base), m.
 BODIES = {
-    'm': dict(gender=1.0, muscle=0.6, weight=0.55, height=0.55, skin='young_caucasian_male.mhmat', size=1.78),
-    'f': dict(gender=0.0, muscle=0.5, weight=0.5, height=0.45, skin='young_caucasian_female.mhmat', size=1.66),
+    'm': dict(gender=1.0, muscle=0.6, weight=0.55, height=0.55, skin='young_caucasian_male.mhmat', size=1.78,
+              prone=0.158),
+    'f': dict(gender=0.0, muscle=0.5, weight=0.5, height=0.45, skin='young_caucasian_female.mhmat', size=1.66,
+              prone=0.127),
 }
 
 # UAL (Rigify DEF) -> MPFB game_engine bone names.
@@ -75,27 +83,39 @@ CLIPS = [('Idle', 'Idle_Loop'), ('Walk', 'Walk_Loop'), ('Jog', 'Jog_Fwd_Loop'), 
          ('HitChest', 'Hit_Chest'), ('HitHead', 'Hit_Head'), ('Sit', 'Sitting_Idle_Loop'), ('Drive', 'Driving_Loop')]
 SPEED_CLIPS = ('Walk', 'Jog', 'Sprint', 'CrouchWalk')
 
-WEAPONS = ('pm', 'ak74m', 'svd', 'rpg7')
-# Weapon root offset from the eye, in character axes (right, forward, up).
-FP_OFFSET = {'pm': (0.15, 0.40, -0.16), 'ak74m': (0.13, 0.28, -0.15), 'svd': (0.13, 0.30, -0.15),
-             'rpg7': (0.19, 0.10, -0.06)}
+# The held weapons with their class (pistol, rifle, heavy, launcher), in the order of the wire numbers.
+with open(os.path.join(ROOT, 'web', 'src', 'arsenal.json'), encoding='utf-8') as _f:
+    CLS = {g['id']: g['cls'] for g in json.load(_f)['guns'] if g['cls'] != 'charge'}
+ONLY = set(filter(None, os.environ.get('CHARS_ONLY', '').split(',')))
+assert ONLY <= set(CLS), f'CHARS_ONLY: unknown weapons {sorted(ONLY - set(CLS))}'
+WEAPONS = tuple(w for w in CLS if not ONLY or w in ONLY)
+# Weapon root offset from the eye, in character axes (right, forward, up), for clips without a camera: by class or weapon.
+FP_OFFSET = {'pistol': (0.15, 0.40, -0.16), 'rifle': (0.13, 0.28, -0.15), 'heavy': (0.13, 0.28, -0.17),
+             'launcher': (0.19, 0.10, -0.06), 'svd': (0.13, 0.30, -0.15)}
 
 
 def _n(*v):
     return tuple(Vector(v).normalized())
 
 
-# Plan grip table (weapon frame): pos, fwd (wrist -> knuckles), palm (palm normal). Used when weapons.glb is missing.
+# Plan grip table (weapon frame) by class or weapon: pos, fwd (wrist -> knuckles), palm (palm normal). Only for a weapon of
+# CHARS_ONLY that is not in the raw GLBs.
 GRIPS_PLAN = {
-    'pm': {'grip_r': ((0.022, -0.03, -0.05), _n(0, 0.6, -0.8), (-1, 0, 0)),
-           'grip_l': ((-0.03, -0.01, -0.07), _n(0.3, 0.6, -0.74), _n(1, 0, 0.3))},
-    'ak74m': {'grip_r': ((0.02, -0.06, -0.075), _n(0, 0.5, -0.87), (-1, 0, 0)),
+    'pistol': {'grip_r': ((0.022, -0.03, -0.05), _n(0, 0.6, -0.8), (-1, 0, 0)),
+               'grip_l': ((-0.03, -0.01, -0.07), _n(0.3, 0.6, -0.74), _n(1, 0, 0.3))},
+    'rifle': {'grip_r': ((0.02, -0.06, -0.075), _n(0, 0.5, -0.87), (-1, 0, 0)),
               'grip_l': ((-0.01, 0.30, -0.045), _n(0.55, 0.8, 0.2), _n(0.3, 0, 1))},
     'svd': {'grip_r': ((0.02, -0.09, -0.07), _n(0, 0.5, -0.87), (-1, 0, 0)),
             'grip_l': ((0.0, 0.32, -0.04), _n(0.55, 0.8, 0.2), _n(0.3, 0, 1))},
-    'rpg7': {'grip_r': ((0.02, 0.0, -0.11), _n(0, 0.5, -0.87), (-1, 0, 0)),
-             'grip_l': ((0.0, 0.18, -0.11), _n(0, 0.5, -0.87), (1, 0, 0))},
+    'launcher': {'grip_r': ((0.02, 0.0, -0.11), _n(0, 0.5, -0.87), (-1, 0, 0)),
+                 'grip_l': ((0.0, 0.18, -0.11), _n(0, 0.5, -0.87), (1, 0, 0))},
 }
+GRIPS_PLAN['heavy'] = GRIPS_PLAN['rifle']
+
+
+def of_class(table, w):
+    """The entry of weapon `w` in a table by weapon or class."""
+    return table[w] if w in table else table[CLS[w]]
 
 
 def dynamic_import(module, name):
@@ -107,6 +127,7 @@ def log(*a):
 
 
 def clear_scene():
+    RIG.clear()
     for o in list(bpy.data.objects):
         bpy.data.objects.remove(o, do_unlink=True)
     for coll in (bpy.data.meshes, bpy.data.armatures, bpy.data.actions, bpy.data.materials, bpy.data.images,
@@ -776,35 +797,33 @@ def make_vest_item(vest):
 # ---------------------------------------------------------------------------------------------------------------------
 # 7: animations
 
-def bone_order(arm):
-    def depth(b):
-        return 0 if b.parent is None else 1 + depth(b.parent)
-    return sorted(arm.data.bones, key=depth)
+RIG = {}        # the cache of rig_rest; clear_scene empties it
+
+
+def rig_rest(arm):
+    """[(bone, parent or None, rest matrix from the parent (the root: from the armature), its inverse)], parents first."""
+    if not RIG:
+        def depth(b):
+            return 0 if b.parent is None else 1 + depth(b.parent)
+        RIG['rest'] = out = []
+        for b in sorted(arm.data.bones, key=depth):
+            R = b.parent.matrix_local.inverted() @ b.matrix_local if b.parent else b.matrix_local.copy()
+            out.append((b.name, b.parent.name if b.parent else None, R, R.inverted()))
+    return RIG['rest']
 
 
 def fk(arm, basis):
     """Armature-space pose matrices for a {bone: basis Matrix} dict (missing = identity)."""
     M = {}
-    for b in bone_order(arm):
-        B = basis.get(b.name, Matrix.Identity(4))
-        if b.parent:
-            M[b.name] = M[b.parent.name] @ (b.parent.matrix_local.inverted() @ b.matrix_local) @ B
-        else:
-            M[b.name] = b.matrix_local @ B
+    for name, parent, R, _ in rig_rest(arm):
+        P = M[parent] @ R if parent else R
+        M[name] = P @ basis[name] if name in basis else P.copy()
     return M
 
 
 def basis_from(arm, M):
-    out = {}
-    for b in arm.data.bones:
-        if b.name not in M:
-            continue
-        if b.parent:
-            out[b.name] = (b.parent.matrix_local.inverted() @ b.matrix_local).inverted() @ \
-                M[b.parent.name].inverted() @ M[b.name]
-        else:
-            out[b.name] = b.matrix_local.inverted() @ M[b.name]
-    return out
+    return {name: Ri @ M[parent].inverted() @ M[name] if parent else Ri @ M[name]
+            for name, parent, _, Ri in rig_rest(arm) if name in M}
 
 
 def import_ual():
@@ -879,15 +898,13 @@ def retarget(src, arm, src_act, name, loop):
     hips_rest = src.data.bones['DEF-hips'].head_local.copy()
     pel_rest = arm.data.bones['pelvis'].head_local.copy()
     ratio = pel_rest.z / hips_rest.z
-    order = bone_order(arm)
+    order = rig_rest(arm)
     frames, foot = [], []
     for f in range(f0, f1 + 1):
         scn.frame_set(f)
         M = {}
-        for b in order:
-            tn = b.name
-            Rrel = (b.parent.matrix_local.inverted() @ b.matrix_local) if b.parent else b.matrix_local
-            base = (M[b.parent.name] @ Rrel) if b.parent else Rrel
+        for tn, parent, Rrel, _ in order:
+            base = (M[parent] @ Rrel) if parent else Rrel
             if tn in inv:
                 spb = src.pose.bones[inv[tn]]
                 q = spb.matrix.to_quaternion() @ S0[inv[tn]].inverted() @ Cq[tn] @ T0[tn]
@@ -914,42 +931,42 @@ def retarget(src, arm, src_act, name, loop):
 # 8: aim poses
 
 def load_weapons():
-    """Returns ({w: grips}, {w: root object or None}). Grips in the weapon frame: {grip: (pos, fwd, palm)}."""
+    """Returns ({w: grips}, {w: root object}). Grips in the weapon frame: {grip: (pos, fwd, palm)}."""
     grips, roots = {}, {}
-    if os.path.exists(WEAPONS_GLB):
-        before = set(bpy.data.objects)
-        bpy.ops.import_scene.gltf(filepath=WEAPONS_GLB)
-        new = [o for o in bpy.data.objects if o not in before]
-        for w in WEAPONS:
-            root = next((o for o in new if o.name.split('.')[0] == f'w_{w}'), None)
-            if root is None:
-                continue
-            roots[w] = root
-            inv = root.matrix_world.inverted()
-            gw = {}
-            for o in root.children_recursive:
-                key = o.get('role', o.name.split('.')[0])
-                if key in ('grip_r', 'grip_l'):
-                    gw[key] = (tuple(inv @ o.matrix_world.translation), _n(*o['fwd']), _n(*o['palm']))
-            grips[w] = gw if len(gw) == 2 else GRIPS_PLAN[w]
-        for o in new:
-            if not any(o is r or o in r.children_recursive for r in roots.values()):
-                bpy.data.objects.remove(o, do_unlink=True)
-        for r in roots.values():
-            r.hide_render = True
-            for c in r.children_recursive:
-                c.hide_render = True
+    before = set(bpy.data.objects)
+    for path in WEAPON_GLBS:
+        if os.path.exists(path):
+            bpy.ops.import_scene.gltf(filepath=path)
+    new = [o for o in bpy.data.objects if o not in before]
     for w in WEAPONS:
-        if w not in grips:
-            grips[w] = GRIPS_PLAN[w]
-            roots[w] = None
+        root = next((o for o in new if o.name.split('.')[0] == f'w_{w}'), None)
+        if root is None:
+            assert ONLY, f'no w_{w} in {WEAPON_GLBS} (run blender/build_props.py)'
+            grips[w], roots[w] = of_class(GRIPS_PLAN, w), standin(w)
+            log(f'w_{w} is not in the raw GLBs: grip table and stand-in')
+            continue
+        roots[w] = root
+        inv = root.matrix_world.inverted()
+        gw = {}
+        for o in root.children_recursive:
+            key = o.get('role', o.name.split('.')[0])
+            if key in ('grip_r', 'grip_l'):
+                gw[key] = (tuple(inv @ o.matrix_world.translation), _n(*o['fwd']), _n(*o['palm']))
+        assert len(gw) == 2, f'w_{w}: grips {sorted(gw)}'
+        grips[w] = gw
+    keep = {o for r in roots.values() for o in (r, *r.children_recursive)}
+    for o in keep:
+        o.hide_render = True
+    for o in new:
+        if o not in keep:
+            bpy.data.objects.remove(o, do_unlink=True)
     return grips, roots
 
 
 def standin(w):
-    """Simple box stand-in of a weapon (used only for previews when weapons.glb is missing)."""
-    L = {'pm': (0.03, 0.16, 0.03, -0.05), 'ak74m': (0.05, 0.94, 0.06, 0.2), 'svd': (0.05, 1.22, 0.06, 0.25),
-         'rpg7': (0.04, 0.95, 0.04, 0.0)}[w]
+    """Simple box stand-in of a weapon that is not in the raw GLBs (only for previews)."""
+    L = {'pistol': (0.03, 0.16, 0.03, -0.05), 'rifle': (0.05, 0.94, 0.06, 0.2), 'heavy': (0.06, 1.1, 0.08, 0.2),
+         'launcher': (0.04, 0.95, 0.04, 0.0)}[CLS[w]]
     g = Geo()
     g.box((0, L[3], 0.0), L[:3], 0)
     g.box((0, -0.03 if w != 'rpg7' else 0.0, -0.06), (0.028, 0.035, 0.11), 0)
@@ -1015,40 +1032,51 @@ def frame3(a, b):
     return Matrix((a, b, a.cross(b))).transposed()
 
 
-def two_bone(M, arm, side, wrist, pole, Hrot):
-    """Analytic 2-bone IK: upperarm/lowerarm keep the rest elbow hinge; the hand gets the world rotation Hrot."""
+def limb_ik(M, arm, upper, lower, target, pole, hinge_r=None):
+    """Analytic 2-bone IK: turns the bones `upper` and `lower` in M so that the end of `lower` comes to `target`. They
+    keep their hinge (`hinge_r`, rest pose; default: the bend of the rest pose). `pole` = the point toward which the
+    joint goes, or a function (start, target, length 1, length 2) that gives it. Returns (joint, end)."""
     bones = arm.data.bones
-    ub, lb = bones[f'upperarm_{side}'], bones[f'lowerarm_{side}']
+    ub, lb = bones[upper], bones[lower]
     L1, L2 = ub.length, lb.length
     # Rest hinge axis and rest triads.
     du_r = (ub.tail_local - ub.head_local).normalized()
     dl_r = (lb.tail_local - lb.head_local).normalized()
-    hinge_r = du_r.cross(dl_r).normalized()
-    S = M[f'upperarm_{side}'].translation
-    D = wrist - S
+    if hinge_r is None:
+        hinge_r = du_r.cross(dl_r).normalized()
+    S = M[upper].translation
+    if callable(pole):
+        pole = pole(S, target, L1, L2)
+    D = target - S
     dist = min(D.length, (L1 + L2) * 0.9999)
     u = D.normalized()
     v = (pole - S) - u * (pole - S).dot(u)
     v.normalize()
     a = (L1 * L1 - L2 * L2 + dist * dist) / (2 * dist)
     hh = math.sqrt(max(L1 * L1 - a * a, 0))
-    elbow = S + u * a + v * hh
-    wr = S + u * dist
-    du, dl = (elbow - S).normalized(), (wr - elbow).normalized()
+    joint = S + u * a + v * hh
+    end = S + u * dist
+    du, dl = (joint - S).normalized(), (end - joint).normalized()
     hinge = du.cross(dl).normalized()
     for b, d_r, d in ((ub, du_r, du), (lb, dl_r, dl)):
         Rr = b.matrix_local.to_3x3()
         Q = frame3(d, hinge) @ frame3(d_r, hinge_r).inverted() @ Rr
-        head = S if b is ub else elbow
+        head = S if b is ub else joint
         M[b.name] = Matrix.LocRotScale(head, Q.to_quaternion(), None)
+    return joint, end
+
+
+def two_bone(M, arm, side, wrist, pole, Hrot):
+    """The IK of an arm (limb_ik); the hand gets the world rotation Hrot."""
+    lower = f'lowerarm_{side}'
+    elbow, wr = limb_ik(M, arm, f'upperarm_{side}', lower, wrist, pole)
     # Hand: wrist twist split 50/50 between lowerarm and hand.
-    Ql = M[lb.name].to_quaternion()
+    Ql = M[lower].to_quaternion()
     rel = Ql.inverted() @ Hrot.to_quaternion()
     swing, twist = swing_twist_y(rel)
     half = Quaternion((0, 1, 0), twist * 0.5)
-    M[lb.name] = Matrix.LocRotScale(elbow, Ql @ half, None)
+    M[lower] = Matrix.LocRotScale(elbow, Ql @ half, None)
     M[f'hand_{side}'] = Matrix.LocRotScale(wr, Hrot.to_quaternion(), None)
-    return (wrist - wr).length
 
 
 def swing_twist_y(q):
@@ -1146,9 +1174,10 @@ def solve_hand(arm, B, side, G, fwd_c, palm_c, h, pole):
 CAM_AXES = Matrix(((-1, 0, 0, 0), (0, 0, 1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))
 
 
-# Camera axes (right, up, back), metres: a pack that holds its weapon on the line of the sights at idle (the PM pack)
-# gets this shift down and to the right, so that the hip view keeps the middle of the screen free.
-HIP_SHIFT = {'pm': (0.09, -0.09, 0.0)}
+# Camera axes (right, up, back), metres, by class: a pack that holds its weapon on the line of the sights at idle (the PM
+# pack; the clips of the other pistols come from it) gets this shift down and to the right, so that the hip view keeps the
+# middle of the screen free.
+HIP_SHIFT = {'pistol': (0.09, -0.09, 0.0), 'm249': (0.01, -0.03, -0.08)}      # by class or weapon
 
 
 def fp_place(fp, w):
@@ -1156,18 +1185,20 @@ def fp_place(fp, w):
     if not fp or 'camera' not in fp:
         return None
     P = rows(fp['camera']).inverted() @ rows(fp['clips']['idle']['frames'][0]['w'])
-    return Matrix.LocRotScale(P.translation + Vector(HIP_SHIFT.get(w, (0, 0, 0))), P.to_quaternion(), None)
+    return Matrix.LocRotScale(P.translation + Vector(HIP_SHIFT.get(w, HIP_SHIFT.get(CLS[w], (0, 0, 0)))), P.to_quaternion(), None)
 
 
-def aim_pose(arm, meshes, base, E0, w, grips, extra=0.0, fwd_scale=1.0, slide=0.0, place=None):
+def aim_pose(arm, hf, base, E0, w, grips, extra=0.0, fwd_scale=1.0, slide=0.0, place=None, prone=False):
     """Returns (basis dict of the upper body, weapon root world matrix, residuals mm, eye point).
     `extra` (degrees) turns the chest (spine_03) further right (and leans it forward by extra/2) for a long reach; neck and head keep facing forward.
     The weapon stays at the eye point E0 of the base pose (the first-person camera uses E0); E = the moved eye.
-    `place` (fp_place): the weapon where the source pack holds it before its camera, else FP_OFFSET, level."""
+    `place` (fp_place): the weapon where the source pack holds it before its camera, else FP_OFFSET, level.
+    `hf`: the hand_frame of both hands. `prone`: `base` lies on the floor (prone_base): the chest turns without the lean
+    and the elbows go to the floor."""
     B = dict(base)
     M0 = fk(arm, B)
     if extra:
-        rotate_world(arm, B, 'spine_03', Quaternion((1, 0, 0), math.radians(extra) * 0.5) @
+        rotate_world(arm, B, 'spine_03', Quaternion((1, 0, 0), 0.0 if prone else math.radians(extra) * 0.5) @
                      Quaternion((0, 0, 1), -math.radians(extra)))
         for bn in ('neck_01', 'head'):
             set_world_rot(arm, B, bn, M0[bn].to_quaternion())
@@ -1179,11 +1210,10 @@ def aim_pose(arm, meshes, base, E0, w, grips, extra=0.0, fwd_scale=1.0, slide=0.
         P.translation = Vector((P.translation.x, P.translation.y, P.translation.z * fwd_scale))
         W = Matrix.Translation(E0) @ CAM_AXES @ P
     else:
-        off = Vector(FP_OFFSET[w])
+        off = Vector(of_class(FP_OFFSET, w))
         off.y *= fwd_scale
         W = Matrix.Translation(E0 + Rw.to_3x3() @ off) @ Rw
     res = {}
-    hf = {s: hand_frame(arm, s, meshes['fp_skin']) for s in ('r', 'l')}
     for side in ('r', 'l'):
         pos, fwd, palm = grips[w][f'grip_{side}']
         pos = Vector(pos) - Vector((0, slide if side == 'l' else 0.0, 0))  # support hand slides back on the handguard
@@ -1191,7 +1221,7 @@ def aim_pose(arm, meshes, base, E0, w, grips, extra=0.0, fwd_scale=1.0, slide=0.
         fwd_c = W.to_3x3() @ Vector(fwd)
         palm_c = W.to_3x3() @ Vector(palm)
         h = hf[side]
-        solve_hand(arm, B, side, G, fwd_c, palm_c, h, arm_pole(E, side))
+        solve_hand(arm, B, side, G, fwd_c, palm_c, h, floor_pole(side) if prone else arm_pole(E, side))
         for bn, deg in finger_flex(side).items():
             B[bn] = flex_basis(arm, bn, h['n'], deg)
         M = fk(arm, B)
@@ -1207,11 +1237,199 @@ def arm_pole(E, side):
     return E + Matrix.Rotation(math.pi, 3, 'Z') @ Vector((0.45 * sgn, 0.0 if side == 'r' else 0.1, -0.6))
 
 
+def best_aim(arm, hf, base, E0, w, grips, place, prone=False):
+    """The first aim_pose with both palms on the grips (< 3 mm): (upper, W, res, E), (fwd_scale, slide, extra).
+    Out of reach (short arms): turn/lean the chest (<= 24 deg), slide the support hand back on the handguard (<= 3 cm,
+    as the plan allows for a grip), pull the weapon closer to the eye (forward offset x 1 .. 0.86). `prone`: the support
+    hand can slide 10 cm (it stays 16 cm ahead of the trigger), and the elbows must be at most PRONE_ELBOW above the floor; without such a pose the one with
+    the lowest elbows wins."""
+    most = 0 if CLS[w] == 'pistol' else 3
+    if prone and most:
+        most = max(0, min(10, round((grips[w]['grip_l'][0][1] - 0.16) * 100)))
+    slides = [i / 100 for i in range(most + 1)]
+    cands = [(fs, sl, ex) for fs in (1.0, 0.96, 0.92, 0.88, 0.86) for sl in slides
+             for ex in range(0, 13 if prone else 25, 2)]
+    cands.sort(key=lambda c: (1 - c[0]) / 0.04 + c[1] / 0.01 + c[2] / 6)
+    best = None
+    for how in cands:
+        fs, slide, extra = how
+        pose = aim_pose(arm, hf, base, E0, w, grips, extra, fs, slide, place, prone)
+        miss = max(pose[2].values())
+        up = 0.0
+        if prone and miss < 3:
+            M = fk(arm, {**base, **pose[0]})
+            up = max(M[f'lowerarm_{s}'].translation.z for s in 'rl')
+        score = (max(miss, 3), max(up, PRONE_ELBOW))
+        if best is None or score < best[0]:
+            best = score, pose, how
+        if score == (3, PRONE_ELBOW):
+            break
+    return best[1], best[2]
+
+
 # ---------------------------------------------------------------------------------------------------------------------
-# 8a: first-person clips (blender/weapons/<root>_fp.json, see blender/weapons/README.md)
+# 8a: prone (the character lies on its belly, the pelvis above the origin, the head toward -Y)
+
+# The pitch of the bones from upright toward -Y, degrees. The small of the back lifts the ribs with the pouches of the
+# vest off the floor, the chest is almost flat (the elbows reach the floor), the head looks ahead.
+PRONE_PITCH = {'pelvis': 66, 'spine_01': 40, 'spine_02': 78, 'spine_03': 85, 'clavicle_l': 85, 'clavicle_r': 85,
+               'neck_01': 24, 'head': 0}
+PRONE_JOINT = 0.072         # the height of a knee or an elbow that lies on the floor
+PRONE_ELBOW = 0.11          # an elbow at most this high touches the floor with the sleeve (best_aim)
+PRONE_ANKLE = 0.062
+PRONE_SPLAY = 12            # degrees: the legs apart
+# With a weapon, degrees about the vertical axis: the left side ahead, both shoulders pushed forward (the clavicles).
+PRONE_TURN = {'spine_02': -12, 'spine_03': -28, 'clavicle_l': -56, 'clavicle_r': -2}
+PRONE_BACK = 0.16           # m: the weapon nearer to the shoulder than when he stands: the stock goes into the shoulder
+PRONE_UP = {'launcher': 0.07}       # m, by class: the tube lies on the shoulder
+CRAWL_STRIDE = 0.35         # m at a leg of LEG_M; 2 strides in a loop of 1 s = 0.7 m/s
+LEG_M = 0.86
+
+
+def floor_pole(side):
+    """A pole for limb_ik: the joint lies on the floor (PRONE_JOINT) on the outer side of the limb, or as low as the limb
+    permits."""
+    out = Vector((-1 if side == 'r' else 1, 0, 0))
+
+    def pole(S, T, L1, L2):
+        D = T - S
+        dist = min(D.length, (L1 + L2) * 0.9999)
+        u = D.normalized()
+        a = (L1 * L1 - L2 * L2 + dist * dist) / (2 * dist)
+        r = math.sqrt(max(L1 * L1 - a * a, 0))
+        C = S + u * a
+        flat = u.cross(Vector((0, 0, 1))).normalized()
+        if flat.dot(out) < 0:
+            flat = -flat
+        down = u.cross(flat).normalized()
+        if down.z > 0:
+            down = -down
+        c = min(1.0, max(-1.0, (PRONE_JOINT - C.z) / min(r * down.z, -1e-6)))
+        return C + down * (r * c) + flat * (r * math.sqrt(1 - c * c))
+    return pole
+
+
+def prone_base(arm, idle0, z, turn=None, yaw=0.0, lift=0.0):
+    """The body on the floor without the legs and the arms: all bones of idle0, straight (rest pose) and pitched by
+    PRONE_PITCH, the pelvis bone at the height `z`. `turn`: degrees about the vertical axis by bone; `yaw`, `lift`: the sway of the pelvis in the crawl."""
+    B = {bn: Matrix.Identity(4) for bn in idle0}
+    M = fk(arm, B)
+    rest = arm.data.bones['pelvis'].matrix_local
+    Q = Quaternion((0, 0, 1), math.radians(yaw)) @ Quaternion((1, 0, 0), math.radians(PRONE_PITCH['pelvis']))
+    M['pelvis'] = Matrix.LocRotScale(Vector((0, 0, z + lift)), Q @ rest.to_quaternion(), None)
+    B['pelvis'] = basis_from(arm, M)['pelvis']
+    for bn, deg in PRONE_PITCH.items():
+        if bn != 'pelvis':
+            q = Quaternion((0, 0, 1), math.radians((turn or {}).get(bn, 0))) @ Quaternion((1, 0, 0), math.radians(deg))
+            set_world_rot(arm, B, bn, q @ arm.data.bones[bn].matrix_local.to_quaternion())
+    return B
+
+
+def leg_scale(arm):
+    return (arm.data.bones['thigh_l'].length + arm.data.bones['calf_l'].length) / LEG_M
+
+
+def prone_leg(arm, B, side, forward=0.0, lift=0.0):
+    """Puts a leg on the floor, turned out: the ankle `forward` metres ahead of the straight leg and `lift` above the
+    floor, the knee on the floor outside, the foot on its inner edge. Changes B."""
+    out = -1 if side == 'r' else 1
+    M = fk(arm, B)
+    bones = arm.data.bones
+    H = M[f'thigh_{side}'].translation
+    L = (bones[f'thigh_{side}'].length + bones[f'calf_{side}'].length) * 0.985
+    a = math.radians(PRONE_SPLAY)
+    ankle = Vector((H.x + out * L * math.sin(a), H.y + L * math.cos(a) - forward, PRONE_ANKLE + lift))
+    knee, end = limb_ik(M, arm, f'thigh_{side}', f'calf_{side}', ankle, floor_pole(side), Vector((1, 0, 0)))
+    shin = end - knee
+    shin.z = 0
+    toe = Quaternion((0, 0, 1), -out * math.radians(50)) @ shin.normalized()
+    foot = bones[f'foot_{side}'].matrix_local.to_3x3()
+    Q = frame3(toe, Vector((0, 0, out))) @ frame3(Vector((0, -1, 0)), Vector((1, 0, 0))).inverted() @ foot
+    M[f'foot_{side}'] = Matrix.LocRotScale(end, Q.to_quaternion(), None)
+    now = basis_from(arm, M)
+    for bn in ('thigh', 'calf', 'foot'):
+        B[f'{bn}_{side}'] = now[f'{bn}_{side}']
+
+
+def prone_arm(arm, B, hf, side, reach, lift=0.0):
+    """Puts an empty hand on the floor, palm down, `reach` metres ahead of the shoulder, the elbow on the floor."""
+    out = -1 if side == 'r' else 1
+    S = fk(arm, B)[f'upperarm_{side}'].translation
+    G = Vector((S.x + out * 0.02, S.y - reach, 0.022 + lift))
+    solve_hand(arm, B, side, G, Vector((-out * 0.35, -1, 0)).normalized(), Vector((0, 0, -1)), hf[side], floor_pole(side))
+    for bn in finger_flex(side):
+        B[bn] = flex_basis(arm, bn, hf[side]['n'], 8)
+
+
+def prone_idle(arm, idle0, hf, z, turn=None):
+    B = prone_base(arm, idle0, z, turn)
+    for side in ('l', 'r'):
+        prone_leg(arm, B, side)
+        prone_arm(arm, B, hf, side, 0.36)
+    return B
+
+
+def prone_crawl(arm, idle0, hf, z):
+    """The frames of the crawl, a loop of 1 s: a leg pushes back on the floor for half of it, then it comes forward; the
+    arm of the other side moves with it. The upper body keeps its pose on the pelvis: a weapon pose goes over it."""
+    stride = CRAWL_STRIDE * leg_scale(arm)
+    frames = []
+    for i in range(FPS):
+        t = i / FPS
+        B = prone_base(arm, idle0, z, yaw=3 * math.sin(2 * math.pi * t), lift=0.006 * abs(math.sin(2 * math.pi * t)))
+
+        def step(p):
+            """(the way ahead 0 .. 1, the lift 0 .. 1) of a limb at phase p: the push, then the return"""
+            p %= 1.0
+            if p < 0.5:
+                return 1 - 2 * p, 0.0
+            q = 2 * p - 1
+            return q * q * (3 - 2 * q), math.sin(math.pi * q)
+        for side, off in (('l', 0.0), ('r', 0.5)):
+            k, up = step(t + off)
+            prone_leg(arm, B, side, k * stride, 0.03 * up)
+            k, up = step(t + off + 0.5)
+            prone_arm(arm, B, hf, side, 0.12 + k * stride, 0.04 * up)
+        frames.append(B)
+    return frames + frames[:1]
+
+
+def bipod_height(root):
+    """The height of the bore above the feet of the opened bipod of a weapon, or None."""
+    part = next((o for o in root.children_recursive if o.get('role') == 'bipod' and o.type == 'MESH'), None)
+    if part is None:
+        return None
+    M = root.matrix_world.inverted() @ part.matrix_world
+    return -min((M @ v.co).z for v in part.data.vertices)
+
+
+def eye_ahead(arm, B, E):
+    """How far the eye E is ahead of the right shoulder joint in a pose."""
+    return fk(arm, B)['upperarm_r'].translation.y - E.y
+
+
+def prone_place(place, w, E, root, back):
+    """Where the weapon is before the eye E of the prone pose, in the axes of the camera: as at the hip (`place`,
+    FP_OFFSET), but level, `back` metres nearer (the head of a lying man is ahead of his shoulders: the stock stays at
+    the shoulder), and with a bipod so high that its feet stand on the floor."""
+    if place is not None:
+        T = place.translation.copy()
+    else:
+        x, y, z = of_class(FP_OFFSET, w)
+        T = Vector((x, z, -y))
+    T += Vector((0, PRONE_UP.get(CLS[w], 0), back + PRONE_BACK))
+    h = bipod_height(root)
+    if h is not None:
+        T.y = h - E.z
+    return Matrix.Translation(T) @ CAM_AXES.inverted().to_3x3().to_4x4() @ Matrix.Rotation(math.pi, 4, 'Z')
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 8b: first-person clips (blender/weapons/<root>_fp.json, see blender/weapons/README.md)
 
 FP_DIR = os.path.join(ROOT, 'blender', 'weapons')
 FINGERS = ('thumb', 'index', 'middle', 'ring', 'pinky')
+PARTS = ('mag', 'bolt', 'cover')       # the moving parts of a weapon in the clips
 
 
 def rows(a):
@@ -1219,58 +1437,113 @@ def rows(a):
 
 
 def load_fp():
-    """{w: data of blender/weapons/w_<w>_fp.json} for the weapons that have it."""
+    """{w: data of blender/weapons/w_<w>_fp.json}."""
     out = {}
     only = set(filter(None, os.environ.get('K16_FP', '').split(',')))
     for w in WEAPONS:
         p = os.path.join(FP_DIR, f'w_{w}_fp.json')
-        if os.path.exists(p) and (not only or w in only):
-            out[w] = json.load(open(p))
-            assert out[w]['fps'] == FPS, (p, out[w]['fps'])
+        if only and w not in only:
+            continue
+        if ONLY and not os.path.exists(p):
+            log(f'no {p}')
+            continue
+        with open(p) as f:
+            out[w] = json.load(f)
+        assert out[w]['fps'] == FPS, (p, out[w]['fps'])
     return out
 
 
-def fp_clips(arm, w, aim_w, grips, fp, hf, base):
+FP_MISS = 15.0          # mm: a clip in which a palm misses its place by more gets the weapon nearer (reach_shift)
+FP_SHIFT = 0.09         # m: the weapon moves at most so far
+
+
+def ease(k):
+    k = min(1.0, max(0.0, k))
+    return k * k * (3 - 2 * k)
+
+
+def reach_shift(shift, miss):
+    """Adds to `shift` (the way of the weapon in each frame, character frame) what the short arms miss: `miss` = the vectors
+    from the place of a palm to the palm. The largest miss within 0.25 s plus 5 mm, smoothed; no way at the
+    first and the last frame, so that the clip starts and ends in the idle pose."""
+    n, r = len(miss), round(0.25 * FPS)
+    need = [v * (1 + 0.005 / v.length) if v.length > 0.0005 else Vector() for v in miss]
+    wide = [max(need[max(0, i - r):i + r + 1], key=lambda v: v.length) for i in range(n)]
+    bell = [math.exp(-0.5 * (j / (r / 2.5)) ** 2) for j in range(-r, r + 1)]
+    out = []
+    for i in range(n):
+        v = sum((wide[min(n - 1, max(0, i + j))] * bell[j + r] for j in range(-r, r + 1)), Vector()) / sum(bell)
+        v = shift[i] + v * ease(min(i, n - 1 - i) / r)
+        out.append(v * min(1.0, FP_SHIFT / v.length) if v.length > 0 else v)
+    return out
+
+
+def fp_clips(arm, w, aim_w, grips, fp, hf, base, slide=0.0):
     """Puts the first-person clips of weapon `w` on the arms: actions FP_<w>_<clip> with all bones of the upper body.
     The weapon moves from the rest of the aim pose as the source weapon moves from the first frame of its idle clip; the
     right hand stays on grip_r, the left hand and the fingers follow the source. Returns {clip: ([basis], [W], worst
-    palm residual mm)}. `base` = the pose below the upper body (aim_base)."""
+    palm residual mm)}. `base` = the pose below the upper body (aim_base).
+    Short arms (a miss over FP_MISS): when the idle clip misses, the left hand holds the handguard `slide` metres further
+    back, as in the aim pose; in the other clips the weapon comes nearer to the shoulder (reach_shift)."""
     upper, W, _, E = aim_w
     keep = set(upper)
     start = {**base, **upper}
     W0inv = rows(fp['clips']['idle']['frames'][0]['w']).inverted()
     out = {}
     gr = [Vector(v) for v in grips[w]['grip_r']]
+    gl = Vector(grips[w]['grip_l'][0])
+
+    def pose(fr, shift, slide):
+        """(basis, weapon matrix, the miss of each palm, how far the right hand is off the grip 0 .. 1)"""
+        Wt = Matrix.Translation(shift) @ W @ (W0inv @ rows(fr['w'])) if shift.length else W @ (W0inv @ rows(fr['w']))
+        R3 = Wt.to_3x3()
+        B = dict(start)
+        miss = {}
+        free = 0.0
+        for side in ('r', 'l'):
+            if side == 'l':
+                pos, fwd, palm = fr['l']
+                if slide:       # only while the hand is at the handguard
+                    pos = Vector(pos)
+                    pos.y -= slide * (1 - ease(((pos - gl).length - 0.03) / 0.07))
+            else:
+                # the right hand stays on grip_r; it follows the source only where that hand leaves the grip
+                # (2 .. 5 cm away: the bolt of a rifle)
+                src = [Vector(v) for v in fr['r']]
+                free = ease(((src[0] - gr[0]).length - 0.02) / 0.03)
+                pos, fwd, palm = (gr[i].lerp(src[i], free) for i in range(3))
+            G = Wt @ Vector(pos)
+            h = hf[side]
+            solve_hand(arm, B, side, G, R3 @ Vector(fwd), R3 @ Vector(palm), h, arm_pole(E, side))
+            for f in FINGERS:
+                for i, deg in enumerate(fr[side + 'f'][f]):
+                    bn = f'{f}_0{i + 1}_{side}'
+                    B[bn] = flex_basis(arm, bn, h['n'], deg)
+            miss[side] = fk(arm, B)[f'hand_{side}'] @ h['palm_bone'] - G
+        return B, Wt, miss, free
+
+    def run(clip, shift, slide):
+        ps = [pose(fr, v, slide) for fr, v in zip(clip['frames'], shift)]
+        return ps, max(v.length for p in ps for v in p[2].values()) * 1000
+
+    still = lambda clip: [Vector()] * len(clip['frames'])
+    if slide and run(fp['clips']['idle'], still(fp['clips']['idle']), 0.0)[1] <= FP_MISS:
+        slide = 0.0
     for name, clip in fp['clips'].items():
-        frames, Ws, worst, free = [], [], 0.0, 0.0
-        for fr in clip['frames']:
-            Wt = W @ (W0inv @ rows(fr['w']))
-            R3 = Wt.to_3x3()
-            B = dict(start)
-            for side in ('r', 'l'):
-                if side == 'l':
-                    pos, fwd, palm = fr['l']
-                else:
-                    # the right hand stays on grip_r; it follows the source only where that hand leaves the grip
-                    # (2 .. 5 cm away: the bolt of a rifle)
-                    src = [Vector(v) for v in fr['r']]
-                    d = (src[0] - gr[0]).length
-                    k = min(1.0, max(0.0, (d - 0.02) / 0.03))
-                    k = k * k * (3 - 2 * k)
-                    free = max(free, k)
-                    pos, fwd, palm = (gr[i].lerp(src[i], k) for i in range(3))
-                G = Wt @ Vector(pos)
-                h = hf[side]
-                solve_hand(arm, B, side, G, R3 @ Vector(fwd), R3 @ Vector(palm), h, arm_pole(E, side))
-                for f in FINGERS:
-                    for i, deg in enumerate(fr[side + 'f'][f]):
-                        bn = f'{f}_0{i + 1}_{side}'
-                        B[bn] = flex_basis(arm, bn, h['n'], deg)
-                worst = max(worst, (fk(arm, B)[f'hand_{side}'] @ h['palm_bone'] - G).length * 1000)
-            frames.append({k: v for k, v in B.items() if k in keep})
-            Ws.append(Wt)
+        shift = still(clip)
+        ps, worst = run(clip, shift, slide)
+        if worst > FP_MISS:
+            first = worst
+            for _ in range(4):
+                shift = reach_shift(shift, [p[2]['l'] + p[2]['r'] for p in ps])
+                ps, worst = run(clip, shift, slide)
+                if worst < 3:
+                    break
+            log(f'FP_{w}_{name}: palm miss {first:.1f} mm, weapon moved up to '
+                f'{max(v.length for v in shift) * 1000:.0f} mm: {worst:.1f} mm')
+        frames = [{k: v for k, v in p[0].items() if k in keep} for p in ps]
         write_action(arm, f'FP_{w}_{name}', frames, loc_bones=())
-        out[name] = (frames, Ws, worst, free > 0)
+        out[name] = (frames, [p[1] for p in ps], worst, any(p[3] > 0 for p in ps))
     return out
 
 
@@ -1281,7 +1554,7 @@ FREE_W = {}
 
 def weapon_anims(fp):
     """The part motion of the clips for web/public/weapon_anims.json (three.js axes, local to the weapon root):
-    {w: {fps, clips: {clip: {duration, loop, events, mag: {p, q}, bolt: {p, q}}}}}."""
+    {w: {fps, clips: {clip: {duration, loop, events, mag: {p, q}, bolt: {p, q}, cover: {p, q}}}}}."""
     out = {}
     for w, d in fp.items():
         clips = {}
@@ -1290,7 +1563,7 @@ def weapon_anims(fp):
             c = dict(duration=round((len(frs) - 1) / FPS, 4), loop=clip['loop'], events=clip.get('events', []))
             if FREE_W.get(w, {}).get(name):
                 c['W'] = FREE_W[w][name]
-            for part in ('mag', 'bolt'):
+            for part in PARTS:
                 if part in frs[0]:
                     ps, qs = [], []
                     for fr in frs:
@@ -1501,7 +1774,7 @@ def preview_aim(body, arm, meshes, w, basis, W, roots, E):
     look = next(i for i, lk in enumerate(LOOKS) if lk[0] == body)
     show_look(meshes, look)
     apply_pose(arm, basis)
-    root = roots.get(w) or standin(w)
+    root = roots[w]
     root.matrix_world = W
     for o in [root] + list(root.children_recursive):
         o.hide_render = False
@@ -1521,11 +1794,61 @@ def preview_aim(body, arm, meshes, w, basis, W, roots, E):
     clear_preview(meshes)
 
 
+def preview_prone(body, arm, meshes, name, shots, root):
+    """One row of blender/previews/<name>_<body>.png: `shots` = [(pose, weapon matrix or None, view)], view = 'side',
+    'front' or 'quarter'. A thin plate shows the floor."""
+    cam = setup_render(900, 560)
+    cam.data.type = 'ORTHO'
+    floor = bpy.data.objects.get('prev_floor')
+    if floor is None:
+        g = Geo()
+        g.box((0, 0.2, -0.005), (3, 4, 0.01), 0)
+        floor = g.to_object('prev_floor', [])
+    look = next(i for i, lk in enumerate(LOOKS) if lk[0] == body)
+    show_look(meshes, look, vest=True)
+    floor.hide_render = False
+    parts = []
+    for i, (pose, W, view) in enumerate(shots):
+        apply_pose(arm, pose)
+        for o in ([root] + list(root.children_recursive)) if root else []:
+            o.hide_render = W is None
+        if W is not None:
+            root.matrix_world = W
+        bpy.context.view_layer.update()
+        tgt, off, cam.data.ortho_scale = {'side': ((0, -0.15, 0.35), (-5, 0, 0.2), 2.7),
+                                          'front': ((0, -0.3, 0.35), (0, -5, 0.35), 1.5),
+                                          'quarter': ((0, 0, 0.2), (2.5, -3.2, 2.2), 2.3)}[view]
+        look_at(cam, Vector(tgt) + Vector(off), tgt)
+        p = os.path.join(PREV, f'_{name}_{body}_{i}.png')
+        render_to(p)
+        parts.append(p)
+    combine(parts, os.path.join(PREV, f'{name}_{body}.png'))
+    floor.hide_render = True
+    for o in ([root] + list(root.children_recursive)) if root else []:
+        o.hide_render = True
+    clear_preview(meshes)
+
+
+def lowest(arm, meshes, pose):
+    """The lowest point of the clothes, the vest and the hair in a pose, mm: {mesh: z}."""
+    apply_pose(arm, pose)
+    dg = bpy.context.evaluated_depsgraph_get()
+    out = {}
+    for key, ob in meshes.items():
+        if key in ('body', 'vest_item') or key in FP_MESHES.values():      # the body is inside the clothes
+            continue
+        ev = ob.evaluated_get(dg)
+        me = ev.to_mesh()
+        co = np.empty(len(me.vertices) * 3, np.float32)
+        me.vertices.foreach_get('co', co)
+        ev.to_mesh_clear()
+        out[key] = round(float(co.reshape(-1, 3)[:, 2].min()) * 1000)
+    return out
+
+
 def preview_fp(body, arm, meshes, w, clip, frames, Ws, roots, fp):
     """4 frames of a first-person clip with the weapon and its magazine (blender/previews/fp_<w>_<clip>_<body>.png)."""
-    root = roots.get(w)
-    if root is None:
-        return
+    root = roots[w]
     cam = setup_render(600, 700)
     cam.data.type = 'PERSP'
     cam.data.lens = 40
@@ -1541,7 +1864,7 @@ def preview_fp(body, arm, meshes, w, clip, frames, Ws, roots, fp):
         full = dict(frames[i])
         apply_pose(arm, full)
         root.matrix_world = Ws[i]
-        for part in ('mag', 'bolt'):
+        for part in PARTS:
             if part in parts and part in src[i]:
                 parts[part].matrix_basis = rows(src[i][part])
         bpy.context.view_layer.update()
@@ -1574,6 +1897,34 @@ def tri_count(ob):
     return sum(len(p.vertices) - 2 for p in ob.data.polygons)
 
 
+def preview_prones(body, arm, meshes, prone, crawl, base, aim, aim_prone, roots):
+    """The previews of the prone poses, the lowest points of the body and the check of the right hand: attachWeapon of
+    the game has one transform hand -> weapon for Aim_<w> and AimProne_<w>."""
+    low = lambda pose: {k: v for k, v in sorted(lowest(arm, meshes, pose).items(), key=lambda kv: kv[1])[:4]}
+    log(body, 'ProneIdle lowest points mm', low(prone))
+    log(body, 'ProneCrawl lowest points mm', [low(crawl[i]) for i in (0, 7, 15, 22)])
+    preview_prone(body, arm, meshes, 'prone_empty', [(prone, None, v) for v in ('side', 'front', 'quarter')], None)
+    steps = (0, 7, 15, 22)
+    preview_prone(body, arm, meshes, 'prone_crawl_empty', [(crawl[i], None, 'quarter') for i in steps], None)
+    for n, w in enumerate(WEAPONS):
+        upper, W, _, _ = aim_prone[w]
+        full = {**prone, **upper}
+        P = fk(arm, full)
+        hold = [m['hand_r'].inverted() @ x for m, x in ((fk(arm, {**base, **aim[w][0]}), aim[w][1]), (P, W))]
+        off = hold[0].inverted() @ hold[1]
+        root = roots[w]
+        log(body, f'AimProne_{w}', 'weapon height mm', round(W.translation.z * 1000), 'elbows mm',
+            [round(P[f'lowerarm_{s}'].translation.z * 1000) for s in 'rl'], 'hand r to Aim mm, deg',
+            round(off.translation.length * 1000, 2), round(math.degrees(off.to_quaternion().angle), 2), 'lowest mm', low(full))
+        preview_prone(body, arm, meshes, f'prone_{w}', [(full, W, v) for v in ('side', 'front', 'quarter')], root)
+        if n == 0:
+            shots = []
+            for i in steps:
+                pose = {**crawl[i], **upper}
+                shots.append((pose, fk(arm, pose)['hand_r'] @ P['hand_r'].inverted() @ W, 'quarter'))
+            preview_prone(body, arm, meshes, 'prone_crawl', shots, root)
+
+
 def build_body(body, grips, roots, meta):
     t0 = time.time()
     arm, meshes = build_human(body)
@@ -1604,36 +1955,42 @@ def build_body(body, grips, roots, meta):
     base = aim_base(arm, idle0)
     apply_pose(arm, base)
     eye = eval_bbox_centre(meshes['eyes'])
-    aim = {}
+    aim, aim_prone, slides = {}, {}, {}
     fp = load_fp()
+    hf = {s: hand_frame(arm, s, meshes['fp_skin']) for s in ('r', 'l')}
+    low = BODIES[body]['prone']
+    prone, crawl = prone_idle(arm, idle0, hf, low), prone_crawl(arm, idle0, hf, low)
+    write_action(arm, 'ProneIdle', [prone, prone])
+    write_action(arm, 'ProneCrawl', crawl)
+    speeds['ProneCrawl'] = round(2 * CRAWL_STRIDE * leg_scale(arm), 4)
+    # the base of the prone aim poses: the pelvis and the legs of ProneIdle, the chest turned
+    pbase = prone_idle(arm, idle0, hf, low, PRONE_TURN)
+    peye = fk(arm, pbase)['head'] @ fk(arm, base)['head'].inverted() @ eye
+    back = eye_ahead(arm, pbase, peye) - eye_ahead(arm, base, eye)
     for w in WEAPONS:
-        # Out of reach (short arms): turn/lean the chest (<= 24 deg), slide the support hand back on the handguard
-        # (<= 3 cm, as the plan allows for a grip), pull the weapon closer to the eye (forward offset x 1 .. 0.86).
-        cands = [(fs, sl, ex) for fs in (1.0, 0.96, 0.92, 0.88, 0.86) for sl in ((0.0,) if w == 'pm' else
-                 (0.0, 0.01, 0.02, 0.03)) for ex in range(0, 25, 2)]
-        cands.sort(key=lambda c: (1 - c[0]) / 0.04 + c[1] / 0.01 + c[2] / 6)
-        for fs, slide, extra in cands:
-            upper, W, res, E = aim_pose(arm, meshes, base, eye, w, grips, extra, fs, slide, fp_place(fp.get(w), w))
-            if max(res.values()) < 3:
-                break
-        write_action(arm, f'Aim_{w}', [upper, upper], loc_bones=())
-        aim[w] = (upper, W, res, E)
-        log(body, f'Aim_{w}', 'grip residual mm r', round(res['r'], 2), 'l', round(res['l'], 2),
-            'OK' if max(res.values()) < 3 else 'FAIL', 'forward offset x', round(fs, 2), 'grip_l slide mm', round(slide * 1000),
-            'extra chest turn', extra,
-            'deg, head eye shift mm',
-            round((E - eye).length * 1000, 1))
+        place = fp_place(fp.get(w), w)
+        aim[w], how = best_aim(arm, hf, base, eye, w, grips, place)
+        slides[w] = how[1]
+        aim_prone[w], how_p = best_aim(arm, hf, pbase, peye, w, grips, prone_place(place, w, peye, roots[w], back),
+                                        True)
+        for name, (upper, _, res, E), (fs, slide, extra), e0 in ((f'Aim_{w}', aim[w], how, eye),
+                                                                (f'AimProne_{w}', aim_prone[w], how_p, peye)):
+            write_action(arm, name, [upper, upper], loc_bones=())
+            log(body, name, 'grip residual mm r', round(res['r'], 2), 'l', round(res['l'], 2),
+                'OK' if max(res.values()) < 3 else 'FAIL', 'forward offset x', round(fs, 2), 'grip_l slide mm',
+                round(slide * 1000), 'extra chest turn', extra, 'deg, head eye shift mm', round((E - e0).length * 1000, 1))
     meta['eye'][body] = to_three(eye)
-    meta['aim'][body] = {w: mat_to_three(aim[w][1]) for w in WEAPONS}
-    log(body, 'eye (three.js)', meta['eye'][body])
+    meta['prone_eye'][body] = to_three(peye)
+    if not ONLY:
+        meta['aim'][body] = {}
+    meta['aim'].setdefault(body, {}).update({w: mat_to_three(aim[w][1]) for w in WEAPONS})
+    log(body, 'eye (three.js)', meta['eye'][body], 'prone', meta['prone_eye'][body], 'crawl speed', speeds['ProneCrawl'])
 
     # First-person clips of the weapons (also the clips of the other players).
-    apply_pose(arm, base)
-    hf = {s: hand_frame(arm, s, meshes['fp_skin']) for s in ('r', 'l')}
     fp_out = {}
     for w, data in fp.items():
         t = time.time()
-        fp_out[w] = fp_clips(arm, w, aim[w], grips, data, hf, base)
+        fp_out[w] = fp_clips(arm, w, aim[w], grips, data, hf, base, slides[w])
         log(body, f'FP_{w}', {k: (len(v[0]), round(v[2], 1), 'free' if v[3] else '') for k, v in fp_out[w].items()},
             '(frames, worst palm mm, right hand off the grip)', f'{time.time() - t:.1f}s')
         for name, (_, Ws, _, free) in fp_out[w].items():
@@ -1652,6 +2009,7 @@ def build_body(body, grips, roots, meta):
         full = dict(idle0)
         full.update(aim[w][0])
         preview_aim(body, arm, meshes, w, full, aim[w][1], roots, eye)
+    preview_prones(body, arm, meshes, prone, crawl, base, aim, aim_prone, roots)
     for w, clips in fp_out.items():
         for clip in ('reload', 'reload_empty'):
             if clip in clips:
@@ -1667,7 +2025,7 @@ def build_body(body, grips, roots, meta):
     log(body, 'clips', len(acts), acts)
     for key, ob in sorted(meshes.items()):
         log(body, 'mesh', key, 'tris', tri_count(ob), 'max influences', max_influences(ob) if ob.vertex_groups else 0)
-    meta['clips'].update({k: meta['clips'].get(k, {}) for k in SPEED_CLIPS})
+    meta['clips'].update({k: meta['clips'].get(k, {}) for k in speeds})
     for k, v in speeds.items():
         meta['clips'][k][body] = v
         if body == 'm':
@@ -1684,15 +2042,14 @@ def main():
     bodies = os.environ.get('K16_BODIES', 'm,f').split(',')
     meta_path = os.path.join(PUB, 'chars_meta.json')
     meta = {'looks': [dict(body=lk[0], name=lk[1], meshes=list(lk[2:5])) for lk in LOOKS],
-            'clips': {}, 'eye': {}, 'aim': {}}
+            'clips': {}, 'eye': {}, 'prone_eye': {}, 'aim': {}}
     if os.path.exists(meta_path):
         old = json.load(open(meta_path))
-        for k in ('clips', 'eye', 'aim'):
+        for k in ('clips', 'eye', 'prone_eye', 'aim'):
             meta[k] = old.get(k, {})
     for body in bodies:
         clear_scene()
         grips, roots = load_weapons()
-        log('weapons.glb', 'found' if any(roots.values()) else 'missing: plan grip table + stand-in boxes')
         build_body(body, grips, roots, meta)
     with open(meta_path, 'w', encoding='utf-8') as f:
         json.dump(meta, f, ensure_ascii=False, indent=1)

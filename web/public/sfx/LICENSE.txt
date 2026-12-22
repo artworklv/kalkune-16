@@ -22,6 +22,18 @@ rifle_1.ogg             CC0 1.0       Ben Jaszczak et al., The Free Firearm Soun
 rifle_2.ogg             CC0 1.0       Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (M_21P.wav)
 rifle_3.ogg             CC0 1.0       Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (M_21P.wav)
 rifle_4.ogg             CC0 1.0       Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (M_21P.wav)
+ar_1.ogg                CC0 1.0       Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (D_32P.wav)
+ar_2.ogg                CC0 1.0       Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (D_32P.wav)
+smg_1.ogg               CC0 1.0       Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (G_31P.wav)
+smg_2.ogg               CC0 1.0       Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (G_31P.wav)
+smg_3.ogg               CC0 1.0       Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (G_31P.wav)
+tt_1.ogg                CC0 1.0       Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (P_30P.wav)
+tt_2.ogg                CC0 1.0       Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (P_30P.wav)
+tt_3.ogg                CC0 1.0       Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (P_30P.wav)
+tt_4.ogg                CC0 1.0       Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (P_30P.wav)
+tt_5.ogg                CC0 1.0       Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (P_30P.wav)
+magnum_1.ogg            CC0 1.0       Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (A_42P.wav)
+magnum_2.ogg            CC0 1.0       Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (A_42P.wav)
 pistol_mid_1.ogg        CC0 1.0       Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (X_31P.wav)
 pistol_mid_2.ogg        CC0 1.0       Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (X_31P.wav)
 pistol_mid_3.ogg        CC0 1.0       Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (F_41P.wav)
@@ -34,6 +46,25 @@ ak_mid_5.ogg            CC0 1.0       Ben Jaszczak et al., The Free Firearm Soun
 rifle_mid_1.ogg         CC0 1.0       Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (M_26P.wav)
 rifle_mid_2.ogg         CC0 1.0       Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (M_26P.wav)
 rifle_mid_3.ogg         CC0 1.0       Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (M_26P.wav)
+ar_mid_1.ogg            CC0 1.0       Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (D_24P.wav)
+ar_mid_2.ogg            CC0 1.0       Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (D_24P.wav)
+smg_mid_1.ogg           CC0 1.0       Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (G_20P.wav)
+smg_mid_2.ogg           CC0 1.0       Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (G_20P.wav)
+smg_mid_3.ogg           CC0 1.0       Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (G_20P.wav)
+tt_mid_1.ogg            CC0 1.0       Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (P_16P.wav)
+tt_mid_2.ogg            CC0 1.0       Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (P_16P.wav)
+tt_mid_3.ogg            CC0 1.0       Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (P_16P.wav)
+tt_mid_4.ogg            CC0 1.0       Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (P_16P.wav)
+magnum_mid_1.ogg        CC0 1.0       Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (A_34P.wav)
+magnum_mid_2.ogg        CC0 1.0       Ben Jaszczak et al., The Free Firearm Sound Library, https://opengameart.org/content/the-free-firearm-sound-library (A_34P.wav)
+supp_pistol_1.ogg       CC BY 4.0     Astronaut77890, "1911- Suppressed Gunshot", https://freesound.org/s/714330/
+supp_pistol_2.ogg       CC BY 4.0     Astronaut77890, "92FS- Suppressed Gunshot", https://freesound.org/s/714331/
+supp_pistol_3.ogg       CC BY 4.0     Astronaut77890, "P226- Suppressed Gunshot", https://freesound.org/s/714332/
+supp_pistol_4.ogg       CC0 1.0       morganpurkis, "Silenced Gunshot 2.wav", https://freesound.org/s/380185/
+supp_pistol_5.ogg       CC0 1.0       morganpurkis, "Silenced Gunshot 3.wav", https://freesound.org/s/384685/
+supp_rifle_1.ogg        CC BY 4.0     Sabacky, "Silenced Rifle Carabine Shot", https://freesound.org/s/769636/
+supp_rifle_2.ogg        CC0 1.0       morganpurkis, "Silenced Gunshot 3.wav", https://freesound.org/s/381569/
+lmg_clank.ogg           CC0 1.0       serøutōnin--deprivəd, "An M60 machine gun being shot once with clangy bolt and bullet chain sounds", https://freesound.org/s/882745/
 shot_far_1.ogg          CC0 1.0       morganpurkis, "Distant Gunshot 4 (Mono).wav", https://freesound.org/s/384714/
 shot_far_2.ogg          CC0 1.0       morganpurkis, "Distant Gunshot 3.wav", https://freesound.org/s/384715/
 shot_far_3.ogg          CC0 1.0       morganpurkis, "Distant Gunshot 2 (Mono).wav", https://freesound.org/s/384716/
@@ -66,6 +97,13 @@ ak_mag_in_2.ogg         CC0 1.0       serøutōnin--deprivəd, "A gun's magazine
 ak_bolt_1.ogg           CC0 1.0       serøutōnin--deprivəd, "AK-47 assault rifle being cocked 3x", https://freesound.org/s/675008/
 ak_bolt_2.ogg           CC0 1.0       serøutōnin--deprivəd, "AK-47 assault rifle being cocked 3x", https://freesound.org/s/675008/
 ak_bolt_3.ogg           CC0 1.0       serøutōnin--deprivəd, "AK-47 assault rifle being cocked 3x", https://freesound.org/s/675008/
+ar_mag_out.ogg          CC0 1.0       serøutōnin--deprivəd, "An M16 Rifle being reloaded while empty; full sequence", https://freesound.org/s/725397/
+ar_mag_in.ogg           CC0 1.0       serøutōnin--deprivəd, "An M16 Rifle being reloaded while empty; full sequence", https://freesound.org/s/725397/
+ar_bolt.ogg             CC0 1.0       serøutōnin--deprivəd, "An M16 Rifle being reloaded while empty; full sequence", https://freesound.org/s/725397/
+lmg_bolt.ogg            CC0 1.0       qubodup, "Pulling and Releasing Barrett M82A1 Charging Handle to Load Round 1", https://freesound.org/s/855598/
+bipod.ogg               CC0 1.0       qubodup, "Pulling and Releasing Barrett M82A1 Charging Handle to Load Round 1", https://freesound.org/s/855598/
+light_click_1.ogg       CC0 1.0       quetum, "flashlightClick", https://freesound.org/s/770346/
+light_click_2.ogg       CC0 1.0       quetum, "flashlightClick", https://freesound.org/s/770346/
 rpg_round_in_1.ogg      CC0 1.0       serøutōnin--deprivəd, "Inserting a rocket into an RPG-7 rocket launcher; full sequence", https://freesound.org/s/725401/
 rpg_round_in_2.ogg      CC0 1.0       serøutōnin--deprivəd, "Inserting a rocket into an RPG-7 rocket launcher; full sequence", https://freesound.org/s/725401/
 rpg_seat_1.ogg          CC0 1.0       serøutōnin--deprivəd, "Inserting a rocket into an RPG-7 rocket launcher; full sequence", https://freesound.org/s/725401/

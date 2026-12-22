@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { asset } from './assets.js';
 import { FX_LAYER, SOFT, FOG } from './autumn.js';
+import { GUN } from './arsenal.js';
 
 // Shot effects: bullet holes and stains (decals), dust, chips, sparks, blood, muzzle flashes, rocket trails,
 // electric arcs.
@@ -8,14 +9,14 @@ import { FX_LAYER, SOFT, FOG } from './autumn.js';
 // fx/particles.png (4 x 4 tiles) and fx/volumes.png (the flipbooks of fire, smoke and dust).
 
 const SURFACES = {
-  plaster: ['plaster', 'whitewash', 'ceiling', 'wallpaper', 'wallpaper_hall', 'kitchen_paint', 'stairpaint', 'insert', 'screen', 'stone', 'plinth', 'concrete', 'porch', 'moss', 'curb', 'terrazzo', 'roof', 'insulation', 'seam', 'k18_panel', 'k18_infill', 'k18_shield', 'k14_panel', 'k14_infill', 'k14_base', 'wt_concrete', 'wt_radome', 'k22_stone', 'k22_cast', 'k22_foundation', 'k22_closure', 'k22_bitumen', 'town_wall_plaster', 'town_wall_panel', 'town_plinth', 'town_fence', 'town_fence_far', 'town_far', 'town_curb', 'town_sleeper', 'town_pole', 'town_wallpaper', 'town_ceiling', 'town_frame', 'town_roof_felt', 'town_roof_slate'],
-  brick: ['brick', 'k18_brick', 'k14_brick', 'k22_silicate', 'k22_rainbrick', 'town_wall_brick', 'town_wall_silicate'],
-  wood: ['door_planks', 'bench_wood', 'parquet', 'boards', 'door_white', 'door_apartment', 'handrail', 'frame', 'sash', 'k18_door', 'k14_door', 'furn_veneer', 'furn_laminate', 'pond_bark', 'pond_cut', 'town_wall_wood', 'town_door'],
-  metal: ['k14_steel_door', 'k14_sheet_green', 'k14_sheet_orange', 'k14_sheet_white', 'k14_sheet_rust', 'galvanized', 'grate', 'drip', 'metal_dark', 'flashing', 'vent', 'sign', 'k18_gutter', 'wt_tank', 'wt_tank_low', 'wt_rust', 'wt_booth', 'wt_roof', 'wt_door', 'wt_mesh', 'wt_red', 'wt_white', 'wt_rru', 'wt_dish', 'wt_louvre', 'wt_rack', 'wt_beacon', 'furn_enamel', 'furn_metal', 'door_brass', 'town_roof_metal', 'town_rail', 'town_rail_top', 'town_barrier', 'town_sign', 'town_lamp', 'town_cabinet', 'car_body', 'car_burnt'],
+  plaster: ['plaster', 'whitewash', 'ceiling', 'wallpaper', 'wallpaper_hall', 'kitchen_paint', 'stairpaint', 'insert', 'screen', 'stone', 'plinth', 'concrete', 'porch', 'moss', 'curb', 'terrazzo', 'roof', 'insulation', 'seam', 'k18_panel', 'k18_infill', 'k18_shield', 'k14_panel', 'k14_infill', 'k14_base', 'wt_concrete', 'wt_radome', 'k22_stone', 'k22_cast', 'k22_foundation', 'k22_closure', 'k22_bitumen', 'town_wall_plaster', 'town_wall_panel', 'town_plinth', 'town_fence', 'town_fence_far', 'town_far', 'town_curb', 'town_sleeper', 'town_pole', 'town_wallpaper', 'town_ceiling', 'town_frame', 'town_roof_felt', 'town_roof_slate', 'gar_slate', 'gar_slate_dark', 'gar_slate_brown', 'gar_felt', 'gar_concrete', 'gar_pebble', 'gar_floor'],
+  brick: ['brick', 'k18_brick', 'k14_brick', 'k22_silicate', 'k22_rainbrick', 'town_wall_brick', 'town_wall_silicate', 'gar_brick', 'gar_redbrick', 'gar_inner'],
+  wood: ['door_planks', 'bench_wood', 'parquet', 'boards', 'door_white', 'door_apartment', 'handrail', 'frame', 'sash', 'k18_door', 'k14_door', 'furn_veneer', 'furn_laminate', 'pond_bark', 'pond_cut', 'town_wall_wood', 'town_door', 'gar_wood', 'gar_ceil', 'gar_shelf'],
+  metal: ['k14_steel_door', 'k14_sheet_green', 'k14_sheet_orange', 'k14_sheet_white', 'k14_sheet_rust', 'galvanized', 'grate', 'drip', 'metal_dark', 'flashing', 'vent', 'sign', 'k18_gutter', 'wt_tank', 'wt_tank_low', 'wt_rust', 'wt_booth', 'wt_roof', 'wt_door', 'wt_mesh', 'wt_red', 'wt_white', 'wt_rru', 'wt_dish', 'wt_louvre', 'wt_rack', 'wt_beacon', 'furn_enamel', 'furn_metal', 'door_brass', 'town_roof_metal', 'town_rail', 'town_rail_top', 'town_barrier', 'town_sign', 'town_lamp', 'town_cabinet', 'car_body', 'car_burnt', 'gar_door', 'gar_zinc', 'gar_white', 'gar_blue', 'gar_maroon', 'gar_steel', 'gar_redsteel', 'gar_rust', 'gar_pipe', 'gar_black', 'gar_yellow', 'gar_tool', 'gar_jar'],
   tile: ['tile_floor', 'tile_wall', 'kitchen_floor', 'furn_dark'],
-  soft: ['linoleum', 'town_linoleum', 'mat', 'furn_fabric', 'furn_bedding', 'furn_carpet', 'door_leather'],
+  soft: ['linoleum', 'town_linoleum', 'mat', 'furn_fabric', 'furn_bedding', 'furn_carpet', 'door_leather', 'gar_rubber'],
   asphalt: ['asphalt', 'town_asphalt', 'town_pavement', 'town_ballast'],
-  grass: ['grass', 'town_grass', 'dirt', 'town_dirt', 'soil', 'leaf', 'petal', 'pond_mud', 'pond_willow', 'park_floor'],
+  grass: ['grass', 'town_grass', 'dirt', 'town_dirt', 'soil', 'leaf', 'petal', 'pond_mud', 'pond_willow', 'park_floor', 'gar_dirt'],
 };
 const SURFACE_OF = new Map();
 for (const [s, names] of Object.entries(SURFACES)) for (const n of names) SURFACE_OF.set(n, s);
@@ -38,8 +39,6 @@ export const P = { smoke: 0, dust: 1, spark: 2, drop: 3, chip: 4, glitter: 5, sh
   fireBook: 16, smokeBook: 17, dustBook: 18 };
 const FLASH_JET = P.flashSide + 3;      // the side flash without the jets of a muzzle brake
 const variant = (tile) => tile + Math.floor(Math.random() * 4);
-const BLOOD_WALL = { pm: 0.25, ak74m: 0.35, svd: 0.5, rpg7: 0.5 };
-const FLASH = { pm: 0.12, ak74m: 0.25, svd: 0.3, rpg7: 0.6 };
 
 const DECALS = 2048;
 const DOOR_DECALS = 16, DOOR_TOTAL = 64;
@@ -593,7 +592,7 @@ export function createFx({ scene, octree, world, light, ambient }) {
     particles({ n: 4, p: point, dir: _back.copy(dir).negate(), cone: 0.6, speed: [1, 2.5], tile: P.drop, color: 0x5a0a0a, size: 0.01, life: 1.6, gravity: 1, drag: 0.3, stretch: 0.02, floor, stain: true, hold: true });
     _ray.set(point, dir);
     const d = world.rayDistance(_ray, 2.5, _n);
-    if (d < 2.5) decal(_v.copy(point).addScaledVector(dir, d), _w.copy(_n), Math.random() < 0.5 ? TILE.bloodA : TILE.bloodB, BLOOD_WALL[weapon] ?? 0.35);
+    if (d < 2.5) decal(_v.copy(point).addScaledVector(dir, d), _w.copy(_n), Math.random() < 0.5 ? TILE.bloodA : TILE.bloodB, GUN[weapon]?.blood ?? 0.35);
   }
 
   /** A bullet hits the plate carrier: fabric dust, fibres, a few sparks. */
@@ -773,7 +772,7 @@ export function createFx({ scene, octree, world, light, ambient }) {
    * backblast). `own` = a shot of the own player: actors.js draws its flames on the first-person layer; here only the smoke.
    */
   function muzzle(pos, dir, weapon = 'ak74m', own = false) {
-    const L = FLASH[weapon] ?? 0.25;
+    const L = GUN[weapon]?.flashSize ?? 0.25;
     const side = (d, len, tile = variant(P.flashSide)) => particles({ n: 1, p: _v.copy(pos).addScaledVector(d, len / 2), tile, color: 0xffe0a0, size: len * 0.5, axis: d, axisLen: 2, life: 0.05, additive: true, sizeJitter: 0.1 });
     if (!own) side(dir, L);
     if (weapon === 'rpg7') {
