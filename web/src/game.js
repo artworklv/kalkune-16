@@ -2385,6 +2385,16 @@ export function setupGame(ctx) {
       }
       return _casters;
     },
+    /** The places [x, z] of all living players, the own one too, for the crowds of the world map (written into `out`). */
+    crowd(out) {
+      out.length = 0;
+      if (mode === 'play' && alive) {
+        const f = ctx.feet();
+        out.push([f.x, f.z]);
+      }
+      for (const pl of players.values()) if (pl.alive && (pl.track.s.length || pl.seat)) out.push([pl.pos.x, pl.pos.z]);
+      return out;
+    },
     update(dt, now, isActive) {
       active = isActive;
       if (!active) firing = aimHeld = false;
