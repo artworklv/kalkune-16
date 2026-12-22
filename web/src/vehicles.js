@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import { OBB } from 'three/addons/math/OBB.js';
 import { Capsule } from 'three/addons/math/Capsule.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { capLevels, CAPS } from './lod.js';
+import { capLevels, CAPS, valuesOf } from './lod.js';
+import { bend, bendArrays } from './dent.js';
+import { GROUP_STATIC } from './physics.js';
 import { PoseTrack } from './remote.js';
 import { P } from './fx.js';
 
@@ -23,14 +25,16 @@ import { P } from './fx.js';
  *   cars                    the cars ({ c, group, body, hp, flat, glass, st, seats, auth, ... })
  *   me, offline             the own id (0xffff offline: then each car is simulated here)
  *   onRun, onCrash, onWake, onRest   hooks (game.js sends `run`, `crash`, `cwake`, `crest`)
+ *   crash(c, ev)            the `crash` event of the server: the dent (dent.js), the lost doors and the windshield
+ *   cover(c, left)          the car lies overturned and explodes in `left` s (< 0 = it stands again)
  *   remoteBodies            () => [{ id, pos (feet), vel, crouched }] of the living unseated remote players
  *   create(list)            the cars of `welcome.cars` or of cars.json ({ home: [x, y|null, z, yaw], ... })
  *   setAuth, setSeat, setDamage, fire, boom, respawn, push, breakPane, lowerWindow
  *   setControls(c, {throttle, brake, steer, handbrake}), setLights(c, on), setHorn(c, on)
  *   update(dt, rt)          after physics.step: the drawn poses, wheels, lamps, effects, sounds, contacts
  *   ray(o, d, max, skip)    the car parts on a ray (bullets): [{ t, c, kind, pane, wheel, part, point, normal }]
- *   collide(capsule)        the deepest contact of a player capsule with a car, or false
- *   aim(ray, max), near(feet, max), seatPose, eye, exitPoint, packState, applyRemote, hud(c)
+ *   collide(capsule, skip)  the deepest contact of a player capsule with a car (not car `skip`), or false
+ *   aim(ray, max), near(feet, max), seatPose, eye, exitPoint, throwPoint, packState, applyRemote, hud(c)
  *   warm(at), warmEnd(), state(), hide(on), shell(c)
  */
 
@@ -73,9 +77,23 @@ const FLAT_PULL = 0.0011;
 const SURFACE_GRIP = { asphalt: 1, tile: 0.9, plaster: 0.9, brick: 0.9, metal: 0.7, wood: 0.7, soft: 0.6, grass: 0.55 };
 const SEND_DT = 1 / 30;
 const RUN_MIN = 4.2, CRASH_MIN = 6;
+// A crash (`impact`): the change of the velocity in one step (m/s) that opens it, the steps that it adds up (a contact
+// can need more than one), the time between two crashes; the server has the other rules
+const HIT_DV = 3, HIT_STEPS = 3, CRASH_GAP = 0.5, CRASH_MAX = 90;
+const TOUCH = 0.12;                              // m: a contact this near counts
+const MAX_DENTS = 8;                             // as the server
+const SHOVE_S = 0.6;                             // s: a rammed car that this page gets in this time takes the push
+// the water at the engine that stalls it; it starts again after DRY_S s with less than DRY water
+const STALL_WATER = 0.30, DRY = 0.05, DRY_S = 3;
+const WADE_DRAG = 0.68, WADE_STILL = 1.5;        // the drag of the water: 1/m of the speed, 1/s for 1 m of water
+const TRUNK_MIN = 0.07, TRUNK_TICK = 0.1;        // m: a thinner trunk (a bush) does not stop a car
 const BOOM_R = 7, ROCKET_R = 5, C4_R = 9;
 const WINDOW_DROP = 0.45;
 const SEAT_PANE = [2, 3, 4, -1, 5];               // the door pane of each seat
+const DOORS = ['door_FL', 'door_FR', 'door_RL', 'door_RR'];      // the bits 0..3 of `lost`; pane 2 + i is in door i
+const LOST_WINDSHIELD = 1 << 4;
+const DOOR_SWING = 1.22;
+const DOOR_LIFE = 10;                            // s: a door that flew off leaves the physics
 const DOOR_OF_SEAT = ['door_FL', 'door_FR', 'door_RL', 'door_RL', 'door_RR'];
 // the parts of the body for a bullet (car frame): the engine bay and the fuel tank
 const ENGINE_BOX = new THREE.Box3(new THREE.Vector3(-0.40, 0.30, -1.70), new THREE.Vector3(0.40, 0.85, -0.80));
@@ -103,7 +121,7 @@ const _m = new THREE.Matrix4(), _ray = new THREE.Ray(), _box = new THREE.Box3();
 const _o = new THREE.Vector3(), _d = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3();
 const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0);
 
-export async function setupVehicles({ scene, physics, world, fx, audio, lights, lods, autumn, town, pond, occlusion, gltf, spots, camera, destruction }) {
+export async function setupVehicles({ scene, physics, world, fx, audio, lights, lods, autumn, town, pond, trees, occlusion, gltf, spots, camera, destruction }) {
   const RAPIER = physics.RAPIER;
   const tpl = gltf.scene.getObjectByName('car') ?? gltf.scene;
   tpl.updateMatrixWorld(true);
@@ -123,7 +141,6 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
   const enginePt = local('engine', new THREE.Vector3(0, 0.75, -1.35));
   const fuelPt = local('fuel', new THREE.Vector3(-0.1, 0.32, 1.6));
   const exhaustPt = local('exhaust', new THREE.Vector3(0.45, 0.25, 2.1));
-  const roofY = new THREE.Box3().setFromObject(tpl.getObjectByName('body') ?? tpl).max.y || 1.525;
 
   // the ray shell: closed, windows open; the colliders and the bullet test use it
   const shellNode = tpl.getObjectByName('ray_shell');
@@ -151,6 +168,12 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
       b.set(new THREE.Vector3(-HALF[0], 0.25, z0), new THREE.Vector3(HALF[0], k === 1 ? 2 * BOX_Y : 0.95, z1));
     }
     return b;
+  });
+
+  // the doors at rest in the car frame (with their mirrors)
+  const doorBoxes = DOORS.map((n) => {
+    const o = tpl.getObjectByName(n);
+    return o ? new THREE.Box3().setFromObject(o).applyMatrix4(toCar) : null;
   });
 
   // Fewer draw calls: the tailgate (it does not open) goes into the body; the tyre and the rim of a wheel are one mesh
@@ -191,7 +214,7 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
   // the levels of detail of the body and the wheels; the burnt paint
   tpl.traverse((o) => {
     if (!o.isMesh || o === shellNode) return;
-    if (o.name === 'body' || o.parent?.name === 'body' || /^wheel_/.test(o.name) || /^wheel_/.test(o.parent?.name ?? '')) lodJobs.push(capLevels(o.geometry, CAPS.hard));
+    if (o.name === 'body' || o.parent?.name === 'body' || /^door_/.test(o.name) || /^door_/.test(o.parent?.name ?? '') || /^wheel_/.test(o.name) || /^wheel_/.test(o.parent?.name ?? '')) lodJobs.push(capLevels(o.geometry, CAPS.hard));
   });
   let bodyMat = null;
   tpl.traverse((o) => { if (o.isMesh && o.material.name === 'k16_car_body') bodyMat = o.material; });
@@ -235,7 +258,7 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
     const panes = [];
     for (let i = 0; i < 8; i++) {
       const o = node(`glass_${i}`);
-      panes.push(o ? { node: o, y0: o.position.y, drop: 0, target: 0, broken: false, crack: false, first: 0, count: 0, index: null } : null);
+      panes.push(o ? { i, node: o, p0: o.position.clone(), q0: o.quaternion.clone(), drop: 0, target: 0, broken: false, crack: false, first: 0, count: 0, index: null } : null);
     }
     // own copies of the glass and lamp materials: the lamps and the broken panes of each car
     const holder = new THREE.Group();
@@ -296,9 +319,9 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
     const steering = node('steering');
     const axis = steering?.userData.axis ? new THREE.Vector3().fromArray(steering.userData.axis).normalize() : new THREE.Vector3(0, 0.45, 0.89).normalize();
     const doors = {};
-    for (const n of ['door_FL', 'door_FR', 'door_RL', 'door_RR']) {
+    for (const n of DOORS) {
       const o = node(n);
-      if (o) doors[n] = { node: o, q0: o.quaternion.clone(), axis: new THREE.Vector3().fromArray(o.userData.hinge ?? [0, 1, 0]).normalize(), a: 0, target: 0, sign: n.endsWith('L') ? -1 : 1 };
+      if (o) doors[n] = { node: o, lost: false, q0: o.quaternion.clone(), axis: new THREE.Vector3().fromArray(o.userData.hinge ?? [0, 1, 0]).normalize(), a: 0, target: 0, sign: n.endsWith('L') ? -1 : 1 };
     }
     scene.add(group);
 
@@ -310,7 +333,10 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
       input: { throttle: 0, brake: 0, steer: 0, handbrake: 0 }, lights: false, horn: false,
       rpm: 0, gear: 1, shiftT: 0, steer: 0, spin: [0, 0, 0, 0], susp: [0.11, 0.11, 0.11, 0.11], braking: false, reverse: false,
       grip: [1, 1, 1, 1], gripT: 0, stalled: false,
-      pos: new THREE.Vector3(), quat: new THREE.Quaternion(), vel: new THREE.Vector3(), prevV: new THREE.Vector3(), hasPrev: false,
+      pos: new THREE.Vector3(), quat: new THREE.Quaternion(), vel: new THREE.Vector3(), hasPrev: false,
+      // the velocity after the last step and before it, the part of the water; the open crash, the push of a car that rammed it
+      now: new THREE.Vector3(), was: new THREE.Vector3(), waterDv: new THREE.Vector3(), hit: null, shove: null, wade: 0, dryT: 0,
+      dents: [], lost: 0, skin: null, boxes, over: 0,
       track: new PoseTrack(), bytes: new Uint8Array(34), asleep: true, restT: 0, restSent: false,
       runs: new Map(), crashAt: -1e9, wakeAt: new Map(), ensureAt: new THREE.Vector3(1e9, 0, 0), ensureT: 0,
       smokeT: 0, fireT: 0, burnUntil: 0, fireLight: null, headlight: null, sounds: {}, engineOn: false,
@@ -348,24 +374,41 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
     C.group.updateMatrixWorld(true);
     C.ensureAt?.set(1e9, 0, 0);      // the static world at the new place at once (update)
     C.ensureT = 0;
+    C.settling = true;
   }
 
-  function makeBody(C) {
-    const desc = RAPIER.RigidBodyDesc.dynamic().setTranslation(C.pos.x, C.pos.y, C.pos.z)
-      .setRotation(C.quat).setCanSleep(true).setAngularDamping(0.3);      // the air drag is in stepCar
-    const body = physics.world.createRigidBody(desc);
-    body.setAdditionalMassProperties(MASS, { x: 0, y: COM_Y, z: -0.15 }, { x: 1797, y: 1810, z: 426 }, { x: 0, y: 0, z: 0, w: 1 }, true);
+  // The 3 colliders of the body and the boxes for the players, with the dents of the car: a crushed nose leaves no
+  // invisible front.
+  function makeHulls(C) {
+    for (const col of C.colliders) physics.world.removeCollider(col, false);
+    C.colliders.length = 0;
+    C.boxes = C.dents.length ? [] : boxes;
     for (let k = 0; k < 3; k++) {
-      const h = hulls[k];
-      let d = h.length >= 12 ? RAPIER.ColliderDesc.convexHull(new Float32Array(h)) : null;
+      const h = Float32Array.from(hulls[k]);
+      if (C.dents.length) {
+        for (const d of C.dents) bendArrays(d, h, null);
+        const b = new THREE.Box3();
+        if (h.length) b.setFromArray(h); else b.copy(boxes[k]);
+        C.boxes.push(b);
+      }
+      let d = h.length >= 12 ? RAPIER.ColliderDesc.convexHull(h) : null;
       if (!d) {
-        const b = boxes[k];
+        const b = C.boxes[k];
         b.getCenter(_v);
         b.getSize(_w);
         d = RAPIER.ColliderDesc.cuboid(_w.x / 2, _w.y / 2, _w.z / 2).setTranslation(_v.x, _v.y, _v.z);
       }
-      C.colliders.push(physics.world.createCollider(d.setDensity(0).setFriction(0.4).setRestitution(0.1).setCollisionGroups(0x0010001f), body));
+      C.colliders.push(physics.world.createCollider(d.setDensity(0).setFriction(0.4).setRestitution(0.1).setCollisionGroups(0x0010001f), C.body));
     }
+  }
+
+  function makeBody(C) {
+    const desc = RAPIER.RigidBodyDesc.dynamic().setTranslation(C.pos.x, C.pos.y, C.pos.z)
+      .setRotation(C.quat).setCanSleep(true).setAngularDamping(0.3).setCcdEnabled(true);      // the air drag is in stepCar
+    const body = physics.world.createRigidBody(desc);
+    body.setAdditionalMassProperties(MASS, { x: 0, y: COM_Y, z: -0.15 }, { x: 1797, y: 1810, z: 426 }, { x: 0, y: 0, z: 0, w: 1 }, true);
+    C.body = body;
+    makeHulls(C);
     const ctl = physics.world.createVehicleController(body);
     ctl.indexUpAxis = 1;
     ctl.setIndexForwardAxis = 2;
@@ -380,7 +423,6 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
       ctl.setWheelFrictionSlip(i, SLIP);
       ctl.setWheelSideFrictionStiffness(i, 1);
     }
-    C.body = body;
     C.ctl = ctl;
     physics.track(body);
     setKind(C);
@@ -399,6 +441,7 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
       C.body.setLinvel(C.vel, true);
       C.ensureAt.set(1e9, 0, 0);
       physics.ensureStatic(C.pos, 6);
+      if (C.vel.lengthSq() < 0.01) C.settling = true;
     }
   }
 
@@ -408,6 +451,7 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
     if (C.st === 2) {         // a wreck rolls and stops; no drive
       for (let i = 0; i < 4; i++) { ctl.setWheelEngineForce(i, 0); ctl.setWheelBrake(i, PARKED * dt); }
       ctl.updateVehicle(dt, undefined, 0x00100011, (col) => col.parent() !== body);
+      C.hasPrev = false;
       return;
     }
     const lv = body.linvel();
@@ -478,10 +522,17 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
         world.rayDistance(_ray, 1, null, hit);
         C.grip[i] = hit.tri ? SURFACE_GRIP[hit.tri.surface] ?? 0.9 : 0.55;
       }
-      // the water of the pond under the engine deeper than 0.45 m: it stalls
-      _a.copy(enginePt).applyQuaternion(_q);
+      // water over the bottom of the engine: it stalls, and starts again when it stood dry for some time
+      _a.set(enginePt.x, 0, enginePt.z).applyQuaternion(_q);
       const t = body.translation();
-      C.stalled = pond.depth(t.x + _a.x, t.z + _a.z, t.y) > 0.45;
+      const water = waterDepth(t.x + _a.x, t.z + _a.z, t.y + _a.y);
+      C.wade = waterDepth(t.x, t.z, t.y);
+      if (water > STALL_WATER) C.stalled = true;
+      C.dryT = water < DRY ? C.dryT + 0.1 : 0;
+      if (C.stalled && C.dryT >= DRY_S) {
+        C.stalled = false;
+        if (drive) audio.play('car_start', C.pos);
+      }
     }
     for (let i = 0; i < 4; i++) {
       const flat = (C.flat >> i) & 1, front = i < 2;
@@ -503,21 +554,130 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
       const drag = (CD_A * speed * speed + (contact ? ROLL : 0)) * dt / speed;
       body.applyImpulse({ x: -_v.x * drag, y: -_v.y * drag, z: -_v.z * drag }, true);
     }
+    // the drag of the water (not a crash: `impact` takes it out)
+    C.waterDv.set(0, 0, 0);
+    if (C.wade > 0) {
+      const k = (WADE_DRAG * Math.min(C.wade, 1) * speed + WADE_STILL * C.wade) * dt;
+      C.waterDv.copy(_v).multiplyScalar(-k / (1 + k));
+      body.applyImpulse(_a.copy(C.waterDv).multiplyScalar(MASS), true);
+    }
     ctl.updateVehicle(dt, undefined, 0x00100011, (col) => col.parent() !== body);
     antiRoll(C, dt);
-    // a crash: the change of the velocity in one step, without gravity
-    if (C.hasPrev) {
-      _a.subVectors(_v, C.prevV);
-      _a.y += 9.81 * dt;
-      const dv = _a.length();
-      if (dv > CRASH_MIN && C.time - C.crashAt > 0.5) {
-        C.crashAt = C.time;
-        V.onCrash?.(C.c, dv);
-        audio.play('car_crash', C.pos);
+    C.hasPrev = true;
+  }
+
+  const waterDepth = (x, z, feet) => Math.max(pond.depth(x, z, feet), town ? town.waterDepth(x, z, feet) : 0);
+
+  // ---------------------------------------------------------------- crashes (mine cars)
+  // A sudden change of the velocity opens a crash; after HIT_STEPS steps it is complete and goes to the server.
+  function impact(C, dt) {
+    if (!C.hasPrev) { C.hit = null; return; }
+    let H = C.hit;
+    if (!H) {
+      _a.subVectors(C.now, C.was).sub(C.waterDv).y += 9.81 * dt;
+      if (_a.length() <= HIT_DV || C.time - C.crashAt <= CRASH_GAP) return;
+      H = C.hit = { n: 0, u: C.was.clone(), water: new THREE.Vector3(), pts: [], other: null, ou: null };
+    }
+    H.n++;
+    H.water.add(C.waterDv);
+    if (!H.pts.length) touch(C, H);
+    if (H.n < HIT_STEPS) return;
+    C.hit = null;
+    report(C, H, dt);
+  }
+
+  const toLocal = (C, p, out) => {      // a game point in the frame of the body as it is now in the physics
+    const t = C.body.translation(), r = C.body.rotation();
+    return out.set(p.x - t.x, p.y - t.y, p.z - t.z).applyQuaternion(_qi.set(-r.x, -r.y, -r.z, r.w));
+  };
+  // the contact points of car C with the world and the other cars (car frame), and the other car
+  function touch(C, H) {
+    for (const col of C.colliders) {
+      const near = [];
+      physics.world.contactPairsWith(col, (c2) => { near.push(c2); });
+      for (const c2 of near) {
+        const body = c2.parent();
+        const D = body && V.cars.find((o) => o.body?.handle === body.handle);
+        if (body && !D && !body.isFixed()) continue;      // a shard, a ragdoll, a piece
+        // (the step that stopped the car leaves the contacts of the shapes, not always those of the solver)
+        physics.world.contactPair(col, c2, (m, flipped) => {
+          if (Math.abs(m.normal().y) > 0.7) return;       // the ground
+          for (let i = 0; i < m.numContacts(); i++) {
+            if (m.contactDist(i) > TOUCH) continue;
+            const p = flipped ? m.localContactPoint2(i) : m.localContactPoint1(i);      // the hulls are in the car frame
+            if (!p) continue;
+            H.pts.push(new THREE.Vector3(p.x, p.y, p.z));
+            if (D && !H.other) { H.other = D; H.ou = (D.hit?.u ?? D.was).clone(); }
+          }
+        });
       }
     }
-    C.prevV.copy(_v);
-    C.hasPrev = true;
+  }
+
+  const round = (v, n) => { const k = 10 ** n; return [v.x, v.y, v.z].map((x) => Math.round(x * k) / k); };
+  const inBox = (p) => p.set(clamp(p.x, -HALF[0], HALF[0]), clamp(p.y, 0, 2 * BOX_Y), clamp(p.z, -HALF[2], HALF[2]));
+  function report(C, H, dt) {
+    const dv = new THREE.Vector3().subVectors(C.now, H.u).sub(H.water);
+    dv.y += 9.81 * HIT_STEPS * dt;
+    const size = dv.length();
+    if (size < 1e-3) return;
+    const dir = dv.clone().divideScalar(size), D = H.other;
+    const v = Math.min(CRASH_MAX, D ? Math.abs(_a.subVectors(H.u, H.ou).dot(dir)) : Math.min(size, H.u.length()));
+    if (v <= CRASH_MIN) return;
+    const turnOf = (o) => { const r = o.body.rotation(); return _q.set(r.x, r.y, r.z, r.w); };
+    const d = dir.clone().applyQuaternion(turnOf(C).invert());
+    const p = new THREE.Vector3();
+    let w = 0.5;
+    if (H.pts.length) {
+      for (const x of H.pts) p.add(x);
+      p.divideScalar(H.pts.length);
+      const len = Math.hypot(d.x, d.z) || 1;
+      w = 0;
+      for (const x of H.pts) w = Math.max(w, Math.abs((x.x - p.x) * d.z - (x.z - p.z) * d.x) / len);
+      w = clamp(w + 0.25, 0.3, 1.1);
+    } else p.set(-HALF[0] * d.x, 0.6, -HALF[2] * d.z);
+    inBox(p);
+    C.crashAt = C.time;
+    let o;
+    if (D) {
+      const at = p.clone().applyQuaternion(turnOf(C)).add(C.body.translation());
+      o = {
+        c: D.c, p: round(inBox(toLocal(D, at, new THREE.Vector3())), 3),
+        d: round(dir.clone().negate().applyQuaternion(turnOf(D).invert()), 4), u: round(H.ou, 2),
+      };
+      D.crashAt = D.time;      // one report for one collision
+      D.hit = null;
+      if (!mine(D) && D.auth === 0) {
+        // a resting car without a client is kinematic: this page takes it and gives it the push then (setAuth)
+        D.shove = { j: dir.clone().multiplyScalar(-0.5 * v * MASS), at, t: performance.now() / 1000 };
+        V.onWake?.(D.c);
+      }
+    }
+    V.onCrash?.({ c: C.c, v: Math.round(v * 100) / 100, p: round(p, 3), d: round(d, 4), w: Math.round(w * 100) / 100, u: round(H.u, 2), o });
+  }
+
+  // ---------------------------------------------------------------- the trunks of the trees near the mine cars
+  const trunks = new Map();      // tree (trees.js) -> its collider
+  let trunkT = 0;
+  function moveTrunks(dt) {
+    trunkT -= dt;
+    if (trunkT > 0) return;
+    trunkT = TRUNK_TICK;
+    const wanted = new Set();
+    for (const C of V.cars) {
+      if (!C.body || !mine(C) || C.body.isSleeping()) continue;
+      trees.near(C.pos.x, C.pos.z, 8 + 0.5 * C.vel.length(), (t) => { if (t.r >= TRUNK_MIN) wanted.add(t); });
+    }
+    for (const [t, col] of trunks) {
+      if (wanted.has(t)) continue;
+      physics.world.removeCollider(col, false);
+      trunks.delete(t);
+    }
+    for (const t of wanted) {
+      if (trunks.has(t)) continue;
+      trunks.set(t, physics.world.createCollider(RAPIER.ColliderDesc.cylinder(1.6, t.r).setTranslation(t.x, t.y + 1.4, t.z)
+        .setFriction(0.6).setCollisionGroups(GROUP_STATIC)));
+    }
   }
 
   // The anti-roll bars: the body over the more compressed wheel of an axle is pushed up, over the other wheel down
@@ -540,8 +700,15 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
     for (const C of V.cars) {
       C.time += dt;
       if (!C.body) continue;
+      C.was.copy(C.now);
+      C.now.copy(mine(C) ? C.body.linvel() : C.vel);
+    }
+    for (const C of V.cars) {
+      if (!C.body) continue;
       if (mine(C)) {
-        if (town && !town.ready(C.pos.x, C.pos.z)) {
+        // a car that was just put at its place waits for the ground under all its wheels
+        if (C.settling && physics.built(C.pos, 2.5)) C.settling = false;
+        if (C.settling || (town && !town.ready(C.pos.x, C.pos.z))) {
           // outside the site the tile under the car is still loading: it waits, without gravity; the stop is no crash
           C.body.setLinvel({ x: 0, y: 0, z: 0 }, false);
           C.body.setAngvel({ x: 0, y: 0, z: 0 }, false);
@@ -551,6 +718,7 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
         }
         if (C.body.gravityScale() !== 1) C.body.setGravityScale(1, true);
         if (C.body.isSleeping() && !driverMe(C)) { C.hasPrev = false; continue; }
+        impact(C, dt);
         stepCar(C, dt);
       } else {
         C.body.setNextKinematicTranslation(C.pos);
@@ -583,11 +751,14 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
       if (mine(C)) {
         const now = performance.now() / 1000;
         for (const b of recent) if (now - b.t < 0.5) push(b.p, b.kind, C);
+        if (C.shove && now - C.shove.t < SHOVE_S) C.body.applyImpulseAtPoint(C.shove.j, C.shove.at, true);
+        C.shove = null;
       }
     }
   }
 
-  function setSeat(c, s, id) {
+  /** `quiet` = no door opens (the player flew out). */
+  function setSeat(c, s, id, quiet = false) {
     const C = V.cars[c];
     if (!C || s < 0 || s >= SEAT_COUNT) return;
     const was = C.seats[s];
@@ -598,7 +769,7 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
       if (!id) { C.input.throttle = C.input.brake = C.input.steer = C.input.handbrake = 0; C.horn = false; }
     }
     const door = C.doors[DOOR_OF_SEAT[s]];
-    if (door && was !== id) {
+    if (door && !door.lost && !quiet && was !== id) {
       door.target = 1;
       door.close = 0.35;
       audio.play('car_door_open', C.pos);
@@ -606,12 +777,25 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
   }
 
   // ---------------------------------------------------------------- damage
+  const paneMid = (p) => {
+    if (!p.node.isMesh) return p.node.getWorldPosition(new THREE.Vector3());
+    if (!p.node.geometry.boundingBox) p.node.geometry.computeBoundingBox();
+    return p.node.geometry.boundingBox.getCenter(new THREE.Vector3()).applyMatrix4(p.node.matrixWorld);
+  };
+  // the glass of a pane falls out at the game point `at`
+  function shatter(C, p, at, dir = null) {
+    p.broken = true;
+    glassIndex(C);
+    fx.particles({ n: 26, p: at, v: dir ? _v.copy(dir).multiplyScalar(1.5) : null, spread: 2.2, tile: P.glitter, color: 0xdde8e4, size: [0.02, 0.03], life: [1.5, 3], gravity: 1, drag: 0.4, spin: 10, floor: at.y - 1.2, hold: true });
+    audio.play('glass_break', at);
+    audio.play('glass_shards', at, 1, 0.25);
+  }
   function breakPane(c, i, point = null, dir = null) {
     const C = V.cars[c] ?? V.extra.find((x) => x.c === c);
     const p = C?.panes[i];
     if (!p || p.broken) return;
     C.group.updateMatrixWorld(true);
-    const at = point ? point.clone() : p.node.getWorldPosition(new THREE.Vector3());
+    const at = point ? point.clone() : paneMid(p);
     if (i === 0) {
       // the laminated windshield cracks and stays; bullets pass through
       if (point) {
@@ -622,11 +806,7 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
       audio.play('glass_break', at, 0.6);
       return;
     }
-    p.broken = true;
-    glassIndex(C);
-    fx.particles({ n: 26, p: at, v: dir ? _v.copy(dir).multiplyScalar(1.5) : null, spread: 2.2, tile: P.glitter, color: 0xdde8e4, size: [0.02, 0.03], life: [1.5, 3], gravity: 1, drag: 0.4, spin: 10, floor: at.y - 1.2, hold: true });
-    audio.play('glass_break', at);
-    audio.play('glass_shards', at, 1, 0.25);
+    shatter(C, p, at, dir);
   }
 
   function setDamage(c, { hp, flat, glass }) {
@@ -678,19 +858,244 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
     for (const p of C.panes) if (p && !p.broken) { idx.set(p.index, n); n += p.index.length; }
     C.glassMesh.geometry.setIndex(new THREE.BufferAttribute(idx, 1));
   }
+  // (a pane of a door turns with it about its hinge)
   function glassDrop(C, p) {
-    p.node.position.y = p.y0 - WINDOW_DROP * p.drop;
+    const dy = -WINDOW_DROP * p.drop;
+    const D = p.i >= 2 && p.i <= 5 ? C.doors[DOORS[p.i - 2]] : null;
+    const turned = !!D && D.a > 0;
+    p.node.position.copy(p.p0).y += dy;
+    p.node.quaternion.copy(p.q0);
+    if (turned) {
+      _qs.setFromAxisAngle(D.axis, D.sign * D.a * DOOR_SWING);
+      p.node.position.sub(D.node.position).applyQuaternion(_qs).add(D.node.position);
+      p.node.quaternion.premultiply(_qs);
+    }
     if (!C.glassMesh) return;
     const a = C.glassMesh.geometry.attributes.position, base = C.glassMesh.geometry.userData.base;
-    const dy = -WINDOW_DROP * p.drop;
-    for (let k = p.first * 3 + 1, end = (p.first + p.count) * 3; k < end; k += 3) a.array[k] = base[k] + dy;
+    for (let k = p.first * 3, end = (p.first + p.count) * 3; k < end; k += 3) {
+      _u.set(base[k], base[k + 1] + dy, base[k + 2]);
+      if (turned) _u.sub(D.node.position).applyQuaternion(_qs).add(D.node.position);
+      _u.toArray(a.array, k);
+    }
     a.needsUpdate = true;
+  }
+
+  // ---------------------------------------------------------------- dents, lost doors
+  // The meshes that bend, with their own vertices (the cars share the geometry of the model until their first dent):
+  // [{ pos, nor (attributes), pos0, nor0 (at rest), m (mesh → car frame, the doors closed), door }]. The other
+  // attributes and the indices of the levels of detail stay shared: never dispose these geometries.
+  function skinOf(C) {
+    if (C.skin) return C.skin;
+    C.skin = [];
+    C.group.traverse((o) => {
+      if (!o.isMesh) return;
+      let part = null;
+      const m = new THREE.Matrix4();
+      for (let n = o; n && n !== C.group; n = n.parent) {
+        if (/^(body|tailgate|door_..|lamp_front|lamp_rear)$/.test(n.name)) part = n.name;
+        const D = C.doors[n.name];
+        m.premultiply(_m.compose(n.position, D ? D.q0 : n.quaternion, n.scale));
+      }
+      if (!part) return;
+      const levels = o.geometry.userData.lod ?? [o.geometry], src = levels[0];
+      const own = (a) => (a ? new THREE.BufferAttribute(Float32Array.from(valuesOf(a)), 3) : null);
+      const pos = own(src.attributes.position), nor = own(src.attributes.normal);
+      const fresh = levels.map((l) => {
+        const g = new THREE.BufferGeometry();
+        for (const name in l.attributes) g.setAttribute(name, l.attributes[name]);
+        g.setAttribute('position', pos);
+        if (nor) g.setAttribute('normal', nor);
+        g.setIndex(l.index);
+        g.boundingBox = src.boundingBox;
+        g.boundingSphere = src.boundingSphere;
+        return g;
+      });
+      if (o.geometry.userData.lod) for (const g of fresh) g.userData.lod = fresh;
+      o.geometry = fresh[0];
+      C.skin.push({ pos, nor, pos0: pos.array.slice(), nor0: nor?.array.slice() ?? null, m: m.elements, door: DOORS.indexOf(part) });
+    });
+    lods.add(C.group);
+    return C.skin;
+  }
+
+  const _bent = { x: 0, y: 0, z: 0 };
+  function addDent(C, dent) {
+    if (C.dents.length >= MAX_DENTS) return;
+    C.dents.push(dent);
+    for (const k of skinOf(C)) {
+      if (k.door >= 0 && (C.lost >> k.door) & 1) continue;      // its copy lies on the ground
+      if (!bendArrays(dent, k.pos.array, k.nor?.array ?? null, k.m)) continue;
+      k.pos.needsUpdate = true;
+      if (k.nor) k.nor.needsUpdate = true;
+    }
+    const g = C.glassMesh?.geometry;
+    if (g) {
+      const U = g.userData, nor = g.attributes.normal;
+      U.base0 ??= U.base.slice();
+      U.nor0 ??= nor.array.slice();
+      bendArrays(dent, U.base, nor.array);
+      nor.needsUpdate = true;
+      for (const p of C.panes) if (p) glassDrop(C, p);
+    }
+    for (const W of C.wheels) {
+      W.base0 ??= W.base.clone();
+      bend(dent, W.base.x, RADIUS, W.base.z, _bent);
+      W.base.x += 0.6 * (_bent.x - W.base.x);
+      W.base.z += 0.6 * (_bent.z - W.base.z);
+    }
+    makeHulls(C);
+    reshell(C);
+    dropDecals(C);
+  }
+
+  // the bullet holes would hang in the air over the bent body
+  function dropDecals(C) {
+    C.group.userData.fxDecals?.parent?.remove(C.group.userData.fxDecals);
+    C.group.userData.fxDecals = null;
+  }
+
+  // the bullet shell with the dents, without the doors that are gone
+  function reshell(C) {
+    if (!C.shell) return;
+    if (!C.dents.length && !(C.lost & 15)) { C.shell.geometry = shellGeo; return; }
+    const rest = valuesOf(shellGeo.attributes.position), pos = Float32Array.from(rest);
+    for (const d of C.dents) bendArrays(d, pos, null);
+    const src = shellGeo.index ? shellGeo.index.array : Array.from({ length: rest.length / 3 }, (_, i) => i);
+    const gone = doorBoxes.filter((b, i) => b && (C.lost >> i) & 1).map((b) => b.clone().expandByScalar(0.03));
+    const idx = [];
+    for (let t = 0; t < src.length; t += 3) {
+      _u.set(0, 0, 0);
+      for (let j = 0; j < 3; j++) _u.add(_n.fromArray(rest, 3 * src[t + j]));
+      _u.divideScalar(3);
+      if (Math.abs(_u.x) > 0.5 && gone.some((b) => b.containsPoint(_u))) continue;
+      idx.push(src[t], src[t + 1], src[t + 2]);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setIndex(idx);
+    g.computeBoundingSphere();
+    C.shell.geometry = g;
+  }
+
+  const flying = [];      // the doors that flew off: { C, obj, body (null = at rest), t }
+  /** The parts of `mask` are gone (bits 0..3 the doors, 4 the windshield); `fly` = they go now, with the speed of `ev`. */
+  function setLost(c, mask, fly, ev = null) {
+    const C = V.cars[c], fresh = C ? mask & ~C.lost : 0;
+    if (!fresh) return;
+    C.group.updateMatrixWorld(true);
+    C.lost |= mask;
+    const front = C.panes[0];
+    if (fresh & LOST_WINDSHIELD && front && !front.broken) {
+      if (fly) shatter(C, front, paneMid(front), _d.set(0, 0.5, -2).applyQuaternion(C.quat));
+      front.broken = true;
+      dropDecals(C);
+    }
+    for (let i = 0; i < 4; i++) {
+      if (!((fresh >> i) & 1)) continue;
+      if (fly) breakPane(c, i + 2);
+      if (C.panes[i + 2]) C.panes[i + 2].broken = true;
+      const D = C.doors[DOORS[i]];
+      if (!D) continue;
+      if (fly) flyDoor(C, D, i, ev?.v ?? 17);
+      D.lost = true;
+      D.node.visible = false;
+    }
+    glassIndex(C);
+    if (fresh & 15) reshell(C);
+  }
+
+  function flyDoor(C, D, i, v) {
+    const obj = D.node.clone(true), out = _d.set(D.sign, 0, 0).applyQuaternion(C.quat);
+    D.node.matrixWorld.decompose(obj.position, obj.quaternion, obj.scale);
+    obj.position.addScaledVector(out, 0.3);
+    obj.visible = true;
+    scene.add(obj);
+    lods.add(obj);
+    const r = () => (Math.random() * 2 - 1) * 6;
+    const body = physics.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(obj.position.x, obj.position.y, obj.position.z)
+      .setRotation(obj.quaternion).setAngvel({ x: r(), y: r(), z: r() })
+      .setLinvel(C.vel.x + out.x * (3 + 0.25 * v), C.vel.y + out.y * (3 + 0.25 * v) + 2, C.vel.z + out.z * (3 + 0.25 * v))
+      .setLinearDamping(0.05).setAngularDamping(0.4).setCcdEnabled(true));
+    doorBoxes[i].getSize(_u);
+    doorBoxes[i].getCenter(_w).sub(D.node.position);
+    physics.world.createCollider(RAPIER.ColliderDesc.cuboid(_u.x / 2, _u.y / 2, _u.z / 2).setTranslation(_w.x, _w.y, _w.z)
+      .setMass(22).setFriction(0.7).setRestitution(0.1).setCollisionGroups(0x00040011), body);
+    physics.track(body);
+    flying.push({ C, obj, body, t: 0 });
+  }
+  function moveDoors(dt) {
+    for (const F of flying) {
+      if (!F.body) continue;
+      F.t += dt;
+      physics.ensureStatic(F.obj.position, 2);
+      physics.pose(F.body, F.obj.position, F.obj.quaternion);
+      if (F.body.isSleeping() || F.t > DOOR_LIFE) {
+        physics.remove(F.body);
+        F.body = null;
+      }
+    }
+  }
+
+  // The car without dents, with all its parts.
+  function mend(C) {
+    for (let i = flying.length - 1; i >= 0; i--) {
+      const F = flying[i];
+      if (F.C !== C) continue;
+      if (F.body) physics.remove(F.body);
+      scene.remove(F.obj);
+      flying.splice(i, 1);
+    }
+    const bent = C.dents.length > 0, open = C.lost !== 0;
+    C.dents = [];
+    C.lost = 0;
+    for (const D of Object.values(C.doors)) {
+      D.lost = false;
+      D.a = D.target = 0;
+      D.close = undefined;
+      D.node.quaternion.copy(D.q0);
+      D.node.visible = true;
+    }
+    if (bent) {
+      for (const k of C.skin) {
+        k.pos.array.set(k.pos0);
+        k.pos.needsUpdate = true;
+        if (k.nor) { k.nor.array.set(k.nor0); k.nor.needsUpdate = true; }
+      }
+      const g = C.glassMesh?.geometry;
+      if (g) {
+        g.userData.base.set(g.userData.base0);
+        g.attributes.normal.array.set(g.userData.nor0);
+        g.attributes.normal.needsUpdate = true;
+      }
+      for (const W of C.wheels) W.base.copy(W.base0);
+      makeHulls(C);
+    }
+    if (bent || open) reshell(C);
+    C.over = C.wade = C.dryT = 0;
+    C.stalled = false;
+    C.hit = C.shove = null;
+  }
+
+  /** The `crash` event of the server: { v, p, d, w (as V.onCrash), lost, dent }. */
+  function crash(c, ev) {
+    const C = V.cars[c];
+    if (!C) return;
+    audio.play('car_crash', C.pos, clamp(ev.v / 14, 0.4, 1));
+    if (ev.dent) addDent(C, [...ev.p, ...ev.d, ev.w, ev.v]);
+    setLost(c, ev.lost, true, ev);
+  }
+
+  /** The car lies overturned: it explodes in `left` s; `left` < 0 = it stands again. */
+  function cover(c, left) {
+    const C = V.cars[c];
+    if (C) C.over = left >= 0 ? performance.now() / 1000 + left : 0;
   }
 
   function fire(c, left) {
     const C = V.cars[c];
     if (!C || C.st === 2) return;
     C.st = 1;
+    C.over = 0;
     C.burnUntil = performance.now() / 1000 + left;
     C.fireLight ??= lights.flash('carfire', C.pos);
     C.sounds.fire ??= audio.loop('car_fire_loop', C.pos);
@@ -719,6 +1124,7 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
     C.hp = 0;
     C.glass = 0xff;
     C.flat = 0x0f;
+    C.over = 0;
     C.smokeUntil = performance.now() / 1000 + 60;
     destruction.blast(p, 2, 0, 0);
     audio.blast('c4', _v.fromArray(p));
@@ -744,10 +1150,10 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
     C.flat = C.glass = 0;
     C.smokeUntil = 0;
     C.seats.fill(0);
+    mend(C);
     for (const p of C.panes) if (p) { p.broken = p.crack = false; p.drop = p.target = 0; glassDrop(C, p); }
     glassIndex(C);
-    C.group.userData.fxDecals?.parent?.remove(C.group.userData.fxDecals);
-    C.group.userData.fxDecals = null;
+    dropDecals(C);
     burntLook(C, false);
     setLights(c, false);
     stopEngine(C);
@@ -900,6 +1306,8 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
       draw(C, dt, now, throttle);
       if (C.vel.lengthSq() > 0.25 && C.pos.distanceToSquared(camera.position) < 900) occlusion.hold();
     }
+    moveTrunks(dt);
+    moveDoors(dt);
     if (V.cars.length) contacts(dt);
   }
 
@@ -914,6 +1322,7 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
     C.reverse = !!(f & 8);
     C.remoteThrottle = f & 16 ? 1 : 0;
     C.asleep = !!(f & 32);
+    C.stalled = !!(f & 128);
     C.gear = b[29] === 255 ? 1 : b[29];
     for (let i = 0; i < 4; i++) C.susp[i] = b[30 + i] / 100;
   }
@@ -948,21 +1357,24 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
     }
     // the doors of a seat that changed
     for (const D of Object.values(C.doors)) {
+      if (D.lost) continue;
       if (D.close !== undefined && D.target === 1 && (D.close -= dt) <= 0 && D.a >= 1) { D.target = 0; D.close = undefined; audio.play('car_door_close', C.pos); }
       if (D.a !== D.target) {
         const s = dt / 0.35;
         D.a = Math.abs(D.target - D.a) <= s ? D.target : D.a + Math.sign(D.target - D.a) * s;
-        D.node.quaternion.setFromAxisAngle(D.axis, D.sign * D.a * 1.22).multiply(D.q0);
+        D.node.quaternion.setFromAxisAngle(D.axis, D.sign * D.a * DOOR_SWING).multiply(D.q0);
+        const p = C.panes[2 + DOORS.indexOf(D.node.name)];
+        if (p) glassDrop(C, p);
       }
     }
     g.updateMatrixWorld(true);
     // smoke and fire at the engine
-    if (C.st === 1 || C.hp < 240 || (C.st === 2 && now < (C.smokeUntil ?? 0))) {
+    if (C.st === 1 || C.hp < 240 || C.over || (C.st === 2 && now < (C.smokeUntil ?? 0))) {
       _a.copy(enginePt).applyQuaternion(C.quat).add(C.pos);
       C.smokeT -= dt;
       if (C.smokeT <= 0) {
         C.smokeT = C.st === 1 ? 0.08 : 0.15;
-        const black = C.st !== 0 || C.hp < 120;
+        const black = C.st !== 0 || C.hp < 120 || C.over > 0;
         fx.particles({ n: 1, p: _a, v: _v.set(0, 1.4, 0), spread: 0.4, tile: P.smokeBook, color: black ? 0x2a2622 : 0x9a968e, alpha: black ? 0.7 : 0.45, size: [0.4, 2.2], life: [1.8, 3.2], drag: 0.6, spin: 0.6 });
         if (C.st === 1) fx.particles({ n: 1, p: _a, v: _v.set(0, 1.0, 0), spread: 0.3, tile: P.fireBook, color: 0xffffff, size: [0.5, 1.1], life: [0.5, 0.8], drag: 1, additive: true });
       }
@@ -1018,7 +1430,7 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
     _qi.copy(C.quat).invert();
     let best = 0;
     for (let k = 0; k < 5; k++) _seg[k].set(x, y0 + (y1 - y0) * k / 4, z).sub(C.pos).applyQuaternion(_qi);
-    for (const b of boxes) {
+    for (const b of C.boxes) {
       for (const p of _seg) {
         _u.copy(p).clamp(b.min, b.max);
         _d.subVectors(p, _u);
@@ -1046,12 +1458,12 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
     return best > 0 ? _hit : null;
   }
 
-  /** The deepest contact of the player capsule with a car: { normal, depth } (reused) or false. */
+  /** The deepest contact of the player capsule with a car (not car `skip`): { normal, depth } (reused) or false. */
   const _res = { normal: new THREE.Vector3(), depth: 0 };
-  function collide(capsule) {
+  function collide(capsule, skip = -1) {
     let best = null;
     for (const C of V.cars) {
-      if (hidden || C.pos.distanceToSquared(capsule.start) > 36) continue;
+      if (hidden || C.c === skip || C.pos.distanceToSquared(capsule.start) > 36) continue;
       const h = capsuleBoxes(C, capsule.start.x, capsule.start.y, capsule.end.y, capsule.start.z, capsule.radius);
       if (h && (!best || h.depth > best.depth)) {
         best = _res;
@@ -1202,20 +1614,50 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
     const cands = [
       [left ? exitL.x : exitR.x, sz], [left ? exitR.x : exitL.x, sz], [0, HALF[2] + 0.6],
     ];
+    // a car on its side or its roof: its frame is far above the ground
+    const reach = _u.set(0, 1, 0).applyQuaternion(C.quat).y > 0.5 ? 2.4 : 3.6;
     for (const [x, z] of cands) {
       _v.set(x, 0.05, z).applyQuaternion(C.quat).add(C.pos);
       _ray.origin.set(_v.x, _v.y + 1.2, _v.z);
       _ray.direction.set(0, -1, 0);
-      const dist = world.rayDistance(_ray, 2.4);
-      if (dist >= 2.4) continue;
+      const dist = world.rayDistance(_ray, reach);
+      if (dist >= reach) continue;
       const feet = _ray.origin.y - dist;
       _capsule.start.set(_v.x, feet + 0.35, _v.z);
       _capsule.end.set(_v.x, feet + 1.75 - 0.3, _v.z);
       const r = world.capsuleIntersect(_capsule);
       if (!(r && r.depth > 0.02) && !collide(_capsule)) return { x: _v.x, feet, z: _v.z };
     }
-    _v.set(0, roofY + 0.05, 0.3).applyQuaternion(C.quat).add(C.pos);
-    return { x: _v.x, feet: _v.y, z: _v.z };
+    return { x: C.pos.x, feet: C.pos.y + 1.6, z: C.pos.z };
+  }
+  /**
+   * Where the player of seat `s` leaves a crashing car: { x, feet, z, v }. `way` 0 = through the windshield, 1 = left,
+   * 2 = right; `v` = the velocity of the server. No room there: a place beside the car, almost without speed.
+   */
+  function throwPoint(c, s, way, v) {
+    const C = V.cars[c];
+    if (way === 0) _v.set(seat[s].x, 1.45, -1.6);
+    else _v.set(way === 1 ? -1.75 : 1.75, 1.25, seat[s].z);
+    _v.applyQuaternion(C.quat).add(C.pos);
+    const feet = _v.y - 0.9;
+    // the tree that the car hit is in the way: the body goes past its trunk, not into it
+    const len = Math.hypot(v[0], v[2]);
+    if (len > 1) {
+      const rx = -v[2] / len, rz = v[0] / len;      // to the right of the flight
+      trees.near(_v.x, _v.z, 2, (t) => {
+        if ((t.x - _v.x) * v[0] + (t.z - _v.z) * v[2] < 0) return;
+        const off = (_v.x - t.x) * rx + (_v.z - t.z) * rz, need = t.r + 0.35 - Math.abs(off);
+        if (need <= 0) return;
+        const shift = off < 0 ? -need : need;
+        _v.x += rx * shift;
+        _v.z += rz * shift;
+      });
+    }
+    _capsule.start.set(_v.x, feet + 0.32, _v.z);
+    _capsule.end.set(_v.x, feet + 0.6, _v.z);
+    const r = world.capsuleIntersect(_capsule);
+    if (r && r.depth > 0.02) return { ...exitPoint(c, s), v: new THREE.Vector3(0, 2, 0) };
+    return { x: _v.x, feet, z: _v.z, v: new THREE.Vector3().fromArray(v) };
   }
 
   /** Lowers (`on`) or raises pane `pane` of car `c` (0.5 s). */
@@ -1246,7 +1688,7 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
     dv.setInt8(28, clamp(Math.round(C.steer * 100), -127, 127));
     dv.setUint8(29, clamp(Math.round(C.rpm / 40), 0, 255));
     const f = (C.braking ? 1 : 0) | (C.lights ? 2 : 0) | (C.horn ? 4 : 0) | (C.reverse ? 8 : 0)
-      | (C.input.throttle > 0 && driverMe(C) ? 16 : 0) | (asleep ? 32 : 0) | (C.input.handbrake && driverMe(C) ? 64 : 0);
+      | (C.input.throttle > 0 && driverMe(C) ? 16 : 0) | (asleep ? 32 : 0) | (C.input.handbrake && driverMe(C) ? 64 : 0) | (C.stalled ? 128 : 0);
     dv.setUint8(30, f);
     dv.setUint8(31, C.engineOn ? C.gear : 255);
     for (let i = 0; i < 4; i++) dv.setUint8(32 + i, clamp(Math.round(C.susp[i] * 100), 0, 255));
@@ -1273,6 +1715,7 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
     return V.cars;
   }
   function removeCar(C) {
+    mend(C);
     endFire(C);
     stopEngine(C);
     setLights(C.c, false);
@@ -1301,18 +1744,22 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
       e.seats.forEach((id, s) => { C.seats[s] = id; });
       C.hp = e.hp;
       setDamage(e.c, { flat: e.flat, glass: e.glass });
+      for (const d of e.dents ?? []) addDent(C, d);
+      setLost(e.c, e.lost ?? 0, false);
+      if (e.over >= 0) cover(e.c, e.over);
       if (e.st === 1) fire(e.c, e.left);
       if (e.st === 2) { C.st = 2; burntLook(C, true); setKind(C); }
     }
   }
 
-  /** The HUD of car `c`: km/h, gear text, engine %, flat tyres. */
+  /** The HUD of car `c`: km/h, gear text, engine %, flat tyres, `boom` = s to the explosion (burning, overturned) or null. */
   function hud(c) {
     const C = V.cars[c];
     _w.set(0, 0, -1).applyQuaternion(C.quat);
     const kmh = Math.abs(C.vel.dot(_w)) * 3.6;
     const gear = !C.engineOn && C.rpm === 0 ? 'N' : C.gear === 0 ? 'R' : String(C.gear);
-    return { kmh, gear, engine: Math.max(0, Math.round(C.hp / 6)), flat: C.flat, st: C.st };
+    const until = C.st === 1 ? C.burnUntil : C.over;
+    return { kmh, gear, engine: Math.max(0, Math.round(C.hp / 6)), flat: C.flat, st: C.st, stalled: C.stalled, over: C.over > 0, boom: until ? Math.max(0, until - performance.now() / 1000) : null };
   }
 
   // ---------------------------------------------------------------- warm-up (main.js warmUp)
@@ -1347,20 +1794,21 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
       return {
         c: C.c, pos: C.pos.toArray().map((v) => +v.toFixed(2)), kmh: +h.kmh.toFixed(1), gear: h.gear, rpm: Math.round(C.rpm), hp: C.hp,
         flat: C.flat, glass: C.glass, st: C.st, seats: [...C.seats], auth: C.auth, mine: mine(C), asleep: C.asleep || C.body.isSleeping(),
+        dents: C.dents.length, lost: C.lost, stalled: h.stalled, boom: h.boom === null ? null : +h.boom.toFixed(1), wade: +C.wade.toFixed(2),
       };
     });
   }
 
   Object.assign(V, {
-    create, fromWelcome, setAuth, setSeat, setDamage, fire, boom, respawn, push, breakPane, lowerWindow,
+    create, fromWelcome, setAuth, setSeat, setDamage, crash, cover, fire, boom, respawn, push, breakPane, lowerWindow,
     setControls(c, ctl) { const C = V.cars[c]; if (C) Object.assign(C.input, ctl); if (C && (ctl.throttle || ctl.steer || ctl.brake)) C.body.wakeUp(); },
-    setLights, setHorn, update, ray, collide, aim, near, seatPose, eye, exitPoint, packState, applyRemote, hud, warm, warmEnd, state,
+    setLights, setHorn, update, ray, collide, aim, near, seatPose, eye, exitPoint, throwPoint, packState, applyRemote, hud, warm, warmEnd, state,
     isMine: (c) => !!V.cars[c] && mine(V.cars[c]),
     yaw(c) { _w.set(0, 0, -1).applyQuaternion(V.cars[c].quat); return Math.atan2(-_w.x, -_w.z); },
     seatPane: (s) => SEAT_PANE[s],
-    roofY, boxes,
+    boxes,
     hide(on) { hidden = !!on; for (const C of V.cars) C.group.visible = !hidden; },
-    shell: (c) => V.cars[c] ? [0, 1, 2].map((k) => { const o = new OBB().fromBox3(boxes[k]); return o.applyMatrix4(_m.compose(V.cars[c].pos, V.cars[c].quat, _v.set(1, 1, 1))); }) : null,
+    shell: (c) => V.cars[c] ? [0, 1, 2].map((k) => { const o = new OBB().fromBox3(V.cars[c].boxes[k]); return o.applyMatrix4(_m.compose(V.cars[c].pos, V.cars[c].quat, _v.set(1, 1, 1))); }) : null,
   });
   if (spots) create(spots.map((s) => ({ home: [s.x, null, s.z, s.yaw] })));
   return V;
