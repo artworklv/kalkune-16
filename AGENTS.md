@@ -45,6 +45,7 @@ Make each change in a separate git worktree, never in the main checkout (section
 |shaft|The hollow inside of pylon 0 (r 5.4..6.8, t −0.9..0.9) with the vertical ladder from the ground to the platform.|
 |house 22|Kalkūnes iela 22: an unfinished 5-storey shell in the form of an L (wings A and B, link J), house index 5, key `22` (section 2h).|
 |garages|The 13 rows of brick garages north of house 14: 117 boxes, house index 6, key `G` (section 2n).|
+|quarter|The 15 buildings at Kalkūnes iela and Jubilejas iela: houses 7, 9, 11, sheds, the shop, the youth centre, Augustplatz, the boiler house, the water tower at Ķieģeļu iela, the shelter. One house for the server: the last index (now 7), key `KV` (section 2p).|
 |box|One garage: its gate, its lamp with a switch, mostly a place for a car.|
 |lake|Mičurinieša ezers, the lake at 55.828291, 26.489950 (OpenStreetMap way 23738147; section 2o).|
 |dacha|A house or a shed of the garden village Mičurinietis round the lake, made by `gen_dacha` with the roof of the laser scan (section 2o).|
@@ -138,6 +139,8 @@ These requirements come from the owner. Do not change them without an instructio
 61. Each weapon can be modified in the inventory (key I): sights, suppressor and more modules, with pros and cons. All players see and hear them. The sights are modelled by us.
 62. A player can lie down (key Z). A gun with a bipod opens it when the player lies; shooting is then easier.
 63. The lake Mičurinieša ezers (owner, 2026-12-22, the point 55.828290920112295, 26.48994984827833): its banks in the greatest detail, with water, transparency, reeds, the trees and the dachas round it, and the fences. Transfer all that the sources show (photos, drawings, satellite images). The poles of the street lines stand on the grass at the edge of the road, not on the road. The reeds are drawn as the plants of TES Skyrim (crossed planes).
+64. The quarter (owner, 2026-12-22): the real buildings at the points that the owner gave, as near as possible to Street View, the laser scan and the register, with their insides and lights. The invented inside of the shelter stays.
+65. Carpets (owner, 2026-12-22): Soviet carpets as on the owner's 2 photos, on the floor in the living rooms and on the wall in the bedrooms, with pixel-style detail so that they are cheap to draw.
 
 ## 2a. Build decisions
 
@@ -569,6 +572,21 @@ The owner asked for requirement 63 and approved the look. The decisions in this 
 13. The boards, the roofs and the posts have their colour in the vertex colour (`paint` in `WEATHER`): one material for all paints.
 14. A garden lot has a mown lawn: the blue of the vertex colour of its ground is 0 (`vLot` in `grass.js`).
 
+## 2p. The quarter at Jubilejas iela
+
+The owner asked for the requirements 64 and 65 and approved the models. The other decisions are agent decisions.
+
+1. Files. The quarter is not in `k16.glb`: `blender/export_kvartal.py` writes `kvartal.glb` and `kvartal.json`. `mergeKvartal` (`web/src/kvartal.js`) gives its doors, panes, lamps and switches the numbers after all others, so it is always the last house. `tools/points.py` of the server reads the counts from `kvartal.json`. A new house in `k16_meta.json` moves the numbers of the quarter: run `tools/points.py` and deploy both.
+2. Models (`blender/build_kvartal.py`, tools in `kv_lib.py`). Each building has a frame: origin (game x, z), turn, ground height; its y axis is the z axis of the frame in the game (`parts` of `kvartal.json`, as house 20). Places and heights come from the laser scan. The render for a review: `build_kvartal.py -- OUT [view]`.
+3. Ground (`blender/kv_site.py`). There is no platform: the ground of the scan stays, open under the floors (`PADS`). The same file gives the roads of the site, the court, the places without trees and `REMOVED`, the placeholder houses that the models replace. The quarter crosses the border of the site (z −240): a change of `PADS` or of the roads needs `build_k16.py` and the tiles 16..18 × 6..8 (`pack_town.sh` packs all tiles).
+4. Collision. Thin and small things are `deco` (`DECO` in `kv_lib.py`). A flight has a ramp (`ramp`), a railing a wall (`rail`), a threshold a ramp from the ground (`apron`): the ground of the scan is up to 0.4 m lower than a floor.
+5. No wall holes, no craters: the triangles have the tag of the yard, the plan `KV` (`plans.js`) is empty; its cells are for the culling only.
+6. Lamps. `zones` of `kvartal.json` are the grids in the axes of the buildings (`kvPlan`, `zoneCell` in `lights.js`): each cell has the 2 nearest lamps of its room; a surface takes the cell in front of it. Only materials with the define `K16L_KV` have this code (the quarter, and all that moves). Give `patch` or `patchTree` the argument `still` for a material that never comes into the quarter. A lamp without a switch has the hours of the stair halls; the shelter has one switch.
+7. Materials (`export_kvartal.py`). `SAME`: a material of `k16.glb` by its name. `SHARE`: the texture of a material of `k16.glb` or `town_parts.glb` with a tint. The plain colours are cells of one palette (`kv_paint`, `kv_metal`, `kv_small`; `kv_small` is not drawn far away).
+8. Rain stops under turned roofs (`setRows` in `autumn.js`, at most `ROW_MAX`). The sun shadow follows the player in the quarter (`setRoam` in `town.js`).
+9. Carpets (`blender/carpets.py`): 128 × 64 pixels, own drawings. `_carpet_places` in `build_furniture.py`: along the bed, else over its head; over the sofa in a flat with one room.
+10. After a change of the model, do the flood fill of section 5.2i.
+
 ## 3. Directions
 
 The owner checks each layout by left and right. Always give left and right from the view of the player. Give the place where the player stands and the direction that the player looks.
@@ -643,6 +661,11 @@ A flat ID of house 18 is `<block>-<level>-<L/M/R>`, for example `B2-F2-L`. `L` i
 |`blender/build_garages.py`|The garages, the ramp, the pipe fence, their ground and trees (section 2n). `build_k16.py` loads it (`GAR`) and calls it after house 22; the data go into the key `gar` of `k16_meta.json`.|
 |`data/garages.json`, `data/garages_trees.json`|The rows of the garages with their boxes (game frame, from the scan and the photos), the tree tops of the scan round them.|
 |`web/src/garages.js`|The garages in the game: gates, light of the day, colliders, hidden cars, HUD. Debug: `k16.garages.state()`, `k16.garages.at(x, y, z)`.|
+|`blender/build_kvartal.py`, `kv_lib.py`, `kv_boulder.py`, `kv_render.py`, `kv_views.py`|The models of the quarter, their tools, the drawn stone wall, the review renders (section 2p).|
+|`blender/export_kvartal.py`|The quarter for the game: `data/glb/kvartal.glb`, `web/public/kvartal.json`.|
+|`blender/kv_site.py`|The ground of the quarter for `build_site.py` and `build_town.py`.|
+|`blender/carpets.py`|The 2 Soviet carpets as pixel art.|
+|`web/src/kvartal.js`|The quarter in the game: numbers, materials, rooms, roofs, HUD. Debug: `k16.kvartal.at(x, z)`, `.level(x, z, feet)`, `.parts`.|
 |`blender/k22_geometry.py`|The generator of the package, changed for the site (section 2h, decision 2). Plain Python: `python3 -c 'import k22_geometry as g; g.check()'` in `blender/`.|
 |`blender/build_k22.py`|House 22 (section 2h). `build_k16.py` loads it and calls it after the water tower; the geometry goes into `k16.glb`, the data into the key `k22` of `k16_meta.json`.|
 |`web/src/lod.js`|Levels of detail (2a, decision 66): the simplifier (`simplify`, `capLevels`), the cut of the triangles under a cover (`uncovered`), the level of each object that moves (`createLods`). Debug: `k16.lod.state()`, `k16.lod.enabled`, `?rawmesh`.|
@@ -870,6 +893,15 @@ uv run tools/extract_lake.py                                                    
 Then section 5.2g from `--far --parts` on: `tools/pack_town.sh` makes one version from all tiles of `data/glb/town/`. The build prints the number of poles and their smallest distance from a road.
 Walk test, in the page with `?debug`: walk over each jetty of `data/lake.json` to its end; from the beach (game x 1845, z 56), the south bank (2200, 390) and the spit (2174, 352) walk to the water: the wall on the shore stops the player.
 
+### 5.2i Rebuild the quarter
+
+```sh
+/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P blender/export_kvartal.py   # 15 s
+tools/pack_glb.sh kvartal.glb
+```
+
+It prints the counts and each room without a lamp (`KV dark room`): there must be none. Start `bunx vite` again after it (the asset hashes). Check: a flood fill on `k16.world` from the street into each room of `k16.kvartal.parts` (steps of 0.13 m, 3 spheres of 0.27 m for the body, a step up of 0.19 m at most).
+
 ### 5.3 Read the plan data without a build
 
 The system `python3` cannot import `numpy`. Use the Python of Blender. Load the script with a name that is not `__main__`. Then the script does not build.
@@ -923,6 +955,15 @@ Owner instruction of 2026-12-22. It applies to each screenshot in git (`producti
 1. Commit a screenshot as WebP or JPEG, never as PNG: at most 300 KB, at most 1920 px on the long side.
 2. Compress it: `magick shot.png -resize '1920x1920>' -quality 85 shot.webp`. If the file is larger than 300 KB, use a lower quality.
 3. Look at the compressed file before the commit: the detail that it proves must be visible. Commit only the compressed file.
+
+### 5.8 Models out of git (URGENT, planned, not done)
+
+Owner instruction of 2026-12-22, issue [#44](https://github.com/edgarMeinart/kalkune-16/issues/44). Until the issue is closed, the models stay in git and the build works as before.
+
+- Why: the repository has about 1 GB, the limit that GitHub recommends for the source repository of a Pages site. The old versions of files are 558 MB of the 1021 MB in the history of `main`; `k16.glb` alone has 30 versions, 235 MB. GitHub refuses a file larger than 100 MB, and `web/public/k16.glb` has 72.5 MB.
+- Plan: the files `web/public/*.glb` go to GitHub Releases. Git keeps a list with the name, the SHA-256 and the address of each model. A script downloads the models and checks them, on a developer machine and in `pages.yml` before the build. A published file is never replaced: a new version gets a new name with its hash. The addresses of the models on the site do not change.
+- Until then: commit a GLB only when the model of the game changes, once for each pull request with the final build, not each trial build. Before the commit, check that no file is larger than 100 MB.
+- Not part of the plan: a rewrite of the history (it needs a force push and a separate permission of the owner) and Git LFS (it has its own quotas for storage and traffic).
 
 ## 6. Change a flat layout
 
@@ -1074,6 +1115,7 @@ k16.state().loc;   // "Подъезд B · 2-й этаж · кв. B-F2-L (2-ко
 - `pond_leaves` and `pond_water` are not static cells: they are not in a batch, they have no cut of holes and no crater rule, and they do not fall at a collapse (the pond is in the yard). Their materials have the patches of `pond.js` between `autumn.patch` and `lights.patchTree` (`main.js`).
 - House 22 comes after the water tower (`K22.build`, index 5). Its only numbered parts are the doors of its hatch lids (the last door numbers). The server reads it from `k22` of the meta (`k22_house` in `tools/points.py` of the server). The garages come after it.
 - The garages come after house 22 (`GAR.build`, index 6): the last numbers of the doors, lamps and switches. The numbers of their parts in `gar.gates` of the meta come from `numbers()` (`build_k16.py`): it needs the garages to be the last house of `HOUSES`. The server reads them from `gar` (`garages` of `points.json`). A new house must come after them, with a change of `numbers()`.
+- The quarter comes after all houses of `k16_meta.json` (section 2p): do not give a house of `k16_meta.json` the key `KV`, and do not write its index as a number.
 - A hatch lid turns about the local x axis of its node: use `turnDoor` (`main.js`); do not write `rotation.y` of a hatch. A door of house 22 starts with `door_N`; the doors of house 16 are the `door_` nodes without `K`, `J`, `T`, `N` or `Q` after it (`houses.js`).
 - `DRY_MAX` in `autumn.js` (36) is the number of dry places of all houses: 35 slots are in use. A new dry rectangle needs a larger `DRY_MAX`.
 - A cell name of house 22 is `solid__N<1..5>_<level>` (`cellCode` in `destruction.js` accepts `[KJTN]\d`).

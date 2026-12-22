@@ -35,6 +35,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _spec = importlib.util.spec_from_file_location('roads', os.path.join(ROOT, 'blender', 'roads.py'))
 ROADS_MOD = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(ROADS_MOD)
+# the ground of the quarter at Jubilejas iela (kv_site.py)
+_spec = importlib.util.spec_from_file_location('kv_site', os.path.join(ROOT, 'blender', 'kv_site.py'))
+KV = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(KV)
 
 # House 20. A point of house 16 (x_w along the house from the end of section A, plan y from the entrance facade, height)
 # is at the game point (K20_X, K20_Y, K20_Z) + the same vector turned by K20_YAW about the vertical axis (three.js
@@ -64,7 +68,7 @@ CRATER_MAP = (-100, -92, 192, 164)      # the whole site: craters at the 5 house
 # Distance between the vertices of the ground mesh: 1 m on the crater map (the crater mesh of the game meets the
 # ground there), 2 m in the rectangles of NEAR (the houses; the water tower of Randene, build_randene.py
 # GROUND_GRID), 8 m beyond.
-NEAR = [(-110.0, -130.0, 200.0, 170.0), (-200.0, 110.0, -130.0, 180.0), (-114.0, -238.0, 56.0, -90.0)]
+NEAR = [(-110.0, -130.0, 200.0, 170.0), (-200.0, 110.0, -130.0, 180.0), (-114.0, -238.0, 56.0, -90.0), (56.0, -238.0, 302.0, -130.0)]
 # The dirt track from the road in front of house 14 to the gate of the water tower (OpenStreetMap, data/randene/
 # osm_tower.json): track 716932385 from the road, track 716932426 to the junction north-west of the tower, the drive
 # 716932427 to the tower; its last point is the gate (build_randene.py).
@@ -175,6 +179,7 @@ def levels(k, k18, k14, wt, k22):
     on22 = ground_at(k22.pads())
     street16, street20, street18, street14, street22 = (sum(v) / len(v) for v in (on16, on20, on18, on14, on22))
     f1 = street16 - STREET16                    # the absolute height of game y 0
+    assert abs(f1 - KV.F1) < 0.006, f'kv_site.py F1 {KV.F1}, now {f1:.3f}'
     K20_Y = round(street20 - street16, 3)
     k18.DZ = round(street18 - f1 - k18.GROUND, 3)
     k14.DZ = round(street14 - f1 - k14.GROUND, 3)
@@ -294,6 +299,7 @@ def ways(k18, k14, wt, k22):
         (TRACK_PARK, TRACK_W, 'track', D),
         (PATH_PARK, 1.4, 'path', D),
     ]
+    WAYS += KV.SITE_WAYS                        # the quarter at Jubilejas iela (kv_site.py)
     WAYS += [(line, 1.4, 'path', D) for line in wt.paths()]
     WAYS += [(line, width, 'track' if width >= 3 else 'path', D) for line, width in k22.paths()]
     return WAYS
@@ -388,9 +394,9 @@ def ground(k, k18, k14, wt, k22):
     (in the last tile object)."""
     blender = lambda poly: [(x, -z) for x, z in poly]
     holes = [rect(*HOUSE)] + [rect(X0, -Y1, X1, -Y0) for X0, X1, Y0, Y1 in k18.ground_holes()] + [[at20(*p) for p in rect(*HOUSE)]]
-    holes = [blender(p) for p in holes + k14.ground_holes() + k22.ground_holes()]
+    holes = [blender(p) for p in holes + k14.ground_holes() + k22.ground_holes() + KV.holes()]
     paved = [blender(p) for p in roads(k18, k14) + [f['poly'] for f in MODEL.fillets if f['surface'] == 'asphalt']]
-    dirty = [blender(p) for p in tracks(wt, k22) + k.POND.paths(k) + [f['poly'] for f in MODEL.fillets if f['surface'] != 'asphalt']]
+    dirty = [blender(p) for p in tracks(wt, k22) + [KV.YARD] + k.POND.paths(k) + [f['poly'] for f in MODEL.fillets if f['surface'] != 'asphalt']]
     muddy = [blender(k.POND.mud_poly(k))]          # the floor of the pond basin: mud and fallen leaves (build_pond.py)
     bare = [blender(p) for p in k.GAR.dirt()]      # the trodden soil between the garages (build_garages.py)
     leafy = [blender(p) for p in k.PARK.floor()]   # the leaf litter under the canopy of the park (build_park.py)
@@ -577,6 +583,7 @@ def place_trees(k, k18, k14, wt, k22):
         ok &= _rect_dist([PLATFORM16], *local20(x, z)) >= BLEND
         ok &= _rect_dist(wt_plats, x, z) >= 10.0
         ok &= _rect_dist(SPAWN_BANDS, x, z) >= 1.5
+        ok &= ~KV.keep_out(x, z, 3.0, 5.0)             # the quarter at Jubilejas iela
         if zone:
             ok &= k.POND.clear_of(x, z, 2.0)      # the pond and its willows (build_pond.py)
             ok &= ~_inside(park, x, z)

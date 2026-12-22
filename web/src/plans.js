@@ -233,6 +233,34 @@ export function plan14(k) {
  * equipment booth beside them (block T2). Its heights are above the ground of the tower. A pylon is one thick wall:
  * the liners of a hole show its concrete. Nothing is cut in the shaft of the ladder (`shaft`), as in a stair hall.
  */
+/** The quarter at Jubilejas iela (`parts` of kvartal.js): nothing is cut (its cells are only for the culling); a footprint far below the site. */
+export function planKV(parts) {
+  const FAR = [[-60, 1000, -59, 1001]];
+  // the building of a point: the nearest one (an entrance door or a fence stands outside the rectangles)
+  const blockAt = (x, z) => {
+    let best = 0, d = Infinity;
+    parts.forEach((p, i) => {
+      const [lx, lz] = p.frame.local(x, z);
+      for (const r of p.rects) {
+        const e = Math.hypot(Math.max(r[0] - lx, 0, lx - r[2]), Math.max(r[1] - lz, 0, lz - r[3]));
+        if (e < d) { d = e; best = i; }
+      }
+    });
+    return best;
+  };
+  const plan = finish({
+    key: 'KV', out: FAR, stairs: FAR, keeps: FAR, planes: [-100], yFloor: -100, yOut: 1000, levels: ['L0', 'L1'], blockAt, levelAt: () => 0,
+    nBlocks: parts.length, walls: [], slabs: [], balconies: [], field: { min: [-60, -100, 1000], n: [4, 4, 4] }, ground: -100, footing: -101,
+    brick: 'k16_brick', brickShare: 0.3, drive: null,
+  });
+  // the storey of the export: `cut` of its zone
+  plan.cellAt = (x, y, z) => {
+    const b = blockAt(x, z), p = parts[b];
+    return 2 * b + (p.levels.length > 1 && y - p.y > p.levels[1].z - 0.2 ? 1 : 0);
+  };
+  return plan;
+}
+
 export function planWT(k) {
   const LEVELS = k.cells.levels, cellY = k.cells.y;     // G0 | L1 | L2 | L3 | L4
   const booth = k.blocks.T2;
