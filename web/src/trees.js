@@ -138,7 +138,7 @@ export async function setupTrees({ scene, meta, renderer, terrain, lights, autum
   scene.add(batch);
   autumn.patch(batch);
   material.envMapIntensity = 1.0;       // autumn.patch gives a material without weather the light of a room
-  lights.patchTree(batch);
+  lights.patchTree(batch, true);
 
   // the horizon geometries once more, for the sets of the territory tiles (town.js): each set is a BatchedMesh of
   // its own with the same material; its trunks are in `grid` with the key of the set (no crater rule)

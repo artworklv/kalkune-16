@@ -475,6 +475,7 @@ MATDEF.update(POND.MATDEF)
 MATDEF.update(PARK.MATDEF)
 TINT.update(K18.TINT)
 TINT.update(K14.TINT)
+CARPETS = load_part('carpets')          # the 2 Soviet carpets as pixel art
 FURN = load_part('build_furniture')     # Soviet furniture in the flats of all houses
 MATDEF.update(FURN.MATDEF)
 

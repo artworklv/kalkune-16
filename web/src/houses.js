@@ -4,7 +4,7 @@ import { house20, BOX16 } from './house20.js';
 // The houses of the site. Index 0 = house 16, 1 = house 18, 2 = house 20, 3 = house 14, 4 = the water tower of
 // Randene (`wt` of the meta, blender/build_randene.py), 5 = house 22 (`k22` of the meta, blender/build_k22.py): the
 // server uses the same numbers. The water tower is a house for the wall holes and the doors; it has no
-// flats, lamps or curtains. House 22 is an unfinished shell: no flats, doors, panes, lamps or curtains.
+// flats, lamps or curtains. The last house is the quarter at Jubilejas iela (kvartal.js). House 22 is an unfinished shell: no flats, doors, panes, lamps or curtains.
 //
 // Each house has a frame: the game point of its own origin and its turn about the vertical axis. The frame of houses
 // 16 and 18 is the game frame. House 20 has the project of house 16 (`plan`): in its frame, each point of it has the
@@ -36,7 +36,7 @@ export function createHouses(meta, root) {
   const inRects = (rects, x, z, pad) => rects.some(([x0, z0, x1, z1]) => x > x0 - pad && x < x1 + pad && z > z0 - pad && z < z1 + pad);
   const wt = house20(meta.wt);
   const defs = [
-    { key: '16', name: 'Kalkūnes iela 16', plan: '16', frame: same, nodes: /^((solid|deco|glass)__[A-D]_|col$|door_(?![KJTN])|prop_(?!K20_))/,
+    { key: '16', name: 'Kalkūnes iela 16', plan: '16', frame: same, nodes: /^((solid|deco|glass)__[A-D]_|col$|door_(?![KJTNV])|prop_(?!K20_))/,
       inside: (x, z, pad = 0) => inRects([BOX16], x, z, pad) },
     { key: '18', name: meta.k18.name, plan: '18', frame: same, nodes: /^((solid|deco|glass)__K[1-5]_|col__K18$|door_K[1-5]_)/,
       inside: (x, z, pad = 0) => inRects(meta.k18.boxes, x, z, pad) },
@@ -48,6 +48,9 @@ export function createHouses(meta, root) {
       inside: (x, z, pad = 0) => inRects(meta.wt.boxes, ...wt.local(x, z), pad) },
     { key: '22', name: meta.k22.name, plan: '22', frame: same, nodes: /^((solid|deco|glass)__N[1-5]_|door_N[1-5]_)/,
       inside: (x, z, pad = 0) => inRects(meta.k22.boxes, x, z, pad) },
+    // the quarter at Jubilejas iela (kvartal.js): always the last one; no wall holes
+    { key: 'KV', name: meta.kv.name, plan: 'KV', frame: same, whole: true, nodes: /^((solid|deco)__V\d\d_|col__V$|door_V\d\d_)/, title: 'Квартал', acc: 'квартал',
+      inside: () => false },
   ];
   return defs.map((d, id) => {
     const f = d.frame;
@@ -63,7 +66,7 @@ export function createHouses(meta, root) {
     const copies = new Map();
     const panes = [paneStart[id], paneStart[id + 1]];
     return {
-      id, key: d.key, name: d.name, title: d.title ?? `Дом ${d.key}`, acc: d.acc ?? `дом ${d.key}`, fem: !!d.fem, plan: d.plan, group,
+      id, key: d.key, name: d.name, title: d.title ?? `Дом ${d.key}`, acc: d.acc ?? `дом ${d.key}`, fem: !!d.fem, plan: d.plan, whole: !!d.whole, group,
       x: f.x, y: f.y, z: f.z, yaw: f.yaw, cos: f.cos, sin: f.sin, local: f.local, world: f.world,
       /** A game point inside the outer walls of the house (`pad` m wider). */
       inside: d.inside ?? f.inside,

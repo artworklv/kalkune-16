@@ -551,11 +551,11 @@ export function setupAudio({ camera, doors }) {
 
   // Inside the walls of house 16 or 20, or of house 18, 14 or 22 below its roof (`k18`, `k14` and `k22` of
   // k16_meta.json and the frame of house 20, given by `shelter`).
-  let k18 = null, k20 = null, k14 = null, k22 = null;
+  let k18 = null, k20 = null, k14 = null, k22 = null, roofed = null;
   const inRects = (rects, p) => rects.some(([x0, z0, x1, z1]) => p.x > x0 && p.x < x1 && p.z > z0 && p.z < z1);
   const indoors = (p) => (p.x > 0 && p.x < 64 && p.z > 0 && p.z < 9.8) || (!!k18 && p.y < k18.roof - 0.3 && inRects(k18.boxes, p))
     || (!!k20 && k20.inside(p.x, p.z)) || (!!k14 && p.y < k14.roof - 0.3 && inRects(k14.boxes, p))
-    || (!!k22 && p.y < k22.roof - 0.3 && inRects(k22.boxes, p));
+    || (!!k22 && p.y < k22.roof - 0.3 && inRects(k22.boxes, p)) || !!roofed?.(p);
   // The floor of a loggia of house 18 is under the roof too: it stays dry.
   const onLoggia = (p) => !!k18 && p.y > k18.floors.F1 - 0.5 && p.y < k18.roof - 0.3 && inRects(k18.loggias, p);
 
@@ -695,6 +695,10 @@ export function setupAudio({ camera, doors }) {
       k20 = frame20;
       k14 = house14;
       k22 = house22;
+    },
+    /** `fn(p)`: a game point under a roof of the quarter at Jubilejas iela (kvartal.js). */
+    roofs(fn) {
+      roofed = fn;
     },
     /** `fn(feet)`: a foot (game point) in the water of the pond (pond.js `wading`): the step sounds wet. */
     water(fn) {

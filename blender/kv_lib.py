@@ -8,6 +8,10 @@ import math
 from collections import defaultdict
 
 BASE = 110.0          # absolute height of the Blender z = 0
+GAME = False          # the export for the game (export_kvartal.py): no lamp fixtures and switches (lights.glb has them)
+# what a player and a bullet do not touch: small and thin things
+DECO = {'goods1', 'goods2', 'goods3', 'goods4', 'paper', 'casing', 'ivy', 'letters', 'sill', 'gutter', 'metal', 'black', 'white', 'screen',
+        'opal', 'opal_off', 'bulb', 'lampshade', 'carpet', 'carpet_wall', 'mesh_deco'}
 
 
 class Frame:
@@ -48,17 +52,19 @@ class Mesh:
             uv = self.uv(pts, mat, hint)
         if n[0] * h[0] + n[1] * h[1] + n[2] * h[2] < 0:
             w, uv = w[::-1], uv[::-1]
+        if math.sqrt(sum(c * c for c in n)) < 1e-9:
+            return                                       # a face without an area
         self.faces[mat].append((w, uv, smooth))
 
     def uv(self, pts, mat, n):
-        tu, tv = self.tile.get(mat, (1.0, 1.0))
+        tu, tv, v0 = (*self.tile.get(mat, (1.0, 1.0)), 0.0)[:3]      # v0: the height of v = 0 (the paint of a stair hall)
         ax, ay, az = abs(n[0]), abs(n[1]), abs(n[2])
         if az > 0.95 * math.sqrt(ax * ax + ay * ay + az * az):
             return [(p[0] / tu, p[1] / tv) for p in pts]
         h = math.hypot(n[0], n[1])
         tx, ty = -n[1] / h, n[0] / h                      # the horizontal tangent
         k = math.sqrt(h * h + az * az) / h                # metres along the slope for each metre of height
-        return [((p[0] * tx + p[1] * ty) / tu, p[2] * k / tv) for p in pts]
+        return [((p[0] * tx + p[1] * ty) / tu, (p[2] * k - v0) / tv) for p in pts]
 
 
 class Side:
@@ -79,15 +85,46 @@ class Side:
 class Building:
     def __init__(self, name, frame, tile, title=''):
         self.name, self.f, self.m, self.title = name, frame, Mesh(tile), title
-        self.doors, self.lamps, self.rooms, self.switches, self.ladders = [], [], [], [], []
+        self.d, self.col = Mesh(tile), Mesh(tile)      # deco: no collision; col: collision only
+        self.doors, self.lamps, self.rooms, self.switches, self.ladders, self.panes, self.walls = [], [], [], [], [], [], []
+        self.soft = 0                                   # > 0: inside `deco()`
+        # the game: `rects` = (x0, y0, x1, y1, height below which no rain falls); `zones` = (x0, y0, x1, y1, cuts, cell):
+        # the lamp grids, `cuts` = the heights between their storeys; `floors` = the storeys of the plan (key M)
+        self.rects, self.zones, self.floors = [], [], [0.0]
+        self.extent = None                              # the plan of key M: (x0, y0, x1, y1)
+
+    def deco(self):
+        b = self
+        class _D:
+            def __enter__(self): b.soft += 1
+            def __exit__(self, *a): b.soft -= 1
+        return _D()
+
+    def ramp(self, along, w0, w1, a0, z0, a1, z1):
+        """The collision of a flight: a slope from (a0, z0) to (a1, z1) over the noses, w0..w1 wide."""
+        P = (lambda w, a, z: (w, a, z)) if along == 'y' else (lambda w, a, z: (a, w, z))
+        self.col.add(self.f, [P(w0, a0, z0), P(w1, a0, z0), P(w1, a1, z1), P(w0, a1, z1)], 'col', (0, 0, 1))
+        for w, s in ((w0, -1), (w1, 1)):
+            self.col.add(self.f, [P(w, a0, z0 - .16), P(w, a0, z0), P(w, a1, z1), P(w, a1, z1 - .16)], 'col', (s, 0, 0) if along == 'y' else (0, s, 0))
+
+    def apron(self, along, w0, w1, edge, s, z, drop=0.55):
+        """The way from the ground up to a threshold: the ground of the laser scan is up to 0.5 m lower. `edge` = the line
+        of the threshold across the way, `s` = +1/-1 the way out."""
+        self.ramp('y' if along == 'x' else 'x', w0, w1, edge + s * 2.1 * drop, z - drop, edge, z)
+
+    def block(self, x0, x1, y0, y1, z0, z1):
+        """A collision box."""
+        keep, self.soft = self.soft, 0
+        self.box(x0, x1, y0, y1, z0, z1, 'col', m=self.col)
+        self.soft = keep
 
     # ---- primitives
     def poly(self, pts, mat, n, uv=None, smooth=False):
-        self.m.add(self.f, list(pts), mat, n, uv, smooth)
+        (self.d if self.soft or mat in DECO else self.m).add(self.f, list(pts), mat, n, uv, smooth)
 
     def box(self, x0, x1, y0, y1, z0, z1, mat, skip='', m=None):
         """`skip`: letters of the faces that are not made: e/w (+x/-x), n/s (+y/-y), t/b."""
-        m = m or self.m
+        m = m or (self.d if self.soft or mat in DECO else self.m)
         q = lambda p, n: m.add(self.f, p, mat, n)
         if 'w' not in skip: q([(x0, y0, z0), (x0, y1, z0), (x0, y1, z1), (x0, y0, z1)], (-1, 0, 0))
         if 'e' not in skip: q([(x1, y0, z0), (x1, y1, z0), (x1, y1, z1), (x1, y0, z1)], (1, 0, 0))
@@ -99,6 +136,10 @@ class Building:
     def rod(self, a, b, r, mat, n=8, r1=None, caps=True, smooth=True):
         """A round bar, or a cone frustum with the end radius `r1`."""
         r1 = r if r1 is None else r1
+        if max(r, r1) < 0.03 and not self.soft:
+            with self.deco():
+                self.rod(a, b, r, mat, n, r1, caps, smooth)
+            return
         d = [b[i] - a[i] for i in range(3)]
         L = math.sqrt(sum(c * c for c in d))
         d = [c / L for c in d]
@@ -149,6 +190,7 @@ class Building:
         function of (a, z) of the middle of a cell). `holes`: (a0, a1, z0, z1).
         `out`: the outer side of a facade wall (+1/-1): the reveals of its openings are white behind the window."""
         edge = edge or (neg if isinstance(neg, str) else 'plaster')
+        self.walls.append((along, c, t, a0, a1, z0, z1, tuple(holes)))
         A = {a0, a1, *[min(max(v, a0), a1) for h in holes for v in h[:2]]}
         for f in (neg, pos):
             A |= {v for v in getattr(f, 'acuts', ()) if a0 < v < a1}
@@ -208,7 +250,9 @@ class Building:
         if zt:
             B(a0 + w, a1 - w, zt - w / 2, zt + w / 2)
         P, N = lambda a, z: self.pt(along, a, d, z), self.nr(along, out)
-        self.poly([P(a0 + w, z0 + w), P(a1 - w, z0 + w), P(a1 - w, z1 - w), P(a0 + w, z1 - w)], glass, N)
+        quad = [P(a0 + w, z0 + w), P(a1 - w, z0 + w), P(a1 - w, z1 - w), P(a0 + w, z1 - w)]
+        if GAME: self.panes.append(([self.f.P(*q) for q in quad], glass))
+        else: self.poly(quad, glass, N)
         if sill:
             o0, o1 = sorted((c + out * (t / 2 - set_back), c + out * (t / 2 + 0.06)))
             r = (a0 - 0.05, a1 + 0.05, o0, o1) if along == 'x' else (o0, o1, a0 - 0.05, a1 + 0.05)
@@ -228,10 +272,12 @@ class Building:
             self.box(l, r, y0, y1, b, u, mt, m=m)
             self.f = keep
         H = z1 - z0 - 0.015
+        pane = None
         if glass:
             for l, r, b, u in ((0, 0.11, 0, H), (L - 0.11, L, 0, H), (0.11, L - 0.11, 0, 0.8), (0.11, L - 0.11, H - 0.12, H)):
                 lb(l, r, -t / 2, t / 2, b, u, mat)
-            lb(0.11, L - 0.11, -0.004, 0.004, 0.8, H - 0.12, 'glass')
+            if GAME: pane = [(0.11, 0, 0.8), (L - 0.11, 0, 0.8), (L - 0.11, 0, H - 0.12), (0.11, 0, H - 0.12)]
+            else: lb(0.11, L - 0.11, -0.004, 0.004, 0.8, H - 0.12, 'glass')
         else:
             lb(0, L, -t / 2, t / 2, 0, H, mat)
             if kind == 'room':
@@ -245,7 +291,7 @@ class Building:
             y = sorted((s * (t / 2 + 0.035), s * (t / 2 + 0.05)))
             lb(L - 0.20, L - 0.06, *y, 0.98, 1.01, 'metal')
         self.doors.append(dict(mesh=m, along=along, c=c, a=a0 + 0.01 if hinge == 'lo' else a1 - 0.01, z=z0 + 0.008,
-                               dir=1 if hinge == 'lo' else -1, swing=swing, open=open, kind=kind, w=L))
+                               dir=1 if hinge == 'lo' else -1, swing=swing, open=open, kind=kind, w=L, pane=pane))
         if casing:                                                      # the frame round the opening, both sides
             for l, r, b, u in ((a0 - 0.07, a0, z0, z1 + 0.07), (a1, a1 + 0.07, z0, z1 + 0.07), (a0, a1, z1, z1 + 0.07)):
                 for s in (-1, 1):
@@ -255,6 +301,13 @@ class Building:
     # ---- light
     def lamp(self, x, y, z, room, kind='shade', watts=45, sw=None):
         """`z` = the ceiling (or the wall height for `wall`)."""
+        if GAME:
+            if kind == 'bell':
+                self.rod((x, y, z), (x, y, z - 0.5), 0.012, 'black', 5)
+                self.rod((x, y, z - 0.85), (x, y, z - 0.5), 0.27, 'metal_grey', 14, r1=0.06, caps=False)
+            self.lamps.append(dict(x=x, y=y, z=z, room=room, kind=kind))
+            if sw: self.switches.append(dict(x=sw[0], y=sw[1], z=sw[4] + 1.5, n=[sw[2], sw[3]], room=room, lamp=len(self.lamps) - 1))
+            return
         if kind == 'shade':
             self.rod((x, y, z), (x, y, z - 0.45), 0.008, 'black', 5)
             self.rod((x, y, z - 0.62), (x, y, z - 0.45), 0.21, 'lampshade', 14, r1=0.07, caps=False)
@@ -325,6 +378,7 @@ class Building:
     def ladder(self, x, y, z0, z1, nx, ny, cage_from=None, w=0.45, off=0.18, title=''):
         """A vertical steel ladder in front of a wall at (x, y); (nx, ny) = away from the wall. A safety cage from
         the height `cage_from` up."""
+        self.soft += 1
         tx, ty = -ny, nx
         at = lambda s, d, z: (x + tx * s + nx * d, y + ty * s + ny * d, z)
         for s in (-w / 2, w / 2):
@@ -347,10 +401,22 @@ class Building:
                 z += 0.9
             for p in arc[1:-1:2]:
                 self.beam(at(*p, cage_from), at(*p, z - 0.9), 0.04, 0.008, 'steel_rust')
-        self.ladders.append(dict(x=x, y=y, z0=z0, z1=z1, look=[-nx, -ny], title=title))
+        self.soft -= 1
+        self.ladders.append(dict(x=x, y=y, z0=z0, z1=z1, look=[-nx, -ny], title=title, off=off, w=w))
 
     def rail(self, pts, h=0.95, mat='metal_dark', n=2, step=1.2, r=0.018):
         """A railing over the points (x, y, z)."""
+        for a, b in zip(pts, pts[1:]):
+            t = (b[1] - a[1], a[0] - b[0], 0)
+            if math.hypot(*t[:2]) > 1e-6:                                # a player does not go through its bars
+                for s in (-1, 1):
+                    o = [s * .02 * c / math.hypot(*t[:2]) for c in t]
+                    q = [tuple(p[i] + o[i] for i in range(3)) for p in (a, b)]
+                    self.col.add(self.f, [*q, (*q[1][:2], b[2] + h), (*q[0][:2], a[2] + h)], 'col', tuple(s * c for c in t))
+        with self.deco():
+            self._rail(pts, h, mat, n, step, r)
+
+    def _rail(self, pts, h, mat, n, step, r):
         for a, b in zip(pts, pts[1:]):
             L = math.dist(a, b)
             for i in range(1, n + 1):

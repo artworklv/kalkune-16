@@ -46,7 +46,7 @@ void main() {
   vEdge = color.r;
   gl_Position = vec4((vP.xz - uCentre) / ${f(SPAN / 2)}, -0.001 * vP.y, 1.0);      // the higher surface is nearer (the water)
 }`;
-const MOWN = 5;
+const MOWN = 10;
 const FIELD_FRAGMENT = /* glsl */ `
 uniform float uDens, uBase, uCraters;
 uniform vec4 uMowF[${MOWN}];      // the frame of a mown yard: x, z, cos, sin
@@ -190,8 +190,10 @@ export function createGrass({ renderer, scene, camera, root, houses, meta, terra
     Math.max(...rects.map((b) => b[2])), Math.max(...rects.map((b) => b[3])));
   const own = () => new THREE.Vector4(0, 0, 1, 0);
   // the mown yards: houses 16, 20, 18, 14 and the water tower. House 22 is unfinished: its yard has tall grass
-  const mowF = [own(), new THREE.Vector4(houses[2].x, houses[2].z, houses[2].cos, houses[2].sin), own(), own(), own()];
-  const mowB = [boundsOf([BOX16]), boundsOf([BOX16]), boundsOf(meta.k18.boxes), boundsOf(meta.k14.boxes), boundsOf([meta.wt.fence])];
+  // … and at the houses, the shop and the youth centre of the quarter at Jubilejas iela (kvartal.js)
+  const quarter = meta.kv.places.filter((p) => ['H7', 'H9', 'H11', 'J2', 'SHOP'].includes(p.id));
+  const mowF = [own(), new THREE.Vector4(houses[2].x, houses[2].z, houses[2].cos, houses[2].sin), own(), own(), own(), ...quarter.map((p) => new THREE.Vector4(p.frame.x, p.frame.z, p.frame.cos, p.frame.sin))];
+  const mowB = [boundsOf([BOX16]), boundsOf([BOX16]), boundsOf(meta.k18.boxes), boundsOf(meta.k14.boxes), boundsOf([meta.wt.fence]), ...quarter.map((p) => boundsOf(p.rects))];
   const groundMats = new Map();
   function groundMat(density) {
     let m = groundMats.get(density);

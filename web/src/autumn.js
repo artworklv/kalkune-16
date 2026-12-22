@@ -232,6 +232,13 @@ const WEATHER = {
   k16_town_dirt: { macro: 0.2, wet: 1, puddles: 1, leaves: 0.4 },
   k16_town_pavement: { macro: 0.2, wet: 1, puddles: 1, leaves: 0.3 },
   k16_town_ballast: { macro: 0.2, wet: 1, puddles: 1, leaves: 0.2 },
+  // the quarter at Jubilejas iela: the materials that are only outside (export_kvartal.py)
+  ...Object.fromEntries(['pink', 'pale', 'yellow', 'white', 'peach', 'orange', 'green', 'hut'].map((n) => [`k16_kv_plaster_${n}`, { macro: 0.16, wet: 0.7 }])),
+  k16_kv_brick_white: { macro: 0.16 }, k16_kv_brick_red: { macro: 0.16 }, k16_kv_brick_chimney: { macro: 0.16, wet: 0.7 },
+  k16_kv_boulder: { macro: 0.16, wet: 0.8, leaves: 0.15 },
+  k16_kv_slate: { macro: 0.16, wet: 1, leaves: 0.15 }, k16_kv_slate_brown: { macro: 0.16, wet: 1, leaves: 0.15 },
+  k16_kv_sheet_grey: { wet: 1 }, k16_kv_sheet_green: { wet: 1 }, k16_kv_sheet_white: { wet: 1 }, k16_kv_sheet_red: { wet: 1 },
+  k16_kv_sand: { macro: 0.2, wet: 1, puddles: 1, leaves: 0.3 },
   k16_town_curb: { macro: 0.2, wet: 1, leaves: 0.2 },
   k16_town_roof_metal: { wet: 1, puddles: 1 },
   k16_town_roof_slate: { wet: 1, puddles: 1 },
@@ -507,7 +514,7 @@ function makeSky(time, shared) {
 }
 
 // Rain streaks and snow flakes in a box round the camera. `u` = { uFog, uLight } of setupAutumn.
-const DROPS = 16000;
+const DROPS = 16000, ROW_MAX = 24;
 function makePrecipitation(u) {
   const N = DROPS;
   const BOX = new THREE.Vector3(46, 22, 46);
@@ -526,6 +533,7 @@ function makePrecipitation(u) {
     depthWrite: false,
     uniforms: {
       uCam: { value: new THREE.Vector3() }, uBox: { value: BOX }, uFog: u.uFog, uLight: u.uLight, ...DRY,
+      uRow: { value: Array.from({ length: ROW_MAX }, () => new THREE.Vector4()) }, uRowSize: { value: Array.from({ length: ROW_MAX }, () => new THREE.Vector3(0, 0, -1e3)) },
       uFall: { value: new THREE.Vector3() },      // the way that the drops fell since the start (the speed changes with the weather)
       uVel: { value: new THREE.Vector3() }, uLen: { value: 0 }, uAlpha: { value: 0 }, uSnow: { value: 0 },
     },
@@ -535,12 +543,22 @@ function makePrecipitation(u) {
       attribute float aEnd;
       varying float vA;
       ${DRY_GLSL}
+      // turned roofs (setRows): middle, axis, half length and half depth, the height of the roof
+      uniform vec4 uRow[${ROW_MAX}];
+      uniform vec3 uRowSize[${ROW_MAX}];
+      bool inRow(vec3 p) {
+        for (int i = 0; i < ${ROW_MAX}; i++) {
+          vec2 d = p.xz - uRow[i].xy, a = uRow[i].zw;
+          if (abs(dot(d, a)) < uRowSize[i].x && abs(dot(d, vec2(-a.y, a.x))) < uRowSize[i].y && p.y < uRowSize[i].z) return true;
+        }
+        return false;
+      }
       void main() {
         vec3 base = uCam - uBox * 0.5;
         vec3 p = base + mod(position * uBox + uFall - base, uBox);
         p -= uVel * uLen * aEnd;
         // dry under the roof
-        bool inside = k16Dry(p, 0.1, 0.45);
+        bool inside = k16Dry(p, 0.1, 0.45) || inRow(p);
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
         vA = inside ? 0.0 : uAlpha * (1.0 - smoothstep(5.0, 22.0, -mv.z));
         gl_Position = projectionMatrix * mv;
@@ -1240,6 +1258,15 @@ export function setupAutumn(renderer, scene, camera, fpCamera, fpLayer) {
         const x = dx * frame20.cos - dz * frame20.sin, z = dx * frame20.sin + dz * frame20.cos;
         return Math.hypot(Math.max(X0 - x, 0, x - X1), Math.max(Z0 - z, 0, z - Z1));
       }, frame20.y));
+    },
+    /** No rain under turned roofs: `rows` = [{ q: 4 corners [x, z], top: height of the roof }]. */
+    setRows(rows) {
+      if (rows.length > ROW_MAX) throw new Error(`autumn.js ROW_MAX: ${rows.length} roofs`);
+      rows.forEach(({ q, top }, i) => {
+        const [a, b, c] = q, l = Math.hypot(b[0] - a[0], b[1] - a[1]), d = Math.hypot(c[0] - b[0], c[1] - b[1]);
+        dropU.uRow.value[i].set((a[0] + c[0]) / 2, (a[1] + c[1]) / 2, (b[0] - a[0]) / l, (b[1] - a[1]) / l);
+        dropU.uRowSize.value[i].set(l / 2, d / 2, top);
+      });
     },
     /**
      * The sun shadow outside the site (town.js): a region of 160 x 160 m round (x, z), the only region on; `null`

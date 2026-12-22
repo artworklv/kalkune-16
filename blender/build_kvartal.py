@@ -12,7 +12,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path[:0] = [HERE, os.path.join(ROOT, 'tools')]
 import kv_lib
-from kv_lib import BASE, Building, Frame, Side
+from kv_lib import Building, Frame, Side
 
 INF = 99.0
 # material: (texture in blender/tex or None, tile m, tint, roughness, metallic)
@@ -39,13 +39,13 @@ MAT = {
     'black': (None, 0, '#191919', .6, 0), 'white': (None, 0, '#f2f1ec', .5, 0), 'opal': (None, 0, '#fff4dc', .4, 0), 'opal_off': (None, 0, '#dcd8cc', .4, 0), 'bulb': ('@bulb', 0, None, 0, 0),
     'lampshade': (None, 0, '#d8a765', .8, 0), 'plaster': ('plaster.png', (2, 2), '#ddd8cc', .95, 0), 'whitewash': ('whitewash.png', (2, 2), None, .95, 0),
     'wp1': ('wallpaper.png', (.53, .53), None, .9, 0), 'wp2': ('wallpaper.png', (.53, .53), '#cfe0d8', .9, 0), 'wphall': ('wallpaper_hall.png', (.53, .53), None, .9, 0),
-    'kitpaint': ('kitchen_paint.png', (2, 2), None, .7, 0), 'stairpaint': ('stairpaint.png', (2, 2.7), None, .8, 0), 'tile': ('tile_wall.png', (1, 1), None, .3, 0), 'paint_office': ('paint.png', (2, 2), '#e4dfc8', .8, 0),
+    'kitpaint': ('kitchen_paint.png', (2, 2), None, .7, 0), 'stairpaint': ('stairpaint.png', (4, 3.0, .75), None, .8, 0), 'tile': ('tile_wall.png', (1, 1), None, .3, 0), 'paint_office': ('paint.png', (2, 2), '#e4dfc8', .8, 0),
     'paint_green': ('paint.png', (2, 2), '#a9bfa6', .7, 0), 'paint_shop': ('paint.png', (2, 2), '#f0ead9', .8, 0),
     'parquet': ('parquet.png', (1.2, 1.2), None, .45, 0), 'linoleum': ('linoleum.png', (1, 1), None, .5, 0), 'tile_floor': ('tile_floor.png', (1, 1), None, .4, 0), 'terrazzo': ('terrazzo.png', (1.5, 1.5), None, .6, 0),
     'conc_floor': ('porch.jpg', (2, 2), '#a5a29b', .9, 0), 'asphalt': ('asphalt.jpg', (2.1, 2.1), '#77746f', .95, 0), 'asphalt_old': ('asphalt.jpg', (3.1, 3.1), '#8f877c', .98, 0), 'grass': ('grass.jpg', (2.5, 2.5), '#5f7038', 1, 0), 'dirt': ('dirt.jpg', (3, 3), '#857662', 1, 0), 'sand': ('dirt.jpg', (3, 3), '#cfb796', 1, 0),
     'mesh': ('wt_mesh.png', (.4, .4), '#7c7f7c', .6, .6), 'mesh_green': ('wt_mesh.png', (.4, .4), '#2f6a50', .6, .2), 'post_green': (None, 0, '#25604a', .5, .3), 'post_conc': ('curb.jpg', (1, 3), '#8b8377', .95, 0),
     'ivy': ('moss.jpg', (.9, .9), '#4c7a35', 1, 0), 'boiler': (None, 0, '#6f8a94', .45, .4), 'insul': (None, 0, '#c3c7c8', .35, .8), 'pipe_red': (None, 0, '#a03527', .5, .2), 'pipe_blue': (None, 0, '#33618c', .5, .2), 'pipe_green': (None, 0, '#3f7a4e', .5, .2),
-    'coal': (None, 0, '#1d1b1a', .9, 0), 'chips': ('dirt.jpg', (1, 1), '#c79a62', 1, 0), 'furn': ('furn_veneer.png', (1.2, 1.2), None, .4, 0), 'fabric': ('furn_fabric.png', (.8, .8), None, .95, 0), 'bedding': ('furn_bedding.png', (1.2, 1.2), None, .95, 0), 'carpet': ('furn_carpet.png', (2, 1.4), None, 1, 0),
+    'coal': (None, 0, '#1d1b1a', .9, 0), 'chips': ('dirt.jpg', (1, 1), '#c79a62', 1, 0), 'furn': ('furn_veneer.png', (1.2, 1.2), None, .4, 0), 'fabric': ('furn_fabric.png', (.8, .8), None, .95, 0), 'bedding': ('furn_bedding.png', (1.2, 1.2), None, .95, 0), 'carpet': ('furn_carpet.png', (2, 1.4), None, 1, 0), 'carpet_wall': ('furn_carpet_wall.png', (2, 1.4), None, 1, 0), 'col': (None, 0, '#ff00ff', 1, 0),
     'enamel': (None, 0, '#f3f3f0', .15, 0), 'goods1': (None, 0, '#b8392e', .5, 0), 'goods2': (None, 0, '#d9a93a', .5, 0), 'goods3': (None, 0, '#3f7f55', .5, 0), 'goods4': (None, 0, '#456fa3', .5, 0), 'screen': (None, 0, '#101418', .2, 0), 'letters': (None, 0, '#a22a2a', .5, 0), 'paper': (None, 0, '#ece9dd', .7, 0),
     'wall_white': ('wt_concrete.jpg', (3, 3), '#b9bdbb', .6, .1), 'tank': ('wt_tank.jpg', (3, 3), '#a3a29a', .45, .5),
 }
@@ -66,14 +66,17 @@ def bed(b, x0, x1, y0, y1, z):
 
 
 def table(b, x0, x1, y0, y1, z, h=.75, mat='furn'):
-    b.box(x0, x1, y0, y1, z + h - .035, z + h, mat)
-    for x in (x0 + .05, x1 - .05):
-        for y in (y0 + .05, y1 - .05):
-            b.box(x - .022, x + .022, y - .022, y + .022, z, z + h - .035, mat)
+    with b.deco():
+        b.box(x0, x1, y0, y1, z + h - .035, z + h, mat)
+        for x in (x0 + .05, x1 - .05):
+            for y in (y0 + .05, y1 - .05):
+                b.box(x - .022, x + .022, y - .022, y + .022, z, z + h - .035, mat)
+    if h > .5: b.block(x0 + .03, x1 - .03, y0 + .03, y1 - .03, z, z + h)
 
 
 def chair(b, x, y, z, s=1):
-    table(b, x - .2, x + .2, y - .2, y + .2, z, .45); b.box(x - .2, x + .2, y + s * .2 - .015, y + s * .2 + .015, z + .45, z + .9, 'furn')
+    table(b, x - .2, x + .2, y - .2, y + .2, z, .45)
+    with b.deco(): b.box(x - .2, x + .2, y + s * .2 - .015, y + s * .2 + .015, z + .45, z + .9, 'furn')
 
 
 def sofa(b, x0, x1, y0, y1, z, back):
@@ -113,6 +116,8 @@ def flight(b, x0, x1, ya, za, yb, zb, n, mat='terrazzo'):
     """n risers from (ya, za) to (yb, zb); the last riser ends on the upper floor. Solid underside."""
     r, t = (zb - za) / n, (yb - ya) / (n - 1)
     s = 1 if t > 0 else -1
+    b.ramp('y', x0, x1, ya - t, za, yb, zb)
+    b.soft += 1
     for i in range(n - 1):
         y, z = ya + t * i, za + r * (i + 1)
         b.poly([(x0, y, z), (x1, y, z), (x1, y + t, z), (x0, y + t, z)], mat, (0, 0, 1))
@@ -120,7 +125,19 @@ def flight(b, x0, x1, ya, za, yb, zb, n, mat='terrazzo'):
         for x, sg in ((x0, -1), (x1, 1)):
             b.poly([(x, y, z - r - .16), (x, y, z), (x, y + t, z), (x, y + t, z - .16)], 'slab', (sg, 0, 0))
     b.poly([(x0, yb, zb - r), (x1, yb, zb - r), (x1, yb, zb), (x0, yb, zb)], mat, (0, -s, 0))
+    b.soft -= 1
     b.poly([(x0, ya, za - .16), (x1, ya, za - .16), (x1, yb, zb - r - .16), (x0, yb, zb - r - .16)], 'whitewash', (0, 0, -1))
+
+
+def carpet(b, x0, x1, y0, y1, z):
+    """The red carpet on the floor: the long side of the drawing along the long side of the rectangle."""
+    uv = [(0, 0), (1, 0), (1, 1), (0, 1)] if x1 - x0 >= y1 - y0 else [(0, 0), (0, 1), (1, 1), (1, 0)]
+    b.poly([(x0, y0, z + .012), (x1, y0, z + .012), (x1, y1, z + .012), (x0, y1, z + .012)], 'carpet', (0, 0, 1), uv)
+
+
+def wall_carpet(b, x, y0, y1, z0, z1, nx):
+    """The burgundy carpet on a wall along y at x; `nx` = the side of the room."""
+    b.poly([(x + nx * .012, y0, z0), (x + nx * .012, y1, z0), (x + nx * .012, y1, z1), (x + nx * .012, y0, z1)], 'carpet_wall', (nx, 0, 0), [(0, 0), (1, 0), (1, 1), (0, 1)])
 
 
 # ------------------------------------------------------------------------------------ the 2-storey houses (1956)
@@ -191,6 +208,7 @@ def house(name, cx, cz, g, title, addr, front='plaster_pink', yard='plaster_pink
     b.door('x', -(Y - .2), dr[0], dr[1], dr[2], dr[3], 'lo', -1, 'door_brown', 'entrance', open=75)
     # the porch: a canopy on brackets, a step, the electric box, a bench
     b.box(-.95, 1.25, -Y - .85, -Y, 2.38, 2.5, 'slab'); b.box(-.6, .9, -Y - 1.0, -Y, -.3, .05, 'slab')
+    b.apron('x', -.6, .9, -Y - 1.0, -1, .05); b.box(-.6, .9, -Y - 1.35, -Y - 1.0, -.6, -.13, 'slab', skip='bn')
     b.lamp(.15, -Y - .3, 2.36, 'Козырёк', 'tablet', 40)
     b.box(-1.55, -.95, -Y - .16, -Y, .9, 1.85, 'metal_grey')
     b.box(1.6, 3.4, -Y - .75, -Y - .35, .38, .43, 'wood'); b.box(1.7, 1.78, -Y - .72, -Y - .38, 0, .38, 'metal_dark'); b.box(3.2, 3.28, -Y - .72, -Y - .38, 0, .38, 'metal_dark')
@@ -229,7 +247,7 @@ def house(name, cx, cz, g, title, addr, front='plaster_pink', yard='plaster_pink
             apt = f'{addr} – {no}'
             kx = m(xs, 4.29)
             b.room('Кухня', kx[0], -yi, kx[1], -3.1, f, c, 'linoleum', flat=apt)
-            b.room('Кухня (проход)', *(m(xs, 2.8)[0], -3.1, m(xs, 2.8)[1], -1.46), f, c, 'linoleum', flat=apt)
+            b.room('Кухня', *(m(xs, 2.8)[0], -3.1, m(xs, 2.8)[1], -1.46), f, c, 'linoleum', flat=apt)
             b.room('Санузел', m(2.9, 4.29)[0], -3.0, m(2.9, 4.29)[1], -1.46, f, c, 'tile_floor', flat=apt)
             b.room('Прихожая', kx[0], -1.34, kx[1], -.2, f, c, 'linoleum', flat=apt)
             b.room('Комната 2' if s < 0 else 'Комната 1', m(4.41, xi)[0], -yi, m(4.41, xi)[1], -.2, f, c, 'parquet', flat=apt)
@@ -247,13 +265,14 @@ def house(name, cx, cz, g, title, addr, front='plaster_pink', yard='plaster_pink
             b.box(*m(xs + .02, xs + .6), -3.5, -2.9, f, f + 1.5, 'enamel')
             toilet(b, s * 3.95, -2.72, f, 0, 1); basin(b, *m(2.95, 3.4), -2.98, -2.6, f, .82)
             bed(b, *m(6.45, 7.42), -3.3, -1.35, f); b.box(*m(4.45, 5.0), -3.6, -2.0, f, f + 2.0, 'furn')
+            wall_carpet(b, s * xi, -3.45, -1.45, f + .75, f + 2.15, -s)          # over the bed
             table(b, *m(5.2, 6.2), -4.75, -4.2, f); chair(b, s * 5.7, -3.95, f, 1)
             if s < 0:
                 sofa(b, -7.4, -6.55, 2.6, 4.5, f, 'w'); b.box(-3.5, -3.05, 1.2, 4.4, f, f + 1.9, 'furn')
                 b.box(-3.52, -3.5, 2.2, 3.1, f + .75, f + 1.35, 'screen'); table(b, -5.6, -4.6, 2.9, 3.5, f, .5)
-                b.box(-6.5, -4.0, 1.5, 4.2, f + .003, f + .012, 'carpet')
+                carpet(b, -6.5, -3.7, 1.6, 3.6, f)
             else:
-                sofa(b, 4.5, 5.3, 2.4, 4.3, f, 'w'); b.box(5.2, 6.9, 1.8, 4.0, f + .003, f + .012, 'carpet'); b.box(4.47, 4.95, .6, 2.0, f, f + 1.9, 'furn')
+                sofa(b, 4.5, 5.3, 2.4, 4.3, f, 'w'); carpet(b, 5.35, 6.95, 2.0, 4.25, f); b.box(4.47, 4.95, .6, 2.0, f, f + 1.9, 'furn')
         # the middle flat: 1 room
         apt = f'{addr} – {fl + 2}'
         b.wall('y', -2.9, .25, .1, yi, f, c, 'wp1', Side('wphall', (2.16, 9, -9, 99, 'tile')), ends=False)
@@ -270,6 +289,7 @@ def house(name, cx, cz, g, title, addr, front='plaster_pink', yard='plaster_pink
         b.lamp(-1.5, 3.5, c, apt, 'tablet', 25, (-1.1, 2.1, 0, -1, f)); b.lamp(3.1, 2.5, c, apt, 'shade', 50, (1.85, 1.55, -1, 0, f))
         stove(b, -.35, 4.5, f); basin(b, -.62, -.05, 3.55, 4.1, f); table(b, 1.15, 1.8, 3.9, 4.6, f); chair(b, .9, 4.2, f)
         b.box(-2.75, -1.1, 4.1, 4.82, f, f + .55, 'enamel'); toilet(b, -1.95, 3.0, f, 1, 0)
+        carpet(b, 2.0, 3.3, .75, 2.65, f); wall_carpet(b, 4.195, .55, 2.55, f + .9, f + 2.3, -1)
         sofa(b, 3.35, 4.15, .6, 2.5, f, 'e'); b.box(2.0, 2.5, 2.0, 3.4, f, f + 2.0, 'furn'); table(b, 2.9, 3.9, 3.7, 4.4, f); chair(b, 3.4, 3.4, f, -1)
         # the landing
         b.room('Площадка', -1.05, -1.4, 1.35, -.2, f, c if i else None or c, 'terrazzo', 'whitewash' if i else None, flat='')
@@ -280,9 +300,11 @@ def house(name, cx, cz, g, title, addr, front='plaster_pink', yard='plaster_pink
     L, R = -1.05, 1.35
     b.poly([(L, -yi, .05), (R, -yi, .05), (R, -1.4, .05), (L, -1.4, .05)], 'terrazzo', (0, 0, 1))
     r = .175
-    for j in range(4):
-        y = -3.2 + .28 * j
-        b.box(L, .13, y, -1.4, .05 + r * j, .05 + r * (j + 1), 'terrazzo')
+    b.ramp('y', L, .13, -3.48, .05, -2.36, .75); b.block(L, .13, -2.36, -1.4, .3, .75)
+    with b.deco():
+        for j in range(4):
+            y = -3.2 + .28 * j
+            b.box(L, .13, y, -1.4, .05 + r * j, .05 + r * (j + 1), 'terrazzo')
     b.box(L, R, -yi, -3.75, 2.1, 2.25, 'terrazzo')
     flight(b, .2, R, -1.4, F[0], -3.75, 2.25, 9); flight(b, L, .1, -3.75, 2.25, -1.4, F[1], 9)
     for x in (.13, .19):
@@ -305,6 +327,7 @@ def house(name, cx, cz, g, title, addr, front='plaster_pink', yard='plaster_pink
         b.chimney_stack(x, y, 9.5, 12.7, .5, w, m)
     b.box(1.6, 2.4, -3.9, -2.4, 8.6, 9.7, 'wood_grey')
     b.poly([(1.4, -4.1, 9.65), (2.0, -4.1, 10.15), (2.0, -1.8, 10.15), (1.4, -1.8, 9.65)], 'slate', (-1, 0, 1)); b.poly([(2.6, -4.1, 9.65), (2.0, -4.1, 10.15), (2.0, -1.8, 10.15), (2.6, -1.8, 9.65)], 'slate', (1, 0, 1))
+    b.rects, b.zones, b.floors = [(-X, -Y, X, Y, 6.9)], [(-X, -Y, X, Y, [3.6], .1)], list(F)
     return b
 
 
@@ -353,9 +376,13 @@ def youth():
     b.door('x', Y - .2, *sd, 'lo', 1, 'door_brown', 'entrance', open=70); b.door('x', -(Y - .2), *yd, 'lo', -1, 'door_brown', 'entrance', open=70)
     # the porches: the canopy on brackets at the street, the portico with 4 steps in the yard
     b.box(-1.2, 1.2, Y, Y + 1.0, 2.85, 2.98, 'plaster_yellow')
+    b.ramp('y', -.9, .9, Y + 2.0, -.4, Y + .5, .6); b.ramp('y', -1.7, .8, -Y - 2.4, -.4, -Y - .9, .6)
+    b.block(-.9, .9, Y - .2, Y + .5, .2, .6); b.block(-1.7, .8, -Y - .9, -Y + .2, .2, .6)
+    b.soft += 1
     for j in range(3):
         b.box(-.9, .9, Y, Y + 1.1 - .3 * j, .2 * j - (.4 if not j else 0), .2 * (j + 1), 'slab')
         b.box(-1.7, .8, -Y - 1.5 + .3 * j, -Y, .2 * j - (.4 if not j else 0), .2 * (j + 1), 'slab')
+    b.soft -= 1
     b.box(-2.0, 1.1, -Y - 1.3, -Y, 2.95, 3.1, 'plaster_yellow')
     for x in (-1.85, .95):
         b.rod((x, -Y - 1.15, .0), (x, -Y - 1.15, 2.95), .06, 'metal_dark', 8)
@@ -414,6 +441,7 @@ def youth():
     b.rooms.append(dict(name='Лестница', flat='', rect=[-2.0, -yi, 1.1, -1.05], z=[.6, 6.5], area=13.5)); b.lamp(-.45, -3.2, 6.5, 'Лестница', 'tablet', 45, (1.1, -1.3, -1, 0, .6)); b.lamp(.4, -4.8, zl - .15, 'Лестница', 'tablet', 25)
     b.hip(-X, X, -Y, Y, EAVE, RIDGE, 'slate_brown', .65, inset=6.0)
     for x, y in ((-5.5, .4), (4.5, -.6), (6.0, 1.4)): b.chimney_stack(x, y, 10.3, 12.7, mat='brick_red' if x > 5 else 'plaster_white')
+    b.rects, b.zones, b.floors = [(-X, -Y, X, Y, 6.9)], [(-X, -Y, X, Y, [3.55], .1)], list(F)
     return b
 
 
@@ -449,6 +477,8 @@ def shop():
     b.box(-15.95, -15.1, YF, YF + .02, 2.62, 2.9, 'paper')
     for x in (-5.6, 1.4, 7.4): b.rod((x, YF + .12, 3.8), (x, YF + .1, .2), .055, 'gutter', 8)
     b.rod((-X - .3, YF + .5, 3.7), (X + .3, YF + .5, 3.7), .07, 'gutter', 8)
+    for a, e, _ in doors: b.apron('x', a, e, YF, 1, .05)
+    b.apron('y', -4.4, -3.3, -X, -1, .05)
     # ends: south-west (x-) orange with the white gable, north-east (x+) bare red brick
     for s in (-1, 1):
         low, high = ('plaster_orange', 'plaster_white') if s < 0 else ('brick_red', 'brick_red')
@@ -497,18 +527,19 @@ def shop():
     for x, y in ((-6.7, 2.6), (3.4, 2.6), (6.5, 4.5), (6.5, .3)): b.lamp(x, y, c, 'Подсобная', 'tablet', 40, (x + .3 if y > 2.6 else x, y1, 0, -1, f) if x == 6.5 and y > 2.6 else None)
     # the store behind: the slope of the roof is its ceiling
     b.poly([(-xi, YR + T, f), (xi, YR + T, f), (xi, YM - .175, f), (-xi, YM - .175, f)], 'conc_floor', (0, 0, 1))
-    b.rooms.append(dict(name='Склад', flat='', rect=[-xi, YR + T, xi, YM - .175], z=[f, 2.5], area=round(2 * xi * (YM - .175 - YR - T), 1)))
+    b.rooms.append(dict(name='Склад', flat='', rect=[-xi, YR + T, xi, YM - .175], z=[f, 4.4], area=round(2 * xi * (YM - .175 - YR - T), 1)))
     for x in (-8.0, 1.0, 8.5):
         b.wall('y', x, .15, YR + T, YM - .175, 0, 2.55, 'whitewash', 'whitewash', [(-4.4, -3.5, 0, 2.1)], ends=False, top=True); b.door('y', x, -4.4, -3.5, f, 2.1, 'lo', 1, 'wood', open=70)
     for x in (-12, -3.5, 4.7, 12.4): b.lamp(x, -4.6, 3.0, 'Склад', 'bulb', 40, (-xi, -3.1, 1, 0, f) if x == -12 else None)
     for x in range(-16, 17, 2): b.beam((x, YR + T, 2.45), (x, YM - .1, 4.6), .08, .14, 'wood')
+    b.rects, b.zones = [(-X, YR, X, YF, 2.6), (-X, YM, X, YF, 3.7)], [(-X, YR, X, YF, [], .1)]
     # the shop fittings
     b.box(-9.4, -8.7, -.6, 3.4, f, f + 1.0, 'furn'); b.box(-9.45, -8.65, -.65, 3.45, f + 1.0, f + 1.04, 'sill'); b.box(-9.3, -8.9, 2.4, 2.9, f + 1.04, f + 1.35, 'black')
     import random
     rnd = random.Random(8)
     def shelf(x0, x1, y0, y1, h, along):
         n = 4
-        b.box(x0, x1, y0, y1, f, f + .08, 'white')
+        b.box(x0, x1, y0, y1, f, f + .08, 'white'); b.block(x0, x1, y0, y1, f, f + h)
         for j in range(n + 1): b.box(x0, x1, y0, y1, f + .08 + (h - .1) * j / n, f + .1 + (h - .1) * j / n, 'white')
         for j in range(n):
             z = f + .1 + (h - .1) * j / n; p = (x0 if along == 'x' else y0) + .04; end = x1 if along == 'x' else y1
@@ -560,6 +591,8 @@ def boiler():
     b.box(-3, 0, -3, 0, ROOF, 9.9, 'metal_grey', skip='b')
     for x in (-10, 2, 9): b.rod((x, 2, ROOF), (x, 2, ROOF + 1.3), .25, 'sheet_old', 10)
     for x in range(-12, 19, 6): b.box(x - .02, x + .02, Y, Y + .012, 0, PAR, 'slab')
+    b.apron('x', gate[0], gate[1], -Y, -1, .1); b.apron('x', -10.4, -9.4, -Y, -1, .15); b.apron('x', -26.2, -25.1, -3.9, -1, .15)
+    b.apron('y', 5.1, 6.1, -32.37, -1, .02); b.apron('x', 18.21, 32.0, 9.8, 1, .1); b.apron('x', 22.0, 26.5, -46.1, -1, .1); b.apron('x', 7.0, 8.0, -27.95, 1, 0.0); b.apron('x', -4.6, -3.6, -46.45, 1, -1.65)
     # ---- the administration part, 2 floors
     names = {0: ('Бытовая', 'Раздевалка', 'Коридор', 'Щит управления', 'Электрощитовая', 'Склад инструмента'), 1: ('Операторская', 'Лаборатория', 'Коридор', 'Венткамера', 'Серверная щитовая', 'Кабинет начальника')}
     for i, (f, c) in enumerate(((F1, 4.2), (F2, CEIL))):
@@ -578,22 +611,26 @@ def boiler():
         for nm, x0, y0, x1, y1, fl in ((n[0], -xi, 4.61, -14.56, yi, 'linoleum'), (n[1], -14.44, 4.61, -11.125, yi, 'linoleum'), (n[2], -xi, 2.925, -11.125, 4.49, 'conc_floor'), (n[3], -xi, -yi, -11.125, -4.725, 'conc_floor'), (n[4], -xi, -4.575, -15.61, -.695, 'conc_floor'), (n[5], -15.49, -4.575, -11.125, -.695, 'linoleum')):
             b.room(nm, x0, y0, x1, y1, f, c, fl)
             b.lamp((x0 + x1) / 2, (y0 + y1) / 2, c, nm, 'tube' if x1 - x0 > 2.6 else 'tablet', 45)
-        b.switches += [dict(x=-12.2, y=4.61, z=f + 1.5, room=n[1])]
+        b.switches += [dict(x=-12.1, y=4.61, z=f + 1.5, n=[0, 1], room=n[1])]
         for s in range(6):
             b.box(-17.2 + s * .95, -16.35 + s * .95, -8.85, -8.35, f, f + 2.05, 'metal_grey'); b.box(-17.1 + s * .95, -16.45 + s * .95, -8.35, -8.34, f + 1.1, f + 1.8, 'black')
         table(b, -17.6, -16.2, 7.6, 8.4, f); chair(b, -16.9, 7.2, f, -1); b.box(-14.4, -13.9, 5.2, 8.5, f, f + 1.9, 'metal_grey')
     b.poly([(-xi, -.545, F1), (-11.125, -.545, F1), (-11.125, 2.775, F1), (-xi, 2.775, F1)], 'terrazzo', (0, 0, 1)); b.poly([(-xi, -.545, CEIL), (-11.125, -.545, CEIL), (-11.125, 2.775, CEIL), (-xi, 2.775, CEIL)], 'whitewash', (0, 0, -1))
     zm = (F1 + F2) / 2                                         # 2 flights along x: written as steps
+    b.ramp('x', 1.2, 2.77, -13.4 + 3.1 / 11, F1, -16.5, zm); b.ramp('x', -.54, 1.0, -16.5 - 3.1 / 11, zm, -13.4, F2)
+    b.rooms.append(dict(name='Лестница', flat='', rect=[-xi, -.545, -11.125, 2.775], z=[F1, CEIL], area=21.9))
+    b.soft += 1
     for k in range(12):
         t, r = 3.1 / 11, (F2 - F1) / 24
         b.box(-13.4 - t * (k + 1) if k < 11 else -16.5 - t, -13.4 - t * k, 1.2, 2.77, F1 + r * k - .1 if k else F1, F1 + r * (k + 1), 'terrazzo')
         if k < 11: b.box(-16.5 + t * k, -16.5 + t * (k + 1), -.54, 1.0, zm + r * k - .1, zm + r * (k + 1), 'terrazzo')
+    b.soft -= 1
     b.box(-xi, -16.5, -.54, 2.77, zm - .15, zm, 'terrazzo'); b.box(-13.4, -11.125, -.54, 2.925, F2 - .3, F2, 'terrazzo')
     b.rail([(-13.4, 1.1, F1), (-16.5, 1.1, zm), (-13.4, 1.1, F2), (-13.4, 2.77, F2)], .92, 'metal_dark', 1, .3, .014); b.lamp(-14, 1.1, CEIL, 'Лестница', 'tablet', 45, (-11.13, 1.9, -1, 0, F1))
     # ---- the boiler hall: 4 boilers, the gallery along the windows, pumps below it
     hx0 = -10.875
     b.room('Котельный зал', hx0, -yi, xi, yi, F1, CEIL, 'conc_floor', 'concrete')
-    b.box(hx0, xi, 3.4, yi, F2 - .3, F2, 'conc_floor', skip='ew'); b.rooms.append(dict(name='Галерея', flat='', rect=[hx0, 3.4, xi, yi], z=[F2, CEIL], area=158.0))
+    b.box(hx0, xi, 3.4, yi, F2 - .3, F2, 'conc_floor', skip='ew'); b.rooms.append(dict(name='Галерея', flat='', rect=[hx0, 3.4, xi, yi], z=[F2, CEIL], area=158.0)); b.rooms.append(dict(name='Насосы', flat='', rect=[hx0, 3.4, xi, yi], z=[F1, F2 - .3], area=157.0))
     b.rail([(hx0, 3.45, F2), (14.9, 3.45, F2)], 1.0, 'pipe_red', 2, 1.4)
     for x in range(-6, 18, 6): b.box(x - .2, x + .2, 3.5, 3.9, F1, F2 - .3, 'concrete'); b.box(x - .2, x + .2, 8.5, yi, F1, CEIL, 'concrete')
     flight(b, 15.1, 16.3, -2.6, F1, 3.4, F2, 24, 'metal_grey')
@@ -640,11 +677,11 @@ def boiler():
         if i == 0:
             b.room('Мастерская', AX0 + .4, 2.575, AX1, AY1 - .4, f, c, 'conc_floor'); b.room('Тамбур', AX0 + .4, AY0 + .4, AX1, 2.425, f, None or c, 'conc_floor', None)
         else:
-            b.room('Архив', AX0 + .4, 2.575, AX1, AY1 - .4, f, c, 'linoleum'); b.rooms.append(dict(name='Площадка', flat='', rect=[AX0 + .4, AY0 + .4, -21.0, 2.4], z=[f, c], area=30.0))
+            b.room('Архив', AX0 + .4, 2.575, AX1, AY1 - .4, f, c, 'linoleum'); b.rooms.append(dict(name='Площадка', flat='', rect=[AX0 + .4, AY0 + .4, AX1, 2.425], z=[f, c], area=30.0))
             b.box(AX0 + .4, -19.7, AY0 + .4, 2.425, f - .25, f, 'conc_floor'); b.poly([(AX0 + .4, AY0 + .4, c), (AX1, AY0 + .4, c), (AX1, 2.425, c), (AX0 + .4, 2.425, c)], 'whitewash', (0, 0, -1))
         b.lamp(-22.7, 5.5, c, 'Мастерская' if not i else 'Архив', 'tube', 50, (-22.9, 2.575, 0, 1, f)); b.lamp(-23.5, -.6, c - (.25 if not i else 0), 'Тамбур', 'tablet', 40, (-24.9, AY0 + .4, 0, 1, f) if not i else None)
         table(b, -26.5, -24.6, 7.4, 8.3, f, .85)
-    flight(b, -19.6, -18.25, -3.3, .15, 2.2, 3.55, 20)
+    flight(b, -19.6, -18.25, -2.7, .15, 2.2, 3.55, 20)
     # ---- the brick water tower of 1954 (register: 50 m3)
     tx, ty, H1 = -29.75, 5.6, 16.4
     for k, (h, z0, z1, m) in enumerate(((2.62, -.5, 1.75, 'brick_red'), (2.45, 1.75, 13.6, 'brick_red'), (2.55, 13.6, 14.0, 'brick_red'), (2.4, 14.0, H1 - .5, 'brick_red'))):
@@ -660,13 +697,15 @@ def boiler():
     b.box(tx - 2.4, tx - 1.8, ty - 2.4, ty + 2.4, H1 - .5, H1 + .15, 'brick_red'); b.box(tx - 1.8, tx + 1.8, ty - 1.8, ty + 1.8, H1 - .9, H1 - .7, 'concrete')
     for z in (2.9, 6.1, 9.3): b.window('y', tx - 2.15, .6, ty - .45, ty + .45, z, z + 1.15, -1, 2, 'frame_dark')
     b.door('y', tx - 2.4, ty - .5, ty + .5, 0.02, 2.2, 'lo', -1, 'door_rust', 'entrance', open=70)
+    b.box(tx - 2.62, tx - 2.0, ty - .5, ty + .5, -.3, .02, 'conc_floor', skip='b')
     b.poly([(tx - 2, ty - 2, .02), (tx + 2, ty - 2, .02), (tx + 2, ty + 2, .02), (tx - 2, ty + 2, .02)], 'conc_floor', (0, 0, 1))
     for z in (3.4, 6.8, 10.2):
         for r in ((tx - 1.85, tx + 1.0, ty - 1.85, ty + 1.85), (tx + 1.0, tx + 1.85, ty - 1.85, ty + .6)): b.box(*r, z - .12, z, 'conc_floor')
         b.rail([(tx + 1.0, ty + .6, z), (tx + 1.0, ty + 1.8, z)], .95)
-    b.ladder(tx + 1.4, ty + 1.85, .02, 11.2, 0, -1, title='Башня 1954 г.')
+    b.ladder(tx + 1.4, ty + .6, .02, 10.2, 0, 1, title='Башня 1954 г.')      # W at the top steps off to the platform
     b.rod((tx - .2, ty - .2, 11.0), (tx - .2, ty - .2, 14.9), 1.55, 'steel_rust', 22); b.rod((tx - 1.2, ty - 1.3, 0), (tx - 1.2, ty - 1.3, 11.0), .11, 'steel_rust', 10)
     for z in (3.28, 6.68, 10.08): b.lamp(tx - .3, ty - .2, z, 'Башня', 'bulb', 40, (tx - 1.85, ty + .8, 1, 0, .02) if z < 4 else None)
+    b.rooms.append(dict(name='Водонапорная башня 1954 г.', flat='', rect=[tx - 1.85, ty - 1.85, tx + 1.85, ty + 1.85], z=[.02, 11.2], area=13.7))
     # ---- the fuel store: a steel frame with sheets
     FX0, FX1, FY0, FY1, rx = X + .02, 32.0, -46.1, 9.0, 24.1
     e0, e1, rz = 7.25, 6.85, 9.0
@@ -684,7 +723,7 @@ def boiler():
     b.door('x', FY1 - .06, 18.7, 19.6, .1, 2.15, 'lo', 1, 'door_steel', 'entrance', open=70); b.door('x', FY0 + .06, 22.0, 24.25, .1, 4.4, 'lo', -1, 'sheet_old', 'gate', open=95); b.door('x', FY0 + .06, 24.25, 26.5, .1, 4.4, 'hi', -1, 'sheet_old', 'gate', open=95)
     for (x0, za), (x1, zb) in (((FX0 - .3, e0 - .08), (rx, rz)), ((rx, rz), (FX1 + .4, e1 - .1))):
         for dz, sg, m in ((.06, 1, 'sheet_grey'), (0, -1, 'sheet_old')): b.poly([(x0, FY0 - .3, za + dz), (x1, FY0 - .3, zb + dz), (x1, FY1 + .4, zb + dz), (x0, FY1 + .4, za + dz)], m, (0, 0, sg))
-    b.poly([(FX0, FY0, .1), (FX1, FY0, .1), (FX1, FY1, .1), (FX0, FY1, .1)], 'conc_floor', (0, 0, 1)); b.rooms.append(dict(name='Топливный склад', flat='', rect=[FX0, FY0, FX1, FY1], z=[.1, 6.8], area=round((FX1 - FX0) * (FY1 - FY0), 1)))
+    b.poly([(FX0, FY0, .1), (FX1, FY0, .1), (FX1, FY1, .1), (FX0, FY1, .1)], 'conc_floor', (0, 0, 1)); b.rooms.append(dict(name='Топливный склад', flat='', rect=[FX0, FY0, FX1, FY1], z=[.1, 8.6], area=round((FX1 - FX0) * (FY1 - FY0), 1)))
     y = FY0 + .3
     while y < FY1:
         for x in (FX0 + .35, FX1 - .35): b.box(x - .13, x + .13, y - .13, y + .13, .1, zt(x) - .1, 'pipe_red')
@@ -710,7 +749,6 @@ def boiler():
     while z < top: b.rod((CX, CY, z), (CX, CY, z + .1), rr(z) + .02, 'steel_rust', 32, caps=False); z += 2.4
     z = 3.6
     while z < top - .3: b.beam((CX - .2, CY - rr(z) - .16, z), (CX + .2, CY - rr(z) - .16, z), .025, .025, 'steel_rust'); [b.beam((CX + d, CY - rr(z) + .03, z), (CX + d, CY - rr(z) - .16, z), .02, .02, 'steel_rust') for d in (-.2, .2)]; z += .33
-    b.ladders.append(dict(x=CX, y=CY - 2.0, z0=3.6, z1=top, look=[0, 1], title='Дымовая труба'))
     # ---- the pipe racks
     for (ax, ay), (bx, by), z in (((-27.1, -2.7), (-35, -3.1), 5.4), ((-8.0, -14.9), (-7.9, -35.2), 5.6)):
         for d in (-.35, .35): off = (0, d) if ay == ay and abs(bx - ax) > 1 else (d, 0); b.rod((ax + off[0], ay + off[1], z), (bx + off[0], by + off[1], z), .2, 'insul', 12)
@@ -736,6 +774,9 @@ def boiler():
     hut(-5.55, .95, -59.35, -46.45, -1.75, 4.4, [(1, -4.6, -3.6)], [(1, -2.4, -1.0), (-1, -3.2, -1.6)], 'Насосная (Sūkņu māja, 1987)')
     for y in (-56, -53, -50): b.box(-3.4, -1.4, y - .5, y + .5, -1.65, -1.3, 'concrete'); b.rod((-3.2, y, -.95), (-2.3, y, -.95), .3, 'pipe_blue', 14); b.rod((-2.2, y, -.95), (-1.7, y, -.95), .38, 'pipe_green', 14); b.rod((-1.95, y, -.7), (-1.95, y, 1.6), .1, 'insul', 10)
     b.rod((-1.95, -58, 1.6), (-1.95, -48, 1.6), .14, 'insul', 10)
+    b.rects = [(-X, -Y, X, Y, 9.0), (AX0, AY0, AX1, AY1, 6.9), (tx - 2.5, ty - 2.5, tx + 2.5, ty + 2.5, 15.5), (FX0, FY0, FX1, FY1, 6.8), (5.0, -33.5, 11.2, -27.95, 3.0), (-5.55, -59.35, .95, -46.45, 2.65)]
+    b.zones = [(-X, -Y, X, Y, [4.4], .1), (AX0, AY0, AX1, AY1, [3.45], .1), (tx - 2.5, ty - 2.5, tx + 2.5, ty + 2.5, [3.35, 6.75], .1), (FX0, FY0, FX1, FY1, [], .2), (5.0, -33.5, 11.2, -27.95, [], .1), (-5.55, -59.35, .95, -46.45, [], .1)]
+    b.floors, b.extent = [F1, F2], (-33, -60, 33, 13.5)
     # ---- the fence at the road: chain-link on concrete posts
     fence(b, [(-26.5, 12.9), (17.5, 13.3)], 1.6, 'mesh', 'post_conc', 3.0)
     return b
@@ -785,7 +826,7 @@ def water_tower():
     for z in (17.4, 19.0, 20.6): b.rod((0, 0, z), (0, 0, z + .03), r + .012, 'metal_grey', N, caps=False)
     b.rail([(r * math.cos(t) * .97, r * math.sin(t) * .97, top) for t in [2 * math.pi * i / 14 for i in range(1, 14)]], .75, 'steel_rust', 2, .7, .014)
     b.rod((0, 0, top + .4), (0, 0, top + 1.0), .03, 'metal_dark', 6); b.rod((-.5, .3, top + .2), (-.5, .3, top + 1.5), .012, 'metal_dark', 5)
-    b.ladder(r + .22, 0, 2.2, top + .9, 1, 0, cage_from=4.4, title='Наружная лестница на бак')     # the owner asked for it
+    b.ladder(r + .22, 0, .3, top + .9, 1, 0, cage_from=4.4, title='Наружная лестница на бак'); b.ladders[-1].update(z0=0.0, z1=top + .12)     # the owner asked for it
     for z in (3, 5.4, 7.8, 10.2, 12.6, 15): [b.beam((R - .02, s, z), (r + .42, s, z), .04, .03, 'steel_rust') for s in (-.22, .22)]
     for t in (.6,):                                               # the door of the shaft, to the hut
         a = math.radians(150); u = (math.cos(a), math.sin(a)); 
@@ -800,6 +841,8 @@ def water_tower():
     for s in (-1, 1):
         for dz, sg in ((.05, 1), (0, -1)): h.poly([(0, -l - .3, 3.25 + dz), (0, l + .3, 3.25 + dz), (s * (w + .3), l + .3, 2.2 + dz), (s * (w + .3), -l - .3, 2.2 + dz)], 'sheet_red', (s * .3, 0, sg))
     h.door('x', -l + .1, -.45, .45, .1, 2.05, 'lo', -1, 'plaster_hut', 'entrance', open=70); h.room('Насосная', -w + .2, -l + .2, w - .2, l - .2, .1, 2.35, 'conc_floor'); h.lamp(0, 0, 2.35, 'Насосная', 'bulb', 40)
+    h.apron('x', -.45, .45, -l, -1, .1)
+    h.rects, h.zones, h.floors = [(-w, -l, w, l, 2.35)], [(-w, -l, w, l, [], .1)], [.1]
     h.rod((-.6, .8, .1), (-.6, .8, 1.5), .3, 'boiler', 14); h.rod((-.6, .8, 1.3), (1.2, .8, 1.3), .05, 'pipe_blue', 8)
     return b
 
@@ -815,8 +858,10 @@ def bunker():
     n = 14
     r = (0.05 - fz) / n; t = (yo - .9 - ys) / (n - 1)
     b.box(sx0 - .1, sx1 + .1, yo - .9, yo + .5, -.3, .05, 'conc_floor')
+    b.ramp('y', sx0, sx1, ys - t, fz, yo - .9, .05); b.apron('x', sx0 - .1, sx1 + .1, yo + .5, 1, .05); b.soft += 1
     for i in range(n):
         y = yo - .9 - t * i; b.box(sx0, sx1, y - t if i < n - 1 else y - .02, y, .05 - r * (i + 1) - .3, .05 - r * (i + 1), 'conc_floor')
+    b.soft -= 1
     rf = lambda y: 2.2 - (yo - y) * .285                             # the sloping roof of the stair head
     for x, s in ((sx0 - .12, -1), (sx1 + .12, 1)):
         for d, q in ((s * .12, s), (-s * .12, -s)):
@@ -840,8 +885,10 @@ def bunker():
     for nm, x0, x1, ya, yb in (('Тамбур-шлюз', X0 + .3, -13.05, .2, y1), ('Коридор', -12.75, X1 - .3, .2, y1), ('Отсек с нарами', X0 + .3, -5.1, Y0, 0), ('Командный пункт', -4.9, 3.1, Y0, 0), ('Фильтровентиляционная', 3.3, 10.5, Y0, 0), ('Санузел и запас воды', 10.7, X1 - .3, Y0, 0)):
         b.room(nm, x0, ya, x1, yb, fz, c, 'conc_floor', W)
         for q in ([(x0 + x1) / 2] if x1 - x0 < 9 else [x0 + (x1 - x0) * k / 4 for k in (.5, 1.5, 2.5, 3.5)] if nm == 'Коридор' else [x0 + (x1 - x0) * k for k in (.28, .75)]): b.lamp(q, (ya + yb) / 2, c, nm, 'tablet', 35)
-    b.switches += [dict(x=-12.7, y=2.2, z=fz + 1.4, room='Коридор')]
+    b.switches += [dict(x=-12.75, y=2.2, z=fz + 1.4, n=[1, 0], room='*')]             # one switch for the shelter
     b.lamp((sx0 + sx1) / 2, 5.6, rf(5.6), 'Лестница', 'bulb', 35)
+    b.rooms.append(dict(name='Лестница', flat='', rect=[sx0, ys - .3, sx1, yo - .15], z=[fz, 2.0], area=10.0))
+    b.rects, b.zones, b.floors = [(X0, Y0 - .3, X1, ys, c), (sx0 - .4, 1.2, sx1 + .4, yo + .3, .3)], [(X0, Y0 - .3, X1, yo + .3, [], .1)], [fz]
     for x in (-14.6, -12.4, -8.0): 
         for z in (.45, 1.25): b.box(x - .9 + .9, x + 1.8, Y0 + .02, Y0 + .75, fz + z - .04, fz + z, 'wood')
         for q in (x + .03, x + 1.77): b.box(q - .03, q + .03, Y0 + .69, Y0 + .75, fz, fz + 1.7, 'wood')
@@ -893,6 +940,7 @@ def august():
     b.wall('y', wx0 + .15, .3, wy0 + .3, wy1 - .3, -.5, 3.0, 'plaster_pale', 'paint_office', edge='plaster_pale', ends=False); b.room('Кухня', wx0 + .3, wy0 + .3, wx1, wy1 - .3, .1, 2.9, 'tile_floor'); b.lamp(-13, .7, 2.9, 'Кухня', 'tube', 50)
     stove(b, -16.0, 3.7, .1); basin(b, -15.4, -14.6, 3.5, 4.1, .1); table(b, -13.8, -11.8, .4, 1.2, .1, .85)
     b.hip(wx0, wx1, wy0, wy1, 3.05, 4.7, 'slate_brown', .35)
+    b.rects, b.zones, b.floors = [(-X, -Y, X, Y, 3.3), (wx0, wy0, wx1, wy1, 3.0)], [(wx0, -Y, X, wy1, [], .1)], [.1]
     # the ruin: a rectangle of 27.8 x 10.6 m; segments (from, to, height at both ends)
     x0, x1, yn, ys, t = -9.0, 18.8, -14.7, -4.1, .75
     def rough(along, c, a, e, ha, he, holes=(), quoin=True):
@@ -916,13 +964,14 @@ def august():
     rough('x', yn + t / 2, 15.0, x1, 4.2, 4.7); rough('x', yn + t / 2, 12.3, 15.0, 1.1, 1.2, quoin=False); rough('x', yn + t / 2, 10.6, 12.3, 3.3, 3.5); rough('x', yn + t / 2, 6.8, 10.6, .8, .9, quoin=False)
     rough('x', yn + t / 2, 5.3, 6.8, 3.0, 2.8); rough('x', yn + t / 2, 1.2, 2.4, 1.7, 1.2, quoin=False); rough('x', yn + t / 2, -5.6, .2, 1.5, 1.8, quoin=False); rough('x', yn + t / 2, x0, -7.0, 1.6, 1.3, quoin=False)
     rough('y', x0 + t / 2, yn, -10.0, 1.4, 1.1, quoin=False); rough('y', x0 + t / 2, -6.5, ys, 1.8, 2.6); rough('x', ys - t / 2 + .3, 9.7, x1, 2.4, 3.6)
-    b.poly([(x0, yn, .03), (x1, yn, .03), (x1, ys, .03), (x0, ys, .03)], 'sand', (0, 0, 1)); b.box(-6.8, -2.6, -8.4, -5.2, .03, .06, 'ivy')
+    b.poly([(x0, yn, .03), (x1, yn, .03), (x1, -Y, .03), (x0, -Y, .03)], 'sand', (0, 0, 1)); b.box(-6.8, -2.6, -8.4, -5.2, .03, .06, 'ivy')
     for x in (4, 8, 12): table(b, x - .9, x + .9, -9.0, -8.2, .03, .75, 'wood'); [b.box(x - .9, x + .9, y, y + .28, .42, .47, 'wood') for y in (-9.6, -7.9)]
     b.box(8.0, 18.0, yn - .7, yn - .02, 0, 1.0, 'ivy')                             # ivy on the low wall
     return b
 
 
 def august_fence(ground):
+    BASE = kv_lib.BASE
     b = new('AUGF', 0, 0, 0, BASE, 'Забор Augustplatz: зелёная сетка с калиткой')
     pts = [(181.2, -250.6), (172, -252.5), (160.5, -259.8), (157.4, -261.2)]
     gz = lambda x, y: ground(x, y) - BASE
@@ -947,6 +996,7 @@ def sheds():
         for y, s in ((y0 + .13, -1), (y1 - .13, 1)):
             h = zt(y0 if s < 0 else y1) - .08; hs = ds if s == side else []
             b.wall('x', y, .26, x0, x1, -.4, h, *(('brick_white', 'whitewash') if s < 0 else ('whitewash', 'brick_white')), hs, edge='brick_white')
+            for d in hs: b.apron('x', d[0], d[1], y0 if s < 0 else y1, s, .03)
             for i, d in enumerate(hs): b.door('x', y, d[0], d[1], .03, 2.0, 'lo', s, kinds[(i * 2 + len(name)) % 5], 'shed', open=60 if i == 1 else 0)
         for x, s in ((x0, -1), (x1, 1)):
             for d, q in ((0, s), (s * -.26, -s)): b.poly([(x + d, y0, -.4), (x + d, y1, -.4)] + [(x + d, y, z - .08) for y, z in reversed(prof)], 'brick_white' if q == s else 'whitewash', (q, 0, 0))
@@ -956,7 +1006,8 @@ def sheds():
         P = [(y0 - .3, prof[0][1] - .3 * (prof[1][1] - prof[0][1]) / (prof[1][0] - prof[0][0]))] + prof[1:-1] + [(y1 + .3, prof[-1][1] + .3 * (prof[-1][1] - prof[-2][1]) / (prof[-1][0] - prof[-2][0]))]
         for a, c in zip(P, P[1:]):
             for dz, sg, m in ((.06, 1, 'slate'), (0, -1, 'wood_grey')): b.poly([(x0 - .25, a[0], a[1] + dz), (x1 + .25, a[0], a[1] + dz), (x1 + .25, c[0], c[1] + dz), (x0 - .25, c[0], c[1] + dz)], m, (0, 0, sg))
-        b.lamp((x0 + x1) / 2, (y0 + y1) / 2, 2.4, 'Сарай', 'bulb', 40)
+        b.lamp((x0 + x1) / 2 - w * .45, (y0 + y1) / 2, 2.4, 'Сарай', 'bulb', 40)
+        b.rects, b.zones = [(x0, y0, x1, y1, 2.4)], [(x0, y0, x1, y1, [], .1)]
         for i in range(n): b.rooms.append(dict(name=f'Сарай {i + 1}', flat='', rect=[x0 + w * i, y0, x0 + w * (i + 1), y1], z=[0, 2.4], area=round(w * (y1 - y0), 1)))
         return b
     row('S9', 77.88, -223.39, 109.9, -9.75, 9.75, -4.0, 4.0, [(-4.0, 2.75), (-2.6, 3.5), (4.0, 2.55)], 1, 8, 'Сараи за домом 9 (1991)')

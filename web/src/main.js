@@ -29,6 +29,7 @@ import { setupPond } from './pond.js';
 import { setupTown } from './town.js';
 import { createWorldMap, MAP_W, MAP_H } from './worldMap.js';
 import { createSigns } from './signs.js';
+import { createKvartal, mergeKvartal, shareMaterials } from './kvartal.js';
 import { setupVehicles } from './vehicles.js';
 
 // World: three x = along the building (0..64 m, sections A..D), y = up, z = plan depth
@@ -329,6 +330,7 @@ let grass = null;           // the blades of grass round the camera (grass.js)
 let pond = null;            // the pond in the yard of house 16 and its willows (pond.js)
 let town = null;            // the territory round the site: streamed tiles, the far layer (town.js)
 let vehicles = null;        // the cars: Moskvich-2137 in the yard of each house (vehicles.js)
+let kvartal = null;         // the quarter at Jubilejas iela: its buildings, rooms, roofs (kvartal.js)
 let ambience = null;        // trees, birds, wind, traffic far away, the sounds of the flats (ambience.js)
 let townMeta = null;        // web/public/town_meta.json
 
@@ -397,7 +399,13 @@ async function load() {
   audio.load();           // the game does not wait for the sounds
   const actorFiles = fetchActorFiles(gltfLoader);      // the characters and weapons download in parallel
   const townMetaReq = fetch(asset('town_meta.json')).then((r) => r.json());
+  const kvReq = fetch(asset('kvartal.json')).then((r) => r.json()), kvModel = gltfLoader.loadAsync(asset('kvartal.glb')), townParts = gltfLoader.loadAsync(asset('town_parts.glb'));
   meta = await (await fetch(asset('k16_meta.json'))).json();
+  // the quarter is the last house: its doors, panes, lamps and switches have the numbers after all others
+  const kvGltf = await kvModel;
+  mergeKvartal(meta, await kvReq, kvGltf.scene);
+  kvartal = createKvartal(meta.kv);
+  meta.kv.places = kvartal.parts;
   k20 = house20(meta.k20);
   // The ladders to the hatches of all houses (`ladders` of the meta, in the frame of their house: the game frame for
   // houses 16, 18, 14 and 22; the entries of house 16 also make the ladders of house 20) and the ladder of the water
@@ -412,6 +420,7 @@ async function load() {
   };
   ladders = meta.ladders.flatMap((l) => (l.h ? [ladderIn(l, null)] : [ladderIn(l, null), ladderIn(l, k20)]));
   ladders.push(ladderIn(meta.wt.ladder, wt, { look: Math.PI / 2, tower: true }));
+  for (const l of meta.kv.ladders) ladders.push(ladderIn(l, kvartal.parts[l.part].frame, { tower: true }));
   // houses 18, 20 and 14: no rain and no wet surfaces under their roofs, the sound of a room inside their walls
   const boundsOf = (rects) => [Math.min(...rects.map((b) => b[0])), Math.min(...rects.map((b) => b[1])), Math.max(...rects.map((b) => b[2])), Math.max(...rects.map((b) => b[3]))];
   rects18 = [...meta.k18.boxes, ...meta.k18.loggias];
@@ -430,6 +439,8 @@ async function load() {
   [[meta.wt.fence[0] - 4, meta.wt.fence[1] - 4, meta.wt.fence[2] + 4, meta.wt.fence[3] + 4, wt.y + meta.wt.mast + 0.5],
     [b22[0] - 6, b22[1] - 6, b22[2] + 6, b22[3] + 6, k22.top + 0.5]]);
   audio.shelter(meta.k18, k20, meta.k14, k22);
+  autumn.setRows(kvartal.rows);
+  audio.roofs(kvartal.inside);
   lights ??= setupLights({ renderer, scene, camera, meta, fpLayer: FP_LAYER, autumn, shadows });
   const loader = gltfLoader;
   const c4 = loader.loadAsync(asset('c4.glb'));
@@ -447,6 +458,8 @@ async function load() {
   progress(0.92, 'Сборка коллизий…');
   await new Promise((r) => setTimeout(r, 30));
   const maxAniso = renderer.capabilities.getMaxAnisotropy();
+  shareMaterials(kvGltf.scene, [gltf.scene, (await townParts).scene]);
+  for (const node of [...kvGltf.scene.children]) gltf.scene.add(node);
   houses = createHouses(meta, gltf.scene);
   gltf.scene.updateMatrixWorld(true);
   const cells = [];                        // the static cells, for batchCells
@@ -460,7 +473,7 @@ async function load() {
     const collide = base === 'solid' || helper;
     // the tag of the collision triangles (destruction.js): the index of the house, + SITE for the yard (the ground of
     // the site and the `_site` cells of each house: never cut)
-    const tag = (house ? house.id : 0) + (!house || /_site$/.test(name) ? SITE : 0);
+    const tag = (house ? house.id : 0) + (!house || house.whole || /_site$/.test(name) ? SITE : 0);
     // breakable panes (pane__<i>, also inside door nodes) collide through glass.js and cast no shadow. They receive
     // shadows: else a lamp behind a wall makes a highlight on the glass.
     node.traverse((o) => {
@@ -504,7 +517,7 @@ async function load() {
   pond.aa = gfx.aa;
   audio.water(pond.wading);
   // the light of the lamps: after the weather patch (it does not keep earlier patches)
-  lights.patchTree(gltf.scene);
+  lights.patchTree(gltf.scene, true);
   lights.patchTree(c4Scene);
   scene.add(gltf.scene);
   buildOctree(gltf.scene);
@@ -543,7 +556,7 @@ async function load() {
   trees.aa = gfx.aa;
   townMeta = await townMetaReq;
   grass.addHouses(townMeta.houses);
-  worldMap = createWorldMap({ meta, k20, wt });
+  worldMap = createWorldMap({ meta, k20, wt, kvartal });
   fx = createFx({ scene, octree, world, light: lights, ambient: autumn.light });
   lights.attach({ world, destruction, audio, fx });
   glass = createGlass({ scene, meta, root: gltf.scene, doors, physics, fx, destruction, world, light: lights });
@@ -552,7 +565,7 @@ async function load() {
   batches.push(...curtains.batches);
   occlusion = setupOcclusion({ renderer, camera, houses, destruction, lights, batches: batches.filter((b) => b.userData.cells) });
   // the territory round the site: after the collision, the lights, the trees and the pond (its materials take their patches)
-  town = await setupTown({ scene, renderer, camera, townMeta, gltfLoader, k16Root: gltf.scene, lights, autumn, destruction, physics, trees, pond, occlusion, grass, velocity: () => velocity });
+  town = await setupTown({ scene, renderer, camera, townMeta, gltfLoader, k16Root: gltf.scene, lights, autumn, destruction, physics, trees, pond, occlusion, grass, velocity: () => velocity, parts: townParts });
   ambience = createAmbience({ audio, camera, lights, doors, curtains, trees, townMeta, root: gltf.scene });
   progress(0.95, 'Загрузка персонажей…');
   lods = createLods({ camera, zoom });
@@ -616,6 +629,8 @@ function batchCells(cells) {
       // the cell of each vertex: whether holes cut it (destruction.js)
       setCell(o, code);
       o.userData.cell = code < 0 ? -1 : code % 1000;      // occlusion.js: its occluder; the ground and the yard have none
+      const block = /__V(\d\d)_L(\d)$/.exec(node.name);       // the quarter: no wall holes, but a cell for the culling
+      if (block) o.userData.cell = 2 * +block[1] + +block[2];
       if (!groups.has(o.material)) groups.set(o.material, []);
       groups.get(o.material).push(o);
       parents.set(o.material, parent);
@@ -639,7 +654,7 @@ function batchCells(cells) {
       if (SMALL.test(material.name)) {
         m.geometry.computeBoundingBox();
         smallParts.push({ batch, id, rest: _partMatrix.clone(), box: m.geometry.boundingBox.clone().applyMatrix4(_partMatrix), hidden: false,
-          far: /^k16_furn_/.test(material.name) ? FURN_FAR : SMALL_FAR });
+          far: /^k16_(furn_|kv_small)/.test(material.name) ? FURN_FAR : SMALL_FAR });
       }
     }
     batch.userData.cells = cells;
@@ -660,7 +675,7 @@ const _toParent = new THREE.Matrix4(), _partMatrix = new THREE.Matrix4();
 // these materials) and the handles of the doors, beyond SMALL_FAR metres. A hidden part has a matrix with the scale
 // 0: the visibility flags of a batch belong to occlusion.js. The option `lod` of the graphics menu switches it.
 // The furniture (`furn_`) is hidden beyond FURN_FAR metres.
-const SMALL = /^k16_(leaf|petal|sash|furn_)/, SMALL_FAR = 60, FURN_FAR = 35, ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
+const SMALL = /^k16_(leaf|petal|sash|furn_|kv_small)/, SMALL_FAR = 60, FURN_FAR = 35, ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 const smallParts = [];      // { batch, id, rest (its matrix), box (in the frame of the house), hidden, far (its distance) }
 const _eyeIn = new Map();   // group of a house -> the camera in its frame (one inverse for each group)
 const isFar = (d, was, far = SMALL_FAR) => d > (was ? far * 0.87 : far);      // a part returns at 87% of the distance
@@ -1454,7 +1469,7 @@ function updateHud() {
   const x = player.start.x, z = player.start.z, feet = player.start.y - RADIUS;
   // house 18, house 14, house 20 and the yards near them have their own text
   const [x20, z20] = k20.local(x, z);
-  let html = locWT(x, z, feet) ?? locK22(x, z, feet) ?? locK18(x, z, feet) ?? locK14(x, z, feet);
+  let html = kvartal.loc(x, z, feet) ?? locWT(x, z, feet) ?? locK22(x, z, feet) ?? locK18(x, z, feet) ?? locK14(x, z, feet);
   if (html === null && inRect(YARD20, x20, z20)) html = locK16(x20, z20, feet - k20.y, 'Дом 20', k20.name);
   // west of house 14 and of the yard of house 16: the fields of Randene and the track to the water tower
   // the territory outside the site rectangle (town.js): the settlement, the street, the house, the fence, the water
@@ -1650,6 +1665,19 @@ function houseAt(x, z, feet) {
   return in16(x, z, feet) ? '16' : null;
 }
 
+// Key M in a building of the quarter: the plan of its storey in its own axes.
+function drawKvartal({ part, i, level }) {
+  const h = 440, [x0, z0, x1, z1] = part.extent, turn = part.frame.yaw;
+  if (bigCanvas.height !== h) bigCanvas.height = h;
+  const s = Math.min((bigCanvas.width - 40) / (x1 - x0), (h - 70) / (z1 - z0), 40);
+  const [cx, cz] = part.frame.world((x0 + x1) / 2, (z0 + z1) / 2);
+  drawPlan(big, [[level, part.frame]], level.z + part.y, cx, cz, s, bigCanvas.width, h, true, turn);
+  big.fillStyle = '#16303f';
+  big.textAlign = 'left';
+  big.font = 'bold 15px system-ui';
+  big.fillText(`${part.title}${part.levels.length > 1 ? ` · ${i + 1}-й этаж` : ''}`, 20, 20);
+}
+
 const crowd = [];      // the living players for the world map (game.crowd)
 function updateMaps() {
   const x = player.start.x, z = player.start.z, feet = player.start.y - RADIUS;
@@ -1666,10 +1694,13 @@ function updateMaps() {
   if (inRect(bounds18, x, z, 12)) plans.push([lv18, null]);
   if (inRect(bounds14, x, z, 12)) plans.push([lv14, null]);
   if (inRect(BOX16, x20, z20, 12)) plans.push([lv, k20]);
-  drawPlan(mini, plans, at18 ? lv18.z : at14 ? lv14.z : at20 ? lv.z + k20.y : lv.z, x, z, 11, 240, 240, false);
+  const kv = kvartal.level(x, z, feet, 3), kvNear = kv ?? kvartal.level(x, z, feet, 12);
+  if (kvNear) plans.push([kvNear.level, kvNear.part.frame]);
+  drawPlan(mini, plans, kv ? kv.level.z + kv.part.y : at18 ? lv18.z : at14 ? lv14.z : at20 ? lv.z + k20.y : lv.z, x, z, 11, 240, 240, false);
   if (!mapOpen) return;
-  const house = houseAt(x, z, feet);
-  if (!house) {
+  const house = houseAt(x, z, feet), own = kvartal.level(x, z, feet);
+  if (own) drawKvartal(own);
+  else if (!house) {
     if (bigCanvas.height !== MAP_H) bigCanvas.height = MAP_H;
     worldMap.draw(big, MAP_W, MAP_H, { x, z, feet, yaw }, game.crowd(crowd));
   } else {
@@ -1995,7 +2026,7 @@ const loadWorld = () => loading ??= load().then(async () => {
     // scripted play for automated checks: k16.place(x, feetY, z, yaw), k16.keys.KeyW = true, k16.state()
     window.k16 = {
       keys, doors, octree, world, destruction, player, THREE, velocity, collide, collideDoors, step, controls, renderer, scene, camera,
-      fx, glass, physics, houses, curtains, shadows, props, occlusion, lod: lods, beacon, res, trees, grass, pond, town, townMeta, doorsOn, doorMeshes, ambience, worldMap,
+      fx, glass, physics, houses, curtains, kvartal, shadows, props, occlusion, lod: lods, beacon, res, trees, grass, pond, town, townMeta, doorsOn, doorMeshes, ambience, worldMap,
       place: placePlayer,
       look: (y, p = 0) => { yaw = y; pitch = p; },
       vehicles: Object.assign(vehicles, {
