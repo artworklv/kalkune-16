@@ -49,6 +49,7 @@ const CELL_K = 0.1, PAD_K = 0.2;                      // house 18: 30 x 78 m for
 const EDGE_K = 0.16;                                  // the outer walls are the open air to this depth, as in house 16
 const EPS_K = 0.0015;                                 // a wall face on the edge of a cell lights both cells
 const GROW_K = 2;                                     // the light of a room goes this many cells into its walls (reveals, door leaves)
+const FACE_K = 0.005;                                 // a surface reads the cell this far in front of it: a face on the edge of 2 cells has one answer
 const GAR = 6, GAR_OUT = 0.07;                        // the garages: the index of the house; a surface reads the cell this far in front of it
 const NO_LAMP = 65535;                                // a cell inside the walls of the house without a lamp
 const ATTIC = 13.9;                                   // above this height no lamp shines
@@ -168,9 +169,9 @@ function shaders(k) {
   const to20 = (p) => `vec3((${p}.x - ${gl(k.k20.x)}) * ${gl(k.k20.cos)} - (${p}.z - ${gl(k.k20.z)}) * ${gl(k.k20.sin)}, ${p}.y - ${gl(k.k20.y)}, `
     + `(${p}.x - ${gl(k.k20.x)}) * ${gl(k.k20.sin)} + (${p}.z - ${gl(k.k20.z)}) * ${gl(k.k20.cos)})`;
   const vec4s = (name, rects) => `const vec4 ${name}[${rects.length}] = vec4[${rects.length}](${rects.map((r) => `vec4(${r.map(gl).join(', ')})`).join(', ')});`;
-  // houses 18 and 14: the cell of the point p in the grid `G`
+  // houses 18 and 14: the cell of the point FACE_K in front of the surface (`w`, plan) in the grid `G`
   const kCell = (G) => /* glsl */ `
-  g = (p.xz - vec2(${gl(G.x0)}, ${gl(G.z0)})) * ${gl(1 / CELL_K)};
+  g = (w - vec2(${gl(G.x0)}, ${gl(G.z0)})) * ${gl(1 / CELL_K)};
   if (g.x >= 0.0 && g.x < ${G.nx}.0 && g.y >= 0.0 && g.y < ${G.nz}.0) {      // house ${G.key}
     bool stair = false;
     for (int i = 0; i < ${G.rules.length}; i++) {
@@ -251,7 +252,8 @@ vec2 k16LCell(vec3 p, vec3 n, out bool yard) {
     }
     return ab;
   }
-  yard = true;${k.grids.map(kCell).join('')}${garCell(k.gar)}
+  yard = true;
+  vec2 w = p.xz + n.xz * ${gl(FACE_K)};${k.grids.map(kCell).join('')}${garCell(k.gar)}
   return ab;
 }
 `;
@@ -459,12 +461,13 @@ export function setupLights({ renderer, scene, camera, meta, fpLayer, autumn, sh
     const floors = levels.map((l) => K.floors[l]), ceils = levels.map((l) => K.ceil[l]);
     const slabs = floors.slice(1).map((f, i) => (ceils[i] + f) / 2);      // the middle of each floor slab
     // The stair halls (2 cm into their walls), from the entries of the landing bulbs. A bulb with `column` is in the
-    // hall when its room is the hall.
+    // hall when its room is the hall. House 14: 3 cm into the side walls, a window sash of tower S1 is at 2 cm.
+    const side = key === '14' ? 0.03 : 0.02;
     const bulbs = meta.lamps.filter((m) => m.h === h && m.stair), halls = [];
     for (const m of bulbs) {
       if (m.column < 1 || halls.some((s) => s.sec === m.sec)) continue;
       const [x0, x1, z0, z1] = m.rooms[0];
-      halls.push({ sec: m.sec, hall: m.rooms[0], rule: [x0 - 0.02, x1 + 0.02, z0 - 0.02, z1 + 0.02] });
+      halls.push({ sec: m.sec, hall: m.rooms[0], rule: [x0 - 0.02, x1 + 0.02, z0 - side, z1 + side] });
     }
     const inHall = (m) => halls.some((s) => s.sec === m.sec && s.hall.every((v, i) => v === m.rooms[0][i]));
     // The heights between the level rows of a stair hall: the heights of its bulbs. House 18: the hall goes down to
@@ -484,6 +487,9 @@ export function setupLights({ renderer, scene, camera, meta, fpLayer, autumn, sh
       return n;
     };
     const row = (y) => count(slabs, y);
+    // The loggias of house 14 are cut into its box (those of house 18 stand in front of its boxes): the body for the
+    // yard lamps ends at the wall behind them.
+    const bodyEnd = (b) => Math.min(b[2], ...K.loggias.filter((r) => r[0] > b[0] && r[2] <= b[2] && r[1] > b[1] && r[3] < b[3]).map((r) => r[0]));
     const x0 = Math.min(...K.boxes.map((b) => b[0])) - PAD_K, z0 = Math.min(...K.boxes.map((b) => b[1])) - PAD_K;
     return {
       levels,
@@ -506,7 +512,7 @@ export function setupLights({ renderer, scene, camera, meta, fpLayer, autumn, sh
         gridRow: (x, y, z) => (inStair(x, z) ? count(cuts, y) : row(y)),
         rules: halls.length ? halls.map((s) => s.rule) : [[0, 0, 0, 0]],
         // the tower of a stair hall of house 18 (1.2 m) is too thin for a part of the body
-        body: K.boxes.filter((b) => Math.min(b[2] - b[0], b[3] - b[1]) > 2).map((b) => [b[0] + BODY_IN, b[1] + BODY_IN, b[2] - BODY_IN, b[3] - BODY_IN]),
+        body: K.boxes.filter((b) => Math.min(b[2] - b[0], b[3] - b[1]) > 2).map((b) => [b[0] + BODY_IN, b[1] + BODY_IN, bodyEnd(b) - BODY_IN, b[3] - BODY_IN]),
         bodyY: [floors[0], K.roof - BODY_IN],
       },
     };
@@ -749,6 +755,14 @@ export function setupLights({ renderer, scene, camera, meta, fpLayer, autumn, sh
       const [i0, i1] = touch(bx0, bx1, gx, nx, -EDGE_K), [k0, k1] = touch(bz0, bz1, gz, nz, -EDGE_K);
       for (let row = 0; row < rows; row++) for (let i = i0; i <= i1; i++) for (let k = k0; k <= k1; k++) setCell(at(i, k, row), 0, NO_LAMP);
     }
+    // The loggias and the yard niches of house 14 are cut into its box: they and the faces of their walls are the open
+    // air, as the facades. Else the light of a room goes through the wall and shows on the brick of the loggia.
+    const openAir = ([ax0, az0, ax1, az1], row0, row1) => {
+      const [i0, i1] = touch(ax0 - EDGE_K, ax1 + EDGE_K, gx, nx, -1e-6), [k0, k1] = touch(az0 - EDGE_K, az1 + EDGE_K, gz, nz, -1e-6);
+      for (let row = row0; row <= row1; row++) for (let i = i0; i <= i1; i++) for (let k = k0; k <= k1; k++) setCell(at(i, k, row), 0, 0);
+    };
+    for (const r of K.loggias) openAir(r, 1, rows - 1);
+    for (const r of K.niches ?? []) openAir(r, 0, 1);      // its floor is below the 1st floor
     const free = new Uint8Array(nx * nz * rows);          // the cells that touch a room: not a wall
     H.plan.levels.forEach((lvl, row) => {
       for (const r of K.levels[lvl].rooms) {
