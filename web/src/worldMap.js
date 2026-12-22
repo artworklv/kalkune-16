@@ -43,6 +43,7 @@ export function createWorldMap({ meta, k20, wt, kvartal }) {
     { label: '20', rings: [corners(BOX16).map(([x, z]) => k20.world(x, z))] },
     { label: '14', rings: meta.k14.boxes.map(corners) },
     { label: '22', rings: meta.k22.boxes.map(corners) },
+    { label: 'Гаражи', rings: meta.gar.rows },
     { label: 'Водонапорная башня', rings: [Array.from({ length: 12 }, (_, i) => [wt.x + 7 * Math.cos(i * Math.PI / 6), wt.z + 7 * Math.sin(i * Math.PI / 6)])] },
     ...kvartal.rings.map((rings, i) => ({ label: kvartal.labels[kvartal.parts.filter((p) => p.rects.length)[i].id] ?? '', rings })),
   ];

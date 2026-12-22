@@ -262,7 +262,7 @@ def house(name, cx, cz, g, title, addr, front='plaster_pink', yard='plaster_pink
             # kitchen, bathroom, rooms
             stove(b, s * 4.0, -4.5, f); basin(b, *m(3.0, 3.6), -3.7, -3.12, f)
             table(b, *m(xs + .1, xs + .75), -4.75, -3.95, f); chair(b, s * (xs + 1.0), -4.3, f)
-            b.box(*m(xs + .02, xs + .6), -3.5, -2.9, f, f + 1.5, 'enamel')
+            b.box(*m(3.68, 4.27), -3.72, -3.13, f, f + 1.5, 'enamel')
             toilet(b, s * 3.95, -2.72, f, 0, 1); basin(b, *m(2.95, 3.4), -2.98, -2.6, f, .82)
             bed(b, *m(6.45, 7.42), -3.3, -1.35, f); b.box(*m(4.45, 5.0), -3.6, -2.0, f, f + 2.0, 'furn')
             wall_carpet(b, s * xi, -3.45, -1.45, f + .75, f + 2.15, -s)          # over the bed
@@ -865,7 +865,8 @@ def bunker():
     rf = lambda y: 2.2 - (yo - y) * .285                             # the sloping roof of the stair head
     for x, s in ((sx0 - .12, -1), (sx1 + .12, 1)):
         for d, q in ((s * .12, s), (-s * .12, -s)):
-            b.poly([(x + d, yo, -.4), (x + d, yo, rf(yo)), (x + d, 1.4, rf(1.4)), (x + d, 1.4, fz), (x + d, ys, fz), (x + d, yo - 1.0, -.4)], 'brick_red' if q == s else 'concrete', (q, 0, 0))
+            b.poly([(x + d, yo, -.4), (x + d, yo, rf(yo)), (x + d, ys - .3, rf(ys - .3)), (x + d, ys - .3, fz), (x + d, ys, fz), (x + d, yo - 1.0, -.4)], 'brick_red' if q == s else 'concrete', (q, 0, 0))
+            b.poly([(x + d, ys - .3, -.1), (x + d, ys - .3, rf(ys - .3)), (x + d, 1.4, rf(1.4)), (x + d, 1.4, -.1)], 'brick_red' if q == s else 'concrete', (q, 0, 0))      # over the lock
         a = sorted((x - .12, x + .12)); b.poly([(a[0], yo, -.4), (a[1], yo, -.4), (a[1], yo, rf(yo)), (a[0], yo, rf(yo))], 'brick_red', (0, 1, 0))
     for dz, sg, m in ((.12, 1, 'slab'), (0, -1, 'concrete')): b.poly([(sx0 - .45, yo + .35, rf(yo + .35) + dz), (sx1 + .45, yo + .35, rf(yo + .35) + dz), (sx1 + .45, 1.2, rf(1.2) + dz), (sx0 - .45, 1.2, rf(1.2) + dz)], m, (0, 0, sg))
     for x, s in ((sx0 - .45, -1), (sx1 + .45, 1)): b.poly([(x, yo + .35, rf(yo + .35)), (x, yo + .35, rf(yo + .35) + .12), (x, 1.2, rf(1.2) + .12), (x, 1.2, rf(1.2))], 'slab', (s, 0, 0))
@@ -1012,7 +1013,7 @@ def sheds():
         return b
     row('S9', 77.88, -223.39, 109.9, -9.75, 9.75, -4.0, 4.0, [(-4.0, 2.75), (-2.6, 3.5), (4.0, 2.55)], 1, 8, 'Сараи за домом 9 (1991)')
     row('S11', 111.37, -185.31, 110.7, -9.7, 9.7, -3.0, 3.0, [(-3.0, 3.7), (3.0, 2.5)], 1, 7, 'Сарай дома 11 (1991)')
-    row('S7', 45.81, -264.39, 108.95, -10.75, 10.75, -3.05, 3.05, [(-3.05, 2.85), (3.05, 3.75)], -1, 8, 'Сарай дома 7 (1991)')
+    row('S7', 45.81, -264.39, 109.12, -10.75, 10.75, -3.05, 3.05, [(-3.05, 2.85), (3.05, 3.75)], -1, 8, 'Сарай дома 7 (1991)')
 
 
 def build_all(ground):

@@ -1,11 +1,6 @@
 // Bullet flight: gravity and quadratic air drag (dv/dx = -k·v).
-// Rounds: 9×18 57-Н181С (pistol), 5.45×39 7Н6 (assault rifle), 7.62×54R 7Н1 (rifle).
-// v0 = muzzle speed (m/s), k = drag (1/m), zero = the distance (m) where the bullet crosses the line of sight again.
-export const BULLETS = [
-  { v0: 315, k: 0.0016, zero: 25 },
-  { v0: 900, k: 0.0009, zero: 100 },
-  { v0: 830, k: 0.0006, zero: 100 },
-];
+// A round (arsenal.json): v0 = muzzle speed (m/s), k = drag (1/m), zero = the distance (m) where the bullet crosses the
+// line of sight again.
 
 // The game stops a bullet after this flight time (s).
 export const MAX_FLIGHT = 1.5;
@@ -151,7 +146,8 @@ function heightAt(b, a, x) {
   return -Infinity;
 }
 
-function zeroAngle(b) {
+/** Elevation (rad) above the line of sight for the round `b`, so that the path crosses it again at `zero`. */
+export function zeroAngle(b) {
   let lo = 0;
   let hi = 0.02;
   for (let i = 0; i < 40; i++) {
@@ -161,6 +157,3 @@ function zeroAngle(b) {
   }
   return (lo + hi) / 2;
 }
-
-// Elevation (rad) above the line of sight for each round, so that the path crosses it again at `zero`.
-export const ZERO = BULLETS.map(zeroAngle);

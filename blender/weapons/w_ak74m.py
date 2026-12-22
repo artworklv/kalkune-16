@@ -8,6 +8,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 import rifle_kit as K
+import rifle_model as M
 
 KEY = 'ak_creation'
 LENGTH = 0.943          # stock open, m
@@ -73,9 +74,13 @@ def load():
     i0 = wide.index(True)
     i1 = i0 + (wide[i0:] + [False]).index(False) - 1
     pt = K.points([trig])
+    pm = K.points(mag)
+    pm = pm[pm[:, 2] > pm[:, 2].max() - 0.02, 1]
+    hg = float(ys[i0]), float(ys[i1])
     return dict(parts=dict(body=body, mag=mag, bolt=bolt), all=keep_parts, muzzle=muzzle, sight=sight, eye=eye,
+                mounts=M.mounts(K.bvh(body), muzzle[1], (pm.min() + pm.max()) / 2, hg, under=True),
                 scale=s, lo=p.min(0), hi=p.max(0), barrel=barrel, folded=muzzle[1] - hinge,
-                handguard=(float(ys[i0]), float(ys[i1])), trigger_z=float((pt[:, 2].min() + pt[:, 2].max()) / 2))
+                handguard=hg, trigger_z=float((pt[:, 2].min() + pt[:, 2].max()) / 2))
 
 
 def grips():
@@ -88,7 +93,8 @@ def grips():
 def prepare():
     m = load()
     lo, hi = m['lo'], m['hi']
-    return dict(parts=m['parts'], muzzle=m['muzzle'], sight=m['sight'], eye=m['eye'], grips=grips(),
+    return dict(parts=m['parts'], muzzle=m['muzzle'], sight=m['sight'], eye=m['eye'], mounts=m['mounts'],
+                rail='dovetail', grips=grips(),
                 checks=[('length', (hi[1] - lo[1]) * 1000, LENGTH * 1000),
                         ('length, stock folded (muzzle to stock hinge)', m['folded'] * 1000, FOLDED * 1000),
                         ('barrel (bolt face to brake rear + 18 mm thread)', m['barrel'] * 1000, BARREL * 1000)])

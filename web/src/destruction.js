@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { NOISE_GLSL, jag, rng } from './noise.js';
 import { createTerrain, TERRAIN_GLSL, LOW_UP } from './terrain.js';
-import { plan14, plan16, plan18, plan22, planWT, planKV, planGlsl } from './plans.js';
+import { plan14, plan16, plan18, plan22, planWT, planG, planKV, planGlsl } from './plans.js';
 import { Capsule } from 'three/addons/math/Capsule.js';
 import { FX_LAYER, SOFT, FOG } from './autumn.js';
 import { BOOK_GLSL, volumesTexture } from './fx.js';
@@ -337,7 +337,7 @@ class Growable {
  * @param {{ value: THREE.Color }} o.ambient   light on smoke and dust (autumn.js `light`)
  */
 export function setupDestruction({ renderer, scene, camera, root, octree, meta, houses, audio, physics = null, light, ambient }) {
-  const plans = { 14: plan14(meta.k14), 16: plan16(meta), 18: plan18(meta.k18), 22: plan22(meta.k22), WT: planWT(meta.wt), KV: planKV(meta.kv.places) };
+  const plans = { 14: plan14(meta.k14), 16: plan16(meta), 18: plan18(meta.k18), 22: plan22(meta.k22), WT: planWT(meta.wt), G: planG(), KV: planKV(meta.kv.places) };
 
   // ---------------------------------------------------------------- materials found in the building
   const mats = {};
@@ -352,7 +352,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
 
   // ---------------------------------------------------------------- craters and soil (terrain.js)
   const terrain = createTerrain({
-    scene, light, ground: meta.ground, grids: [meta.wt.ground],
+    scene, light, ground: meta.ground, grids: [meta.wt.ground, meta.gar.ground],
     houses: houses.map((h) => {
       const plan = plans[h.plan];
       return { x: h.x, y: h.y, z: h.z, cos: h.cos, sin: h.sin, turned: h.group !== root, group: h.group, out: plan.out, ground: plan.ground, footing: plan.footing, drive: plan.drive };

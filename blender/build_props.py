@@ -1,4 +1,4 @@
-"""Build the weapon models (web/public/weapons.glb) from the Sketchfab models of blender/weapons/ (see README.md
+"""Build the weapon models (web/public/weapons.glb, arsenal.glb) from the Sketchfab models of blender/weapons/ (see README.md
 there) and the decal atlases (web/public/fx/decals*.png).
 
 Run headless (does not touch the house scene or the Blender preferences):
@@ -10,13 +10,14 @@ Environment switches for iteration:
     PROPS_FX_ONLY=1       write the decal atlases only
 
 Conventions (Blender): metres; weapon forward +Y, up +Z, right +X; origin on the bore axis vertically above the
-trigger. Each root empty (w_pm, w_ak74m, w_svd, w_rpg7, pg7v) has the mesh children <root>_body and, where the
-weapon has them, <root>_mag and <root>_bolt (extra role), all with one baked material <root>; the weapons also have
-the empties muzzle, sight, eye, grip_r, grip_l and (SVD) lens (extras: role; fwd, palm in the weapon frame; r).
+trigger. Each root empty (WEAPONS) has the mesh children <root>_body and, where the weapon has them, <root>_mag, _bolt,
+_bipod, _cover, _handle, _scope (extra role), all with one baked material <root>; the weapons also have the empties
+muzzle, sight, eye, grip_r, grip_l, mount_* and (SVD) lens, sight_iron, eye_iron (extras: role; fwd, palm in the
+weapon frame; r).
 
 Outputs:
     blender/tex/props/<root>_color.jpg, <root>_orm.png (R AO, G roughness, B metallic), <root>_normal.png
-    data/glb/weapons.glb (tools/pack_glb.sh: web/public/weapons.glb)
+    data/glb/weapons.glb, arsenal.glb (tools/pack_glb.sh: web/public/)
     web/public/fx/decals.png, decals_n.png (4 x 4 tiles of 256 px) (particles.png: blender/build_fx.py);
         tile index = row * 4 + col, row 0 at the top of the image
     blender/previews/weapons_<root>.png (side view above, 3/4 view below)
@@ -79,8 +80,18 @@ def set_pass(p, img):
         nt.nodes.active = d['tgt']
 
 
-# root, bake size (px): blender/weapons/<root>.py gives each one (prepare)
-WEAPONS = [('w_pm', 1024), ('w_ak74m', 2048), ('w_svd', 2048), ('w_rpg7', 2048), ('pg7v', 1024)]
+# root, raw GLB, bake sizes (px) of the colour, the normal and the AO/roughness/metal map: blender/weapons/<root>.py
+# gives each root (prepare)
+WEAPONS = [
+    ('w_pm', 'weapons.glb', 1024, 1024, 512), ('w_ak74m', 'weapons.glb', 2048, 2048, 1024),
+    ('w_svd', 'weapons.glb', 2048, 2048, 1024), ('w_rpg7', 'weapons.glb', 2048, 2048, 1024),
+    ('pg7v', 'weapons.glb', 1024, 1024, 512),
+    ('w_tt', 'arsenal.glb', 1024, 512, 512), ('w_deagle', 'arsenal.glb', 1024, 512, 512),
+    ('w_val', 'arsenal.glb', 2048, 512, 1024), ('w_m16', 'arsenal.glb', 2048, 512, 1024),
+    ('w_aks74u', 'arsenal.glb', 2048, 512, 1024), ('w_mp5', 'arsenal.glb', 2048, 512, 1024),
+    ('w_rpk74m', 'arsenal.glb', 2048, 512, 1024), ('w_pkp', 'arsenal.glb', 2048, 512, 1024),
+    ('w_m249', 'arsenal.glb', 2048, 512, 1024),
+]
 
 
 # ----------------------------------------------------------------------------- assembly, bake, export material
@@ -139,12 +150,13 @@ def cycles_device():
 
 
 def bake(obs, root, res):
-    """Bakes the source materials of `obs` (one object or a list that shares one UV atlas) into one texture set."""
+    """Bakes the source materials of `obs` (one object or a list that shares one UV atlas) into one texture set;
+    `res` = the sizes (px) of the colour, the normal and the AO/roughness/metal map."""
     obs = obs if isinstance(obs, list) else [obs]
     sc = bpy.context.scene
     sc.render.engine = 'CYCLES'
     sc.cycles.device = cycles_device()
-    sc.render.bake.margin = max(4, res // 256)
+    sc.render.bake.margin = max(4, res[0] // 256)
     sc.render.bake.margin_type = 'EXTEND'
     sc.render.bake.use_clear = True
     sc.render.bake.target = 'IMAGE_TEXTURES'
@@ -158,7 +170,7 @@ def bake(obs, root, res):
     imgs = {}
     for p in ('col', 'rough', 'metal', 'normal', 'ao'):
         t = time.time()
-        size = res if p in ('col', 'normal') else res // 2      # the AO/roughness/metal map at half size
+        size = res[0] if p == 'col' else res[1] if p == 'normal' else res[2]
         img = bpy.data.images.new(f'{root}_{p}', size, size, alpha=False)
         if p != 'col':
             img.colorspace_settings.name = 'Non-Color'
@@ -171,7 +183,7 @@ def bake(obs, root, res):
         else:
             bpy.ops.object.bake(type='AO')
         imgs[p] = img
-        print(f'  bake {root} {p} {res}px {spp[p]} spp {time.time() - t:.1f}s', flush=True)
+        print(f'  bake {root} {p} {size}px {spp[p]} spp {time.time() - t:.1f}s', flush=True)
     set_pass('normal', None)
     for o in sc.objects:
         o.hide_render = False
@@ -233,8 +245,9 @@ def export_material(root, paths):
 
 def add_empties(rob, info):
     """The empties of a weapon root: muzzle, grip_r, grip_l (extras role, fwd, palm), sight (a point on the line of the
-    sights, ahead of the eye), eye (the eye on that line) and lens (the eye lens of a scope; extra r = its radius).
-    Positions in metres, weapon frame."""
+    sights, ahead of the eye), eye (the eye on that line), sight_iron and eye_iron (the irons of a weapon with a scope
+    of its own), lens (the eye lens of a scope; extra r = its radius) and mount_<sight|muzzle|under|side> (the module
+    models of attachments.glb). Positions in metres, weapon frame."""
     def empty(name, pos):
         e = link(bpy.data.objects.new(name, None))
         e.location = Vector(pos)
@@ -242,11 +255,13 @@ def add_empties(rob, info):
         e.empty_display_size = 0.02
         e.parent = rob
         return e
-    for key in ('muzzle', 'sight', 'eye'):
+    for key in ('muzzle', 'sight', 'eye', 'sight_iron', 'eye_iron'):
         if key in info:
             empty(key, info[key])
     if 'lens' in info:
         empty('lens', info['lens']['pos'])['r'] = round(info['lens']['r'], 5)
+    for name, pos in info.get('mounts', {}).items():
+        empty(f'mount_{name}', pos)
     for gname, (pos, fwd, palm) in info.get('grips', {}).items():
         e = empty(gname, (0, 0, 0))
         y = Vector(fwd).normalized()
@@ -337,6 +352,8 @@ def make_imported(root, prepare, res):
         ob = bpy.context.view_layer.objects.active
         ob.name = ob.data.name = f'{root}_{gname}'
         ob['role'] = gname
+        for k, v in info.get('extras', {}).get(gname, {}).items():
+            ob[k] = v
         parts.append(ob)
     # one atlas for all parts: a new UV map (active for the bake), the source map stays the render map
     for ob in parts:
@@ -348,10 +365,24 @@ def make_imported(root, prepare, res):
     bpy.ops.mesh.select_all(action='SELECT')
     bpy.ops.uv.smart_project(angle_limit=math.radians(66), island_margin=0.003)
     bpy.ops.object.mode_set(mode='OBJECT')
-    paths = bake(parts, root, 512 if FAST else res)
+    # one joined copy of all parts: with several objects Blender writes the bake margin of each one over the UV islands
+    # of the others
+    copies = []
+    for ob in parts:
+        c = link(ob.copy())
+        c.data = ob.data.copy()
+        copies.append(c)
+    select_only(copies, copies[0])
+    if len(copies) > 1:
+        bpy.ops.object.join()
+    whole = bpy.context.view_layer.objects.active
+    paths = bake(whole, root, (512, 512, 256) if FAST else res)
+    bpy.data.meshes.remove(whole.data, do_unlink=True)
     mat = export_material(root, paths)
     rob = link(bpy.data.objects.new(root, None))
     rob.empty_display_size = 0.05
+    if 'rail' in info:
+        rob['rail'] = info['rail']
     tris = 0
     for ob in parts:
         uvs = ob.data.uv_layers
@@ -470,9 +501,9 @@ def render_previews(res):
 
 # ----------------------------------------------------------------------------- glTF export
 
-def export_glb(results):
+def export_glb(results, name):
     os.makedirs(RAW, exist_ok=True)
-    path = os.path.join(RAW, 'weapons.glb')
+    path = os.path.join(RAW, name)
     obs = []
     for r in results:
         obs += [r['root']] + list(r['root'].children)
@@ -802,10 +833,11 @@ def main():
         print(f'fx atlases written to {FXD}', flush=True)
         return
     results = []
-    for root, res in WEAPONS:
+    for root, name, *res in WEAPONS:
         if ONLY and root not in ONLY:
             continue
         r = make_imported(root, load_prepare(root), res)
+        r['glb'] = name
         r['root'].hide_set(False)
         results.append(r)
         # park each finished weapon so the next one bakes alone (bake hides every other object)
@@ -820,8 +852,9 @@ def main():
             print(f'    {k}: pos {tuple(round(c, 3) for c in pos)} fwd {[round(c, 3) for c in fwd]} '
                   f'palm {[round(c, 3) for c in palm]}')
     if not ONLY:
-        p = export_glb(results)
-        print(f'\n{p}: {os.path.getsize(p) / 1e6:.2f} MB')
+        for name in dict.fromkeys(w[1] for w in WEAPONS):
+            p = export_glb([r for r in results if r['glb'] == name], name)
+            print(f'\n{p}: {os.path.getsize(p) / 1e6:.2f} MB')
         make_decals()
         for f in ('decals.png', 'decals_n.png'):
             print(f'  fx/{f}: {os.path.getsize(os.path.join(FXD, f)) / 1e3:.0f} kB')

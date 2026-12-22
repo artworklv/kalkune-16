@@ -467,14 +467,17 @@ WT = load_part('build_randene')     # the water tower of Randene, the fifth stru
 K22 = load_part('build_k22')        # Kalkūnes iela 22, the unfinished house (house index 5)
 POND = load_part('build_pond')      # the pond in the yard of house 16 and its willows (no house: the yard)
 PARK = load_part('build_park')      # the park behind house 16 (data/park.json): billboard trees and leaf litter
+GAR = load_part('build_garages')    # the garages north of house 14 (house index 6), the car ramp, the pipe fence
 MATDEF.update(K18.MATDEF)
 MATDEF.update(K14.MATDEF)
 MATDEF.update(WT.MATDEF)
 MATDEF.update(K22.MATDEF)
 MATDEF.update(POND.MATDEF)
 MATDEF.update(PARK.MATDEF)
+MATDEF.update(GAR.MATDEF)
 TINT.update(K18.TINT)
 TINT.update(K14.TINT)
+TINT.update(GAR.TINT)
 CARPETS = load_part('carpets')          # the 2 Soviet carpets as pixel art
 FURN = load_part('build_furniture')     # Soviet furniture in the flats of all houses
 MATDEF.update(FURN.MATDEF)
@@ -764,7 +767,7 @@ LADDERS = []
 # Houses 16, 18, 20, 14, the water tower and house 22 (the index of a house in the game and in the server): the number
 # of doors, panes and other numbered parts of each house, for k16_meta.json (`houses`). The numbers of a kind go on
 # from house to house in this order: house 16 has the first numbers, then house 18, then house 20, then house 14.
-HOUSES = [dict(key='16'), dict(key='18'), dict(key='20'), dict(key='14'), dict(key='WT'), dict(key='22')]
+HOUSES = [dict(key='16'), dict(key='18'), dict(key='20'), dict(key='14'), dict(key='WT'), dict(key='22'), dict(key='G')]
 # Balconies (game world: x, height y, z = plan y): the client breaks a balcony off when blasts destroy its slab
 BALCONIES = []
 WALL_KEYS = set()
@@ -2125,7 +2128,7 @@ def sky_factors():
         a = k * 2.399963
         dirs.append(Vector((r * math.cos(a), r * math.sin(a), z)))
     for L in LAMPS:
-        if L.get('out') or not L['rooms']:
+        if L.get('out') or not L['rooms'] or L.get('h') == GAR.H:      # the garages: the game has the factor of the gate
             continue
         x, h, y = L['p']                                     # three.js (x, height, z) -> Blender (x, -z, height)
         hit = bvh.ray_cast(Vector((x, -y, h - 0.05)), Vector((0, 0, -1)), 6.0)
@@ -2267,6 +2270,22 @@ def pane_meta(p):
                 uv=[round(p['uv'][0][0], 4), round(p['uv'][1][0], 4)])
 
 
+def natural(s):
+    """The sort key of the natural order of names, case-insensitive: the order of the doors in a house (`n` in `main`)."""
+    return [(0, int(t), '') if t.isdigit() else (1, 0, t) for t in re.findall(r'\d+|\D+', s.lower())]
+
+
+def numbers():
+    """The numbers in the game of the parts of the last house (the garages): `door(name)`, `lamp(i)` and `switch(i)` of an
+    entry of LAMPS and SWITCHES. A number = the count of the houses before it + the place in the house (main.js, lights.js)."""
+    before = lambda kind: sum(h.get(kind, 0) for h in HOUSES[:-1])
+    own = lambda kind, total: total - HOUSES[-1][kind]
+    order = {n: i for i, n in enumerate(sorted((d[0] for d in DOORS[len(DOORS) - HOUSES[-1]['doors']:]), key=natural))}
+    return types.SimpleNamespace(door=lambda name: before('doors') + order[name],
+                                 lamp=lambda i: before('lamps') + i - own('lamps', len(LAMPS)),
+                                 switch=lambda i: before('switches') + i - own('switches', len(SWITCHES)))
+
+
 def write_meta():
     apts = defaultdict(lambda: dict(rooms=0, names=[]))
     for lvl in FLOORS:
@@ -2293,6 +2312,7 @@ def write_meta():
         k22=K22.meta(),
         pond=POND.meta(),
         park=PARK.meta(),
+        gar={**GAR.meta(numbers()), 'ground': SITE.ground_grid(GAR.GROUND_GRID, 1.0)},
         houses=HOUSES,
         curtains=CURTAINS,
         ground=SITE.ground_meta(),
@@ -2316,6 +2336,7 @@ def main():
     K22.textures(types.SimpleNamespace(**globals()), T)
     POND.textures(types.SimpleNamespace(**globals()), T)
     PARK.textures(types.SimpleNamespace(**globals()), T)
+    GAR.textures(types.SimpleNamespace(**globals()), T)
     mats = make_materials(T)
     collect_rooms()
     for lvl in LEVELS:
@@ -2401,12 +2422,19 @@ def main():
         make_object(name, g, coll, mats)
     door_objects(first, len(PANES))
     HOUSES[5].update(doors=len(DOORS) - first, panes=0, lamps=0, switches=0, panels=0, meters=0, curtains=0)
+    # the garages after house 22: 2 leaves for each gate, a lamp and a switch in each box; no panes, panels or curtains
+    first = dict(doors=len(DOORS), lamps=len(LAMPS), switches=len(SWITCHES))
+    for name, g in GAR.build(k, SITE.height).items():
+        ob = make_object(name, g, coll, mats)
+        if ob and name.startswith('col'):
+            ob.hide_render = True
+    door_objects(first['doors'], len(PANES))
+    HOUSES[6].update(doors=len(DOORS) - first['doors'], panes=0, lamps=len(LAMPS) - first['lamps'],
+                     switches=len(SWITCHES) - first['switches'], panels=0, meters=0, curtains=0)
     sky_factors()      # after all solid cells exist: the sky factor of the room of each lamp (lights.js `sky`)
     # n: the number order of the doors in a house (main.js sorts by house, then n). It is the node order of the export
     # of Blender, which gave the numbers before: the names in natural order, case-insensitive. gltfpack can reorder the
     # nodes; with n the door numbers (server) stay the same.
-    def natural(s):
-        return [(0, int(t), '') if t.isdigit() else (1, 0, t) for t in re.findall(r'\d+|\D+', s.lower())]
     for i, ob in enumerate(sorted((o for o in bpy.data.objects if o.name.startswith('door_')), key=lambda o: natural(o.name))):
         ob['n'] = i
     apts = write_meta()

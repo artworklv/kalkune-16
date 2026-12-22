@@ -16,6 +16,8 @@ import functools
 import hashlib
 import json
 import os
+import time
+import urllib.error
 import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -46,6 +48,13 @@ TEXTURES = {
     'brown_mud_leaves_01': 'the floor and the low banks of the pond basin: mud with fallen leaves',
     # the park behind house 16 (blender/build_park.py)
     'forest_leaves_03': 'the leaf litter of the park behind house 16 under the closed canopy',
+    # the bark of the trees (blender/build_trees.py)
+    'sakura_bark': 'the bark of the birch (recoloured white)',
+    'bark_brown_01': 'the bark of the maple and of the lilac',
+    'bark_brown_02': 'the bark of the linden',
+    'bark_platanus': 'the bark of the rowan',
+    'knotted_pine_bark': 'the bark of the spruce',
+    'pine_bark': 'the bark of the pine',
     # the territory (blender/build_town.py): the placeholder houses and the fence
     'brick_wall_006': 'pale silicate brick of the placeholder houses',
     'painted_plaster_wall': 'plastered walls of the placeholder houses',
@@ -121,7 +130,15 @@ def sketchfab(key, src):
             raise SystemExit(f'{rel}: set SKETCHFAB_TOKEN (https://sketchfab.com/settings/password) to download it')
         req = urllib.request.Request(f'https://api.sketchfab.com/v3/models/{src["uid"]}/download',
                                      headers={**UA, 'Authorization': f'Token {token}'})
-        url = json.loads(urllib.request.urlopen(req, timeout=60).read())['glb']['url']
+        for wait in (30, 60, 120, 240, None):       # HTTP 429: the API limits the downloads
+            try:
+                url = json.loads(urllib.request.urlopen(req, timeout=60).read())['glb']['url']
+                break
+            except urllib.error.HTTPError as e:
+                if e.code != 429 or wait is None:
+                    raise
+                print(f'{rel}: HTTP 429, next try in {wait} s', flush=True)
+                time.sleep(wait)
         os.makedirs(os.path.dirname(path), exist_ok=True)
         data = get(url)
         with open(path, 'wb') as fh:

@@ -133,6 +133,18 @@ FREESOUND = {
     719244: ('serøutōnin--deprivəd', 7157894, "A gun's magazine being hit once"),
     725401: ('serøutōnin--deprivəd', 7157894, 'Inserting a rocket into an RPG-7 rocket launcher; full sequence'),
     210102: ('GrayJoy', 3278936, 'Brass bullet shell casing drop onto concrete, multiple takes'),
+    # ---- the arsenal: suppressed shots, the M60 and M16 actions, the light switch, the bolt of a heavy gun
+    714330: ('Astronaut77890', 15374533, '1911- Suppressed Gunshot', 'by-4.0'),
+    714331: ('Astronaut77890', 15374533, '92FS- Suppressed Gunshot', 'by-4.0'),
+    714332: ('Astronaut77890', 15374533, 'P226- Suppressed Gunshot', 'by-4.0'),
+    380185: ('morganpurkis', 5937039, 'Silenced Gunshot 2.wav'),
+    384685: ('morganpurkis', 5937039, 'Silenced Gunshot 3.wav'),
+    381569: ('morganpurkis', 5937039, 'Silenced Gunshot 3.wav'),
+    769636: ('Sabacky', 16544389, 'Silenced Rifle Carabine Shot', 'by-4.0'),
+    882745: ('serøutōnin--deprivəd', 7157894, 'An M60 machine gun being shot once with clangy bolt and bullet chain sounds'),
+    725397: ('serøutōnin--deprivəd', 7157894, 'An M16 Rifle being reloaded while empty; full sequence'),
+    770346: ('quetum', 16217353, 'flashlightClick'),
+    855598: ('qubodup', 71257, 'Pulling and Releasing Barrett M82A1 Charging Handle to Load Round 1'),
     # ---- the car (Moskvich-2137): no CC0 recording of a Lada or a Moskvich exists; old European 4-cylinder cars
     686742: ('Dokuta_Gerovv', 11310256, 'car_engine_mini_cooper_1976.wav'),
     141240: ('lovretta', 581937, 'Renault 19 underhood acceleration'),
@@ -240,24 +252,39 @@ LOOPS = {'car_idle', 'car_rev', 'car_horn', 'car_skid'}
 
 GUNS = 'Prepared SFX Library/'
 
-# Output name -> the takes of that sound. A take is (source, file in the archive, start, longest length): the
-# source is a key of PACKS or LOCAL_SOURCES or a Freesound id, the times are in seconds. The output files are
+# Output name -> the takes of that sound. A take is (source, file in the archive, start, longest length, level): the
+# source is a key of PACKS or LOCAL_SOURCES or a Freesound id, the times are in seconds, the level is in dB over the
+# usual peak (a compressed recording is louder at the same peak than the other takes). The output files are
 # <name>_<n>.ogg; a name with one take has no number. A `_loop` name with a length crossfades its end into its
 # start (LOOP_FADE s).
 SOUNDS = {
     # ---- weapons: one shot each. Three layers that web/src/audio.js blends by the distance to the shooter: the shot
     # recorded near the shooter (also the own shot), the shot recorded in front of the shooter at mid distance
     # (`_mid`), and shots recorded far away (`shot_far`). PM: a 9 mm and a .380 blowback pistol (the 9x18 is between);
-    # AK-74M: AK-47 and SKS (the same action); SVD: Mosin Nagant (the same 7.62x54R round).
+    # AK-74M: AK-47 and SKS (the same action); SVD, PKP: Mosin Nagant (the same 7.62x54R round); M16A4, M249: AR-15;
+    # MP5: Carl Gustav M45 (9 mm); TT: PPSh (the same 7.62x25 round); Desert Eagle: a .45 pistol, played slower.
     'pistol': [('firearm', GUNS + 'Walther PPQ/X_39P.wav', t, 1.2) for t in (1.39, 6.42, 10.64)]
               + [('firearm', GUNS + 'Bersa/F_47P.wav', t, 1.2) for t in (0.28, 4.35)],
     'ak': [('firearm', GUNS + 'AK-47/C_28P.wav', t, 1.0) for t in (0.59, 3.24, 6.00, 9.14)] + [(855841,), (855842,)],
     'rifle': [('firearm', GUNS + 'Mosin Nagant/M_21P.wav', t, 2.0) for t in (1.01, 5.00, 9.14, 14.08)],
+    'ar': [('firearm', GUNS + 'AR-15/D_32P.wav', t, 1.1) for t in (0.67, 5.61)],
+    'smg': [('firearm', GUNS + 'Carl Gustav M45/G_31P.wav', t, 1.0) for t in (0.28, 3.47, 6.69)],
+    'tt': [('firearm', GUNS + 'PPSh/P_30P.wav', t, 1.0) for t in (0.93, 4.35, 8.21, 11.39, 15.06)],
+    'magnum': [('firearm', GUNS + '1911/A_42P.wav', t, 1.2) for t in (0.91, 4.97)],
     'pistol_mid': [('firearm', GUNS + 'Walther PPQ/X_31P.wav', t, 2.5) for t in (1.03, 5.19)]
                   + [('firearm', GUNS + 'Bersa/F_41P.wav', t, 2.5) for t in (0.38, 4.75)],
     'ak_mid': [('firearm', GUNS + 'AK-47/C_31P.wav', t, 2.5) for t in (0.28, 4.35)]
               + [('firearm', GUNS + 'SKS/U_19P.wav', t, 3.0) for t in (2.56, 7.96, 12.73)],
     'rifle_mid': [('firearm', GUNS + 'Mosin Nagant/M_26P.wav', t, 3.5) for t in (1.08, 6.05, 10.69)],
+    'ar_mid': [('firearm', GUNS + 'AR-15/D_24P.wav', t, 2.5) for t in (0.51, 3.88)],
+    'smg_mid': [('firearm', GUNS + 'Carl Gustav M45/G_20P.wav', t, d) for t, d in ((0.31, 1.85), (2.22, 2.5), (5.23, 2.5))],
+    'tt_mid': [('firearm', GUNS + 'PPSh/P_16P.wav', t, 2.5) for t in (0.26, 5.22, 9.01, 12.97)],
+    'magnum_mid': [('firearm', GUNS + '1911/A_34P.wav', t, 0.95) for t in (1.51, 6.62)],      # an echo comes after 1 s
+    # shots with a suppressor (one recording for all distances), and the bolt and the belt of a machine gun
+    'supp_pistol': [(714330, None, 0.25, 0.5), (714331, None, 0.34, 0.45), (714332, None, 0.43, 0.45, -5),
+                    (380185, None, 0, None, -9), (384685, None, 0, None, -7)],
+    'supp_rifle': [(769636, None, 0.04, 0.6), (381569, None, 0, None, -9)],
+    'lmg_clank': [(882745, None, 0, 0.095)],
     'shot_far': [(384714,), (384715,), (384716,), (384717,), (876004,), (876006, None, 0, 4.5)],
     'rocket_launch': [(521377,), (840511,)],
     'rocket_fly_loop': [(774245, None, 6.0, 3.0)],
@@ -271,6 +298,12 @@ SOUNDS = {
     'ak_mag_out': [(674742, None, 0.1, 0.55)],
     'ak_mag_in': [(674742, None, 0.95, 0.6), (719244,)],
     'ak_bolt': [(675008, None, t, 0.75) for t in (0.12, 2.2, 4.36)],
+    'ar_mag_out': [(725397, None, 0.15, 0.6)],
+    'ar_mag_in': [(725397, None, 2.12, 0.7)],
+    'ar_bolt': [(725397, None, 4.81, 0.45)],
+    'lmg_bolt': [(855598, None, 0.32, 0.5)],
+    'bipod': [(855598, None, 0.08, 0.2)],
+    'light_click': [(770346, None, 0, 0.12), (770346, None, 0.18, 0.2)],
     'rpg_round_in': [(725401, None, t, 0.45) for t in (3.7, 4.08)],
     'rpg_seat': [(725401, None, 6.45, 0.5), (725401, None, 7.4, 0.6)],
     'c4_blast': [(752629, None, 0, 4.0)],
@@ -442,7 +475,7 @@ def seamless(src, start, length, tmp):
     return tmp
 
 
-def convert(src, dst, start, length, loop):
+def convert(src, dst, start, length, loop, level=0):
     if loop and length:
         src, start, length = seamless(src, start, length, dst + '.wav'), 0, None
     cut = ['-ss', str(start)] + (['-t', str(length)] if length else []) + ['-i', src]
@@ -450,7 +483,7 @@ def convert(src, dst, start, length, loop):
     mono = 'aformat=sample_fmts=flt:channel_layouts=mono'
     stats = ffmpeg(*cut, '-af', mono + ',astats=measure_overall=Peak_level:measure_perchannel=none', '-f', 'null', '-')
     peak = float(re.search(r'Peak level dB: (-?[\d.]+)', stats).group(1))
-    chain = [mono, f'volume={-3 - peak:.2f}dB']
+    chain = [mono, f'volume={level - 3 - peak:.2f}dB']
     if not loop:
         # Cut the silence and the noise before the sound (10 ms stay), and the silence after it. The detection by
         # peak keeps the attack: the default (RMS of 20 ms) cuts into a click or a shot. Where `length` cuts a
@@ -469,11 +502,11 @@ def main():
     lines = []
     used = set()
     for name, takes in SOUNDS.items():
-        for n, (key, member, start, length) in enumerate(take + (None, 0, None)[len(take) - 1:] for take in takes):
+        for n, (key, member, start, length, level) in enumerate(take + (None, 0, None, 0)[len(take) - 1:] for take in takes):
             out = f'{name}_{n + 1}.ogg' if len(takes) > 1 else f'{name}.ogg'
             src, credit, licence = source(key, member)
             short = LICENSES[licence][0]
-            convert(src, os.path.join(OUT, out), start, length, name.endswith('_loop') or name in LOOPS)
+            convert(src, os.path.join(OUT, out), start, length, name.endswith('_loop') or name in LOOPS, level)
             lines.append(f'{out:24s}{short:14s}{credit}')
             used.add(licence)
     head = ''.join(f'{LICENSES[k][0]:14s}{LICENSES[k][1]}\n' for k in LICENSES if k in used)

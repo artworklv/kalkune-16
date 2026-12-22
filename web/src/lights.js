@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { house20 } from './house20.js';
 import { FX_LAYER } from './autumn.js';
+import { GUNS } from './arsenal.js';
 
 // Lamps, wall switches and the electrical panels of the stair halls of the 4 houses.
 //
@@ -18,6 +19,11 @@ import { FX_LAYER } from './autumn.js';
 // one grid texture serve all materials: a house adds no texture unit to a shader. This light has no shadows. The
 // 3 lamps nearest to the camera are also real point lights with cube shadow maps; their part of the texture light
 // fades out while the real light fades in.
+//
+// The garages (house 6, `meta.gar`) have one lamp and one switch in each box. Their rows are turned, so their grid has
+// one level: slot 0 of a cell = the lamp of the box, slot 1 = the height of its ceiling (game y + 10, mm); above it is
+// the open air. The walls between 2 boxes are thinner than 3 cells: the shader takes the cell 7 cm in front of the
+// surface (`GAR_OUT`). The sky factor of a box follows its gate (`setSky`, main.js).
 //
 // Short lights (`flash`): the flash of a shot, the motor of a rocket, a blast, an electric arc. Up to 6 of them shine in the same
 // shader, without shadows. The same grid keeps a short light in the rooms that it is in.
@@ -43,6 +49,7 @@ const CELL_K = 0.1, PAD_K = 0.2;                      // house 18: 30 x 78 m for
 const EDGE_K = 0.16;                                  // the outer walls are the open air to this depth, as in house 16
 const EPS_K = 0.0015;                                 // a wall face on the edge of a cell lights both cells
 const GROW_K = 2;                                     // the light of a room goes this many cells into its walls (reveals, door leaves)
+const GAR = 6, GAR_OUT = 0.07;                        // the garages: the index of the house; a surface reads the cell this far in front of it
 const NO_LAMP = 65535;                                // a cell inside the walls of the house without a lamp
 const ATTIC = 13.9;                                   // above this height no lamp shines
 const POOL = 3;                                       // real lights with shadows
@@ -105,10 +112,8 @@ export const LAMP_KINDS = {
  * changes at random; `hold` = the light stays until `end()`.
  */
 export const FLASHES = {
-  pm: { color: 0xffc98a, power: 5, range: 7, life: 0.06 },
-  ak74m: { color: 0xffc27a, power: 8, range: 9, life: 0.06 },
-  svd: { color: 0xffc27a, power: 11, range: 10, life: 0.07 },
-  rpg7: { color: 0xffb060, power: 70, range: 16, life: 0.16 },                    // the launch: flame at both ends of the tube
+  // the muzzle flash of each gun (`light` of arsenal.json; the RPG-7: flame at both ends of the tube)
+  ...Object.fromEntries(GUNS.filter((g) => g.light).map((g) => [g.id, g.light])),
   rocket: { color: 0xffa050, power: 60, range: 14, flicker: 0.3, hold: true },    // the motor of the PG-7V in flight
   // a shaped charge: a short white flash and little fire
   heat: { color: 0xfff2dc, power: 320, range: 24, life: 0.09, tail: { color: 0xff8a3a, power: 45, life: 0.5 } },
@@ -118,6 +123,8 @@ export const FLASHES = {
   glance: { color: 0xffc070, power: 30, range: 8, life: 0.12 },                 // a rocket glancing off
   // the headlamps of a car (vehicles.js): a held light 7 m ahead of the bumper; no spot light (one RE_Direct loop)
   headlight: { color: 0xfff0d0, power: 30, range: 16, hold: true },
+  torch: { color: 0xfff1d6, power: 26, range: 14, hold: true },                 // the light of a gun (devices.js)
+  inspect: { color: 0xffffff, power: 16, range: 4, hold: true },                  // the gun in the inventory (inventory.js)
   carfire: { color: 0xff7a2a, power: 60, range: 14, flicker: 0.5, hold: true },  // a burning car
 };
 const flashLife = (d) => Math.max(d.life ?? 0, d.tail?.life ?? 0);
@@ -150,7 +157,7 @@ const gl = (v) => {
 
 /**
  * The GLSL of the lamps. `k`: `k20` (frame of house 20: x, y, z, cos, sin), `off20` (first lamp of house 20), `grids`
- * (the grid of house 18 and that of house 14, see `kPlan` in `setupLights`: `id` (index of the house), `key`, `x0`,
+ * (the grid of house 18 and that of house 14; `gar` = the grid of the garages; see `kPlan` in `setupLights`: `id` (index of the house), `key`, `x0`,
  * `z0`, `nx`, `nz`, `u0` (its first column of the texture), `rules` ([x0, x1, z0, z1] of each stair hall), `cuts` and
  * `slabs` (the heights between the level rows: in a stair hall, in a room), `top` (no lamp above it), `body`
  * ([x0, z0, x1, z1] of each part of the body of the house) with its heights `bodyY` ([y0, y1])).
@@ -178,6 +185,18 @@ function shaders(k) {
     if (ab.x > ${NO_LAMP - 0.5} || p.y >= ${gl(G.top)}) ab = vec2(0.0);
     return ab;
   }`;
+  // the garages: the cell of the point GAR_OUT in front of the surface
+  const garCell = (G) => (G ? /* glsl */ `
+  vec3 s = p + n * ${gl(GAR_OUT)};
+  g = (s.xz - vec2(${gl(G.x0)}, ${gl(G.z0)})) * ${gl(1 / CELL_K)};
+  if (g.x >= 0.0 && g.x < ${G.nx}.0 && g.y >= 0.0 && g.y < ${G.nz}.0) {
+    vec4 c = floor(texelFetch(k16LGrid, ivec2(${G.u0} + int(g.y), int(g.x)), 0) * 255.0 + 0.5);
+    float id = c.r + c.g * 256.0;
+    if (id > 0.5 && s.y < (c.b + c.a * 256.0) * 0.001 - 10.0) {
+      ab.x = id;
+      yard = false;
+    }
+  }` : '');
   // houses 18 and 14: the segment from a to b goes into the body of the house
   const kBehind = (G) => {
     const b = G.body, [y0, y1] = G.bodyY;
@@ -265,7 +284,7 @@ vec2 k16LCell(vec3 p, vec3 n, out bool yard) {${k.zones ? zoneCell(k.zones) : ''
     }
     return ab;
   }
-  yard = true;${k.grids.map(kCell).join('')}
+  yard = true;${k.grids.map(kCell).join('')}${garCell(k.gar)}
   return ab;
 }
 `;
@@ -525,6 +544,21 @@ export function setupLights({ renderer, scene, camera, meta, fpLayer, autumn, sh
       },
     };
   }
+  // The garages: one level, no stair hall, no wall holes. `gar` = their grid (see the head of this file).
+  function garPlan() {
+    const Q = (meta.gar?.gates ?? []).flatMap((g) => g.q);
+    const x0 = Math.min(...Q.map((q) => q[0])) - PAD_K, z0 = Math.min(...Q.map((q) => q[1])) - PAD_K;
+    return {
+      levels: ['G'], row: () => 0, stair: () => false, inside: () => false, floor: () => 0, top: () => 0,
+      section: (m) => m.sec, panelLevel: () => 0, flat: () => null, sides: [], whole: true,
+      gar: Q.length ? {
+        x0, z0, u0: 0,
+        nx: Math.ceil((Math.max(...Q.map((q) => q[0])) + PAD_K - x0) / CELL_K), nz: Math.ceil((Math.max(...Q.map((q) => q[1])) + PAD_K - z0) / CELL_K),
+      } : null,
+    };
+  }
+  // the water tower and house 22 have no lamps: their places in `houses` are empty
+  const BARE = { ...garPlan(), gar: null };
   /**
    * The quarter at Jubilejas iela (`zones` of kvartal.json): each zone has a grid in the axes of its building, with one
    * layer for each storey (`cuts`); `ox`, `oz` = its corner (game point), `c`, `s` = its x axis.
@@ -549,11 +583,9 @@ export function setupLights({ renderer, scene, camera, meta, fpLayer, autumn, sh
       stair: () => false, inside: () => false, floor: () => 0, top: () => 0, section: () => 0, panelLevel: () => 0, flat: () => null, sides: [],
     };
   }
-  // the water tower and house 22 have no lamps: their places in `houses` are empty
-  const BARE = { levels: ['L0'], whole: true, row: () => 0, stair: () => false, inside: () => false, floor: () => 0, top: () => 0, section: () => 0, panelLevel: () => 0, flat: () => null, sides: [] };
-  // houses[h]: h = 0 house 16, 1 house 18, 2 house 20, 3 house 14, the last one the quarter. `group` has the frame of the house: its fixtures
+  // houses[h]: h = 0 house 16, 1 house 18, 2 house 20, 3 house 14, 6 the garages, the last one the quarter. `group` has the frame of the house: its fixtures
   // are its children, in the coordinates of the plan. `box` = [x0, z0, x1, z1] of its fixtures in its frame.
-  const houses = [[PLAN16, null], [kPlan('18', 1), null], [PLAN16, k20], [kPlan('14', 3), null], ...meta.houses.slice(4).map((h) => [h.key === 'KV' ? kvPlan() : BARE, null])].map(([plan, f], id) => {
+  const houses = [[PLAN16, null], [kPlan('18', 1), null], [PLAN16, k20], [kPlan('14', 3), null], ...meta.houses.slice(4).map((h) => [h.key === 'KV' ? kvPlan() : h.key === 'G' ? garPlan() : BARE, null])].map(([plan, f], id) => {
     const group = new THREE.Group();
     group.name = `lights${id}`;
     if (f) {
@@ -597,14 +629,14 @@ export function setupLights({ renderer, scene, camera, meta, fpLayer, autumn, sh
   }
 
   // ---------------------------------------------------------------- lamps, switches, panels
-  // The entries of the meta in the order of their numbers: house 16, house 18, house 16 again for house 20, house 14.
+  // The entries of the meta in the order of their numbers: house 16, house 18, house 16 again for house 20, house 14, the garages.
   const ofHouse = (list, h) => list.filter((m) => (h === 2 ? !m.h : (m.h ?? 0) === h));
   const numbered = (list) => {
     if (list.some((m, j) => j > 0 && (m.h ?? 0) < (list[j - 1].h ?? 0))) throw new Error('k16_meta.json: the lamps, switches and panels must be in the order of the houses 16, 18, 14, ...');
     return houses.flatMap((H) => ofHouse(list, H.id).map((m) => [m, H.id]));
   };
   // An index of the meta in an entry of house h -> the number in the game: + shift[h]. The entries of house 20 stand
-  // between those of house 18 and those of house 14.
+  // between those of house 18 and those of house 14 (and of the garages).
   const shifts = (list) => {
     const n16 = ofHouse(list, 0).length;
     return houses.map((H) => (H.id < 2 ? 0 : H.id === 2 ? n16 + ofHouse(list, 1).length : n16));
@@ -690,8 +722,8 @@ export function setupLights({ renderer, scene, camera, meta, fpLayer, autumn, sh
   const units = switches.map((s, j) => {
     const first = lamps[s.lamps[0]], key = first.apt && `${s.house.id}:${first.apt}`;
     if (key && !aptIds.has(key)) aptIds.set(key, aptIds.size);
-    // no flat: the corridor of house 14 has the hours of the stair halls, a basement only its switch
-    return { id: j, sw: j, house: s.house, lamps: s.lamps, type: first.apt ? 'flat' : first.lvl === 'B1' ? 'none' : 'common', room: roomType(first.name), apt: key ? aptIds.get(key) : -1, on: false, override: null, next: -Infinity };
+    // no flat: the corridor of house 14 has the hours of the stair halls, a basement and a garage only their switch
+    return { id: j, sw: j, house: s.house, lamps: s.lamps, type: first.apt ? 'flat' : first.lvl === 'B1' || first.lvl === 'G' ? 'none' : 'common', room: roomType(first.name), apt: key ? aptIds.get(key) : -1, on: false, override: null, next: -Infinity };
   });
   for (const l of lamps) {
     if (l.sw >= 0) continue;
@@ -707,6 +739,11 @@ export function setupLights({ renderer, scene, camera, meta, fpLayer, autumn, sh
   for (const G of grids) {
     G.u0 = ATLAS_W;
     ATLAS_W += G.nz;
+  }
+  const gar = houses[GAR].plan.gar;
+  if (gar) {
+    gar.u0 = ATLAS_W;
+    ATLAS_W += gar.nz;
   }
   // the grids of the quarter in columns beside them
   const KV = houses.find((H) => H.plan.zones), zones = KV?.plan.zones;
@@ -724,7 +761,7 @@ export function setupLights({ renderer, scene, camera, meta, fpLayer, autumn, sh
     colH += h;
   }
   ATLAS_W += colW;
-  const ATLAS_H = Math.max(GRID_H * LEVELS.length, ...(zones?.list ?? []).map((Z) => Z.v0 + Z.nx * (Z.z.cuts.length + 1)), ...grids.map((G) => G.nx * (G.slabs.length + 1)));
+  const ATLAS_H = Math.max(GRID_H * LEVELS.length, gar?.nx ?? 0, ...(zones?.list ?? []).map((Z) => Z.v0 + Z.nx * (Z.z.cuts.length + 1)), ...grids.map((G) => G.nx * (G.slabs.length + 1)));
   const grid = new Uint8Array(ATLAS_W * ATLAS_H * 4);
   const at16 = (i, k, row) => 4 * (i + ATLAS_W * (k + row * GRID_H));
   const atK = (G, ix, kz, row) => 4 * (G.u0 + kz + ATLAS_W * (ix + row * G.nx));
@@ -846,6 +883,22 @@ export function setupLights({ renderer, scene, camera, meta, fpLayer, autumn, sh
       }
     }
   }
+  // The garages: the cells with their centre in a box (`q` = its corners: front left, front right, back right, back
+  // left; `y` = floor, ceiling at the front, ceiling at the back).
+  const garO = (i, k) => 4 * (gar.u0 + k + ATLAS_W * i);
+  for (const { q, y, lamp } of gar ? meta.gar.gates : []) {
+    const [a, b, , d] = q, ux = b[0] - a[0], uz = b[1] - a[1], wx = d[0] - a[0], wz = d[1] - a[1], uu = ux * ux + uz * uz, ww = wx * wx + wz * wz;
+    const lo = (n, o) => Math.floor((Math.min(...q.map((p) => p[n])) - o) / CELL_K), hi = (n, o) => Math.ceil((Math.max(...q.map((p) => p[n])) - o) / CELL_K);
+    for (let i = lo(0, gar.x0); i <= hi(0, gar.x0); i++) {
+      for (let k = lo(1, gar.z0); k <= hi(1, gar.z0); k++) {
+        const px = gar.x0 + (i + 0.5) * CELL_K - a[0], pz = gar.z0 + (k + 0.5) * CELL_K - a[1];
+        const u = (px * ux + pz * uz) / uu, w = (px * wx + pz * wz) / ww;
+        if (u < 0 || u > 1 || w < 0 || w > 1) continue;
+        setCell(garO(i, k), 0, lamp + 1);
+        setCell(garO(i, k), 1, Math.round((y[1] + (y[2] - y[1]) * w + 10) * 1000));
+      }
+    }
+  }
   // The quarter: a cell gets the 2 nearest lamps of its room (the smallest room at the middle of the storey), a cell in a
   // wall those of the nearest room cell (2 cells: reveals, door leaves). Between the storeys the distance counts 3 times.
   const zoneO = (Z, i, k, row) => 4 * (Z.u0 + k + ATLAS_W * (Z.v0 + i + row * Z.nx));
@@ -947,14 +1000,24 @@ export function setupLights({ renderer, scene, camera, meta, fpLayer, autumn, sh
       c.b = idAt(o, 1);
       c.yard = c.a + c.b === 0;
       if (c.a === NO_LAMP || y >= G.top) c.a = c.b = 0;
-      break;
+      return c;
+    }
+    if (gar) {
+      const i = Math.floor((x - gar.x0) / CELL_K), k = Math.floor((z - gar.z0) / CELL_K);
+      if (i >= 0 && i < gar.nx && k >= 0 && k < gar.nz) {
+        const id = idAt(garO(i, k), 0);
+        if (id && y < idAt(garO(i, k), 1) * 0.001 - 10) {
+          c.a = id;
+          c.yard = false;
+        }
+      }
     }
     return c;
   }
 
   /**
    * A check of the 2 twins: `cellAt` (JS) against `k16LCell` (GLSL, on the GPU) at `n` random points in and round the
-   * 4 houses, on all levels. The points keep 2 mm clear of the edges of the rules, where the rounding of the GPU
+   * houses with lamps, on all levels. The points keep 2 mm clear of the edges of the rules, where the rounding of the GPU
    * decides. Returns { n, lamps (points with a lamp), differ, first }: `differ` must be 0; `first` = the first
    * point that differs, [x, y, z, [JS a, b, yard], [GLSL a, b, yard]].
    */
@@ -969,7 +1032,7 @@ export function setupLights({ renderer, scene, camera, meta, fpLayer, autumn, sh
     // a point in a random cell (also 20 or 10 cells outside the grid), in the middle half of the cell
     const inCell = (lo, count, more, size) => lo + (Math.floor(rnd() * (count + 2 * more)) - more + 0.25 + 0.5 * rnd()) * size;
     for (let i = 0; i < n;) {
-      const H = houses[Math.floor(rnd() * houses.length)], G = H.plan.grid;
+      const H = houses[Math.floor(rnd() * houses.length)], G = H.plan.grid, Q = H.plan.gar;
       let x, y, z;
       if (!H.lamps.length) continue;
       if (H === KV) {
@@ -979,6 +1042,12 @@ export function setupLights({ renderer, scene, camera, meta, fpLayer, autumn, sh
         if (!clear(y, [...Z.cuts, Z.top]) || a > Z.w - 0.002 || b > Z.l - 0.002) continue;
         x = Z.ox + a * Z.c - b * Z.s;
         z = Z.oz + a * Z.s + b * Z.c;
+      } else if (Q) {
+        const ix = Math.floor(rnd() * Q.nx), iz = Math.floor(rnd() * Q.nz), top = idAt(garO(ix, iz), 1) * 0.001 - 10;
+        x = Q.x0 + (ix + 0.25 + 0.5 * rnd()) * CELL_K;
+        z = Q.z0 + (iz + 0.25 + 0.5 * rnd()) * CELL_K;
+        y = -5 + 8 * rnd();
+        if (Math.abs(y - top) < 0.002) continue;
       } else if (G) {
         x = inCell(G.x0, G.nx, 10, CELL_K);
         z = inCell(G.z0, G.nz, 10, CELL_K);
@@ -1069,7 +1138,7 @@ void main() {
     k16LFxPos: { value: fxPos }, k16LFxCol: { value: fxCol }, k16LFxZone: { value: fxZone }, k16LFxN: fxCount, k16LOutN: outCount,
     ...autumn.FOG,      // the height fog (autumn.js): fog_fragment reads these uniforms
   };
-  const { pars: PARS_GLSL, main: MAIN_GLSL, cell: CELL_GLSL, yard: YARD_GLSL } = shaders({ outs: outPos.length, k20: houses[2], off20, grids, zones });
+  const { pars: PARS_GLSL, main: MAIN_GLSL, cell: CELL_GLSL, yard: YARD_GLSL } = shaders({ outs: outPos.length, k20: houses[2], off20, grids, gar, zones });
 
   // ---------------------------------------------------------------- materials
   const patched = new WeakSet();
@@ -1768,6 +1837,11 @@ void main() {
     for (const H of houses) schedule(H, true, true);
     for (const l of lamps) relight(l, true);
   }
+  /** The sky factor of the room of lamp `i` (0..1): a garage with an open gate gets the light of the day. */
+  function setSky(i, sky) {
+    data[i * 12 + 11] = sky;
+    dataDirty = true;
+  }
   const _aim = { i: -1, dist: 0, on: false };
   /** The switch on the ray, not farther than `reach`: { i, dist, on } (reused) or null. */
   function aimSwitch(ray, reach = 1.6) {
@@ -2095,7 +2169,7 @@ void main() {
     /** `world` and `destruction` of destruction.js, audio.js, fx.js. */
     attach(o) { ({ world, destruction, audio, fx } = o); },
     update, lampAt, checkCells, rayLamps, breakLamp, mend, setServer, setOverride, aimSwitch, toggle, rebuild, flash,
-    rayMeters, breakMeter, mendMeters, setMeter, setPanel, aimPanel, usePanel, useMeter, blastHits, flare, collide, occlude,
+    rayMeters, breakMeter, mendMeters, setMeter, setPanel, aimPanel, usePanel, useMeter, blastHits, flare, collide, occlude, setSky,
     /** The warm-up of the loading: [Vector3] = the free real lights draw their shadow maps there and at a lamp of each house; null = the end. */
     warm,
     state: () => ({
