@@ -349,6 +349,8 @@ export function createInventory({ game, actors, lights, audio, camera, fpLayer, 
 
   return {
     get isOpen() { return open; },
+    /** The player can change his weapons now (alive, not in a car). */
+    get canOpen() { return !!canOpen(); },
     toggle() { open ? close(true) : start(); },
     open: start,
     close,

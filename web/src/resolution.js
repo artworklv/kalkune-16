@@ -29,12 +29,12 @@ export function createResolution(renderer) {
     update(dt, now, active) {
       if (last) { times.push(now - last); if (times.length > 30) times.shift(); }
       last = now;
+      if (ext) poll();      // also in the pause and with a fixed scale: the settings show the GPU time
       if (!enabled) return (scale = max);
       scale = q(scale);
       if (!active) { over = under = 0; return scale; }
       cool -= dt;
       if (ext) {
-        poll();
         if (ema < 0) return scale;
         over = ema > TARGET * DOWN ? over + dt : 0;
         under = ema < TARGET * UP ? under + dt : 0;

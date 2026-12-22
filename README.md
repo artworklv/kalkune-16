@@ -19,9 +19,9 @@ WASD move, mouse look, Shift run, Space jump, C/Ctrl crouch, Z lie down and get 
 M map of the whole territory (1 relief, 2 crowds of players, mouse wheel zoom ×1–×8), in a house the plan of its floor. W/S on a ladder: look at the rungs and hold W to climb, W at the top steps off. Each stair hall of each house
 has a vertical ladder from its top landing through hatches up to the roof; E opens and closes a hatch lid (all players
 see the same lids).
-P opens the time and weather menu in the pause panel: a slider and 6 buttons (dawn, morning, day, sunset, evening, night)
-for the time of day, and a list of the 7 kinds of weather. A living player sets them for all players.
-The player with the name `SuperEdgar` has the block `Карта` in the pause panel: `Восстановить карту` rebuilds the 3
+P opens the page `Время и погода` of the pause: a slider and 6 buttons (dawn, morning, day, sunset, evening, night)
+for the time of day, and a button for each of the 7 kinds of weather. A living player sets them for all players.
+The player with the name `SuperEdgar` has the button `Восстановить карту` in the pause: it rebuilds the 3
 houses and the yard for all players at once (no holes, craters, broken glass and lamps; new armor items).
 Weapons: a player carries 2 main weapons, a pistol, the RPG-7 and C4 (keys 1–5). I opens the inventory: 13 guns and
 their modules (sights, suppressor, compensator, grips, bipod, laser, light, extended magazine, rounds, paint), all free,
@@ -39,6 +39,20 @@ Cars: E at a Moskvich-2140 opens the seat wheel (5 seats with icons; 1–5 or a 
 driver: W throttle, S brake (at a stop: reverse), Space brake, left Shift handbrake, A/D steering, L headlamps, H horn. V changes the view:
 from the eye, from behind the car, a drone that circles it. Q (front right and rear side seats) leans out of the
 window; the RPG-7 fires only out of the window, the driver does not shoot, C4 cannot be planted from a car.
+
+## Menus and HUD
+
+The start page is the door of a flat: the name goes on its plate, the look is chosen behind the peephole, Enter starts. The
+list on the wall has `Играть`, `Наблюдать`, `Управление`, `Настройки`; the pause also has `Снаряжение` and `Время и погода`.
+`Управление` shows each key with the picture of its action, on foot, in a car, with C4 and in the water, and the combinations.
+Click a key twice to give its action another key (two actions change places); crouch and sights can be `нажать` in place of
+`держать`. All menus work with the arrows, Enter and Esc. The choices are in `localStorage` (`k16.keys`, `k16.opts`).
+
+The HUD has pictures in place of text (`web/src/hud.js`): the figure shows the stance, the health (its level and the number)
+and the vest; the gun shows its rounds one by one, the fire mode, the bipod and the light; the car shows its seats, tyres,
+engine, lamps and handbrake. Rings are times: the held breath, the air under water, the explosion of a car, the return after
+a death. A red arc points to the shooter. The name of the place, the clock, the weather and the number of players are only on
+the sheet of the map (M). The counter of the frames and the ping is an option (`Экран`).
 
 ## The cars
 
@@ -94,7 +108,7 @@ chance), keeps 70 % of its speed and tumbles; at most 2 glances. Glass always fi
 
 ## Graphics options
 
-The button `Настройки графики` of the start and pause panel opens the options (saved in `localStorage` `k16.gfx`; on by
+The page `Настройки`, `Графика` has the options as circuit breakers, 3 presets and a meter of the frame time (saved in `localStorage` `k16.gfx`; on by
 default but the anti-aliasing, FXAA, the bloom, the light shafts and the puddle reflections): anti-aliasing of the edges
 (4 × MSAA of the world, the arms and the scope picture), fast anti-aliasing (FXAA in the final pass), the 3D resolution
 (50–100 % of the canvas) and the dynamic resolution (it lowers the 3D resolution down to 60 % when the GPU needs more
@@ -384,8 +398,8 @@ fence there is forest. The site of the 5 houses, the water tower and the pond st
 
 The territory streams in tiles of 256 m round the player (`web/src/town.js`, `townWorker.js`): the host `vult` serves
 them (`https://k16.70-34-221-126.sslip.io/town/<version>/`), the dev server serves `data/town/dist/`. A far layer
-(`town_far.glb`: house boxes with lit windows, the fence, tree lines, a 16 m ground) is always loaded. The HUD shows
-the settlement and the street, and the address of the house the player looks at (`Дом · Blaumaņa iela 19,
+(`town_far.glb`: house boxes with lit windows, the fence, tree lines, a 16 m ground) is always loaded. The sheet of the map (M)
+shows the settlement and the street, and the address of the house the player looks at (`перед вами Blaumaņa iela 19,
 Daugavpils`). The maps draw the roads, rails, water, houses and the fence. The camera sees 1200 m. Protocol 5: the
 positions go to the server as int32 cm. `AGENTS.md`, section 2j, has the decisions; section 5.2g the rebuild.
 
@@ -511,8 +525,8 @@ minutes. The sun follows the path of latitude 55.9° (it rises about 07:15 and s
 stars come. The weather is one of clear, cloudy, overcast, drizzle, rain, fog and wet snow; it changes every 2–5 minutes
 and blends in 20 s: clouds, sun, haze, rain or snow, wet facades with streaks and rising damp, puddles with rain rings.
 The lawn is yellowed, with fallen leaves; AgX tone mapping and a muted colour grade. The server holds the clock and
-the weather (`env`), so all players see the same; without a server the page starts at 14:30 with drizzle. The HUD shows
-the clock and the weather under the player count.
+the weather (`env`), so all players see the same; without a server the page starts at 14:30 with drizzle. The sheet of
+the map (M) shows the clock, the weather and the player count.
 
 Lamps (`web/src/lights.js`, models `blender/build_lights.py` from the owner's photos in the local folder `blender/ref/lights/`): each room
 has a Soviet lamp with warm light — a brass chandelier with 5 tulip shades and crystal drops, two fluorescent ceiling

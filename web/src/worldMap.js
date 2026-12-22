@@ -132,7 +132,7 @@ export function createWorldMap({ meta, k20, wt, kvartal }) {
       ctx.font = `${layer === i ? 'bold ' : ''}14px system-ui`;
       const tw = ctx.measureText(text).width;
       if (layer === i) {
-        ctx.fillStyle = '#7fd0c0';
+        ctx.fillStyle = '#e0b45a';
         ctx.fillRect(x - 4, 14, tw + 8, 22);
       }
       ctx.fillStyle = '#16303f';
