@@ -8,6 +8,11 @@ import { GROUP_STATIC } from './physics.js';
 import { PoseTrack } from './remote.js';
 import { P } from './fx.js';
 
+// the cars from this id on live in the garages (cars.json has the ones of the yard); paints of the Soviet catalogue
+const YARD_CARS = 5;
+const RED = 0.38;      // the red of the paint in the texture (linear)
+const PAINTS = ['#c9c2ae', '#2f5d8a', '#5d6f4a', '#b9851f', '#d8d6cd', '#6f1d1b', '#7f96a3', '#3a4a3c'];
+
 /**
  * The cars of the site: a red Moskvich-2137 in the yard of each house (web/public/cars.json, blender/build_car.py).
  *
@@ -233,12 +238,29 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
 
   const V = {
     cars: [], extra: [], me: ME_OFFLINE, offline: true,
+    boxed: null,                  // (place of a car) => true: a closed garage hides it (garages.js `hides`)
     onRun: null, onCrash: null, onWake: null, onRest: null, remoteBodies: () => [],
   };
   let rt = Infinity;              // the server time of the time line (the players)
   let hidden = false;
 
   // ---------------------------------------------------------------- one car
+  // The paint is red in the texture of the body, with the chrome, the tyres and the dirt beside it: the red texels get
+  // the colour `hex` and keep their light and shade.
+  function repaint(m, hex) {
+    const prev = m.onBeforeCompile, key = `${m.customProgramCacheKey()}|paint`, colour = { value: new THREE.Color(hex) };
+    m.onBeforeCompile = (shader, r) => {
+      prev.call(m, shader, r);
+      shader.uniforms.uK16Paint = colour;
+      shader.fragmentShader = 'uniform vec3 uK16Paint;\n' + shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+        {
+          vec3 k16p = diffuseColor.rgb;
+          float k16red = smoothstep(0.35, 0.7, (k16p.r - max(k16p.g, k16p.b)) / max(k16p.r, 1e-3));
+          diffuseColor.rgb = mix(k16p, uK16Paint * min(k16p.r / ${RED.toFixed(3)}, 1.6), k16red);
+        }`);
+    };
+    m.customProgramCacheKey = () => key;
+  }
   function makeCar(c, home) {
     const group = tpl.clone(true);
     group.name = `car_${c}`;
@@ -260,13 +282,15 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
       const o = node(`glass_${i}`);
       panes.push(o ? { i, node: o, p0: o.position.clone(), q0: o.quaternion.clone(), drop: 0, target: 0, broken: false, crack: false, first: 0, count: 0, index: null } : null);
     }
-    // own copies of the glass and lamp materials: the lamps and the broken panes of each car
+    // own copies of the glass and lamp materials: the lamps and the broken panes of each car; the cars of the
+    // garages (the ids after those of the yard) have the paint of their owner
     const holder = new THREE.Group();
     const own = new Map();
     group.traverse((o) => {
       if (!o.isMesh) return;
       const n = o.material.name;
-      if (n === 'k16_car_glass' || n === 'k16_car_lamp_front' || n === 'k16_car_lamp_rear') {
+      const paint = c < YARD_CARS || n !== 'k16_car_body' ? null : PAINTS[(c - YARD_CARS) % PAINTS.length];
+      if (n === 'k16_car_glass' || n === 'k16_car_lamp_front' || n === 'k16_car_lamp_rear' || paint) {
         let m = own.get(n);
         if (!m) {
           m = o.material.clone();
@@ -279,6 +303,7 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
       else if (o.isMesh) { o.castShadow = n !== 'k16_car_lamp_front' && n !== 'k16_car_lamp_rear'; o.receiveShadow = true; }
     });
     autumn.patch(holder);
+    if (own.has('k16_car_body')) repaint(own.get('k16_car_body'), PAINTS[(c - YARD_CARS) % PAINTS.length]);
     lights.patchTree(holder);
     const glassMat = own.get('k16_car_glass');
     // a shot from inside meets the back of a pane: both sides
@@ -314,8 +339,8 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
         for (const p of paneMeshes) p.node.visible = false;
       }
     }
-    const bodyMeshes = [];
-    group.traverse((o) => { if (o.isMesh && o.material === bodyMat) bodyMeshes.push(o); });
+    const bodyMeshes = [], paint = own.get('k16_car_body') ?? bodyMat;
+    group.traverse((o) => { if (o.isMesh && o.material === paint) bodyMeshes.push(o); });
     const steering = node('steering');
     const axis = steering?.userData.axis ? new THREE.Vector3().fromArray(steering.userData.axis).normalize() : new THREE.Vector3(0, 0.45, 0.89).normalize();
     const doors = {};
@@ -327,7 +352,7 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
 
     const C = {
       c, home: home.slice(), group, wheels, panes, steering, steerAxis: axis, steerQ0: steering?.quaternion.clone() ?? null, doors,
-      lampFront: own.get('k16_car_lamp_front') ?? null, lampRear: own.get('k16_car_lamp_rear') ?? null, glassMat, bodyMeshes,
+      lampFront: own.get('k16_car_lamp_front') ?? null, lampRear: own.get('k16_car_lamp_rear') ?? null, glassMat, bodyMeshes, paint,
       body: null, ctl: null, colliders: [],
       auth: 0, seats: [0, 0, 0, 0, 0], hp: CAR_HP, flat: 0, glass: 0, st: 0, left: 0,
       input: { throttle: 0, brake: 0, steer: 0, handbrake: 0 }, lights: false, horn: false,
@@ -1109,7 +1134,7 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
   }
 
   function burntLook(C, on) {
-    for (const m of C.bodyMeshes) m.material = on ? burnt : bodyMat;
+    for (const m of C.bodyMeshes) m.material = on ? burnt : C.paint;
     for (const p of C.panes) if (p && on) p.broken = true;
     glassIndex(C);
     squash(C);
@@ -1329,7 +1354,7 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
 
   function draw(C, dt, now, throttle) {
     const g = C.group;
-    g.visible = !hidden;
+    g.visible = !hidden && !V.boxed?.(C.pos);
     g.position.copy(C.pos);
     g.quaternion.copy(C.quat);
     // the wheels: spin, steer, suspension
