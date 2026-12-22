@@ -31,7 +31,7 @@ const CLUMPS = 48, CLUMP_R = 0.28;
 // option `ao` the blades are lighter by this factor near the camera and at the end of the range.
 const LIFT_AO = [1.6, 1.15], LIFT = [1, 1];
 const RING = Math.ceil(REACH[2] / PATCH) + 1, CELLS = (2 * RING + 1) ** 2;
-const DENSITY = { k16_grass: 1, k16_town_grass: 1, k16_park_floor: 0.22 };      // the other ground materials: 0
+const DENSITY = { k16_grass: 1, k16_town_grass: 1, k16_park_floor: 0.22, k16_sands_turf: 0.45 };      // the other ground materials: 0
 const f = (v) => { const s = String(v); return /[.e]/.test(s) ? s : `${s}.0`; };
 const CARS = 4;                      // the nearest cars press the grass down (else it stands in the cabin)
 const PART = BLADES.map((n) => f(n / BLADES[0]));

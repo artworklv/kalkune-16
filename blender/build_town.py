@@ -54,6 +54,11 @@ _spec = importlib.util.spec_from_file_location('build_lake', os.path.join(ROOT, 
 LAKE = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(LAKE)
 
+# the sands: the piers of the bridge that was never finished and the sand pit (AGENTS.md section 2p)
+_spec = importlib.util.spec_from_file_location('build_sands', os.path.join(ROOT, 'blender', 'build_sands.py'))
+SANDS = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(SANDS)
+
 # ---- materials of the territory: name -> (texture key or colour, tile, roughness, metallic, normal key, alpha)
 # (the row format of MATDEF in build_k16.py). The names of the game are 'k16_' + name.
 MATDEF = {
@@ -71,9 +76,9 @@ MATDEF = {
     'town_fence': ('town_fence', (1.0, 1.0), 0.9, 0, 'town_fence_n', None),
     'town_fence_far': ('town_fence', (PANEL, FENCE_H), 0.9, 0, 'town_fence_far_n', None),
     'town_pavement': ('porch', (1.0, 1.0), 0.9, 0, 'porch_n', None),
-    'town_ballast': ('town_ballast', (1.5, 1.5), 1.0, 0, 'town_ballast_n', None),
-    'town_rail': ('#3d3a37', None, 0.55, 0.7, None, None),
-    'town_rail_top': ('#9a9a96', None, 0.3, 0.9, None, None),
+    'town_ballast': ('town_ballast', (1.8, 1.8), 1.0, 0, 'town_ballast_n', None),
+    'town_rail': ('#6b4a3a', None, 0.85, 0.0, None, None),
+    'town_rail_top': ('#8d8078', None, 0.45, 0.35, None, None),
     'town_sleeper': ('curb', (2.6, 0.5), 0.9, 0, 'curb_n', None),
     'town_pole': ('curb', (1.0, 3.0), 0.85, 0, 'curb_n', None),
     'town_lamp': ('#f2e6c8', None, 0.4, 0, None, None),
@@ -101,6 +106,7 @@ TINT = {
     'town_ceiling': ('paint', ('#e9e7e1', '#f6f5f1')),
 }
 MATDEF.update(LAKE.MATDEF)
+MATDEF.update(SANDS.MATDEF)
 TINT.update(LAKE.TINT)
 k16.MATDEF.update(MATDEF)
 k16.TINT.update(TINT)
@@ -117,7 +123,7 @@ QA_COLOUR = {'town_grass': '#5c7a3a', 'town_asphalt': '#5a5a5c', 'town_dirt': '#
              'town_wall_panel': '#b5b3ad', 'town_wall_wood': '#7a6a52', 'town_plinth': '#8e8c86', 'town_door': '#4a3326',
              'town_window': '#8aa0a8', 'town_rail': '#3d3a37', 'town_rail_top': '#9a9a96', 'pond_water': '#3b5566',
              'town_wallpaper': '#d8c9a8', 'town_ceiling': '#f0eee8', 'town_linoleum': '#8c6b4a', 'town_frame': '#eeeeea',
-             'town_far': '#cfc3a6', 'town_fence_far': '#9c9a93', 'treeline': '#2f4a2a', 'town_shore': '#2a3a40', **LAKE.QA_COLOUR}
+             'town_far': '#cfc3a6', 'town_fence_far': '#9c9a93', 'treeline': '#2f4a2a', 'town_shore': '#2a3a40', **LAKE.QA_COLOUR, **SANDS.QA_COLOUR}
 
 STOREY = {'apartments': 2.8, 'house': 2.7, 'shed': 2.7, 'garage': 2.7, 'industrial': 4.0, 'public': 4.0, 'retail': 4.0, 'church': 4.0}
 PITCH = {'apartments': 3.0, 'house': 2.8, 'industrial': 4.5, 'public': 4.5, 'retail': 4.5, 'church': 4.5}
@@ -141,7 +147,7 @@ def gy(x, z):
     i, kk = np.floor(fx).astype(int), np.floor(fz).astype(int)
     tx, tz = fx - i, fz - kk
     g = GRID
-    return (g[kk, i] * (1 - tx) + g[kk, i + 1] * tx) * (1 - tz) + (g[kk + 1, i] * (1 - tx) + g[kk + 1, i + 1] * tx) * tz
+    return SANDS.refine(x, z, (g[kk, i] * (1 - tx) + g[kk, i + 1] * tx) * (1 - tz) + (g[kk + 1, i] * (1 - tx) + g[kk + 1, i + 1] * tx) * tz)
 
 
 def setup_heights():
@@ -599,7 +605,8 @@ def road_polys(roads, rect):
     return asphalt, pave, dirt, walk
 
 
-NAMES = ['town_asphalt', 'town_pavement', 'town_ballast', 'town_dirt', 'town_grass', 'lake_sand', 'lake_soil', 'lake_bed', 'lake_gravel']
+NAMES = ['town_asphalt', 'town_pavement', 'town_ballast', 'town_dirt', 'town_grass', 'lake_sand', 'lake_soil', 'lake_bed', 'lake_gravel',
+         'sands_sand', 'sands_turf', 'sands_cliff', 'sands_road']
 
 
 def build_ground(i, j, rect, geo, extras, ctx):
@@ -625,7 +632,7 @@ def build_ground(i, j, rect, geo, extras, ctx):
             r = TOWN['roads'][c['road']]['width'] / 2 + 2
             discs.append([(c['x'] + r * math.cos(t * math.pi / 8), c['z'] + r * math.sin(t * math.pi / 8)) for t in range(16)])
     water = [(w, ring) for w, ring in FEAT.near(FEAT.water, rect, 4)]
-    lake = [([bl_(clip_rect(p, grown)) for p in polys], mat) for polys, mat in LAKE.classes(rect)]
+    lake = [([bl_(clip_rect(p, grown)) for p in polys], mat) for polys, mat in LAKE.classes(rect) + SANDS.classes(rect)]
     site_hole = S.rect(*SITE) if not (SITE[2] < x0 or SITE[0] > x1 or SITE[3] < z0 or SITE[1] > z1) else None
     # the fillets of the junction mouths (roads.py), by their surface
     fillets = [f for f in ROADS.fillets if x0 - 24 <= f['node'][0] <= x1 + 24 and z0 - 24 <= f['node'][1] <= z1 + 24]
@@ -676,11 +683,12 @@ def build_ground(i, j, rect, geo, extras, ctx):
         for s0, part in clip_line(r['pts'], rect, 12):
             keep |= np_line_dist(part, X, Z) < w.reach()
     if lake:
-        keep |= LAKE.fine(X, Z)
+        keep |= LAKE.fine(X, Z) | SANDS.fine(X, Z)
     if site_hole:
         keep &= ~((X > SITE[0]) & (X < SITE[2]) & (Z > SITE[1]) & (Z < SITE[3]))
     for x, z in zip(X[keep], Z[keep]):
         verts.append(Vector((float(x), -float(z))))
+    verts += [Vector((x, -z)) for x, z in SANDS.nodes(rect)]
     # the vertices of the site border inside the tile (the seam with the site mesh)
     if site_hole:
         for (ax, az), (ux, uz), L, prof in BORDER:
@@ -729,6 +737,7 @@ def build_ground(i, j, rect, geo, extras, ctx):
     cls[in_lake] = NAMES.index('lake_bed')
     if in_lake.any():               # the sand goes on under the water and up to it
         cls[(in_lake | ((cls == 4) & (LAKE.shore(0, cx, -cy)[0] < 5))) & LAKE.sandy(cx, -cy)] = NAMES.index('lake_sand')
+    SANDS.finish(cls, V, Hv, out_faces, cx, cy, NAMES)
     # vertices whose faces are all water faces go down to level - 0.5
     deep = np.ones(len(V), bool)
     lowest = np.full(len(V), np.inf)
@@ -742,10 +751,11 @@ def build_ground(i, j, rect, geo, extras, ctx):
     Hv[sel] = np.minimum(Hv[sel], lowest[sel])
     # the vertex colour: distance to the nearest border between two surface classes
     edge = {}
+    group = [NAMES.index('sands_sand') if n.startswith('sands_') else c for c, n in enumerate(NAMES)]      # sand, heath and scarp: no verge between them
     for fi in np.nonzero(inside_tile)[0]:
         f = list(out_faces[fi])
         for a, b in zip(f, f[1:] + f[:1]):
-            edge.setdefault((min(a, b), max(a, b)), set()).add(int(cls[fi]))
+            edge.setdefault((min(a, b), max(a, b)), set()).add(group[cls[fi]])
     samples = []
     for (a, b), s_ in edge.items():
         if len(s_) > 1:
@@ -759,6 +769,7 @@ def build_ground(i, j, rect, geo, extras, ctx):
         tree.balance()
         for vi in range(len(V)):
             dist[vi] = tree.find((V[vi, 0], V[vi, 1], 0.0))[2]
+    dist = SANDS.verge(dist, gx, gz)
     mown = LAKE.lots(gx, gz) if lake else None        # the blue of the vertex colour: grass.js
     g = TGeo()
     g.smooth = True
@@ -779,7 +790,7 @@ def build_ground(i, j, rect, geo, extras, ctx):
                 g.A0.append(0.0)
                 g.A1.append(0.0)
         g.F.append(tuple(index[q] for q in f))
-        g.UV.extend(k16.auto_uv(pts, (0, 0, 1), mat))
+        g.UV.extend(SANDS.scarp_uv(pts) if mat == 'sands_cliff' else k16.auto_uv(pts, (0, 0, 1), mat))
         g.M.append(mat)
     geo[f'solid__W_{i}_{j}_ground'] = g
     ctx['classes'] = {NAMES[c][5:]: int(((cls == c) & inside_tile).sum()) for c in range(len(NAMES))}
@@ -1174,7 +1185,7 @@ def tile_trees(i, j, rect, extras, rng):
         return True
 
     def put(kind, x, z, scale=None, gap=3.0):
-        if not (x0 <= x < x1 and z0 <= z < z1) or LAKE.covers(x, z) or not free(x, z, gap):
+        if not (x0 <= x < x1 and z0 <= z < z1) or LAKE.covers(x, z) or SANDS.covers(x, z) or not free(x, z, gap):
             return
         taken.setdefault((int(x // 3), int(z // 3)), []).append((x, z))
         rows.append([kind_i[kind], round(x, 2), 0.0, round(z, 2), round(rng.uniform(0, 2 * math.pi), 3),
@@ -1244,7 +1255,9 @@ def tile_trees(i, j, rect, extras, rng):
             r_[2] = round(float(h) - 0.15, 2)
     # the trees of the scan and the reeds round the lake
     own, reeds = LAKE.rows(rect, TREES_JSON['kinds'], kind_i)
-    extras['trees'] = rows + own
+    plants, clumps = SANDS.rows(rect, TREES_JSON['kinds'], kind_i)
+    extras['trees'] = rows + own + plants
+    reeds += clumps
     if reeds:
         extras['reeds'] = reeds
 
@@ -1267,7 +1280,7 @@ def tile_poles_signs(rect, extras):
             for x, z, ux, uz in resample(part, 35.0, first):
                 rx, rz = right_of(ux, uz)
                 px, pz = x + rx * (r['width'] / 2 + 1.2), z + rz * (r['width'] / 2 + 1.2)
-                if x0 <= px < x1 and z0 <= pz < z1:
+                if x0 <= px < x1 and z0 <= pz < z1 and not SANDS.covers(px, pz):      # no lamps on the panoramas there
                     # the arm (local +x) points to the road: three.js rotation.y maps +x to (cos, -sin)
                     extras['inst']['pole'].append([round(px, 2), round(hmod(px, pz, decks=True), 2), round(pz, 2), round(math.atan2(rz, -rx), 3)])
     for c in FEAT.crossings:
@@ -1328,6 +1341,7 @@ def build_tile(i, j, coll, mats, out_dir, render_dir):
         if g.F:
             geo[f'{kind}__W_{i}_{j}_dachas'] = g
     LAKE.details(i, j, rect, geo)
+    SANDS.details(i, j, rect, geo)
     tile_fence(rect, extras)
     tile_poles_signs(rect, extras)
     tile_trees(i, j, rect, extras, np.random.default_rng(zlib.crc32(f'town:{i}:{j}'.encode())))
@@ -1580,6 +1594,7 @@ def write_meta():
         houses=houses, addr=addr_text, addrXZ=[[round(a['x'], 1), round(a['z'], 1)] for a in addrs],
         addrStreet=[a['street'] or '' for a in addrs], addrPlace=[a['place'] or '' for a in addrs],
         places=[dict(name=nm, x=round(p[0] / p[2], 1), z=round(p[1] / p[2], 1), n=p[2]) for nm, p in places.items() if nm],
+        spots=[SANDS.spot()],
         roads=[dict(cls=r['cls'], w=r['width'], pts=[v for x, z in r['pts'] for v in (dm(x), dm(z))]) for r in TOWN['roads']],
         rails=[dict(pts=[v for x, z in r['pts'] for v in (dm(x), dm(z))]) for r in TOWN['rails'] if r['kind'] == 'rail'],
         water=[dict(name=w.get('name'), level=w['level'], rings=[[v for x, z in ring for v in (dm(x), dm(z))] for ring in w['rings']]) for w in TOWN['water']],
@@ -1643,30 +1658,12 @@ def textures(T):
     put('town_roof_slate', grey, k16.height_to_normal(wave * 0.02 + dirt * 0.004, 60.0))
     felt = k16.colorize(k16.fbm(C, C, 6, 5, seed='town_felt:1'), k16.rgb('#1f1d1b'), k16.rgb('#3a3733'))
     put('town_roof_felt', felt, k16.height_to_normal(k16.fbm(C, C, 48, 3, seed='town_felt:2'), 1.5))
-    # ballast: crushed stone by a voronoi of random points
-    rng = k16.rng_for('town_ballast:1')
-    pts = rng.random((420, 2))
-    from mathutils.kdtree import KDTree as KD
-    tree = KD(len(pts) * 9)
-    n_ = 0
-    for dx in (-1, 0, 1):
-        for dy in (-1, 0, 1):
-            for p in pts:
-                tree.insert((p[0] + dx, p[1] + dy, 0.0), n_)
-                n_ += 1
-    tree.balance()
-    S_ = 512
-    idm = np.zeros((S_, S_))
-    dm_ = np.zeros((S_, S_))
-    for a in range(S_):
-        for b_ in range(S_):
-            _, idx, d = tree.find(((b_ + 0.5) / S_, (a + 0.5) / S_, 0.0))
-            idm[a, b_] = idx % len(pts)
-            dm_[a, b_] = d
-    shade = rng.random(len(pts))[idm.astype(int)]
-    hmap = np.clip(1 - dm_ / 0.045, 0, 1) ** 0.7
-    bal = k16.colorize(0.3 + 0.5 * shade + 0.2 * hmap, k16.rgb('#4a463f'), k16.rgb('#9b958a'))
-    put('town_ballast', bal, k16.height_to_normal(hmap * 0.02, 40.0), 512)
+    # ballast: crushed granite, with the rust of the rails
+    px, pn = photo('gravel_stones')
+    g2 = px.mean(2, keepdims=True)
+    g2 = np.clip(g2 / g2.mean() * 0.52, 0, 1) ** 0.68
+    stone = k16.fbm(1024, 1024, 24, 3, seed='town_ballast:2')[..., None]
+    put('town_ballast', np.clip(g2 * (k16.rgb('#a59f99') * (1 - stone) + k16.rgb('#b39a86') * stone), 0, 1), pn)
     px, pn = photo('concrete_wall_006') if have('concrete_wall_006') else photo('concrete_wall_008')
     put('town_fence', tint(px, '#9c9a93'), pn)
     # the normal map of the far fence quad: the relief of the panel (4 rows of 8 truncated pyramids)
@@ -1686,6 +1683,7 @@ def textures(T):
     bar = np.where(((xx * 4) % 1 < 0.5)[..., None], k16.rgb('#d6242f')[None, None, :], k16.rgb('#f0efe8')[None, None, :]) * np.ones((C, C, 3))
     T['town_barrier'] = k16.save_image('town_barrier', bar, size=256)
     LAKE.textures(T, photo, put)
+    SANDS.textures(T, photo, put)
     T['treeline'] = bpy.data.images.load(os.path.join(ROOT, 'web', 'public', 'trees', 'treeline.png'), check_existing=True)
 
 
@@ -1855,6 +1853,7 @@ def main():
     setup_heights()
     LAKE.apply(TOWN, sys.modules[__name__] if __name__ in sys.modules else types.SimpleNamespace(**globals()))
     LAKE.init_geo()
+    SANDS.init(sys.modules[__name__] if __name__ in sys.modules else types.SimpleNamespace(**globals()))
     BORDER = site_border()
     setup_roads()
     if opt['check']:

@@ -37,9 +37,9 @@ const COVER = 0.25;            // more alpha for each mip level: a far crown kee
 const CURVE = 0.35;            // the corners of a card lean outward (build_trees.py: the same number)
 // The ambient occlusion makes thin cards darker (grass.js LIFT_AO)
 const LIFT_AO = { cards: 1.2, impostor: 1.05 };
-const IMP_TONE = { spruce: 0.86, pine: 0.76, other: 0.92 };      // the albedo of the impostor against the near tree
-const IMP_COLS = 16, IMP_ROWS = 4, VIEWS = 8, VARIANTS = 4, BARK_W = 256, GUTTER = 8;      // the atlases (build_trees.py)
-const CONIFER = new Set(['spruce', 'pine']);
+const IMP_TONE = { spruce: 0.86, pine: 0.76, pinelet: 0.80, other: 0.92 };      // the albedo of the impostor against the near tree
+const IMP_COLS = 16, IMP_ROWS = 8, VIEWS = 8, VARIANTS = 4, LEAF_COLS = 8, BARK_W = 256, GUTTER = 8;      // the atlases (build_trees.py)
+const CONIFER = new Set(['spruce', 'pine', 'pinelet']);
 const f = (v) => { const s = String(+(+v).toFixed(6)); return /[.e]/.test(s) ? s : `${s}.0`; };
 const _v = new THREE.Vector3();
 
@@ -189,7 +189,7 @@ void main() {
   vec2 corner = vec2(id == 1 || id == 2 ? 0.5 : -0.5, id > 1 ? 0.5 : -0.5);
   vec3 pos = centre + (right * corner.x + up * corner.y) * size;
   vec3 n = normalize(spin(aN.xyz) + ${f(2 * CURVE)} * (right * corner.x + up * corner.y));
-  vUv = vec2((float(kind) + corner.x + 0.5) / ${f(NK)}, (mod(code, ${f(VARIANTS)}) + 0.5 - corner.y) / ${f(VARIANTS)});
+  vUv = vec2((float(kind % ${LEAF_COLS}) + corner.x + 0.5) / ${f(LEAF_COLS)}, (float(kind / ${LEAF_COLS} * ${VARIANTS}) + mod(code, ${f(VARIANTS)}) + 0.5 - corner.y) / ${f(VARIANTS * Math.ceil(NK / LEAF_COLS))});
   // the light
   float trans = TRANS[kind], sh = k16SunShadow(centre + 0.5 * uSunDir);
   vec3 sun = uSunCol * mix(0.25, 1.0, sh) * mix(0.6, 1.0, ao) / 3.14159;
