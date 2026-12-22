@@ -1239,7 +1239,7 @@ function updateAim() {
     hintEl.textContent = 'Загрузка…';
     hintEl.style.display = 'block';
   } else if (aimed) {
-    const what = { entrance: 'дверь в подъезд', basement: 'дверь в подвал', refuse: 'дверь мусорокамеры', apt_door: 'дверь квартиры', balcony: 'балконную дверь', door: 'дверь', gate: 'ворота', garage: 'ворота гаража', lift: 'ворота гаража', hatch: 'люк' }[aimed.kind] || 'дверь';
+    const what = { entrance: 'дверь в подъезд', basement: 'дверь в подвал', refuse: 'дверь мусорокамеры', apt_door: 'дверь квартиры', balcony: 'балконную дверь', door: 'дверь', gate: 'ворота', house_gate: 'створку ворот', garage: 'ворота гаража', lift: 'ворота гаража', hatch: 'люк' }[aimed.kind] || 'дверь';
     hintEl.textContent = `E — ${aimed.target ? 'закрыть' : 'открыть'} ${what}`;
     hintEl.style.display = 'block';
   } else {

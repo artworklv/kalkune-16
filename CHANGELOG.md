@@ -4,6 +4,7 @@ The newest entry is at the top. Each entry links to a page in [`changelog/`](cha
 
 ## 2026-12-22
 
+- The works at Komunālā iela and Ķieģeļu iela: 25 more houses after Street View, 5 arched steel hangars with gates, workshops, concrete and sheet fences. The curb of Komunālā iela has no holes. [Details](changelog/2026-12-22-detail-z1-h02.md)
 - The first detailed street: 19 houses at Jubilejas iela and Kalkūnes iela after Google Street View of 2011, 14 of them with rooms, furniture, doors, lamps and walls that break; roads with their real surface. The address of a house of the territory is right again. [Details](changelog/2026-12-22-detail-z1-h01.md)
 - Real recordings for all water effects: swimming, diving, drowning, the car that sinks, bullets and blasts in the water, the waves at the shores. [Details](changelog/2026-12-22-water-sounds.md)
 - The yards of 2011: the farmstead Kalkūnes iela 10, house 12 with 12 flats, houses 17 and 19, the substation, a playground, parking places, fences and trees. All 10 buildings are open inside, have lamps, and break. [Details](changelog/2026-12-22-yards.md)

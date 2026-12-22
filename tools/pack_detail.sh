@@ -43,6 +43,8 @@ for path in sorted(glob.glob(os.path.join(pub, 'detail', 'd_*.glb'))):
     for h in ex['houses']:
         if h['id'] not in placeholders:
             sys.exit(f'pack_detail.sh: house {h["id"]} is not in the tiles any more: take it out of the block')
+        if str(h['id']) in houses:
+            sys.exit(f'pack_detail.sh: house {h["id"]} is in two tiles')
         houses[str(h['id'])] = [len(h['rooms']), len(h['panes'])]
         for c in h['chunks']:
             name = f'n_{h["id"]}_{c["c"]}'

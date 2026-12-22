@@ -136,6 +136,8 @@ def main():
                 spec, refused = patch(spec, r['fixes'])
             else:
                 spec['needs_review'] = True
+            for fc in spec['facades']:            # a correction may name a window that is there already: two panes in one place
+                fc['win'] = [w for k, w in enumerate(fc['win']) if not any(abs(w['u'] - q['u']) < 0.02 and w['floor'] == q['floor'] for q in fc['win'][:k])]
             with open(os.path.join(SPECS, f'{bid}.json'), 'w', encoding='utf-8') as f:
                 json.dump(spec, f, ensure_ascii=False, indent=1)
                 f.write('\n')

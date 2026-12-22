@@ -42,6 +42,7 @@ sys.path[:0] = [os.path.join(ROOT, 'tools'), os.path.join(ROOT, 'blender')]
 from geo import bbox, inside, seg_dist  # noqa: E402
 
 from detail_geo import EAVE_OUT, PARAPET, PLINTH_OUT, PLINTH_TOP, ROOF_T, SIDES, TUCK, DGeo, Side, clean, clip_half, k16, union  # noqa: E402
+import detail_arch as arch  # noqa: E402
 import detail_forms as forms  # noqa: E402
 import detail_furn as furn  # noqa: E402
 import detail_plans as plans  # noqa: E402
@@ -282,9 +283,10 @@ def split_outline(ring, L, W):
 
 # ----------------------------------------------------------------------------- the house
 
-class House(forms.Forms):
+class House(forms.Forms, arch.Arch):
     def __init__(self, b, ground):
-        self.b, self.bid, self.spec = b, b['id'], load_spec(b)
+        self.b, self.bid, self.spec = b, b['id'], arch.normal(load_spec(b))
+        self.arched = self.spec['roof']['shape'] == 'arch'
         s = self.spec
         cx, cz, ang, ln, wd = b['rect']
         axes = [(math.cos(ang), math.sin(ang)), (-math.cos(ang), -math.sin(ang)), (-math.sin(ang), math.cos(ang)), (math.sin(ang), -math.cos(ang))]
@@ -345,6 +347,9 @@ class House(forms.Forms):
         self.y0 = round(max(gmed + s['plinth_h'], gmax + 0.12), 3)
         self.storeys = max(1, s['storeys'])
         above = (b['h'] + gmed - self.y0) if b.get('h') else None       # the measured top above the floor
+        if self.arched:
+            self._arch_heights(above)
+            return
         flat = s['roof']['shape'] == 'flat'
         lo, hi = {'house': (2.6, 2.9), 'flats': (2.7, 3.0), 'public': (2.9, 3.6), 'industrial': (3.2, 6.5)}[self.kind]
         base = {'house': 2.7, 'flats': 2.8, 'public': 3.2, 'industrial': 4.0}[self.kind]
@@ -455,7 +460,7 @@ class House(forms.Forms):
         wall = s['wall']
         wood = wall['mat'] in ('boards_h', 'boards_v', 'log')
         self.wood, self.t = wood, 0.20 if wood else 0.30
-        mat = {'brick_red': 'ex_brick_red', 'silicate': 'ex_brick_silicate', 'plaster': 'ex_plaster', 'panel': 'ex_panel', 'boards_h': 'ex_boards_h', 'boards_v': 'ex_boards_v', 'log': 'ex_log'}[wall['mat']]
+        mat = {'brick_red': 'ex_brick_red', 'silicate': 'ex_brick_silicate', 'plaster': 'ex_plaster', 'panel': 'ex_panel', 'boards_h': 'ex_boards_h', 'boards_v': 'ex_boards_v', 'log': 'ex_log', 'sheet': 'ex_roof_metal'}[wall['mat']]
         if wall['wear'] >= 3:
             mat = {'ex_plaster': 'ex_plaster_worn', 'ex_boards_v': 'ex_boards_peel'}.get(mat, mat)
         self.wall_mat = A(mat, wall['colour'])
@@ -464,6 +469,10 @@ class House(forms.Forms):
         wins, doors, attic = self.openings()
         plain = wins
         self.plan = None
+        if self.arched:
+            self.types = [t for _, t in wins]
+            self._arch(wins, doors)
+            return self._cleaned()
         if self.enter:
             # the plan does not know that a bay wants one large room behind it: the best of three
             best = None
@@ -494,6 +503,9 @@ class House(forms.Forms):
         for fl in (self.plan.floors if self.plan else []):
             self._floor(fl)
         self._features(holes)
+        return self._cleaned()
+
+    def _cleaned(self):
         clean([self.geo['solid'], self.geo['deco']])
         clean([g[n] for g in self.chunks.values() for n in ('solid', 'deco')])      # all chunks at once: a rail meets the flight above
         for g in self.chunks.values():
@@ -1037,6 +1049,15 @@ class House(forms.Forms):
             t = 0.2
             limit = self.eave - 0.45 - EAVE_OUT * self.pitch if self.spec['roof']['shape'] != 'flat' else self.eave - 0.2
             ye = min(2.45, limit - t * depth) - 0.07 * i
+            vault = self.arched and c and c not in self.ends
+            if vault:                                   # it has its own wall behind the face of the base; its roof runs into the sheet of the vault
+                q[c] = {'left': mr[2] - 0.03, 'right': mr[0] + 0.03, 'street': mr[3] - 0.03, 'back': mr[1] + 0.03}[c]
+                rect = (q['left'], q['street'], q['right'], q['back'])
+            if self.arched and c in self.ends:          # the end wall leans back at its corners: the annex stays before it
+                lo, hi = ('street', 'back') if self.axis_u else ('left', 'right')
+                e = self._arch_edge(ye + t * depth + ROOF_T) + 0.03
+                q[lo], q[hi] = max(q[lo], e), min(q[hi], self.S - e)
+                rect = (q['left'], q['street'], q['right'], q['back'])
             if ye < 1.7:
                 ye, t = 1.9 - 0.07 * i, 0.08
             far = {'left': 'right', 'right': 'left', 'street': 'back', 'back': 'street'}.get(c, 'back')
@@ -1044,7 +1065,7 @@ class House(forms.Forms):
             plane = {'street': (ye - t * v0, 0, t), 'back': (ye + t * v1, 0, -t), 'left': (ye - t * u0, t, 0), 'right': (ye + t * u1, -t, 0)}[far]
             out = {n: 0.25 for n in SIDES}
             if c:
-                out[c] = -0.01
+                out[c] = -0.01 if not vault else self._arch_edge(ye + t * depth + ROOF_T)
             holes = []
             for n in SIDES:
                 sd = Side(n, rect)
@@ -1052,7 +1073,7 @@ class House(forms.Forms):
                 if n == c or n not in (far, 'street') or sd.len < 1.8 or self._near_other(rect, i, sd, a):
                     continue
                 holes.append(dict(side=n, a0=a - 0.45, a1=a + 0.45, y0=0.95, y1=min(1.95, ye - 0.15), kind='win', type='small_panes', room=self.pseudo_room(), floor=0))
-            self._shell(rect, holes, top=ye, roof=dict(shape='shed', planes=[plane], out=out), plinth_out=PLINTH_OUT - 0.012 * (i % 3 + 1), skip=(c,) if c else (), foot=PLINTH_TOP - 0.03 * (i + 1))
+            self._shell(rect, holes, top=ye, roof=dict(shape='shed', planes=[plane], out=out), plinth_out=PLINTH_OUT - 0.012 * (i % 3 + 1), skip=(c,) if c and not vault else (), foot=PLINTH_TOP - 0.03 * (i + 1))
 
     def _near_other(self, rect, i, sd, a):
         p = sd.P(a, -0.4, 0)
@@ -1074,7 +1095,7 @@ class House(forms.Forms):
             return A('in_paint', pick('k', ('#9fb8a2', '#a9bcc4', '#d6cda4', '#b9c49a'))), white, 1.55, fl, white
         if r.kind == 'bath':
             return A('in_tile', pick('b', ('#d5e0e2', '#dfe6d8', '#e8dcc8'))), white, 1.8, 'dt_in_floor_tile', white
-        if r.kind in ('hall', 'corridor') and (self.kind == 'house' or r.flat >= 0):
+        if r.kind in ('hall', 'corridor') and (self.kind == 'house' or self.kind == 'flats' and r.flat >= 0):
             return A('in_wall_' + pick('h', ('stripe', 'herring')), pick('ht', ('#cbb98f', '#c9bfa0', '#bfae88'))), None, 0, pick('hf', ('dt_in_floor_lino_brown', 'dt_in_floor_lino')), white
         if r.kind in ('store', 'workshop'):
             return A('in_whitewash', '#c9c5b8'), None, 0, A('in_concrete', '#8f8b84'), white
@@ -1635,7 +1656,7 @@ class House(forms.Forms):
             q = np.array([self.world(v) for h in g.values() for v in h.V])
             chunks.append(dict(c=c, box=[r(v, 2) for v in (*q.min(0), *q.max(0))]))
         ctr = self.world((self.L / 2, self.W / 2, 0))
-        return dict(id=self.bid, y0=r(self.y0), ye=r(self.y0 + self.eave), top=r(max(y), 2), box=[r(v, 2) for v in (min(x), min(z), max(x), max(z))],
+        return dict(id=self.bid, kind='hangar' if self.spec['roof']['shape'] == 'arch' else self.kind, y0=r(self.y0), ye=r(self.y0 + self.eave), top=r(max(y), 2), box=[r(v, 2) for v in (min(x), min(z), max(x), max(z))],
                     rect=[r(ctr[0]), r(ctr[2]), r(self.yaw((1, 0)), 5), r(self.L), r(self.W)], rooms=rooms, panes=self.panes, doors=self.doors, chunks=chunks)
 
     def clear(self):
@@ -1660,8 +1681,8 @@ class _Local:
     V = staticmethod(lambda v: v)
 
 
-LOCAL = _Local()
-LEAF_MAT = {'board': 'ex_boards_v', 'panel': 'ex_trim', 'glazed': 'ex_trim', 'metal': 'ex_metal', 'padded': 'in_fabric', 'inner': 'in_enamel', 'inner_glazed': 'in_enamel'}
+LOCAL = House.local = _Local()
+LEAF_MAT = {'gate': 'ex_roof_metal', 'board': 'ex_boards_v', 'panel': 'ex_trim', 'glazed': 'ex_trim', 'metal': 'ex_metal', 'padded': 'in_fabric', 'inner': 'in_enamel', 'inner_glazed': 'in_enamel'}
 
 
 # ----------------------------------------------------------------------------- meshes
@@ -1803,8 +1824,12 @@ def drop(objs):
 
 # ----------------------------------------------------------------------------- tiles
 
+CENTRE = {h['i']: h['c'] for h in reversed(json.load(open(os.path.join(ROOT, 'web', 'public', 'town_meta.json'), encoding='utf-8'))['houses'])}
+
+
 def tile_of(b):
-    x, z = b['rect'][:2]
+    """The tile that has the placeholder house: build_town.py goes by the centre of the outline, not of the rectangle."""
+    x, z = CENTRE.get(b['id'], b['rect'][:2])
     return int((x - TX0) // TILE), int((z - TZ0) // TILE)
 
 
@@ -1825,7 +1850,7 @@ def published(i, j):
 
 def houses_of(i, j, extra=()):
     ids = {b['id'] for b in TOWN['buildings'] if b.get('rect') and tile_of(b) == (i, j) and (b['id'] in extra or spec_path(b['id']))}
-    return sorted(ids | set(published(i, j)))
+    return sorted(ids | {n for n in published(i, j) if tile_of(TOWN['buildings'][n]) == (i, j)})
 
 
 def make_house(b, ground):
@@ -1933,10 +1958,10 @@ def leaf(style):
     """A door leaf in the unit box: x from the hinge, y (here z) up, thickness -0.5..0.5; the handles stand out of it.
     The sizes are given for a leaf of 0.8 x 2.0 x 0.04 m."""
     g = DGeo()
-    W, H, T = 0.8, 2.0, 0.04
+    W, H, T = (0.8, 2.0, 0.04) if style != 'gate' else (2.1, 3.6, 0.06)
     m = 'dt_' + LEAF_MAT[style]
-    iron = A('ex_metal' if style in ('board', 'panel', 'glazed', 'metal') else 'in_metal', '#7d8183')
-    dark = A('ex_metal' if style in ('board', 'panel', 'glazed', 'metal') else 'in_misc', '#2b2d2e')
+    iron = A('ex_metal' if style in ('board', 'panel', 'glazed', 'metal', 'gate') else 'in_metal', '#7d8183')
+    dark = A('ex_metal' if style in ('board', 'panel', 'glazed', 'metal', 'gate') else 'in_misc', '#2b2d2e')
     glass = A('ex_trim' if style == 'glazed' else 'in_misc', '#8fa3a6')
     bx = lambda x0, x1, z0, z1, d0, d1, mat, skip=(): k16.box(g, x0, x1, d0, d1, z0, z1, mat, skip=skip)
     if style in ('glazed', 'inner_glazed'):
@@ -1958,6 +1983,9 @@ def leaf(style):
             if s < 0:
                 for z in (0.25, 1.65):
                     f(0.04, W - 0.04, z, z + 0.12, 0.022, m)
+        elif style == 'gate' and s > 0:         # the frame of angle steel
+            for q in ((0.0, W, 0.0, 0.08), (0.0, W, H - 0.08, H), (0.0, W, 1.7, 1.78), (0.0, 0.08, 0.08, 1.7), (W - 0.08, W, 0.08, 1.7), (0.0, 0.08, 1.78, H - 0.08), (W - 0.08, W, 1.78, H - 0.08)):
+                f(*q, 0.02, iron)
         elif style == 'metal':
             f(0.05, W - 0.05, 0.05, H - 0.05, 0.004, m)
         elif style == 'padded':
@@ -2142,8 +2170,13 @@ def render(ground, houses, ids, coll, out_dir, cameras=()):
         street.nodes = {n: v for n, v in street.nodes.items() if not n.startswith('col__')}
         street.objects()
         _instances(coll, mats, [h.inst for h in houses] + [sx.get('inst', {})])
+    ground_colour = lambda name: next((v for q, v in (('asphalt', '#5a5a5c'), ('dirt', '#8a7555'), ('pavement', '#a9a8a3'), ('ballast', '#7d7467')) if q in name), '#66793f')
+    for mt in bpy.data.materials:                   # the ground that the street made again keeps the materials of the base tile
+        if mt.name.startswith('k16_town_') and mt.name != 'k16_town_curb':
+            mt.use_nodes = True
+            next(n for n in mt.node_tree.nodes if n.type == 'BSDF_PRINCIPLED').inputs['Base Color'].default_value = (*k16.srgb_to_linear(k16.rgb(ground_colour(mt.name))), 1)
     for m, cut in [(m, c.get(m['material'])) for d, c in grounds for m in d['meshes']]:
-        c = next((v for q, v in (('asphalt', '#5a5a5c'), ('dirt', '#8a7555'), ('pavement', '#a9a8a3'), ('ballast', '#7d7467')) if q in m['material']), '#66793f')
+        c = ground_colour(m['material'])
         mt = gm[m['material']] = bpy.data.materials.new('g_' + m['material'])
         mt.use_nodes = True
         next(n for n in mt.node_tree.nodes if n.type == 'BSDF_PRINCIPLED').inputs['Base Color'].default_value = (*k16.srgb_to_linear(k16.rgb(c)), 1)

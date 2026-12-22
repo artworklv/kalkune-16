@@ -1,0 +1,114 @@
+{
+ "id": 6309,
+ "addr": null,
+ "inferred": false,
+ "road": 168019414,
+ "street_normal": [
+  0.3513,
+  0.9362
+ ],
+ "length": 30.45,
+ "width": 14.85,
+ "visible": true,
+ "confidence": 0.5,
+ "kind": "industrial",
+ "storeys": 1,
+ "attic": false,
+ "wall": {
+  "mat": "sheet",
+  "colour": "#88929a",
+  "colour2": null,
+  "wear": 2
+ },
+ "plinth_h": 0,
+ "roof": {
+  "shape": "arch",
+  "mat": "metal",
+  "colour": "#98a2aa",
+  "ridge": "along",
+  "chimneys": 0
+ },
+ "frame_colour": "#6b6f73",
+ "nalichnik": false,
+ "features": [],
+ "fence": {
+  "type": "concrete",
+  "h": 2.4,
+  "colour": "#b4b4ae",
+  "setback": 3,
+  "gate_u": -0.5
+ },
+ "plants": [
+  {
+   "kind": "birch",
+   "u": 0.2,
+   "dist": 6,
+   "h": 12
+  },
+  {
+   "kind": "birch",
+   "u": 0.7,
+   "dist": 6,
+   "h": 12
+  }
+ ],
+ "entrances": 1,
+ "facades": [
+  {
+   "side": "street",
+   "win": [],
+   "door": {
+    "u": 0.5,
+    "style": "metal",
+    "canopy": false
+   },
+   "balcony": [],
+   "inferred": false
+  },
+  {
+   "side": "left",
+   "win": [],
+   "door": null,
+   "balcony": [],
+   "inferred": true
+  },
+  {
+   "side": "right",
+   "win": [],
+   "door": null,
+   "balcony": [],
+   "inferred": true
+  },
+  {
+   "side": "back",
+   "win": [],
+   "door": null,
+   "balcony": [],
+   "inferred": true
+  }
+ ],
+ "photos": [
+  {
+   "file": "6309_0_2011-09.webp",
+   "date": "2011-09",
+   "pano": "ZkVz5BWYDJLq5qmGCXnyEQ",
+   "dist": 10.3
+  },
+  {
+   "file": "6309_1_2011-09.webp",
+   "date": "2011-09",
+   "pano": "SVfK0Q6LR1hfcRaFlX48EA",
+   "dist": 34.8
+  },
+  {
+   "file": "6309_2_2011-09.webp",
+   "date": "2011-09",
+   "pano": "YBN82fznpj5UZkLhTCxKTQ",
+   "dist": 34.9
+  }
+ ],
+ "notes": [
+  "an arched hangar of corrugated steel; the ends that no photo shows are plain"
+ ],
+ "needs_review": true
+}

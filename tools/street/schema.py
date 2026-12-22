@@ -10,8 +10,8 @@ import copy, glob, json, os, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DETAIL = os.path.join(ROOT, 'data', 'detail')
 
-WALLS = ['brick_red', 'silicate', 'plaster', 'panel', 'boards_h', 'boards_v', 'log']
-ROOFS = ['gable', 'hip', 'half_hip', 'flat', 'shed']
+WALLS = ['brick_red', 'silicate', 'plaster', 'panel', 'boards_h', 'boards_v', 'log', 'sheet']
+ROOFS = ['gable', 'hip', 'half_hip', 'flat', 'shed', 'arch']
 ROOF_MATS = ['slate', 'tile', 'metal', 'felt']
 SIDES = ['street', 'left', 'right', 'back']
 KINDS = ['house', 'flats', 'public', 'industrial']
