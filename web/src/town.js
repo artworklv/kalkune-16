@@ -50,9 +50,10 @@ vec3 k16TownGlow(float h2) { return mix(vec3(1.0, 0.82, 0.54), vec3(0.87, 0.91, 
  * @param {object} o.trees             trees.js: addSet, removeSet
  * @param {object} o.pond              pond.js: waterMaterial
  * @param {object} o.occlusion         occlusion.js: hold
+ * @param {object} o.grass             grass.js: addTile, removeTile
  * @param {() => THREE.Vector3} o.velocity   the velocity of the player (the look-ahead of the loading)
  */
-export async function setupTown({ scene, renderer, camera, townMeta, gltfLoader, k16Root, lights, autumn, destruction, physics, trees, pond, occlusion, velocity }) {
+export async function setupTown({ scene, renderer, camera, townMeta, gltfLoader, k16Root, lights, autumn, destruction, physics, trees, pond, occlusion, grass, velocity }) {
   const M = townMeta;
   const T = M.tiles, SITE = M.site;
   const built = new Set(M.built = T.built.map(([i, j]) => `${i},${j}`));
@@ -324,6 +325,7 @@ export async function setupTown({ scene, renderer, camera, townMeta, gltfLoader,
     // the ground for the base height, the collision
     tile.grid = { x0: r[0], z0: r[1], cell: T.size / 128, nx: 129, nz: 129, h: d.hf, unit: 'm' };
     terrain.addGrid(tile.grid);
+    grass.addTile(key, tile.meshes);
     tile.tc = new TileCollision(d, { x0: r[0], z0: r[1], size: T.size });
     collision.add(key, tile.tc);
     physics.refresh(_p.set((r[0] + r[2]) / 2, 0, (r[1] + r[3]) / 2), tileRadius + 100);
@@ -335,6 +337,7 @@ export async function setupTown({ scene, renderer, camera, townMeta, gltfLoader,
   }
   function unload(tile) {
     scene.remove(tile.group);
+    grass.removeTile(tile.key);
     for (const mesh of tile.meshes) mesh.geometry.dispose();
     for (const im of tile.inst) im.dispose();
     trees.removeSet(tile.key);

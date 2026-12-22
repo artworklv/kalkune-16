@@ -21,6 +21,7 @@ import { setupProps } from './props.js';
 import { createLods, capLevels, CAPS } from './lod.js';
 import { createResolution } from './resolution.js';
 import { setupTrees } from './trees.js';
+import { createGrass } from './grass.js';
 import { addToCells, walkCells, segDist2, cellKey } from './grid2.js';
 import { setupOcclusion } from './occlusion.js';
 import { setupBeacon } from './beacon.js';
@@ -324,6 +325,7 @@ let lods = null;            // the levels of detail of players, weapons, items, 
 let occlusion = null;       // the main view does not draw the cells that walls hide (occlusion.js)
 let beacon = null;          // the red light on the mast of the water tower (beacon.js)
 let trees = null;           // billboard trees of the yard and the horizon (trees.js)
+let grass = null;           // the blades of grass round the camera (grass.js)
 let pond = null;            // the pond in the yard of house 16 and its willows (pond.js)
 let town = null;            // the territory round the site: streamed tiles, the far layer (town.js)
 let vehicles = null;        // the cars: Moskvich-2137 in the yard of each house (vehicles.js)
@@ -334,7 +336,7 @@ let townMeta = null;        // web/public/town_meta.json
 const GFX_KEY = 'k16.gfx';
 // off by default (owner): the bloom (in Firefox on Windows it shows a black square now and then), the light shafts
 // and the anti-aliasing
-const gfx = { ao: true, shadows: true, bump: true, bloom: false, rays: false, dof: true, lod: true, aa: false,
+const gfx = { ao: true, shadows: true, bump: true, bloom: false, rays: false, dof: true, lod: true, grass: true, aa: false,
   fxaa: false, ssr: false, scale: 100, dynres: true };
 try {
   Object.assign(gfx, JSON.parse(localStorage.getItem(GFX_KEY) || '{}'));
@@ -351,6 +353,7 @@ function applyGraphics() {
   if (props) props.lod = gfx.lod;
   actors?.setHairCoverage(gfx.aa);
   if (trees) trees.aa = gfx.aa;
+  if (grass) { grass.enabled = gfx.grass; grass.ao = gfx.ao; }
   if (pond) pond.aa = gfx.aa;
   res.max = gfx.scale / 100;
   res.enabled = gfx.dynres;
@@ -512,6 +515,10 @@ async function load() {
   physics.setFilter(world.staticParts, world.soilParts);
   lights.addFixtures((await fixtures).scene);
   audio.scan(gltf.scene, destruction);
+  // before batchCells: it takes the nodes of the ground out of the scene
+  grass = createGrass({ renderer, scene, camera, root: gltf.scene, houses, meta, terrain: destruction.terrain, autumn, lights });
+  grass.enabled = gfx.grass;
+  grass.ao = gfx.ao;
   batchCells(cells);
   // door leaves: cut by holes like decoration (every face). A door has the cell of its hinge in the frame of its house
   // (the node is a child of the group of the house).
@@ -535,6 +542,7 @@ async function load() {
   trees = await setupTrees({ scene, meta, camera, renderer, terrain: destruction.terrain, lights, autumn });
   trees.aa = gfx.aa;
   townMeta = await townMetaReq;
+  grass.addHouses(townMeta.houses);
   worldMap = createWorldMap({ meta, k20, wt });
   fx = createFx({ scene, octree, world, light: lights, ambient: autumn.light });
   lights.attach({ world, destruction, audio, fx });
@@ -544,7 +552,7 @@ async function load() {
   batches.push(...curtains.batches);
   occlusion = setupOcclusion({ renderer, camera, houses, destruction, lights, batches: batches.filter((b) => b.userData.cells) });
   // the territory round the site: after the collision, the lights, the trees and the pond (its materials take their patches)
-  town = await setupTown({ scene, renderer, camera, townMeta, gltfLoader, k16Root: gltf.scene, lights, autumn, destruction, physics, trees, pond, occlusion, velocity: () => velocity });
+  town = await setupTown({ scene, renderer, camera, townMeta, gltfLoader, k16Root: gltf.scene, lights, autumn, destruction, physics, trees, pond, occlusion, grass, velocity: () => velocity });
   ambience = createAmbience({ audio, camera, lights, doors, curtains, trees, townMeta, root: gltf.scene });
   progress(0.95, 'Загрузка персонажей…');
   lods = createLods({ camera, zoom });
@@ -1790,6 +1798,7 @@ function frame(now = performance.now()) {
   autumn.setAim(game ? game.ads : 0, game ? game.scoped : false);
   scene.updateMatrixWorld();       // once: scope, world, arms and shadow passes use these matrices (scene.matrixWorldAutoUpdate = false)
   res.begin();
+  if (grass && game) grass.update(dt, vehicles.cars);      // the camera of this frame is final; its map counts in the GPU time
   autumn.render();
   res.end();
   requestAnimationFrame(frame);
@@ -1929,7 +1938,7 @@ const loadWorld = () => loading ??= load().then(async () => {
     // scripted play for automated checks: k16.place(x, feetY, z, yaw), k16.keys.KeyW = true, k16.state()
     window.k16 = {
       keys, doors, octree, world, destruction, player, THREE, velocity, collide, collideDoors, step, controls, renderer, scene, camera,
-      fx, glass, physics, houses, curtains, shadows, props, occlusion, lod: lods, beacon, res, trees, pond, town, townMeta, doorsOn, doorMeshes, ambience, worldMap,
+      fx, glass, physics, houses, curtains, shadows, props, occlusion, lod: lods, beacon, res, trees, grass, pond, town, townMeta, doorsOn, doorMeshes, ambience, worldMap,
       place: placePlayer,
       look: (y, p = 0) => { yaw = y; pitch = p; },
       vehicles: Object.assign(vehicles, {
