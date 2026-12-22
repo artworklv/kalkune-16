@@ -22,12 +22,19 @@ import math
 import os
 import re
 
+import importlib.util
+
 import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 from mathutils.geometry import delaunay_2d_cdt
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+# the road model (profiles, nodes, fillets, decks) that the site and the town share (blender/roads.py)
+_spec = importlib.util.spec_from_file_location('roads', os.path.join(ROOT, 'blender', 'roads.py'))
+ROADS_MOD = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(ROADS_MOD)
 
 # House 20. A point of house 16 (x_w along the house from the end of section A, plan y from the entrance facade, height)
 # is at the game point (K20_X, K20_Y, K20_Z) + the same vector turned by K20_YAW about the vertical axis (three.js
@@ -69,6 +76,8 @@ TILE = 64.0                 # the ground goes to the game in tiles of this size 
 
 H = None                    # the ground of the game: game heights on the nodes of the scan grid (`levels`)
 LEVELS = {}
+MODEL = None                # the road model of the site (`levels`): its fillets go into the ground mesh
+WAYS = None                 # [(pts, width, cls, surface)] of the roads of the site that are lines (`ways`; `levels` fills it)
 
 # The parking place in front of house 20 and the track from its north-west end, in the frame of house 20
 # (x along the house, plan depth z; z < 0 is in front of the entrance facade).
@@ -134,7 +143,7 @@ def levels(k, k18, k14, wt, k22):
     k14.DZ (the game height of the 1st floor of house 14), wt.DY (the game height of the ground of the water tower:
     the median of the scan in its fenced yard) and k22.DY (the game height of the ground at the street doors of house
     22)."""
-    global H, K20_Y
+    global H, K20_Y, MODEL
     raw = np.fromfile(os.path.join(ROOT, 'data', SCAN['file']), '<i2').reshape(SCAN['nz'], SCAN['nx']) / 1000.0 + SCAN['base']
 
     def ground_at(rects, to_world=None):
@@ -187,6 +196,13 @@ def levels(k, k18, k14, wt, k22):
               (_weight(_rect_dist(k22.platform(), X, Z)), k22.DY)]
     W = sum(w for w, _ in houses)
     grid = T + sum(w * (p - T) for w, p in houses) / np.maximum(1.0, W)
+    # the roads of the site on the relief (roads.py): a smooth profile along each road, flat across, the ground
+    # beside it blends to the terrain; the platforms of the houses are in `grid` already
+    R = ROADS_MOD
+    model_ways = [R.Way(pts, width, cls, surface, name=f'{cls} {pts[0]}') for pts, width, cls, surface in ways(k18, k14, wt, k22)]
+    MODEL = R.RoadModel(model_ways, terrain=lambda px, pz: bilinear(grid, px, pz))
+    grid = MODEL.height(X, Z, grid)
+    MODEL.report(title='site roads')
     grid = k.POND.carve(grid, X, Z)            # the basin of the pond in the yard of house 16 (build_pond.py)
     H = np.round(grid * 1000) / 1000           # mm, as in k16_meta.json
 
@@ -242,13 +258,37 @@ def roads_k14(k14, z0, z1):
         [(a, -64.0), (-31.0, -60.0), (-31.5, -42.0), (-28.0, -38.0), (a, -36.0)],
         [(b, -82.0), (-17.0, -70.0), (a, -66.0), (-40.0, -69.0), (-46.0, -73.0), (-46.0, -80.0), (-30.0, -82.0)],
     ]
-    out += strip([(-21.3, -81.6), (-2.4, -113.0), (29.3, -158.1), (37.3, -167.4), (45.9, -176.0), (55.9, -185.2)], 5.0)
-    out += strip([(-21.3, -81.6), (-29.3, -95.6), (-30.3, -111.1), (-31.3, -175.3), (-38.7, -192.0)], 4.0)
-    out += strip([(-30.3, -111.1), (-6.9, -112.7), (-2.4, -113.0)], 4.0)
-    out += strip([(-46.0, -76.5), (-58.4, -77.8), (-96.8, -84.4)], 4.5)
-    out += strip([(-17.0, -75.0), (7.0, -71.6), (12.0, -70.8), (33.9, -87.0)], 4.0)
-    out += strip([(7.0, -71.6), (6.4, -40.0), (5.6, z0)], 1.5)
     return out
+
+
+def ways(k18, k14, wt, k22):
+    """The roads of the site that are lines: [(game points, width, class of roads.py PROFILE, surface)]. The asphalt:
+    the roads at house 14 (see roads_k14), the road from the parking place of house 20 to the junction (way
+    716932375), the road from the junction to the street (way 716932374) and Kalkūnes iela (way 1298791183; its first
+    point is 0.1 m outside the site, on the line of the road: the town road meets it at the border). The dirt: the
+    track to the water tower (TRACK_WT, to its gate), the paths in its fenced yard (build_randene.py `paths`) and the
+    paths from the track to house 22 (build_k22.py `paths`)."""
+    global WAYS
+    if WAYS is not None:
+        return WAYS
+    z0 = -k18.DRIVE[1]
+    gx, gz = wt.GATE_MID
+    A, D = 'asphalt', 'dirt'
+    WAYS = [
+        ([(-21.3, -81.6), (-2.4, -113.0), (29.3, -158.1), (37.3, -167.4), (45.9, -176.0), (55.9, -185.2)], 5.0, 'street', A),
+        ([(-21.3, -81.6), (-29.3, -95.6), (-30.3, -111.1), (-31.3, -175.3), (-38.7, -192.0)], 4.0, 'service', A),
+        ([(-30.3, -111.1), (-6.9, -112.7), (-2.4, -113.0)], 4.0, 'service', A),
+        ([(-46.0, -76.5), (-58.4, -77.8), (-96.8, -84.4)], 4.5, 'service', A),
+        ([(-17.0, -75.0), (7.0, -71.6), (12.0, -70.8), (33.9, -87.0)], 4.0, 'service', A),
+        ([(7.0, -71.6), (6.4, -40.0), (5.6, z0)], 1.5, 'path', A),
+        ([at20(53.0, -28.0), (145.2, -9.1)], 4.5, 'service', A),
+        ([(145.2, -9.1), (173.4, -45.0)], 5.0, 'street', A),
+        ([(10.2, -240.1), (12.8, -236.9), (56.4, -184.9), (94.1, -139.7), (173.4, -45.0), (265.0, 62.8), (318.6, 128.4)], 6.5, 'main', A),
+        (TRACK_WT + [(gx + 0.6, gz)], TRACK_W, 'track', D),
+    ]
+    WAYS += [(line, 1.4, 'path', D) for line in wt.paths()]
+    WAYS += [(line, width, 'track' if width >= 3 else 'path', D) for line, width in k22.paths()]
+    return WAYS
 
 
 def roads(k18, k14):
@@ -264,10 +304,9 @@ def roads(k18, k14):
         [at20(*p) for p in LOT],
         [at20(*p) for p in TRACK],
     ]
-    out += strip([at20(53.0, -28.0), (145.2, -9.1)], 4.5)        # from the parking place to the junction (way 716932375)
-    out += strip([(145.2, -9.1), (173.4, -45.0)], 5.0)           # from the junction to the street (way 716932374)
-    # Kalkūnes iela (way 1298791183)
-    out += strip([(12.8, -236.9), (56.4, -184.9), (94.1, -139.7), (173.4, -45.0), (265.0, 62.8), (318.6, 128.4)], 6.5)
+    for pts, width, cls, surface in WAYS:
+        if surface == 'asphalt':
+            out += strip(pts, width)
     return out
 
 
@@ -275,12 +314,10 @@ def tracks(wt, k22):
     """The dirt of the site: polygons of game (x, z). The track to the water tower (TRACK_WT, to its gate), the
     paths in its fenced yard (build_randene.py `paths`) and the paths from the track to house 22 (build_k22.py
     `paths`)."""
-    gx, gz = wt.GATE_MID
-    out = strip(TRACK_WT + [(gx + 0.6, gz)], TRACK_W)
-    for line in wt.paths():
-        out += strip(line, 1.4)
-    for line, width in k22.paths():
-        out += strip(line, width)
+    out = []
+    for pts, width, cls, surface in WAYS:
+        if surface == 'dirt':
+            out += strip(pts, width)
     return out
 
 
@@ -343,8 +380,8 @@ def ground(k, k18, k14, wt, k22):
     blender = lambda poly: [(x, -z) for x, z in poly]
     holes = [rect(*HOUSE)] + [rect(X0, -Y1, X1, -Y0) for X0, X1, Y0, Y1 in k18.ground_holes()] + [[at20(*p) for p in rect(*HOUSE)]]
     holes = [blender(p) for p in holes + k14.ground_holes() + k22.ground_holes()]
-    paved = [blender(p) for p in roads(k18, k14)]
-    dirty = [blender(p) for p in tracks(wt, k22) + k.POND.paths(k)]
+    paved = [blender(p) for p in roads(k18, k14) + [f['poly'] for f in MODEL.fillets if f['surface'] == 'asphalt']]
+    dirty = [blender(p) for p in tracks(wt, k22) + k.POND.paths(k) + [f['poly'] for f in MODEL.fillets if f['surface'] != 'asphalt']]
     muddy = [blender(k.POND.mud_poly(k))]          # the floor of the pond basin: mud and fallen leaves (build_pond.py)
     outer = blender(rect(*GROUND))
     verts, faces = [], []
