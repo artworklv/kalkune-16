@@ -595,6 +595,8 @@ def place_trees(k, k18, k14, wt, k22):
             rows.append([kind, round(float(px), 2), round(height(px, pz) - sink, 2), round(float(pz), 2),
                          round(float(rng.uniform(0, 2 * math.pi)), 3), round(float(rng.uniform(0.8, 1.2)), 3)])
         counts[zone] = (len(placed), made)
+    for px, pz, scale in k14.bushes():
+        rows.append([names.index('lilac'), px, round(height(px, pz) - 0.05, 2), pz, round(float(rng.uniform(0, 2 * math.pi)), 3), scale])
     TREES.update(kinds=names, list=rows)
     for zone, (n, made) in counts.items():
         print(f'trees: {zone} {n} ({", ".join(f"{a} {b}" for a, b in sorted(made.items()))})')

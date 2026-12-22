@@ -1236,7 +1236,7 @@ def lpt(along_x, u, d, z):
 def window_unit(t, along_x, line, sgn, u0, u1, zs, zh, glass='glass', style='room'):
     """White window in an opening u0..u1, zs..zh; sgn points into the building (houses 16 and 20 have white windows).
     style 'room': the wooden double window of the owner's photo, an outer and an inner sash in each light;
-    3 sashes (narrow, wide, narrow) from 1.4 m, else 2. 'balcony': the window beside a balcony door (owner's photo),
+    3 sashes (narrow, wide, narrow) from 1.4 m, else 2. 'single': one sash. 'loggia': 3 equal sashes, no sills. 'balcony': the window beside a balcony door (owner's photo),
     2 equal sashes. Stair windows (stair_glass) have one centre mullion and no sashes."""
     g = GEO['deco']
     dc, fd, fw = line + sgn * 0.04, 0.035, 0.06
@@ -1246,8 +1246,10 @@ def window_unit(t, along_x, line, sgn, u0, u1, zs, zh, glass='glass', style='roo
     w = u1 - u0
     if stair:
         ratios, mw = (1, 1), fw
-    elif w < 0.9:
+    elif w < 0.9 or style == 'single':
         ratios, mw = (1,), 0.08
+    elif style == 'loggia':
+        ratios, mw = (1, 1, 1), 0.08
     elif style == 'room' and w >= 1.4:
         ratios, mw = (0.3, 0.4, 0.3), 0.08
     else:
@@ -1289,6 +1291,8 @@ def window_unit(t, along_x, line, sgn, u0, u1, zs, zh, glass='glass', style='roo
         pts = [lpt(along_x, a, dc, zs + fw), lpt(along_x, b, dc, zs + fw), lpt(along_x, b, dc, zh - fw), lpt(along_x, a, dc, zh - fw)]
         ua, ub = (a - ga) / (gb - ga), (b - ga) / (gb - ga)
         PANES.append(dict(pts=[t.P(*p) for p in pts], mat=glass, door=None, uv=[(ua, 0), (ub, 0), (ub, 1), (ua, 1)]))
+    if style == 'loggia':        # it stands on the cap of the screen
+        return
     d_in = line + sgn * 0.15
     # the inner sill board stands 8 mm proud of the wall top in the opening, so that the two faces are not coplanar
     lbox(t, g, along_x, u0 - 0.05, u1 + 0.05, min(line + sgn * 0.08, d_in + sgn * 0.06), max(line + sgn * 0.08, d_in + sgn * 0.06), zs - 0.035, zs + 0.008, 'frame')
