@@ -2322,6 +2322,14 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
       hideEmpty() {
         for (const l of [...Object.values(liners), rebar]) if (!l.count) l.mesh.visible = false;
       },
+      /** One triangle without an area in each empty liner: a draw of no vertices does not warm its program. */
+      warmLiners() {
+        for (const l of [...Object.values(liners), rebar]) {
+          if (l.count) continue;
+          for (let i = 0; i < 3; i++) l.push([0, 0, 0], [0, 1, 0], [0, 0], NOCUT);
+          l.commit();
+        }
+      },
       /** This house has work in each frame: a balcony falls, rods wait for a prune. */
       get busy() { return rebarDirty || falling.some((f) => f.phase !== 'done'); },
       update(dt) {
@@ -2459,6 +2467,10 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     },
     /** House `h` stands again; `craters` = the craters that stay (game coordinates), from the server. */
     rebuild: (h = 0, craters = null) => rebuildHouse(h, craters),
+    /** The warm-up: the liners and the rebar of each house are drawn (`rebuild` empties them again). */
+    warmLiners() {
+      for (const H of insts) H.warmLiners();
+    },
     /** Removes the fire, the smoke, the debris and the shake of the blasts (the end of the warm-up of the loading). */
     clearEffects() {
       fire.clear();
