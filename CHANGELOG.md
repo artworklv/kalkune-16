@@ -4,4 +4,5 @@ The newest entry is at the top. Each entry links to a page in [`changelog/`](cha
 
 ## 2026-12-22
 
+- 117 garages north of house 14 with gates that open, lamps with switches, parked cars, the car ramp and the pipe fence; they change while nobody looks. [Details](changelog/2026-12-22-garages.md)
 - The game no longer stops for seconds at the first rocket hit on a house or at the first crater. [Details](changelog/2026-12-22-first-hit-freeze.md)
