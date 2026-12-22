@@ -16,7 +16,7 @@ bunx vite            # http://localhost:5173
 ```
 
 WASD move, mouse look, Shift run, Space jump, C/Ctrl crouch, E door, hatch, curtain, light switch, stair panel or meter,
-M floor plan. W/S on a ladder: look at the rungs and hold W to climb, W at the top steps off. Each stair hall of each house
+M map of the whole territory (1 relief, 2 crowds of players, mouse wheel zoom ×1–×8), in a house the plan of its floor. W/S on a ladder: look at the rungs and hold W to climb, W at the top steps off. Each stair hall of each house
 has a vertical ladder from its top landing through hatches up to the roof; E opens and closes a hatch lid (all players
 see the same lids).
 P opens the time and weather menu in the pause panel: a slider and 6 buttons (dawn, morning, day, sunset, evening, night)

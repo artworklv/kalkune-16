@@ -26,6 +26,8 @@ import { setupOcclusion } from './occlusion.js';
 import { setupBeacon } from './beacon.js';
 import { setupPond } from './pond.js';
 import { setupTown } from './town.js';
+import { createWorldMap, MAP_W, MAP_H } from './worldMap.js';
+import { createSigns } from './signs.js';
 import { setupVehicles } from './vehicles.js';
 
 // World: three x = along the building (0..64 m, sections A..D), y = up, z = plan depth
@@ -100,7 +102,15 @@ addEventListener('resize', () => {
 // ---------------------------------------------------------------- input
 const keys = {};
 let mapOpen = false;
+let worldMap = null;    // the map of the territory under key M (worldMap.js)
 let game = null;        // multiplayer layer, set after the model is loaded
+function showMap(on) {
+  mapOpen = on;
+  bigCanvas.style.display = on ? 'block' : 'none';
+  if (meta && game) updateMaps();
+}
+// key M shows the world map, not the plan of a house: 1 and 2 select its layer, the mouse wheel its zoom
+const worldMapOn = () => mapOpen && !!worldMap && !!game && !houseAt(player.start.x, player.start.z, player.start.y - RADIUS);
 addEventListener('keydown', (e) => {
   // a name is being typed: its letters must not move the player or open the plan
   if (e.target === nameInput) { if (e.code === 'Enter') startPlay(); return; }
@@ -118,8 +128,11 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyF') game?.detonate();
   if (e.code === 'KeyT') game?.cycleFuse();
   if (e.code === 'KeyR' && !(seat && seat.s === 0)) game?.reload();
-  if (e.code.startsWith('Digit')) game?.digit(+e.code[5] - 1);
-  if (e.code === 'KeyM') { mapOpen = !mapOpen; bigCanvas.style.display = mapOpen ? 'block' : 'none'; }
+  if ((e.code === 'Digit1' || e.code === 'Digit2') && worldMapOn() && !game.wheelOpen) {
+    worldMap.layer = +e.code[5];
+    updateMaps();
+  } else if (e.code.startsWith('Digit')) game?.digit(+e.code[5] - 1);
+  if (e.code === 'KeyM' && !e.repeat) showMap(!mapOpen);
   if (e.code === 'KeyP') openEnvMenu();
   if (e.code === 'Space') e.preventDefault();
 });
@@ -157,7 +170,13 @@ document.addEventListener('mouseup', (e) => {
   if (e.button === 2) game?.aim(false);
 });
 document.addEventListener('contextmenu', (e) => e.preventDefault());
-document.addEventListener('wheel', (e) => { if (document.pointerLockElement === document.body) game?.cycleWeapon(Math.sign(e.deltaY)); });
+document.addEventListener('wheel', (e) => {
+  if (document.pointerLockElement !== document.body) return;
+  if (worldMapOn()) {
+    worldMap.zoomBy(-Math.sign(e.deltaY));
+    updateMaps();
+  } else game?.cycleWeapon(Math.sign(e.deltaY));
+});
 
 // A spectator and a dead player cannot open doors.
 const canAct = () => !game || game.mode === 'menu' || game.alive;
@@ -475,6 +494,7 @@ async function load() {
   }
   doors.sort((a, b) => a.house - b.house || a.node.userData.n - b.node.userData.n);      // n: the export order of Blender (build_k16.py main)
   gridDoors();
+  gltf.scene.add(createSigns(gltf.scene.children.filter((o) => /^solid__K0_-?\d+_-?\d+$/.test(o.name))));
   autumn.patch(gltf.scene);
   // the water and the willow leaves of the pond: after the weather patch, before the light of the lamps
   pond = setupPond({ root: gltf.scene, meta, autumn });
@@ -515,6 +535,7 @@ async function load() {
   trees = await setupTrees({ scene, meta, camera, renderer, terrain: destruction.terrain, lights, autumn });
   trees.aa = gfx.aa;
   townMeta = await townMetaReq;
+  worldMap = createWorldMap({ meta, k20, wt });
   fx = createFx({ scene, octree, world, light: lights, ambient: autumn.light });
   lights.attach({ world, destruction, audio, fx });
   glass = createGlass({ scene, meta, root: gltf.scene, doors, physics, fx, destruction, world, light: lights });
@@ -1584,6 +1605,17 @@ function drawTown(ctx, cx, cz, scale, w, h) {
   ctx.stroke();
 }
 
+/** The house whose plan key M shows at this place ('18', '14', '20', '16'), loggias and balconies included; null outside and on a roof. */
+function houseAt(x, z, feet) {
+  const k18 = meta.k18, k14 = meta.k14;
+  if (levelAt18(feet) !== 'RF' && (k18.boxes.some((b) => inRect(b, x, z)) || (feet > k18.floors.F1 - 0.5 && k18.loggias.some((b) => inRect(b, x, z))))) return '18';
+  if (levelAt14(x, z, feet) !== 'RF' && k14.boxes.some((b) => inRect(b, x, z))) return '14';
+  const in16 = (hx, hz, f) => levelAt(f) !== 'RF' && inRect(BOX16, hx, hz, f > -0.3 ? 1.6 : 0);      // 1.6: the balconies
+  if (in16(...k20.local(x, z), feet - k20.y)) return '20';
+  return in16(x, z, feet) ? '16' : null;
+}
+
+const crowd = [];      // the living players for the world map (game.crowd)
 function updateMaps() {
   const x = player.start.x, z = player.start.z, feet = player.start.y - RADIUS;
   // in house 18, 14 or 20 or within 3 m of it: its level for the players and the items, and its plan under key M
@@ -1600,40 +1632,23 @@ function updateMaps() {
   if (inRect(bounds14, x, z, 12)) plans.push([lv14, null]);
   if (inRect(BOX16, x20, z20, 12)) plans.push([lv, k20]);
   drawPlan(mini, plans, at18 ? lv18.z : at14 ? lv14.z : at20 ? lv.z + k20.y : lv.z, x, z, 11, 240, 240, false);
-  if (mapOpen && !inRect(SITE_RECT, x, z, 30)) {
-    // the territory: 1200 x 1200 m round the player, +z down (the game -z is about north: bearing 342°)
-    const h = 560;
-    if (bigCanvas.height !== h) bigCanvas.height = h;
-    const s = (h - 40) / 1200;
-    drawPlan(big, [], feet, x, z, s, bigCanvas.width, h, true);
-    big.fillStyle = '#16303f';
-    big.font = 'bold 15px system-ui';
-    big.textAlign = 'left';
-    big.fillText('Kalkūnes pagasts · Grīva · Randene — 1200 × 1200 м', 20, 20);
-    // the north arrow: the game +x has the bearing 162.4° and the map (+x right, +z down) keeps the turn of the real
-    // map (the frame is a reflection of E, N; the screen axis y down is another): north is at -162.4° from +x
-    big.save();
-    big.translate(bigCanvas.width - 40, 50);
-    big.rotate(THREE.MathUtils.degToRad(-162.4));
-    big.beginPath();
-    big.moveTo(18, 0); big.lineTo(-10, 6); big.lineTo(-10, -6); big.closePath();
-    big.fillStyle = '#c0392b';
-    big.fill();
-    big.font = 'bold 13px system-ui';
-    big.textAlign = 'center';
-    big.fillText('С', 28, 5);
-    big.restore();
-  } else if (mapOpen) {
-    const h = at18 ? 520 : at14 ? 440 : 260;
+  if (!mapOpen) return;
+  const house = houseAt(x, z, feet);
+  if (!house) {
+    if (bigCanvas.height !== MAP_H) bigCanvas.height = MAP_H;
+    worldMap.draw(big, MAP_W, MAP_H, { x, z, feet, yaw }, game.crowd(crowd));
+  } else {
+    const in18 = house === '18', in14 = house === '14', in20 = house === '20';
+    const h = in18 ? 520 : in14 ? 440 : 260;
     if (bigCanvas.height !== h) bigCanvas.height = h;
     let caption, note = '';
-    if (at18 || at14) {
+    if (in18 || in14) {
       // House 18 alone, turned as sheet АР-3: the street doors of B1..B4 at the bottom, the wing B5 top left.
       // House 14 alone, with the same turn: the street doors at the bottom, S1 on the left, as from the street.
-      const [x0, z0, x1, z1] = at18 ? bounds18 : bounds14, own = at18 ? lv18 : lv14;
+      const [x0, z0, x1, z1] = in18 ? bounds18 : bounds14, own = in18 ? lv18 : lv14;
       const s = Math.min((bigCanvas.width - 40) / (z1 - z0), (h - 70) / (x1 - x0));
       drawPlan(big, [[own, null]], own.z, (x0 + x1) / 2, (z0 + z1) / 2, s, bigCanvas.width, h, true, -Math.PI / 2);
-      if (at18) {
+      if (in18) {
         caption = `Дом 18 · ${LEVEL_NAMES[level18]} — план повёрнут на 90°, как лист АР-3`;
         note = 'внизу входной фасад с подъездами B1–B4, слева вверху крыло B5; дом 16 — слева внизу, за краем плана';
       } else {
@@ -1643,9 +1658,9 @@ function updateMaps() {
     } else {
       // house 16, or house 20 alone in its own frame: the same plan
       const s = (bigCanvas.width - 40) / 64;
-      const [cx, cz] = at20 ? k20.world(32, 4.9) : [32, 4.9];
-      drawPlan(big, [[lv, at20 ? k20 : null]], at20 ? lv.z + k20.y : lv.z, cx, cz, s, bigCanvas.width, h, true, at20 ? k20.yaw : 0);
-      caption = `${at20 ? 'Дом 20 · ' : ''}${LEVEL_NAMES[level]} — сверху входной фасад`;
+      const [cx, cz] = in20 ? k20.world(32, 4.9) : [32, 4.9];
+      drawPlan(big, [[lv, in20 ? k20 : null]], in20 ? lv.z + k20.y : lv.z, cx, cz, s, bigCanvas.width, h, true, in20 ? k20.yaw : 0);
+      caption = `${in20 ? 'Дом 20 · ' : ''}${LEVEL_NAMES[level]} — сверху входной фасад`;
     }
     big.fillStyle = '#16303f';
     big.font = 'bold 15px system-ui';
@@ -1914,7 +1929,7 @@ const loadWorld = () => loading ??= load().then(async () => {
     // scripted play for automated checks: k16.place(x, feetY, z, yaw), k16.keys.KeyW = true, k16.state()
     window.k16 = {
       keys, doors, octree, world, destruction, player, THREE, velocity, collide, collideDoors, step, controls, renderer, scene, camera,
-      fx, glass, physics, houses, curtains, shadows, props, occlusion, lod: lods, beacon, res, trees, pond, town, townMeta, doorsOn, doorMeshes, ambience,
+      fx, glass, physics, houses, curtains, shadows, props, occlusion, lod: lods, beacon, res, trees, pond, town, townMeta, doorsOn, doorMeshes, ambience, worldMap,
       place: placePlayer,
       look: (y, p = 0) => { yaw = y; pitch = p; },
       vehicles: Object.assign(vehicles, {
@@ -1951,7 +1966,7 @@ const loadWorld = () => loading ??= load().then(async () => {
         },
       }),
       interact: () => { updateAim(); interact(); },
-      map: (on) => { mapOpen = on; bigCanvas.style.display = on ? 'block' : 'none'; },
+      map: showMap,
       env: autumn,
       lights,
       audio,
