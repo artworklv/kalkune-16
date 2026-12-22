@@ -4,7 +4,8 @@ model "AZLH-2140 SL Moskvich" (zhe_kan, CC BY 4.0; blender/vehicles/sources.json
 The car keeps the shape, the size and the beige paint of the original model (owner, 2026-12-22), with about a sixth of
 its triangles (owner, 2026-12-22). The source is the high model: the script makes a light mesh from it (SHARE), takes
 the normals of the source for it, and bakes the colours, the relief and the letters of the source into one atlas
-(`bake_from`). A check measures how far the source is from the light mesh.
+(`bake_from`). The steering wheel, the instruments and the colours of the cabin are not of the source, which has only
+grey blocks there: blender/vehicles/moskvich_dash.py makes them after photos. A check measures how far the source is from the light mesh.
 
 Run headless (does not touch the house scene or the Blender preferences):
     blender -b -P blender/build_car.py
@@ -19,6 +20,9 @@ glb contents (all children of the root `car`; positions in the car frame):
                       material k16_car_body
     steering          origin at the hub; extra `axis` = the column axis in three.js axes, from the dash to the
                       driver (a positive turn about it turns the wheel to the left)
+    dash_face         the instruments and the plates of the dash; dash_live: the lamps and the clock; needle_tach and
+                      needle_speed: the needles (origin at the pivot, 0 = up; extra `axis` = towards the driver);
+                      material k16_car_dash, whose picture web/src/dash.js draws (extras `rects`, `face`)
     door_FL/FR/RL/RR  the door skin, its inner panel, handles, trim and mirror, material k16_car_body; origin at the
                       hinge (front edge, bottom); extra `hinge` = [0, 1, 0]
     glass_0..5        material k16_car_glass: 0 windshield, 1 rear window, 2 door FL, 3 door FR, 4 door RL, 5 door RR
@@ -47,6 +51,10 @@ exec(open(_P).read(), P)                      # helpers of the weapon build (its
 
 with open(os.path.join(ROOT, 'blender', 'vehicles', 'sources.json')) as _fh:
     SRC = os.path.join(ROOT, json.load(_fh)['moskvich_2140sl']['file'])
+_D = os.path.join(ROOT, 'blender', 'vehicles', 'moskvich_dash.py')
+D = {'__file__': _D, '__name__': 'moskvich_dash'}
+with open(_D) as _fh:
+    exec(compile(_fh.read(), _D, 'exec'), D)      # the steering wheel, the instruments, the colours of the cabin
 PREV = P['PREV']
 RAW = P['RAW']
 FAST = os.environ.get('CAR_FAST') == '1'
@@ -409,67 +417,21 @@ def find_seats(obs, hub):
                        z_seat_top=zmax)
 
 
-def extract_steering(interior):
-    """The steering wheel: the loose parts of the interior of its size in front of the driver; origin at the hub,
-    axis = the smallest principal axis of its vertices, from the dash to the driver."""
-    sel = []
+def clear_driver(interior):
+    """Removes the steering wheel and the column of the source; returns the hub of that wheel."""
+    hub = None
 
     def run(bm):
-        parts = face_parts(bm)
-        for p in parts:
-            lo, hi = faces_bbox(p)
-            d, c = hi - lo, (lo + hi) / 2
-            if 0.28 <= d.x <= 0.45 and 0.15 <= d.z <= 0.42 and d.y < 0.3 and c.x < -0.1 and 0.7 < c.z < 1.2:
-                sel.append(p)
-        hub = sum(((faces_bbox(p)[0] + faces_bbox(p)[1]) / 2 for p in sel), Vector()) / len(sel)
-        for p in parts:
-            lo, hi = faces_bbox(p)
-            if p not in sel and ((lo + hi) / 2 - hub).length < 0.08 and max(hi - lo) < 0.16:
-                sel.append(p)
-        geom = [f for p in sel for f in p]
-        co = np.array([tuple(v.co) for f in geom for v in f.verts])
-        return geom, co, hub
-
-    bm = bmesh.new()
-    bm.from_mesh(interior.data)
-    geom, co, hub = run(bm)
-    # new object with these faces
-    nb = bmesh.new()
-    uv_src = bm.loops.layers.uv.active
-    uv_dst = nb.loops.layers.uv.new('UVMap')
-    vmap = {}
-    for f in geom:
-        vs = []
-        for v in f.verts:
-            if v not in vmap:
-                vmap[v] = nb.verts.new(v.co)
-            vs.append(vmap[v])
-        try:
-            nf = nb.faces.new(vs)
-        except ValueError:
-            continue
-        nf.material_index = f.material_index
-        for l, nl in zip(f.loops, nf.loops):
-            nl[uv_dst].uv = l[uv_src].uv
-    bmesh.ops.delete(bm, geom=geom, context='FACES')
-    bm.to_mesh(interior.data)
-    bm.free()
-    log(f'steering wheel: {len(geom)} faces')
-    me = bpy.data.meshes.new('steering')
-    nb.to_mesh(me)
-    nb.free()
-    for m in interior.data.materials:
-        me.materials.append(m)
-    ob = link(bpy.data.objects.new('steering', me))
-    c = Vector(co.mean(0))
-    cov = np.cov((co - co.mean(0)).T)
-    w, V = np.linalg.eigh(cov)
-    axis = Vector(V[:, 0])
-    if axis.y > 0:
-        axis = -axis
-    me.transform(Matrix.Translation(-c))
-    ob.location = c
-    return ob, c, axis.normalized()
+        nonlocal hub
+        parts = [(p, *faces_bbox(p)) for p in face_parts(bm)]
+        mid = [(lo + hi) / 2 for _, lo, hi in parts if 0.28 <= (hi - lo).x <= 0.45 and 0.15 <= (hi - lo).z <= 0.42
+               and (hi - lo).y < 0.3 and (lo + hi).x < -0.2 and 0.7 < (lo + hi).z / 2 < 1.2]
+        hub = sum(mid, Vector()) / len(mid)
+        gone = [f for p, lo, hi in parts for f in p if lo.x > -0.56 and hi.x < -0.17 and lo.y > 0.15 and hi.y < 0.78 and lo.z > 0.55 and hi.z < 1.1]
+        log(f'the wheel and the column of the source: {len(gone)} faces removed')
+        bmesh.ops.delete(bm, geom=gone, context='FACES')
+    edit(interior, run)
+    return hub
 
 
 # ----------------------------------------------------------------------------- materials
@@ -787,8 +749,15 @@ def main():
     doors = [p for p in boxes if (p[0].x > 0.5 or p[1].x < -0.5) and (p[1] - p[0]).z > 0.9]
     assert len(doors) == 4, f'doors {len(doors)}'
     hood = max((p for p in boxes if p[0].y > 0.4 and (p[1] - p[0]).x > 1.0), key=lambda p: p[1].y)
-    hub_obj, hub, axis = extract_steering(interior)
-    seats, sinfo = find_seats([interior], hub)
+    seats, sinfo = find_seats([interior], clear_driver(interior))
+    cabin = interior.data.materials[0].copy()      # the underbody has the same material
+    interior.data.materials[0] = cabin
+    D['colour_cabin'](cabin)
+    dash_mat = principled('k16_car_dash', (0.03, 0.03, 0.03), 0.55)
+    dash = D['instruments'](bvh_of([interior]), dash_mat, link)
+    wheel_mats = [principled('wheel_foam', (0.040, 0.039, 0.035), 0.62), principled('wheel_spoke', (0.034, 0.034, 0.032), 0.45),
+                  principled('wheel_pad', (0.026, 0.026, 0.025), 0.70), principled('wheel_thread', (0.10, 0.098, 0.09), 0.8)]
+    column_mats = [principled('dash_plastic', (0.020, 0.020, 0.019), 0.55), principled('dash_edge', (0.026, 0.026, 0.025), 0.75)]
     log('seats: ' + ', '.join(f'{k} {v:.3f}' for k, v in sinfo.items()))
 
     # the shell: the skin with the bumpers (the smaller parts spike the solidify)
@@ -800,7 +769,8 @@ def main():
     for o in [o for o in trim if not len(o.data.polygons)]:      # an object that was all door
         trim.remove(o)
         bpy.data.objects.remove(o, do_unlink=True)
-    high = [paint, interior] + trim + list(door_high.values()) + list(door_trim.values()) + [hub_obj]
+    high = [paint, interior] + trim + list(door_high.values()) + list(door_trim.values()) + \
+        [D['wheel'](True, wheel_mats, link), D['fixed'](True, column_mats, link)]
 
     # wheels: an empty at each centre with 2 child meshes, tyre_<k> and rim_<k> (rim and cap): a burnt car has no tyres
     wheel_obs, wheel_meshes = {}, []
@@ -828,16 +798,16 @@ def main():
         else:
             c = light(o, 'light_' + o.name, SHARE.get(o.name, 1.0))
         parts.append(c)
+    parts.append(D['fixed'](False, column_mats, link))
     body = join(parts, 'light_body')
-    wheel_hub = light(hub_obj, 'light_steering', 1.0)
-    low = [body] + list(door_obs.values()) + wheel_meshes + [wheel_hub]
+    hub_obj = D['wheel'](False, wheel_mats, link)
+    low = [body] + list(door_obs.values()) + wheel_meshes + [hub_obj]
     n_high, off = sum(tris(o) for o in high), off_by(high, low)
 
     unwrap(low)
     paths = bake_from(high, low, (512, 512, 512) if FAST else (4096, 2048, 2048))
     for o in high:
         bpy.data.objects.remove(o, do_unlink=True)
-    hub_obj = wheel_hub
     for name, o in [('body', body), ('steering', hub_obj)] + [(f'door_{k}', o) for k, o in door_obs.items()]:
         o.name = o.data.name = name
     cmat = P['export_material']('car', paths)
@@ -856,9 +826,11 @@ def main():
 
     # nodes and empties
     root = link(bpy.data.objects.new('car', None))
-    hub_obj['axis'] = [round(c, 4) for c in Vector(three(axis)).normalized()]
+    hub_obj.data.transform(Matrix.Translation(-D['HUB']))
+    hub_obj.location = D['HUB']
+    hub_obj['axis'] = [round(c, 4) for c in Vector(three(D['COLUMN'])).normalized()]
     hinge_doors(door_obs, doors)
-    nodes = [body] + list(wheel_obs.values()) + list(door_obs.values()) + [hub_obj] + [panes[k] for k in range(6)] + [lf, lr, shell]
+    nodes = [body] + list(wheel_obs.values()) + list(door_obs.values()) + [hub_obj] + [panes[k] for k in range(6)] + dash + [lf, lr, shell]
     bpy.context.view_layer.update()                       # matrix_world of the objects moved above
     for o in nodes:
         mw = o.matrix_world.copy()
@@ -869,6 +841,7 @@ def main():
     for s, p in enumerate(seats):
         E[f'seat_{s}'] = Vector(p)
         E[f'eye_{s}'] = Vector(p) + SEAT_EYE
+    E['eye_0'] = E['eye_0'] + Vector((0, 0.08, 0))      # nearer to the instruments
     for s, sx in ((1, 0.92), (2, -0.92), (4, 0.92)):
         E[f'lean_{s}'] = Vector((sx, seats[s].y - 0.05, seats[s].z + 0.70))
     y_b_pillar = (bbox(panes[2])[0].y + bbox(panes[4])[1].y) / 2

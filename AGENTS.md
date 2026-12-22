@@ -154,7 +154,7 @@ These requirements come from the owner. Do not change them without an instructio
 71. The main criterion of the detailed streets: no z-fighting, no overlapping faces, no artefacts. They block a merge; the FPS does not. The textures are small (512 px walls and ground, 256 px furniture).
 72. The roads have their real type and surface (owner, 2026-12-22): asphalt, gravel, dirt, slabs; potholes; a dirt road has ruts, a gravel road has loose stone.
 73. A field is modelled from the aerial photo and with a rich imagination (owner, 2026-12-22): no empty lawns.
-74. The car is the original model of the Moskvich (owner, 2026-12-22): the sedan 2140 SL of the source, not the wagon that an earlier script cut out of it. Do not change its shape. It has few triangles, but looks as the original (owner, 2026-12-22): `build_car.py` measures the distance of the source from the light mesh (99.9 % within 4 mm) and fails above it. The space bar brakes, the left Shift is the handbrake. At a steady speed the gearbox does not shift, and the engine sounds steady.
+74. The car is the original model of the Moskvich (owner, 2026-12-22): the sedan 2140 SL of the source, not the wagon that an earlier script cut out of it. Do not change its shape. It has few triangles, but looks as the original (owner, 2026-12-22): `build_car.py` measures the distance of the source from the light mesh (99.9 % within 4 mm) and fails above it. The steering wheel and the dash look as in the real 2140 SL, with needles for the speed and the engine speed (owner, 2026-12-22). The space bar brakes, the left Shift is the handbrake. At a steady speed the gearbox does not shift, and the engine sounds steady.
 
 ## 2a. Build decisions
 
@@ -555,6 +555,7 @@ The owner asked for the requirements 55 and 56. The decisions in this section ar
 12. Driving (requirement 74; `web/src/drive.js`, pure functions). The gearbox shifts by the engine speed and by `demand`, the pedal of the last seconds: with the pedal of the moment, a player who taps W to hold 60 km/h got a shift each 1.5 s. It goes up only when the next gear can carry the car. After a change of `UP`, `DOWN` or `GEARS`, simulate a full throttle, a speed held with taps, and slopes of 4 to 20 %.
 13. Rapier ignores the brake of a wheel that has an engine force, however small. The engine brake was such a force: the rear brakes and the handbrake did nothing. `stepCar` gives a wheel a force or a brake, never both. Rapier also limits the force along the wheel weakly: `stepCar` scales the brakes with the grip of the surface.
 14. The sound of the engine is 3 loops of one recording (`ENGINE_LOOPS`). `steady` in `tools/fetch_sounds.py` makes their engine speed even: a loop of a plain cut (the engine speed went 6200 → 3500 → 4700 rpm in it) sounded like a gearbox that shifts all the time. Do not take a cut of an acceleration without `FLAT`.
+15. The place of the driver (`blender/vehicles/moskvich_dash.py`, `web/src/dash.js`). Sources: the factory photo of the dash of the 2140 SL and the drawing of its cluster. The real SL has no tachometer: it stands in the left dial, where the real car has fuel and temperature round an empty middle. The build gives only the places of the pictures (`RECTS`, extras of `dash_face`); the page draws them once for all cars. The lamps and the clock are one more picture, only for the car of the player. The needles are drawn within 5 m. The colours of the cabin have little saturation: `repaint` takes each coloured texel for paint.
 
 ## 2n. The garages
 
@@ -726,6 +727,7 @@ A flat ID of house 18 is `<block>-<level>-<L/M/R>`, for example `B2-F2-L`. `L` i
 |`blender/ref/randene/`|The owner's photos of the mast and of the booth with the fence, and the satellite image (not in git).|
 |`web/src/vehicles.js`|The cars (section 2m): physics, crashes, dents, doors, water, damage, seats. Debug: `k16.vehicles.state()`, `sit(c, s)`, `run(s, ctl)`.|
 |`web/src/drive.js`|The pedals, the engine, the automatic gearbox and the steering of a car (pure functions).|
+|`web/src/dash.js`|The instruments of a car: the pictures of the dash, the needles, the lamps, the clock.|
 |`web/src/dent.js`|The deformation of a car body by a dent (pure functions).|
 |`web/src/beacon.js`|The red obstruction light on the mast of the water tower. Debug: `k16.beacon.state()`.|
 |`data/k22/`|The owner's package for house 22: `AGENT.md`, `source/` (the generator and its scripts), `drawings/geometry.json`, `channels.csv`, `textures/pbr.json` in git; the atlas PDF, the DXF and SVG drawings, `model/`, `views/` and the texture JPEG files on the local disk only (the build reads `textures/*.jpg`). Do not edit.|

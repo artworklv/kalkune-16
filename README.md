@@ -67,8 +67,10 @@ stays there until the map is restored, and starts again only after 3 s on dry gr
 Overturned: a car on its side or its roof explodes 10 s after it went over (the HUD counts down), if it does not stand
 on its wheels again before. Each car explosion kills its occupants and everybody within 5 m of it.
 The model: the Sketchfab model "AZLH-2140 SL Moskvich" (zhe_kan, CC BY 4.0,
-`web/public/LICENSE_car.txt`) with its own shape and paint. `blender/build_car.py` makes a light mesh of it (20,300
-triangles of 261,000), bakes the relief and the letters of the source into its textures, and splits it into parts.
+`web/public/LICENSE_car.txt`) with its own shape and paint. `blender/build_car.py` makes a light mesh of it (21,000
+triangles of 265,000), bakes the relief and the letters of the source into its textures, and splits it into parts.
+The steering wheel and the dash are made after the factory photo of the 2140 SL (`blender/vehicles/moskvich_dash.py`);
+`web/src/dash.js` draws the instruments: speedometer, tachometer, lamps, the clock with the time of the game.
 
 ## Shooting
 
