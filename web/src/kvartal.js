@@ -5,10 +5,19 @@ import { house20 } from './house20.js';
 // boiler house with the water tower of 1954, the water tower at Ķieģeļu iela and the shelter. The model is a file of its
 // own (kvartal.glb, kvartal.json; blender/export_kvartal.py). The whole quarter is one house for the server and the
 // numbered parts (doors, panes, lamps, switches): the last one. Its frame is the game frame; each building (`parts`) has a
-// frame of its own as house 20 (house20.js). No wall holes and no craters are in the quarter.
+// frame of its own as house 20 (house20.js). The yards at Kalkūnes iela 10-19 (blender/build_yards.py) are parts of it too: their
+// buildings have `cut` and break (plans.js `planKV`), `yard` = what stands outside. The other buildings do not break.
 
 const inside = (r, x, z, pad = 0) => x > r[0] - pad && x < r[2] + pad && z > r[1] - pad && z < r[3] + pad;
-const FLOOR = ['1-й этаж', '2-й этаж'];
+const FLOOR = ['1-й этаж', '2-й этаж', '3-й этаж'];
+const inRing = (ring, x, z) => {
+  let hit = false;
+  ring.forEach(([ax, az], i) => {
+    const [bx, bz] = ring[(i + 1) % ring.length];
+    if ((az > z) !== (bz > z) && x < ax + (z - az) / (bz - az) * (bx - ax)) hit = !hit;
+  });
+  return hit;
+};
 
 /** The parts of the quarter get the numbers after those of k16_meta.json: `meta` (all lists) and the names of the panes in `root`. */
 export function mergeKvartal(meta, kv, root) {
@@ -18,6 +27,9 @@ export function mergeKvartal(meta, kv, root) {
   meta.switches.push(...kv.switches.map((m) => ({ ...m, h, lamps: m.lamps.map((i) => i + L) })));
   meta.panes.push(...kv.panes);
   meta.kv = kv;
+  // the yards: the trees of the laser scan in place of the random trees of the site
+  const { kinds, list } = meta.trees;
+  meta.trees.list = [...list.filter(([, x, , z]) => !kv.trees.clear.some((r) => inRing(r, x, z))), ...kv.trees.list.map(([name, ...row]) => [kinds.indexOf(name), ...row])];
   root.traverse((o) => {
     const m = /^pane__v(\d+)$/.exec(o.name);
     if (m) o.name = `pane__${P + +m[1]}`;
@@ -96,13 +108,14 @@ export function createKvartal(kv) {
       const under = feet < h.part.y - 1 ? ' · под землёй' : '';
       return `<b>${title(h.part)}</b>${h.part.levels.length > 1 ? ` · ${FLOOR[i]}` : ''}${best?.apt ? ` · кв. <b>${best.apt.split('–').pop().trim()}</b>` : ''}${best ? ` · ${best.name}` : ''}${under}`;
     }
-    // the yard: the nearest building within 14 m
+    // the yard: the nearest building within 14 m (`near` of a part: another distance)
     let near = null, d = 14;
     for (const p of parts) {
+      if (p.yard) continue;
       const [lx, lz] = p.frame.local(x, z);
       for (const r of p.rects.length ? p.rects : [[-3, -3, 3, 3]]) {
         const e = Math.hypot(Math.max(r[0] - lx, 0, lx - r[2]), Math.max(r[1] - lz, 0, lz - r[3]));
-        if (e < d) { d = e; near = p; }
+        if (e < Math.min(d, p.near ?? 14)) { d = e; near = p; }
       }
     }
     if (near && near.id !== 'AUGF') return `<b>Двор</b> · ${title(near)}`;
@@ -116,6 +129,6 @@ export function createKvartal(kv) {
     rows: parts.flatMap((p) => p.rects.map((r) => ({ q: [[r[0], r[1]], [r[2], r[1]], [r[2], r[3]], [r[0], r[3]]].map(([x, z]) => p.frame.world(x, z)), top: p.y + r[4] }))),
     /** The outlines for the world map. */
     rings: parts.filter((p) => p.rects.length).map((p) => p.rects.map((r) => [[r[0], r[1]], [r[2], r[1]], [r[2], r[3]], [r[0], r[3]]].map(([x, z]) => p.frame.world(x, z)))),
-    labels: { H7: '7', H9: '9', H11: '11', J2: 'Молодёжный центр', SHOP: 'Магазин', KM: 'Котельная', AUG: 'Augustplatz', BUNKER: 'Бункер', VT2H: 'Водонапорная башня' },
+    labels: { H10: '10', H12: '12', H17: '17', H19: '19', H7: '7', H9: '9', H11: '11', J2: 'Молодёжный центр', SHOP: 'Магазин', KM: 'Котельная', AUG: 'Augustplatz', BUNKER: 'Бункер', VT2H: 'Водонапорная башня' },
   };
 }

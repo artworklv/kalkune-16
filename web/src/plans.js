@@ -228,14 +228,12 @@ export function plan14(k) {
 }
 
 /**
- * The plan of the water tower of Randene (`k` = `wt` of k16_meta.json, build_randene.py `meta`), in its frame
- * (houses.js): 3 concrete pylons round the origin with 9 tanks between them and a platform on top (block T1), the
- * equipment booth beside them (block T2). Its heights are above the ground of the tower. A pylon is one thick wall:
- * the liners of a hole show its concrete. Nothing is cut in the shaft of the ladder (`shaft`), as in a stair hall.
+ * The quarter at Jubilejas iela and the yards at Kalkūnes iela 10-19 (`parts` of kvartal.js), in the game frame. Only the parts
+ * with `cut` (blender/build_yards.py) break; their rules are those of the garages (`planG`): all faces above `cut.floor` are cut as
+ * walls, also the floors between the storeys and the roofs. Nothing is cut below it and in the stair halls (`cut.keep`, with the
+ * height where they end). The cell code of a vertex carries the height (`baseCode`); the vertices of the other parts have no code.
  */
-/** The quarter at Jubilejas iela (`parts` of kvartal.js): nothing is cut (its cells are only for the culling); a footprint far below the site. */
 export function planKV(parts) {
-  const FAR = [[-60, 1000, -59, 1001]];
   // the building of a point: the nearest one (an entrance door or a fence stands outside the rectangles)
   const blockAt = (x, z) => {
     let best = 0, d = Infinity;
@@ -248,19 +246,93 @@ export function planKV(parts) {
     });
     return best;
   };
+  const Y0 = Math.min(...parts.filter((p) => p.cut).map((p) => p.y + p.cut.floor)) - 0.1, PER_M = 0.2, KEEP = 0.02, REACH = 2.2;
+  const baseCode = (floor) => (floor - Y0) * PER_M;
+  // a rectangle of the frame of a part as a turned row: its corner with the smallest x and the largest y, t = the x axis
+  const row = (p, [x0, y0, x1, y1]) => {
+    const [x, z] = p.frame.world(x0, y1), tx = Math.cos(p.yaw), tz = -Math.sin(p.yaw), at = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map((q) => p.frame.world(...q));
+    return { x, z, tx, tz, L: x1 - x0, D: y1 - y0, box: [Math.min(...at.map((q) => q[0])), Math.min(...at.map((q) => q[1])), Math.max(...at.map((q) => q[0])), Math.max(...at.map((q) => q[1]))] };
+  };
+  const depth = (r, x, z) => {      // GLSL: k16dRow
+    const dx = x - r.x, dz = z - r.z, u = dx * r.tx + dz * r.tz, w = dx * r.tz - dz * r.tx;
+    return Math.min(u, r.L - u, w, r.D - w);
+  };
+  const cuts = [], keeps = [], walls = [], slabs = [];
+  parts.forEach((p, i) => {
+    if (!p.cut) return;
+    const base = p.y + p.cut.floor, levels = p.levels;
+    cuts.push({ ...row(p, boundsOf(p.rects)), i, base, top: p.y + Math.max(...p.rects.map((r) => r[4])) + 3 });
+    for (const k of p.cut.keep) keeps.push({ ...row(p, k), top: p.y + k[4] });
+    for (const [x0, y0, x1, y1, t, yb, yt, kind] of p.cut.walls) {
+      const wall = wallOf([...p.frame.world(x0, y0), ...p.frame.world(x1, y1), t], p.y + yb, p.y + yt, 2 * i + (levels.length > 1 && yb > levels[1].z - 0.2 ? 1 : 0) + baseCode(base));
+      if (wall) walls.push({ ...wall, brick: kind === 1, wood: kind === 2 });
+    }
+    const [x, z] = [p.x, p.z], tx = Math.cos(p.yaw), tz = -Math.sin(p.yaw);
+    for (const [x0, y0, x1, y1, yb, yt] of p.cut.slabs) slabs.push({ x0, x1, z0: -y1, z1: -y0, yt: p.y + yt, yb: p.y + yb, stair: false, frame: { x, z, tx, tz, rise: 0 } });
+  });
+  const _at = { row: null, depth: 0 };
+  const find = (x, z) => {
+    _at.depth = -Infinity;
+    for (const r of cuts) { const d = depth(r, x, z); if (d > _at.depth) { _at.depth = d; _at.row = r; } }
+    return _at;
+  };
+  const all = [Math.min(...cuts.map((r) => r.box[0])), Math.min(...cuts.map((r) => r.box[1])), Math.max(...cuts.map((r) => r.box[2])), Math.max(...cuts.map((r) => r.box[3]))];
+  const cell = 0.5, min = [all[0] - 3, Y0 - 1, all[1] - 3];      // 6 MB, made at the first hole
+  const FAR = [[-60, 1000, -59, 1001]];
   const plan = finish({
-    key: 'KV', out: FAR, stairs: FAR, keeps: FAR, planes: [-100], yFloor: -100, yOut: 1000, levels: ['L0', 'L1'], blockAt, levelAt: () => 0,
-    nBlocks: parts.length, walls: [], slabs: [], balconies: [], field: { min: [-60, -100, 1000], n: [4, 4, 4] }, ground: -100, footing: -101,
-    brick: 'k16_brick', brickShare: 0.3, drive: null,
+    key: 'KV', out: FAR, stairs: [], keeps: [], planes: [], yFloor: -100, yOut: 1000, levels: ['L0', 'L1'], blockAt, levelAt: () => 0,
+    nBlocks: parts.length, walls, slabs, balconies: [], rebar: false, slabCut: 0,
+    field: { min, n: [Math.ceil((all[2] + 3 - min[0]) / cell), Math.ceil((Math.max(...cuts.map((r) => r.top)) - min[1]) / cell), Math.ceil((all[3] + 3 - min[2]) / cell)], cell },
+    ground: -100, footing: -101, brick: 'k16_kv_brick_old', wood: 'k16_kv_wood_old', brickShare: 0.4, drive: null,
   });
   // the storey of the export: `cut` of its zone
   plan.cellAt = (x, y, z) => {
     const b = blockAt(x, z), p = parts[b];
     return 2 * b + (p.levels.length > 1 && y - p.y > p.levels[1].z - 0.2 ? 1 : 0);
   };
+  /** The cell code of a node `solid__V<part>_L<storey>`: no code (-1) for a part that does not break. */
+  plan.codeOf = (name) => {
+    const m = /^(solid|deco)__V(\d\d)_L(\d)$/.exec(name);
+    return m && parts[+m[2]].cut ? 2 * +m[2] + +m[3] : -1;
+  };
+  plan.bounds = all;
+  plan.inside = (x, z, pad = 0) => find(x, z).depth > -pad;
+  plan.near = (x, z, r) => find(x, z).depth > -r - REACH;
+  plan.floorAt = (x, z) => { const a = find(x, z); return a.depth > -REACH ? a.row.base : 1000; };
+  plan.baseCode = baseCode;
+  plan.keepHorizontal = () => false;
+  plan.inStair = (x, y, z) => y < plan.floorAt(x, z) + KEEP || keeps.some((r) => y < r.top && depth(r, x, z) > 0);
+  plan.partly = (x0, y0, z0, x1, y1, z1) => keeps.some(({ box: b, top }) => y0 < top && x1 > b[0] && x0 < b[2] && z1 > b[1] && z0 < b[3]);
+  plan.slabCuttable = () => false;
+  plan.vertexHead = 'varying float vK16dBase;';
+  plan.vertexCell = `vK16dBase = k16cell < 0.0 ? -1000.0 : ${Y0.toFixed(4)} + fract(k16cell) / ${PER_M.toFixed(4)};`;
+  const rowGlsl = (r, q) => `k16dRow(${q} - vec2(${f(r.x)}, ${f(r.z)}), vec2(${r.tx.toFixed(6)}, ${r.tz.toFixed(6)}), vec2(${f(r.L)}, ${f(r.D)}))`;
+  plan.glsl = /* glsl */ `
+varying float vK16dBase;      // the height below which nothing is cut
+float k16dRow(vec2 d, vec2 t, vec2 size) {
+  vec2 p = vec2(dot(d, t), d.x * t.y - d.y * t.x), e = min(p, size - p);
+  return min(e.x, e.y);
+}
+bool k16dIn(vec2 q, float pad) {
+  return ${most(cuts.map((r) => rowGlsl(r, 'q')))} > -pad;
+}
+bool k16dKeep(vec3 p) { return false; }
+bool k16dStair(vec3 p) {
+  float hall = ${most(keeps.map((r) => `min(${rowGlsl(r, 'p.xz')}, ${f(r.top)} - p.y)`))};
+  return max(hall, vK16dBase + ${KEEP.toFixed(2)} - p.y) > 0.0;
+}
+bool k16dSlab(vec3 p) { return false; }
+bool k16tOutside(vec3 p) { return !k16dIn(p.xz, 0.03); }
+`;
   return plan;
 }
 
+/**
+ * The plan of the water tower of Randene (`k` = `wt` of k16_meta.json, build_randene.py `meta`), in its frame
+ * (houses.js): 3 concrete pylons round the origin with 9 tanks between them and a platform on top (block T1), the
+ * equipment booth beside them (block T2). Its heights are above the ground of the tower. A pylon is one thick wall:
+ * the liners of a hole show its concrete. Nothing is cut in the shaft of the ladder (`shaft`), as in a stair hall.
+ */
 export function planWT(k) {
   const LEVELS = k.cells.levels, cellY = k.cells.y;     // G0 | L1 | L2 | L3 | L4
   const booth = k.blocks.T2;

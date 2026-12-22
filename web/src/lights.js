@@ -919,7 +919,9 @@ export function setupLights({ renderer, scene, camera, meta, fpLayer, autumn, sh
   for (const Z of zones?.list ?? []) {
     const first = lampShift(KV.id) + meta.lamps.findIndex((m) => m.h === KV.id), cuts = Z.z.cuts;
     const own = new Map();      // lamp -> its place in the axes of the building
+    const cut = !!meta.kv.parts[Z.part].cut;
     for (const R of Z.z.rooms) for (const id of R.l) {
+      if (cut) (lamps[first + id].kv ??= []).push({ Z, r: R.r, lo: Z.y + R.z[0], hi: Z.y + R.z[1] });      // the room that a hole reaches (inRoom)
       const p = lamps[first + id].pos, dx = p.x - Z.ox, dz = p.z - Z.oz;
       own.set(id, [dx * Z.c + dz * Z.s + Z.x0, dz * Z.c - dx * Z.s + Z.y0, p.y - Z.y]);
     }
@@ -1806,7 +1808,10 @@ void main() {
     const plan = l.house.plan;
     if (l.out) return false;
     if (plan.gar) return boxNear(l.i, x, y, z, hole);
-    if (plan.whole) return false;      // no wall holes in the quarter
+    if (plan.whole) return !!l.kv?.some(({ Z, r, lo, hi }) => {      // the rooms of the zones of the quarter
+      const dx = x - Z.ox, dz = z - Z.oz, qx = dx * Z.c + dz * Z.s + Z.x0, qy = dz * Z.c - dx * Z.s + Z.y0;
+      return y > lo - hole && y < hi + hole && qx > r[0] - hole && qx < r[2] + hole && qy > r[1] - hole && qy < r[3] + hole;
+    });
     if (y < plan.floor(l.li) - hole || y > plan.top(l.li) + hole) return false;
     return l.rooms.some(([x0, x1, z0, z1]) => x > x0 - hole && x < x1 + hole && z > z0 - hole && z < z1 + hole);
   }

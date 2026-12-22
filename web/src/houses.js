@@ -7,7 +7,7 @@ import { house20, BOX16 } from './house20.js';
 // flats, lamps or curtains. House 22 is an unfinished shell: no flats, doors, panes, lamps or curtains.
 // The garages have doors, lamps and switches. Their cells are `Q1..Q8` with the level `site`: wall holes, no craters;
 // `Q9` = the ramp, the fence and the shed: their yard, never cut.
-// The last house is the quarter at Jubilejas iela (kvartal.js): no wall holes either.
+// The last house is the quarter at Jubilejas iela with the yards at Kalkūnes iela (kvartal.js): only the buildings of the yards have wall holes.
 //
 // Each house has a frame: the game point of its own origin and its turn about the vertical axis. The frame of houses
 // 16 and 18 is the game frame. House 20 has the project of house 16 (`plan`): in its frame, each point of it has the
@@ -53,8 +53,8 @@ export function createHouses(meta, root) {
       inside: (x, z, pad = 0) => inRects(meta.k22.boxes, x, z, pad) },
     { key: 'G', name: meta.gar.name, plan: 'G', frame: same, nodes: /^((solid|deco)__Q\d_|col__Q\d_|door_Q\d_)/, title: 'Гаражи', acc: 'гаражи',
       inside: () => false },
-    // the quarter at Jubilejas iela (kvartal.js): always the last one; no wall holes
-    { key: 'KV', name: meta.kv.name, plan: 'KV', frame: same, whole: true, nodes: /^((solid|deco)__V\d\d_|col__V$|door_V\d\d_)/, title: 'Квартал', acc: 'квартал',
+    // the quarter at Jubilejas iela and the yards (kvartal.js): always the last one
+    { key: 'KV', name: meta.kv.name, plan: 'KV', frame: same, nodes: /^((solid|deco)__V\d\d_|col__V$|door_V\d\d_)/, title: 'Квартал', acc: 'квартал',
       inside: () => false },
   ];
   return defs.map((d, id) => {
@@ -71,7 +71,7 @@ export function createHouses(meta, root) {
     const copies = new Map();
     const panes = [paneStart[id], paneStart[id + 1]];
     return {
-      id, key: d.key, name: d.name, title: d.title ?? `Дом ${d.key}`, acc: d.acc ?? `дом ${d.key}`, fem: !!d.fem, plan: d.plan, whole: !!d.whole, group,
+      id, key: d.key, name: d.name, title: d.title ?? `Дом ${d.key}`, acc: d.acc ?? `дом ${d.key}`, fem: !!d.fem, plan: d.plan, group,
       x: f.x, y: f.y, z: f.z, yaw: f.yaw, cos: f.cos, sin: f.sin, local: f.local, world: f.world,
       /** A game point inside the outer walls of the house (`pad` m wider). */
       inside: d.inside ?? f.inside,
