@@ -550,7 +550,7 @@ export function setupLights({ renderer, scene, camera, meta, fpLayer, autumn, sh
       },
     };
   }
-  // The garages: one level, no stair hall, no wall holes. `gar` = their grid (see the head of this file).
+  // The garages: one level, no stair hall. `gar` = their grid (see the head of this file).
   function garPlan() {
     const Q = (meta.gar?.gates ?? []).flatMap((g) => g.q);
     const x0 = Math.min(...Q.map((q) => q[0])) - PAD_K, z0 = Math.min(...Q.map((q) => q[1])) - PAD_K;
@@ -1788,11 +1788,25 @@ void main() {
     _bray.direction.subVectors(q, p).divideScalar(d || 1);
     return d < slack || world.rayDistance(_bray, d) >= d - slack;
   }
+  // a point is not farther than `pad` from the room of the garage with lamp `i` (its corners `q`: a turned rectangle)
+  const garOf = new Map((meta.gar?.gates ?? []).map((g) => [g.lamp, g]));
+  function boxNear(i, x, y, z, pad) {
+    const g = garOf.get(i);
+    if (!g || y < g.y[0] - pad || y > Math.max(g.y[1], g.y[2]) + pad) return false;
+    const [a, b, , d] = g.q;
+    const out = (p) => {
+      const ex = p[0] - a[0], ez = p[1] - a[1], len = Math.hypot(ex, ez), t = ((x - a[0]) * ex + (z - a[1]) * ez) / len;
+      return Math.max(-t, 0, t - len);
+    };
+    return Math.hypot(out(b), out(d)) < pad;
+  }
   // the blast reaches the room of lamp `l`: `hole` m around the point (x, y, z) of the frame of its house, also
   // through a wall or a slab
   function inRoom(l, x, y, z, hole) {
     const plan = l.house.plan;
-    if (l.out || plan.whole) return false;      // no wall holes in the quarter
+    if (l.out) return false;
+    if (plan.gar) return boxNear(l.i, x, y, z, hole);
+    if (plan.whole) return false;      // no wall holes in the quarter
     if (y < plan.floor(l.li) - hole || y > plan.top(l.li) + hole) return false;
     return l.rooms.some(([x0, x1, z0, z1]) => x > x0 - hole && x < x1 + hole && z > z0 - hole && z < z1 + hole);
   }

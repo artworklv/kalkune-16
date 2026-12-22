@@ -181,8 +181,11 @@ def main():
         print(f'{k + 1}/{len(paths)} {os.path.basename(path)}: ground {int(g.sum())}, building {int(bm.sum())}', flush=True)
 
     known = count > 0
-    hs = np.where(known, total / np.maximum(count, 1), 0.0).reshape(NZ, NX)
+    total[known] /= count[known]
+    total[~known] = 0.0
+    hs = total.reshape(NZ, NX)
     known = known.reshape(NZ, NX)
+    del total, count
     print(f'grid nodes with points {int(known.sum())} of {n}')
 
     # fill: the mean of the known nodes of the smallest block round the node (2, 4, 8 ... nodes)
@@ -200,19 +203,25 @@ def main():
         size *= 2
     holes = ~known
     print(f'filled nodes {int(holes.sum())}; smoothing')
+    # only the holes change: the 4 neighbours of each hole by index (the whole grid in copies needs 2 GB more)
+    hk, hi = (a.astype(np.int32) for a in np.nonzero(holes))
+    near = [np.maximum(hk - 1, 0) * NX + hi, np.minimum(hk + 1, NZ - 1) * NX + hi, hk * NX + np.maximum(hi - 1, 0), hk * NX + np.minimum(hi + 1, NX - 1)]
+    at, flat = hk * NX + hi, hs.ravel()
     for _ in range(150):
-        p = np.pad(hs, 1, mode='edge')
-        avg = (p[:-2, 1:-1] + p[2:, 1:-1] + p[1:-1, :-2] + p[1:-1, 2:]) * 0.25
-        hs[holes] = avg[holes]
+        flat[at] = (flat[near[0]] + flat[near[1]] + flat[near[2]] + flat[near[3]]) * 0.25
+    del hk, hi, near, at
 
     # the binomial filter 1-4-6-4-1 along x, then along z
     taps = (1 / 16, 4 / 16, 6 / 16, 4 / 16, 1 / 16)
     for axis in (1, 0):
-        p = np.pad(hs, ((0, 0), (2, 2)) if axis == 1 else ((2, 2), (0, 0)), mode='edge')
-        out = np.zeros_like(hs)
-        for d, w in zip(range(5), taps):
-            out += w * (p[:, d:d + NX] if axis == 1 else p[d:d + NZ, :])
-        hs = out
+        side = hs if axis == 0 else hs.T                       # the filter runs along the first axis of `side`
+        n = side.shape[0]
+        for c0 in range(0, side.shape[1], 512):                # in strips: one copy of a strip, not of the grid
+            p = np.pad(side[:, c0:c0 + 512], ((2, 2), (0, 0)), mode='edge')
+            out = np.zeros((n, p.shape[1]))
+            for d, w in zip(range(5), taps):
+                out += w * p[d:d + n]
+            side[:, c0:c0 + 512] = out
 
     # the old grid of the site wins over its rectangle
     old = json.load(open(OLD_JSON))

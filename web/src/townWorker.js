@@ -253,11 +253,11 @@ function instances(extras, hf, tile) {
       const L = Math.hypot(bx - ax, bz - az);
       if (L < 1e-6) continue;
       const ux = (bx - ax) / L, uz = (bz - az) / L;
-      const yaw = Math.atan2(-ux, -uz);              // local +x across the track
+      const yaw = Math.atan2(-uz, ux);               // the long side of the sleeper (local z) across the track
       while (next <= s + L) {
         const t = next - s;
         const px = ax + ux * t, pz = az + uz * t;
-        out.sleeper.push(px, hfAt(hf, tile, px, pz) + 0.02, pz, yaw, 1);
+        out.sleeper.push(px, hfAt(hf, tile, px, pz) - 0.06, pz, yaw, 1);      // its top 2 cm over the foot of the rails
         next += SLEEPER;
       }
       s += L;

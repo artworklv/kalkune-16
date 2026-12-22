@@ -31,6 +31,9 @@ import { BOOK_GLSL, volumesTexture } from './fx.js';
 // that the balcony had then (at their place before the fall), its slab liners and rods go with them, and a piece that
 // the holes took nearly all of does not fall.
 //
+// The garages (plan 'G'): turned rows in one instance. Their walls and roofs have holes; their floors stay. The gates
+// are not cut: a gate that a hole reaches flies off (garages.js).
+//
 // Craters and soil: terrain.js (one map for the site, in game coordinates). The building shaders here drop the low
 // site faces over changed ground and lay the thrown soil on the ground; the world collision takes the soil from
 // terrain.js.
@@ -51,7 +54,8 @@ const F_CELL = 0.25;
 // Two channels: red = distance to the union of the hole spheres, green = distance to the broken-off balconies.
 // `min` = the corner of the box in the frame of the house, `n` = the number of cells along x, y, z.
 class HoleField {
-  constructor({ min, n }) {
+  constructor({ min, n, cell = F_CELL }) {
+    this.cell = cell;
     [this.x0, this.y0, this.z0] = min;
     [this.nx, this.ny, this.nz] = n;
     this.data = new Uint8Array(this.nx * this.ny * this.nz * 2).fill(255);
@@ -68,7 +72,7 @@ class HoleField {
 
   // writes min(old, distance) into channel `ch` for the voxels within `pad` of the box lo..hi
   write(ch, lo, hi, pad, dist) {
-    const { nx: NX, ny: NY, nz: NZ, x0: X0, y0: Y0, z0: Z0 } = this;
+    const { nx: NX, ny: NY, nz: NZ, x0: X0, y0: Y0, z0: Z0, cell: F_CELL } = this;
     const i0 = (c, m) => Math.max(0, Math.floor((c - pad - m) / F_CELL));
     const i1 = (c, m, n) => Math.min(n - 1, Math.ceil((c + pad - m) / F_CELL));
     for (let k = i0(lo[2], Z0), k1 = i1(hi[2], Z0, NZ); k <= k1; k++) {
@@ -112,7 +116,7 @@ class HoleField {
 
   // channel `ch` in metres (+1 = far, and outside the box of the field), trilinear like the GPU
   read(ch, x, y, z) {
-    const NX = this.nx, NY = this.ny, NZ = this.nz;
+    const NX = this.nx, NY = this.ny, NZ = this.nz, F_CELL = this.cell;
     const gx = (x - this.x0) / F_CELL, gy = (y - this.y0) / F_CELL, gz = (z - this.z0) / F_CELL;
     if (gx < 0 || gx > NX || gy < 0 || gy > NY || gz < 0 || gz > NZ) return 1;
     const fx = Math.min(NX - 1.001, Math.max(0, gx - 0.5));
@@ -337,7 +341,7 @@ class Growable {
  * @param {{ value: THREE.Color }} o.ambient   light on smoke and dust (autumn.js `light`)
  */
 export function setupDestruction({ renderer, scene, camera, root, octree, meta, houses, audio, physics = null, light, ambient }) {
-  const plans = { 14: plan14(meta.k14), 16: plan16(meta), 18: plan18(meta.k18), 22: plan22(meta.k22), WT: planWT(meta.wt), G: planG(), KV: planKV(meta.kv.places) };
+  const plans = { 14: plan14(meta.k14), 16: plan16(meta), 18: plan18(meta.k18), 22: plan22(meta.k22), WT: planWT(meta.wt), G: planG(meta.gar), KV: planKV(meta.kv.places) };
 
   // ---------------------------------------------------------------- materials found in the building
   const mats = {};
@@ -1247,11 +1251,12 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     let field = null;                    // made at the first hole
     let fieldGen = 0;
 
-    const [FX, FY, FZ] = plan.field.min, [FNX, FNY, FNZ] = plan.field.n;
+    const [FX, FY, FZ] = plan.field.min, [FNX, FNY, FNZ] = plan.field.n, FC = plan.field.cell ?? F_CELL;
+    const slabCut = plan.slabCut ?? SLAB_CUT;
     const uniforms = {
       k16dField: { value: NO_FIELD },
       k16dMin: { value: new THREE.Vector3(FX, FY, FZ) },
-      k16dInv: { value: new THREE.Vector3(1 / (FNX * F_CELL), 1 / (FNY * F_CELL), 1 / (FNZ * F_CELL)) },
+      k16dInv: { value: new THREE.Vector3(1 / (FNX * FC), 1 / (FNY * FC), 1 / (FNZ * FC)) },
       k16dPose: { value: new THREE.Vector4(site.x, site.z, cos, sin) },
       k16dY: { value: site.y },
       k16tMap: terrain.uniform,          // terrain.js: the changed ground
@@ -1286,11 +1291,11 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
       material.userData.k16d = true;
       const prev = material.onBeforeCompile;
       const prevKey = material.customProgramCacheKey;
-      const lb = (SLAB_CUT - 0.06).toFixed(2);
+      const lb = (slabCut - 0.06).toFixed(2);
       material.defines = {
         ...material.defines,
         K16D_BIAS: slab ? lb : liner ? '-0.06' : '0.0',
-        K16D_SLAB: liner ? lb : SLAB_CUT.toFixed(2),
+        K16D_SLAB: liner ? lb : slabCut.toFixed(2),
         K16D_SOOT: liner ? '0.7' : '0.36',
       };
       if (fallen) material.defines.K16D_FALLEN = String(FALL_HOLES);
@@ -1302,8 +1307,8 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
       material.onBeforeCompile = (shader, r) => {
         prev.call(material, shader, r);
         Object.assign(shader.uniforms, uniforms, fallen);
-        shader.vertexShader = VERTEX_HEAD + shader.vertexShader
-          .replace('#include <batching_vertex>', '#include <batching_vertex>\n' + VERTEX_CELL);
+        shader.vertexShader = VERTEX_HEAD + (plan.vertexHead ?? '') + '\n' + shader.vertexShader
+          .replace('#include <batching_vertex>', '#include <batching_vertex>\n' + VERTEX_CELL + (plan.vertexCell ?? ''));
         shader.fragmentShader = fragmentHead + shader.fragmentShader
           .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n' + FRAGMENT_CUT)
           .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, k16tDirt(k16tP), k16tCover) * k16dBurn;');
@@ -1339,7 +1344,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
       if (plan.inStair(x, y, z)) return NaN;
       if (Math.abs(ny) < 0.5) return 0;
       if (!plan.keepHorizontal(x, y, z)) return 0;
-      return plan.slabCuttable(x, y, z) ? SLAB_CUT : NaN;
+      return plan.slabCuttable(x, y, z) ? slabCut : NaN;
     }
     // The rule at the middle of a triangle. `t.k16mix`: the triangle reaches over the edge of a rule (a stair hall;
     // a slab also over the outline of the house or a zone of `keeps`): the shader has the rule of each fragment, so
@@ -1357,7 +1362,10 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
         const z0 = Math.min(_ca.z, _cb.z, _cc.z), z1 = Math.max(_ca.z, _cb.z, _cc.z);
         const part = (r) => x1 > r[0] && x0 < r[2] && z1 > r[1] && z0 < r[3] && !(x0 >= r[0] && x1 <= r[2] && z0 >= r[1] && z1 <= r[3]);
         let mix = plan.stairs.some(part);
-        if (!mix && Math.abs(n.y) >= 0.5) {
+        if (plan.floorAt) {      // the garages: cut above the floor of the box only
+          const y = plan.floorAt(x, z), y0 = Math.min(_ca.y, _cb.y, _cc.y), y1 = Math.max(_ca.y, _cb.y, _cc.y);
+          mix = y0 < y - 0.01 && y1 > y + 0.05;
+        } else if (!mix && Math.abs(n.y) >= 0.5) {
           const inside = plan.inside(x, z, 0.01);
           mix = plan.keeps.some(part) || plan.inside(x0, z0, 0.01) !== inside || plan.inside(x1, z0, 0.01) !== inside
             || plan.inside(x0, z1, 0.01) !== inside || plan.inside(x1, z1, 0.01) !== inside;
@@ -1445,7 +1453,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     const liners = {
       brick: new Growable(linerMat(mats[plan.brick] ?? brickMat, 0.8), group, centre, 80),
       concrete: new Growable(linerMat(concreteMat, 0.55), group, centre, 80),
-      slab: new Growable(linerMat(concreteMat, 0.55, true), group, centre, 80),
+      slab: new Growable(plan.slab && mats[plan.slab] ? linerMat(mats[plan.slab], 0.8, true) : linerMat(concreteMat, 0.55, true), group, centre, 80),
     };
 
     const _pa = [0, 0, 0], _n = [0, 0, 0];
@@ -1454,8 +1462,8 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     function linerFor(w, cx, cy, cz, R) {
       const dx = cx - w.x0, dz = cz - w.z0;
       const cu = dx * w.ux + dz * w.uz, cw = dx * w.nx + dz * w.nz;
-      const half = w.t / 2;
-      if (Math.abs(cw) - half >= R - 0.05 || cu < -R || cu > w.len + R || cy < w.yb - R || cy > w.yt + R) return;
+      const half = w.t / 2, rise = w.rise ?? 0;      // the top of a wall under a sloping roof
+      if (Math.abs(cw) - half >= R - 0.05 || cu < -R || cu > w.len + R || cy < w.yb - R || cy > w.yt + Math.max(0, rise * w.len) + R) return;
       const side = cw >= 0 ? 1 : -1;
       const wNear = side * half;               // the face on the side of the centre
       const wFar = -wNear;
@@ -1482,7 +1490,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
             }
           } else r = 0;
           const u = Math.min(w.len - 0.005, Math.max(0.005, cu + r * ca));
-          const y = Math.min(w.yt - 0.01, Math.max(w.yb + 0.01, cy + r * sa));
+          const y = Math.min(w.yt + rise * u - 0.01, Math.max(w.yb + 0.01, cy + r * sa));
           out.push([w.x0 + w.ux * u + w.nx * wd, y, w.z0 + w.uz * u + w.nz * wd, a * R, wd]);
         }
         return out;
@@ -1536,14 +1544,19 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     const slabOff = (sl, x, z) => (sl.stair && plan.inStair(x, (sl.yt + sl.yb) / 2, z)) || (sl.skip !== undefined && sl.skip.some((r) => x > r[0] && x < r[2] && z > r[1] && z < r[3]));
 
     // one slab x one hole: rings through the thickness (tube) or a crater from the face near the centre
-    function slabLinerFor(sl, cx, cy, cz, R, sink = liners.slab) {
-      const Re = R + SLAB_CUT;
+    // `sl.frame` (the roof of a garage): the rectangle is in a turned frame (x along t, z to its left hand), and the slab
+    // goes up by `rise` for each metre of z
+    function slabLinerFor(sl, gx, gy, gz, R, sink = liners.slab) {
+      const Re = R + slabCut, fr = sl.frame, rise = fr ? fr.rise : 0;
+      const cx = fr ? (gx - fr.x) * fr.tx + (gz - fr.z) * fr.tz : gx, cz = fr ? (gx - fr.x) * fr.tz - (gz - fr.z) * fr.tx : gz;
+      const cy = gy - rise * cz;         // the height against the slope
       if (Re <= 0.1 || cx < sl.x0 - Re || cx > sl.x1 + Re || cz < sl.z0 - Re || cz > sl.z1 + Re) return;
       const dNear = cy > sl.yt ? cy - sl.yt : cy < sl.yb ? sl.yb - cy : 0;
       if (dNear >= Re - 0.05) return;
       const side = cy >= (sl.yt + sl.yb) / 2 ? 1 : -1;
       const near = side > 0 ? sl.yt : sl.yb, far = side > 0 ? sl.yb : sl.yt;
       const through = Math.abs(far - cy) < Re - 0.08;
+      const place = (x, y, z) => (fr ? [fr.x + x * fr.tx + z * fr.tz, y + rise * z, fr.z + x * fr.tz - z * fr.tx] : [x, y, z]);
       const depths = [];
       if (through) for (let s = 0; s <= 2; s++) depths.push(near + (far - near) * s / 2);
       else {
@@ -1560,17 +1573,18 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
           if (!last) {
             r = Math.sqrt(Math.max(0, Re * Re - dy * dy));
             for (let it = 0; it < 3; it++) {
-              const re = Re - jag(cx + r * ca, y, cz + r * sa);
-              r = Math.sqrt(Math.max(0, re * re - dy * dy));
+              const [px, py, pz] = place(cx + r * ca, y, cz + r * sa);
+              const re = Re - jag(px, py, pz), h = dy + rise * r * sa;
+              r = Math.sqrt(Math.max(0, re * re - h * h));
             }
           }
           const x = Math.min(sl.x1 - 0.005, Math.max(sl.x0 + 0.005, cx + r * ca));
           const z = Math.min(sl.z1 - 0.005, Math.max(sl.z0 + 0.005, cz + r * sa));
-          out.push([x, y, z, a * Re, y, slabOff(sl, x, z)]);
+          out.push([...place(x, y, z), a * Re, y, slabOff(sl, x, z)]);
         }
         return out;
       });
-      const cell = plan.cellAt(cx, (sl.yt + sl.yb) / 2, cz);
+      const cell = plan.cellAt(gx, (sl.yt + sl.yb) / 2, gz);
       const tri = (A, B, C) => {
         if (A[5] || B[5] || C[5]) return;
         const e1x = B[0] - A[0], e1y = B[1] - A[1], e1z = B[2] - A[2];
@@ -1579,7 +1593,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
         const len = Math.hypot(nx, ny, nz);
         if (len < 1e-7) return;
         nx /= len; ny /= len; nz /= len;
-        if (nx * (cx - A[0]) + ny * (cy - A[1]) + nz * (cz - A[2]) < 0) {
+        if (nx * (gx - A[0]) + ny * (gy - A[1]) + nz * (gz - A[2]) < 0) {
           [B, C] = [C, B];
           nx = -nx; ny = -ny; nz = -nz;
         }
@@ -2202,9 +2216,11 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     function addLiners(cx, cy, cz, R, commit = true, instant = false) {
       for (const w of walls) linerFor(w, cx, cy, cz, R);
       for (const sl of slabs) if (!sl.balcony?.broken) slabLinerFor(sl, cx, cy, cz, R);
-      const r = rng(Math.round(cx * 131 + cy * 17 + cz * 7 + R * 1000));
-      for (const w of walls) wallRods(w, cx, cy, cz, R, r);
-      for (const sl of slabs) if (!sl.balcony?.broken) slabRods(sl, cx, cy, cz, R, r);
+      if (plan.rebar !== false) {
+        const r = rng(Math.round(cx * 131 + cy * 17 + cz * 7 + R * 1000));
+        for (const w of walls) wallRods(w, cx, cy, cz, R, r);
+        for (const sl of slabs) if (!sl.balcony?.broken) slabRods(sl, cx, cy, cz, R, r);
+      }
       if (!commit) return;
       checkBalconies(instant);
       for (const l of Object.values(liners)) l.commit();
@@ -2281,14 +2297,34 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
        * its yard (nothing cuts or moves these vertices).
        */
       cellCode(name) {
-        const m = /^(solid|deco|glass)__([KJTN]\d|[A-D])_(\w+)$/.exec(name);
+        const m = /^(solid|deco|glass)__([KJTNQ]\d|[A-D])_(\w+)$/.exec(name);
         if (!m) return -1;
         // houses 18 and 14: blocks K1.. and J1..; house 20: K6..K9; the water tower: T1 (the tower), T2 (the booth);
-        // house 22: N1..N5
+        // house 22: N1..N5; the garages: Q1..Q8 (level `site`; Q9 is their yard)
         const block = m[2].length === 1 ? 'ABCD'.indexOf(m[2]) : plan.key === '16' ? +m[2][1] - 6 : +m[2][1] - 1;
         const level = plan.levels.indexOf(m[3]);
         if (level < 0 || block < 0 || block >= plan.nBlocks) return -1;
         return block * plan.nLevels + level + (m[1] === 'solid' ? 0 : DECO);
+      },
+      /**
+       * The cell code of a mesh of this house (`setCell`). In the garages the fraction of the code of a vertex is the
+       * height of the floor of its box: the box at the middle of its triangle, 2 cm behind the face.
+       */
+      tagCells(mesh, code) {
+        setCell(mesh, code);
+        if (!plan.floorAt || code < 0) return;
+        const { position: pos, k16cell: cell } = mesh.geometry.attributes, index = mesh.geometry.index;
+        const n = index ? index.count : pos.count, v = [0, 0, 0];
+        for (let i = 0; i < n; i += 3) {
+          for (let k = 0; k < 3; k++) {
+            v[k] = index ? index.getX(i + k) : i + k;
+            toLocal([_ca, _cb, _cc][k].fromBufferAttribute(pos, v[k]).applyMatrix4(mesh.matrixWorld));
+          }
+          _q.copy(_ca).add(_cb).add(_cc).divideScalar(3);
+          _cq.subVectors(_cb, _ca).cross(_cc.sub(_ca)).normalize();
+          const at = code + plan.baseCode(plan.floorAt(_q.x - 0.02 * _cq.x, _q.z - 0.02 * _cq.z));
+          for (const k of v) cell.array[k] = at;
+        }
       },
       patch,
       /** K16D_CUT is on in the materials of this house: the hole and crater cut runs (syncCut). */
@@ -2312,7 +2348,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
       // for the world: see there
       holed, brokenOff, cutDepth, depthAtGame, rayCut, lowSite, nearCut,
       /** The sphere (frame of the house) reaches the box of the hole field. */
-      reaches: (x, y, z, r) => x + r > FX && x - r < FX + FNX * F_CELL && y + r > FY && y - r < FY + FNY * F_CELL && z + r > FZ && z - r < FZ + FNZ * F_CELL,
+      reaches: (x, y, z, r) => x + r > FX && x - r < FX + FNX * FC && y + r > FY && y - r < FY + FNY * FC && z + r > FZ && z - r < FZ + FNZ * FC,
       addHole,
       setHoles,
       reset,
@@ -2407,7 +2443,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     set forceCut(v) { forceCut = v; syncCut(); },
     /** Patches a material for the house `material.userData.house` (house 16 without it). */
     patch: (material, options) => insts[material.userData.house ?? 0].patch(material, options),
-    /** The instance of house `h` (0 = house 16, 1 = house 18, 2 = house 20, 3 = house 14, 4 = the water tower, 5 = house 22). */
+    /** The instance of house `h` (0 = house 16, 1 = house 18, 2 = house 20, 3 = house 14, 4 = the water tower, 5 = house 22, 6 = the garages). */
     house: (h) => insts[h],
     houses: insts,
     /** The house (instance) at a game point, inside its outer walls or `pad` m outside them; else null. */

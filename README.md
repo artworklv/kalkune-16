@@ -313,7 +313,8 @@ North of house 14 stand 13 rows of brick garages (117 boxes) with a car ramp and
 laser scan, Street View and the satellite image. E opens and closes a gate. Inside are shelves, a bench, tyres, one of 6
 kinds of lamps and its switch beside the gate. A car can drive in and up the ramp. While no player and no spectator
 looks, the server opens and closes boxes and moves 8 parked cars from box to box; from 16:40 to 07:20 the light of a box
-that stands open is on. `blender/build_garages.py` builds them inside `build_k16.py`; `web/src/garages.js` runs the gates;
+that stands open is on. The garages break: a rocket or C4 makes holes in the walls and the roofs, and a gate that the hole
+reaches flies off its hinges; the floors stay. `blender/build_garages.py` builds them inside `build_k16.py`; `web/src/garages.js` runs the gates;
 AGENTS.md, section 2n, has the details.
 
 ## The pond
@@ -379,6 +380,11 @@ The lake Mičurinieša ezers in the south of the territory has more detail: its 
 scan, the fences from the parcels of the cadastre, the jetties and the beach from satellite images. The water is clear at
 the shore and mirrors the banks; a player can walk on the 12 jetties. `AGENTS.md`, section 2o, has the decisions;
 `tools/extract_lake.py` and `blender/build_lake.py` build it into the tiles.
+
+The sands (Пески) lie at the railway in the south-east: the embankment and the concrete piers of a road bridge that was
+never finished, with rusty reinforcement, and a sand pit in the end of the embankment. The relief and the piers come
+from the laser scan, the details from Google Street View. `AGENTS.md`, section 2q; `tools/extract_sands.py` and
+`blender/build_sands.py` build them into the tiles.
 
 Rebuild (section 5.2g of `AGENTS.md`): `tools/extract_town.py` (the map data, `data/town/town.json`),
 `tools/extract_town_ground.py` with the Python of Blender (54 LAS tiles, the ground grid, the heights of the
