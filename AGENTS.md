@@ -46,6 +46,8 @@ Make each change in a separate git worktree, never in the main checkout (section
 |house 22|Kalkūnes iela 22: an unfinished 5-storey shell in the form of an L (wings A and B, link J), house index 5, key `22` (section 2h).|
 |garages|The 13 rows of brick garages north of house 14: 117 boxes, house index 6, key `G` (section 2n).|
 |box|One garage: its gate, its lamp with a switch, mostly a place for a car.|
+|lake|Mičurinieša ezers, the lake at 55.828291, 26.489950 (OpenStreetMap way 23738147; section 2o).|
+|dacha|A house or a shed of the garden village Mičurinietis round the lake, made by `gen_dacha` with the roof of the laser scan (section 2o).|
 |wing|One of the two long parts of house 22: A (along x, its stair towers look to the court) or B (along z, its loggias look to the court).|
 |link J|The lower block of house 22 between the end of wing B and the court face of wing A, with the passage at the ground.|
 |territory|The land inside the fence polygon of the owner (section 2j): 15.3 km², game x −3878..2640, z −1906..2784. The site (the 5 houses, the water tower, the pond: game x −240..304, z −240..240, `SITE_RECT`) is a part of it and stays as it is.|
@@ -135,6 +137,7 @@ These requirements come from the owner. Do not change them without an instructio
 60. More weapons (owner, 2026-12-22): ТТ, Desert Eagle, АС ВАЛ, M16A4, АКС-74У, MP5, РПК-74М, ПКП «Печенег», M249, with models, clips and sounds. A player carries 2 main weapons, a pistol, the RPG-7 and C4, chosen in the inventory at any time; all weapons are free. This replaces requirement 8 "with all weapons".
 61. Each weapon can be modified in the inventory (key I): sights, suppressor and more modules, with pros and cons. All players see and hear them. The sights are modelled by us.
 62. A player can lie down (key Z). A gun with a bipod opens it when the player lies; shooting is then easier.
+63. The lake Mičurinieša ezers (owner, 2026-12-22, the point 55.828290920112295, 26.48994984827833): its banks in the greatest detail, with water, transparency, reeds, the trees and the dachas round it, and the fences. Transfer all that the sources show (photos, drawings, satellite images). The poles of the street lines stand on the grass at the edge of the road, not on the road. The reeds are drawn as the plants of TES Skyrim (crossed planes).
 
 ## 2a. Build decisions
 
@@ -547,6 +550,25 @@ The owner asked for the requirements 58 and 59 and approved the look of the mode
 10. In the ring `KEEP` no random tree of the site stands; the trees of the scan stand there.
 11. The sun shadow has 2 regions for the garages that go on at 35 m (`late` in `setDry`), else the yard of house 16 pays for them.
 
+## 2o. The lake Mičurinieša ezers and its dachas
+
+The owner asked for requirement 63 and approved the look. The decisions in this section are agent decisions. Change a decision when an owner instruction or a better source requires it.
+
+1. Sources. The laser scan (tiles 2443-32-51, 2443-32-52, 2443-42-11, 2443-42-12): the water level 94.51 m, the shore, the reed belt, the tree tops, the roofs, the wires. The parcels of the cadastre (`KKParcel` of the zips of `extract_town.py`): the lines of the fences. The footprints of `town.json`. Two dates of Esri World Imagery (zoom 18: spring, the newer one; zoom 20: summer): the jetties, the sand, the boats, the colours of the roofs, the greenhouses, the garden beds. Google Street View of August 2026: the kinds of the fences and gates on the road, the asphalt of this road. Photos of LHEI (2026): the monitoring buoy. Photos of dachas for sale in this parish: walls and windows. The images are a reference only (`data/lake/`, not in git).
+2. `tools/extract_lake.py` writes `data/lake.json` (in git) for the rectangle `BOX` (game x 1650..2300, z −20..455): the shore, the wall, the reeds, 2380 trees, 298 roofs, 70 buildings that the cadastre does not have (`more`), 369 pieces of fence, 27 greenhouses, 36 beds, 12 jetties, 5 boats, the poles and the pylons. The tables at its start are read from the images by eye. `--check out.png` draws all of it over the image.
+3. `blender/build_lake.py` is a part of `build_town.py` (`LAKE`): the lake is in the tiles 23..25 × 8..11, not in `k16.glb`. `apply` puts the shore and the bed into the ground grid before the road model. The water level is game y −19.98, the round pond on the north bank −19.35.
+4. The depth of the lake is a guess (`bed`: a shelf of 4 m, then a slope to 6.4 m): no sounding is public.
+5. The water cannot be entered (requirement 49): the invisible wall is on the shore. It is open at the jetties and goes along the edges of their decks. A jetty starts at the shore of the scan (`foot`) and goes at least 3 m over the water.
+6. Water (`lakeMaterial` in `pond.js`, material `k16_lake_water`). The vertex colour is the depth / 8 m. The water is clear at the shore; the way of the view through it takes the light. It mirrors the banks: a march in the picture of the last frame (`lakeSsr`), also without the option `ssr`; `autumn.mirror` keeps this picture only while a tile with the lake is loaded.
+7. Reeds (`web/src/reeds.js`). A clump is 3 crossed planes that lean outward, 18 triangles, the same at each distance; an alpha test cuts out the picture. The pictures (reed, cattail, sedge, 2 of each) are painted at the loading: no texture file. The clumps sink into the ground from 180 to 230 m. They go off with the option "Трава". Before, a near clump was geometry (up to 453 000 triangles in the densest bed; now 78 000).
+8. Dachas (`gen_dacha`). The form, the eave and the ridge come from the scan, the tone of the roof from the image; a house of more than 95 m² has a hipped roof. The walls, the windows and the colours come from a hash of the id. The roof covers the smallest rectangle round the footprint: at an L-shaped house it stands out over the corner. The houses are closed (requirement 49) and have the windows that light at night.
+9. Fences: chain-link, pickets, boards, profiled sheet, hedges (trees of the kind `lilac`). The kind is a hash of the parcel, except where Street View shows it (`SEEN`). 16 % of the inner borders have no fence.
+10. Roads (`apply`): the streets of the village are light gravel without curbs, 4.2 m wide (`lake_gravel`); the road to the village (way 1459123002) is asphalt. 2 ways that OpenStreetMap does not have are in `WAYS`.
+11. Poles (`pole_places`): the wires of the scan give the lines; a pole on a road goes to the grass, 0.8 m or more from the edge of the road, all poles of a line on one side where that is free. The 2 lines of 20 kV with their pylons stand at the heights of the scan; the 2 pylons at the road are not in OpenStreetMap. A wire is at least one pixel wide (`patchWire` in `town.js`: its normals point from the axis to the edge).
+12. The buoy stands at a white point of the spring image; that this is the buoy is not proved.
+13. The boards, the roofs and the posts have their colour in the vertex colour (`paint` in `WEATHER`): one material for all paints.
+14. A garden lot has a mown lawn: the blue of the vertex colour of its ground is 0 (`vLot` in `grass.js`).
+
 ## 3. Directions
 
 The owner checks each layout by left and right. Always give left and right from the view of the player. Give the place where the player stands and the direction that the player looks.
@@ -631,6 +653,10 @@ A flat ID of house 18 is `<block>-<level>-<L/M/R>`, for example `B2-F2-L`. `L` i
 |`web/src/vertexLight.js`|The light for a vertex shader (sun with its shadow, sky, yard lamps, fog, wind): the grass and the trees.|
 |`blender/build_pond.py`|The pond in the yard of house 16 and its willows (section 2i): the basin (`carve`, called by `build_site.py`), the mud, the paths, the willows, the leaf atlas, the water mesh, the stump, the logs, the brush pile, the bench, the poles. `build_k16.py` loads it and calls it after the ground; the data go into the key `pond` of `k16_meta.json`.|
 |`web/src/pond.js`|The water shader, the leaf cards of the willows, wading in the water, the HUD text at the pond. Debug: `k16.pond.state()`, `k16.pond.depth(x, z, feet)`.|
+|`tools/extract_lake.py`|Reads the lake and the dachas from the laser scan, the cadastre and the images (section 2o). Writes `data/lake.json`. `uv run tools/extract_lake.py [--lidar DIR] [--cadastre DIR] [--check out.png]`.|
+|`data/lake.json`|The lake, its reeds, trees, roofs, fences, jetties, boats, poles and pylons (game frame).|
+|`blender/build_lake.py`|The lake and the dachas in the tiles of the territory (section 2o). `build_town.py` loads it (`LAKE`).|
+|`web/src/reeds.js`|The reeds of the lake: crossed planes, painted at the loading. Debug: `k16.scene.getObjectByName('reeds')`.|
 |`web/src/grass.js`|The shader grass round the camera (2a, decision 87): the map of the ground, the blades, their shader. Debug: `k16.grass.state()`, `k16.grass.at(x, z)`, `k16.grass.enabled`.|
 |`blender/ref/pond/`|The owner's photo of the pond (not in git).|
 |`tools/extract_park.py`|Reads the park behind house 16 from the laser scan and the satellite image (section 2k). Writes `data/park.json`. Run it inside Blender.|
@@ -833,6 +859,16 @@ A fast check round the site: `--tiles 16-18,8-9 --render /tmp/town_check` (6 til
 ```
 
 The build prints the number of boxes and the boxes without a place for a car. After a change of the boxes run `tools/points.py` of the server: it has their doors, switches and places.
+
+### 5.2i Rebuild the lake
+
+```sh
+uv run tools/extract_lake.py                                                                  # data/lake.json (needs data/lidar, data/town/cadastre)
+/Applications/Blender.app/Contents/MacOS/Blender -b -P blender/build_town.py -- --tiles 23-25,8-11
+```
+
+Then section 5.2g from `--far --parts` on: `tools/pack_town.sh` makes one version from all tiles of `data/glb/town/`. The build prints the number of poles and their smallest distance from a road.
+Walk test, in the page with `?debug`: walk over each jetty of `data/lake.json` to its end; from the beach (game x 1845, z 56), the south bank (2200, 390) and the spit (2174, 352) walk to the water: the wall on the shore stops the player.
 
 ### 5.3 Read the plan data without a build
 
@@ -1111,3 +1147,4 @@ k16.state().loc;   // "Подъезд B · 2-й этаж · кв. B-F2-L (2-ко
 - The territory (section 2j). The positions of the state frames are int32 cm (protocol 5): do not use int16 for a game position. A new material of the territory needs a row in `MATDEF` of `build_town.py`, in `SURFACES` of `fx.js` and in `WEATHER` of `autumn.js`; a new part needs a row in `PARTS` of `town.js` (the warm-up shows one of each). `data/town/ground.bin` is not in git: run `extract_town_ground.py` before a tile build. The materials of the tiles come from `town_parts.glb` by name: a tile GLB carries no textures. A multi-material object of a GLB loads as a group with meshes named `mesh_<n>_<i>` (gltfpack keeps the node names only): find the part or the far tile by the name of the parent. `town.ready` stops the player outside the site until the tile is loaded; a player placed under the ground of a tile that is not loaded yet falls and respawns: place at the height of the tile after it is loaded. The Daugava ring of OpenStreetMap goes 40 km beyond the grid: the water level takes only the ring vertices on the grid.
 - The grass (`grass.js`). `createGrass` must run before `batchCells` (it takes the ground nodes out of the scene). A new ground material with grass needs a row in `DENSITY`; a change of the grass colour in `patchSurface` (`autumn.js`) needs the same change in `BLADE_VERTEX`. A new object on the ground of the site clears the grass only when its node name matches `BLOCK`. A comment in a shader string must have no backticks.
 - The trees (`trees.js`). 3 rules are there 2 times and must agree: the turn of a card (`axis` in `CARD_VERTEX`, `pose` in `build_trees.py`), the distance of a tree (`distanceTo` in JS, the start of `IMPOSTOR_VERTEX`), and `CURVE`. The materials are `ShaderMaterial`s: no `autumn.patch`, no `lights.patchTree`. The geometry is in `trees.bin`, not in the GLB: gltfpack changes the order of the vertices, and the order of the cards is their rank. A new kind goes to the end of `KINDS` and needs a free row of the impostor atlas (`IMP_ROWS`). After a change of the tree line, build the parts again (`build_town.py -- --parts`) and pack `town_parts.glb` only: `pack_town.sh` makes a new version of the tiles.
+- The lake (`build_lake.py`). A collision triangle stops a player only from its front: the wall on the shore needs a ring in the order of `T.ccw`, and a fence has a quad for each side (`barrier`). The buildings of `more` have the last ids of `town_meta.houses`. A tile of the lake carries `extras.reeds` for `reeds.js`. A vertex colour of a ground mesh there has 3 values (red = the distance to the border, blue = 0 on a garden lot).
