@@ -313,7 +313,8 @@ North of house 14 stand 13 rows of brick garages (117 boxes) with a car ramp and
 laser scan, Street View and the satellite image. E opens and closes a gate. Inside are shelves, a bench, tyres, one of 6
 kinds of lamps and its switch beside the gate. A car can drive in and up the ramp. While no player and no spectator
 looks, the server opens and closes boxes and moves 8 parked cars from box to box; from 16:40 to 07:20 the light of a box
-that stands open is on. `blender/build_garages.py` builds them inside `build_k16.py`; `web/src/garages.js` runs the gates;
+that stands open is on. The garages break: a rocket or C4 makes holes in the walls and the roofs, and a gate that the hole
+reaches flies off its hinges; the floors stay. `blender/build_garages.py` builds them inside `build_k16.py`; `web/src/garages.js` runs the gates;
 AGENTS.md, section 2n, has the details.
 
 ## The pond
