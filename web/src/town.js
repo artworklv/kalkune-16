@@ -46,6 +46,7 @@ vec3 k16TownGlow(float h2) { return mix(vec3(1.0, 0.82, 0.54), vec3(0.87, 0.91, 
  * @param {THREE.Object3D} o.k16Root     the loaded k16.glb: the materials whose textures the town materials share
  * @param {object} o.lights            lights.js: patch
  * @param {object} o.autumn            autumn.js: patch, state, setRoam
+ * @param {Promise<object>} o.parts     town_parts.glb (main.js: the quarter takes textures of it too)
  * @param {object} o.destruction       destruction.js: world.setTown, terrain
  * @param {object} o.physics           physics.js: addSource, refresh
  * @param {object} o.trees             trees.js: addSet, removeSet
@@ -55,7 +56,7 @@ vec3 k16TownGlow(float h2) { return mix(vec3(1.0, 0.82, 0.54), vec3(0.87, 0.91, 
  * @param {object} o.reeds             reeds.js: addTile, removeTile
  * @param {() => THREE.Vector3} o.velocity   the velocity of the player (the look-ahead of the loading)
  */
-export async function setupTown({ scene, renderer, camera, townMeta, gltfLoader, k16Root, lights, autumn, destruction, physics, trees, pond, occlusion, grass, reeds, velocity }) {
+export async function setupTown({ scene, renderer, camera, townMeta, gltfLoader, k16Root, lights, autumn, destruction, physics, trees, pond, occlusion, grass, reeds, velocity, parts }) {
   const M = townMeta;
   const T = M.tiles, SITE = M.site;
   const built = new Set(M.built = T.built.map(([i, j]) => `${i},${j}`));
@@ -68,7 +69,7 @@ export async function setupTown({ scene, renderer, camera, townMeta, gltfLoader,
 
   // ---------------------------------------------------------------- the materials (town_parts.glb)
   const uniforms = { k16TownHour: { value: 12 }, k16TownDay: { value: 0 }, k16TownNight: { value: 0 }, k16WirePx: { value: 0.001 } };
-  const partsGltf = await gltfLoader.loadAsync(asset('town_parts.glb'));
+  const partsGltf = await parts;
   const mats = {};
   const partGeo = {};
   const warmQuads = [];
@@ -130,7 +131,7 @@ export async function setupTown({ scene, renderer, camera, townMeta, gltfLoader,
     m.side = THREE.DoubleSide;
   }
   if (mats.k16_town_window) { mats.k16_town_window.transparent = true; mats.k16_town_window.depthWrite = false; }
-  for (const m of Object.values(mats)) lights.patch(m);
+  for (const m of Object.values(mats)) lights.patch(m, false, true);
 
   // ---------------------------------------------------------------- the far layer (town_far.glb)
   const farGltf = await gltfLoader.loadAsync(asset('town_far.glb'));
@@ -400,7 +401,7 @@ export async function setupTown({ scene, renderer, camera, townMeta, gltfLoader,
       uniforms.k16TownNight.value = 1 - env.day;
       uniforms.k16WirePx.value = 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) / renderer.getDrawingBufferSize(_size).y;
       // the sun shadow follows the player outside the site
-      if (!inSite(p.x, p.z, 40)) {
+      if (!inSite(p.x, p.z, 40) || (p.x > -15 && p.z < -125)) {      // … and in the quarter at Jubilejas iela
         const rx = Math.round(p.x / 32) * 32, rz = Math.round(p.z / 32) * 32;
         if (rx !== roamX || rz !== roamZ) { roamX = rx; roamZ = rz; autumn.setRoam(rx, rz); }
       } else if (roamX === roamX) { roamX = roamZ = NaN; autumn.setRoam(null); }
