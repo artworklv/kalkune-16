@@ -1,4 +1,4 @@
-"""The street of a detail tile (AGENTS.md section 2p): the real road surface (ruts, potholes, gravel, slabs, puddles),
+"""The street of a detail tile (AGENTS.md section 2s): the real road surface (ruts, potholes, gravel, slabs, puddles),
 the road decals, the fences, the bushes, the wires and the things along the railway. build_detail.py calls
 `build_street` for each tile and `build_parts` / `decal_atlas` for detail_parts.glb. Input: the ground of the published
 tile (tools/town_ground.mjs), data/town/town.json, data/detail/street/<i>_<j>.json, data/detail/spec/<bid>.json.

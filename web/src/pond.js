@@ -11,7 +11,7 @@ import { SSR } from './autumn.js';
 // The water: a dark, murky late-October pond. Its colour and its alpha come from the depth (clear at the shore), with
 // patches of duckweed (thicker at the shore) and floating willow leaves. The wind moves small ripples; the rain makes
 // rings. The sky is reflected through the environment map (roughness 0.035). The water does not collide: a player
-// wades on the bottom, slower (`slow`), and the steps sound wet (`wading`).
+// wades on the bottom, slower (`slow`).
 //
 // The willow leaves: alpha-tested cards. The alpha grows with the mip level (as trees.js), so that a far crown keeps
 // its leaves. The lower end of a card sways in the wind (vertex shader; the shadow maps keep the cards at rest).
@@ -84,7 +84,7 @@ vec4 lakeSsr(vec3 p, vec3 r) {
  * @param {THREE.Object3D} o.root      the scene of k16.glb (the nodes `pond_water`, `pond_leaves` and `pond_leaves_house`)
  * @param {object} o.meta              k16_meta.json: `pond` {water, poly, box, depth}
  * @param {object} o.autumn            autumn.js: `state()` (the rain)
- * @returns {{ update(dt: number): void, slow(x: number, feet: number, z: number): number, wading(feet: THREE.Vector3): boolean,
+ * @returns {{ update(dt: number): void, slow(x: number, feet: number, z: number): number,
  *   where(x: number, z: number, feet: number): (string | null), depth(x: number, z: number, feet: number): number, state(): object, aa: boolean }}
  */
 export function setupPond({ root, meta, autumn }) {
@@ -269,10 +269,6 @@ export function setupPond({ root, meta, autumn }) {
     /** The factor of the walking speed at a game point: lower in deep water. */
     slow(x, feet, z) {
       return 1 - WADE_SLOW * smooth(0, WADE_FULL, depth(x, z, feet));
-    },
-    /** A foot (game point) in the water: the steps sound wet (audio.js). */
-    wading(feet) {
-      return depth(feet.x, feet.z, feet.y + 0.02) > 0;
     },
     /** The HUD text at a game point in the basin of the pond (in the pond, at the pond), else null. */
     where(x, z, feet) {

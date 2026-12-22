@@ -1,4 +1,4 @@
-// The checks of a detail block in the running game (AGENTS.md section 5.2j). `page` functions run in the page with
+// The checks of a detail block in the running game (AGENTS.md section 5.2k). `page` functions run in the page with
 // ?debug; tools/street/README.md shows how to open it with the GPU.
 //
 //   import { check } from './play.mjs';

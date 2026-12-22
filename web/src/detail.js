@@ -3,7 +3,7 @@ import { asset } from './assets.js';
 import { LAMP_KINDS } from './lights.js';
 import { TileCollision } from './townCollide.js';
 
-// The detailed houses of the territory (AGENTS.md section 2p): houses modelled after Street View, with rooms, lamps,
+// The detailed houses of the territory (AGENTS.md section 2s): houses modelled after Street View, with rooms, lamps,
 // doors and holes, in place of the placeholder houses of a tile.
 //
 // Files: detail/d_<i>_<j>.glb = the facades, the windows and the street of a tile (townWorker.js merges it into the
@@ -151,7 +151,7 @@ export async function setupDetail({ scene, renderer, camera, gltfLoader, catalog
     }
     autumn.patch(g);
     for (const m of Object.values(mats)) {
-      lights.patch(m);
+      lights.patch(m, false, true);
       if (/^k16_dt_(ex|in)_|^k16_dt_(glass|blind)$/.test(m.name)) patch(m);
     }
   }
@@ -320,7 +320,7 @@ export async function setupDetail({ scene, renderer, camera, gltfLoader, catalog
       const rel = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld);
       const add = (name, material) => {
         if (material.transparent) material.depthWrite = false;
-        lights.patch(material, true);
+        lights.patch(material, true, true);
         list.push({ part: name, rel, pool: pool(o.geometry, material, { cast: false }) });
       };
       if (part !== 'glow') { const m = o.material.clone(); m.envMapIntensity = 0.35; add(part, m); return; }

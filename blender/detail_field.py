@@ -1,4 +1,4 @@
-"""A field of a detail tile (AGENTS.md section 2p): the crop and the bare ground, the wheel tracks and foot paths, the
+"""A field of a detail tile (AGENTS.md section 2s): the crop and the bare ground, the wheel tracks and foot paths, the
 scenes with their things, the life along the edges. detail_street.py builds the ground of a field in the same way as the
 road surface (`gcut`, one surface, no face on another one).
 

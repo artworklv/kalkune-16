@@ -12,6 +12,7 @@ import ARSENAL from './arsenal.json';
 // slower than the direct sound, so a far sound is mostly echo. A shot is a blend of 3 recordings by the distance to
 // the shooter (`SHOT_LAYERS`). Loud sounds of others near the ears dull the hearing for some seconds, and a near blast
 // makes the ears ring (`deafen`); the own shots and the blasts of the own rockets do not.
+// Ears under water (`submerge`) hear the world dull and low, with the hum of the water and the own breath clear over it.
 
 // Surface class of each building material that does not sound like a wall.
 const SURFACES = {
@@ -94,6 +95,11 @@ const MIX = {
   car_door_open: [0.6, 2, 40], car_door_close: [0.7, 2, 50],
   car_horn: [0.9, 8, 400], car_skid: [0.6, 5, 150], car_crash: [1, 8, 400],
   tire_burst: [0.9, 6, 250], car_fire_loop: [0.7, 4, 150],
+  // the water: the player, bullets and blasts in it, the car, the shore
+  water_in: [0.8, 3, 60], swim: [0.45, 2, 35], step_wade: [0.45, 1.5, 28], under_loop: [0.35, 0, 0],
+  bubbles: [0.45, 1, 15], gasp: [0.6, 1.5, 20], choke: [0.8, 1.5, 15],
+  bullet_water: [0.7, 4, 90], blast_water: [1, 20, 1500], shore_loop: [0.9, 5, 90],
+  car_splash: [1, 7, 250], car_wade_loop: [0.35, 4, 90], car_fill_loop: [1, 2.5, 40], car_sink_loop: [0.8, 4, 60], air_up_loop: [0.5, 3, 50],
   rain_loop: [0.25, 0, 0], ui_hit: [0.5, 0, 0], ui_kill: [0.5, 0, 0], ui_click: [0.4, 0, 0],
   // the ambience (ambience.js): nature, traffic far away, the flats
   wind_trees_loop: [0.55, 8, 120], wind_loop: [0.22, 0, 0],
@@ -122,6 +128,9 @@ const FLYBY_CRACK = 12;     // m; the crack of a bullet that passes the ears nea
 const FLYBY_WHIZ = 4;       // m; the whiz of a bullet that passes nearer than this
 const FLYBY_SWEEP = 3;      // m; the whiz moves this far before and after the nearest point
 const RICO_SWEEP = 15;      // m; the whine of a ricochet moves this far along the new path
+const UNDER = { cut: 550, gain: 0.7 };      // ears under water: the cut-off (Hz) and the volume of the world above
+const CLEAR = new Set(['bubbles', 'choke']);      // the own sounds that the water does not dull
+const SWIM_DEPTH = 1.2;     // m of water over the feet: no steps, the strokes of a swimmer (SWIM_OUT of main.js)
 const RAIN_INDOORS = 0.3;   // part of the rain volume that comes through the walls
 const OUT_INDOORS = [0.3, 650];      // the sounds of the open air (ambience.js) in a house: volume, cut-off (Hz)
 
@@ -179,7 +188,8 @@ export function setupAudio({ camera, doors }) {
   const played = {};             // name -> number of sounds started
   const floors = [];             // floor finishes: { tri, y, x0, x1, z0, z1, surface }
   let house = null;              // destruction.js: `world` (collision, triangles carry `surface`)
-  let water = null;              // pond.js `wading`: a foot in the water of the pond
+  let water = () => 0;           // main.js `waterOver`: m of water over a game point
+  let submerged = false, underGain = null;      // the ears are under water; the volume of its hum
   let doorAngles = new Float32Array(0);
 
   const _ray = new THREE.Ray(new THREE.Vector3(), new THREE.Vector3(0, -1, 0)), _below = { tri: null };
@@ -231,6 +241,10 @@ export function setupAudio({ camera, doors }) {
     const rain = new AudioBufferSourceNode(ctx, { buffer: buffers.get('rain_loop')[0], loop: true });
     rain.connect(rainFilter).connect(rainGain).connect(master);
     rain.start();
+    underGain = new GainNode(ctx, { gain: 0 });
+    const hum = new AudioBufferSourceNode(ctx, { buffer: buffers.get('under_loop')[0], loop: true });
+    hum.connect(underGain).connect(ringBus);
+    hum.start();
   }
 
   function panner(at, ref, far) {
@@ -294,8 +308,9 @@ export function setupAudio({ camera, doors }) {
       pan = way.pan;
       t0 += way.d / SOUND_SPEED;
     } else {
-      out.connect(dry);
-      if (ref > 0) out.connect(new GainNode(ctx, { gain: REVERB[place].own })).connect(wetIn);      // not the HUD
+      const clear = CLEAR.has(name);
+      out.connect(clear ? ringBus : dry);
+      if (ref > 0 && !clear) out.connect(new GainNode(ctx, { gain: REVERB[place].own })).connect(wetIn);      // not the HUD
     }
     if (pan && to) {
       const t1 = t0 + takes[i].duration / source.playbackRate.value;
@@ -489,12 +504,15 @@ export function setupAudio({ camera, doors }) {
     if (!ctx || quiet) return;
     const d = at.distanceTo(camera.position);
     const far = smooth(60, 220, d), c4 = kind === 'c4';
-    play('explosion', at, 1 - 0.7 * far);
-    if (c4) play('c4_blast', at, 1 - 0.5 * far);
+    // in the water: a dull thump and the column of water that falls back
+    const deep = water(at.x, at.z, at.y), wet = deep > 0.3;
+    if (wet) play('blast_water', _x.copy(at).setY(at.y + deep), 1 - 0.5 * far);
+    play('explosion', at, (1 - 0.7 * far) * (wet ? 0.35 : 1));
+    if (c4 && !wet) play('c4_blast', at, 1 - 0.5 * far);
     if (far > 0) play('explosion_far', at, far * (c4 ? 1 : 0.75));
     if (own) return;
     const R = c4 ? 30 : 14;
-    const step = THREE.MathUtils.clamp(R / Math.max(d, 1) - 0.25, 0, 1.2) * (occlusion(at, d) ? 0.4 : 1);
+    const step = THREE.MathUtils.clamp(R / Math.max(d, 1) - 0.25, 0, 1.2) * (wet || occlusion(at, d) ? 0.4 : 1);
     deafen(step, ctx.currentTime + d / SOUND_SPEED);
   }
 
@@ -601,11 +619,12 @@ export function setupAudio({ camera, doors }) {
   /**
    * Steps of one player. Returns the function to call in each frame with the feet position:
    * move(feet, dt, crouched, onFloor, onLadder). `own` = the own player: the sounds have no direction, and a jump
-   * and a landing have a sound. For another player `onFloor` is not known: omit it.
+   * and a landing have a sound. For another player `onFloor` is not known: omit it. In deep water: the splash of the
+   * fall into it and the strokes.
    */
   function walker(own) {
     const prev = new THREE.Vector3(Infinity, 0, 0);
-    let walked = 0, climbed = 0, air = false, fall = 0, low = false;
+    let walked = 0, climbed = 0, air = false, fall = 0, low = false, wasDeep = Infinity;
     return (feet, dt, crouched, onFloor = null, onLadder = false) => {
       if (dt <= 0) return;
       const run = Math.hypot(feet.x - prev.x, feet.z - prev.z), vy = (feet.y - prev.y) / dt;
@@ -614,9 +633,26 @@ export function setupAudio({ camera, doors }) {
         walked = 0;
         air = false;
         low = crouched;
+        wasDeep = Infinity;
         return;
       }
       const at = own ? null : feet;
+      const deep = water(feet.x, feet.z, feet.y + 0.02);
+      if (deep > 0.3 && wasDeep <= 0.3 && vy < -1.5) {
+        play('water_in', at, THREE.MathUtils.clamp(-vy / 7, 0.25, 1));
+        walked = -3;      // m: the fall goes on under water, no strokes yet
+      }
+      wasDeep = deep;
+      if (deep > SWIM_DEPTH) {
+        air = false;
+        low = crouched;
+        walked += Math.hypot(run, vy * dt);
+        if (walked > 1.3) {
+          walked = 0;
+          play('swim', at, deep < 1.8 ? 1 : 0.5);
+        }
+        return;
+      }
       if (low !== crouched) {
         low = crouched;
         play('cloth', at);
@@ -643,7 +679,11 @@ export function setupAudio({ camera, doors }) {
       if (walked < 0.7 + 0.16 * speed) return;      // the stride becomes longer with the speed
       walked = 0;
       const surface = floorAt(feet);
-      const wet = water?.(feet) || (wetness > 0.5 && !indoors(feet) && !onLoggia(feet) && surface !== 'wood' && surface !== 'grass');
+      if (deep > 0.15) {
+        play('step_wade', at, THREE.MathUtils.clamp(speed / 4, 0.4, 1));
+        return;
+      }
+      const wet = deep > 0 || (wetness > 0.5 && !indoors(feet) && !onLoggia(feet) && surface !== 'wood' && surface !== 'grass');
       play(wet ? 'step_wet' : STEP[surface] ?? 'step_concrete', at, THREE.MathUtils.clamp(speed / 5, 0.3, 1) * (crouched ? 0.5 : 1));
     };
   }
@@ -711,8 +751,8 @@ export function setupAudio({ camera, doors }) {
     }
     deaf *= Math.exp(-Math.max(0, now - lastUpdate) / DEAF_TAU);
     lastUpdate = now;
-    hearCut.frequency.setTargetAtTime(20000 * (DEAF_CUT / 20000) ** deaf, now, 0.03);
-    hearGain.gain.setTargetAtTime(1 - 0.7 * deaf, now, 0.03);
+    hearCut.frequency.setTargetAtTime(Math.min(submerged ? UNDER.cut : 20000, 20000 * (DEAF_CUT / 20000) ** deaf), now, 0.03);
+    hearGain.gain.setTargetAtTime((1 - 0.7 * deaf) * (submerged ? UNDER.gain : 1), now, 0.03);
     const mix = rainLevel > 0 ? (0.65 + rainLevel) * (inside ? RAIN_INDOORS : 1) : 0;
     if (Math.abs(mix - rainMix) > 0.01 || inside !== rainInside) {
       if (inside !== rainInside) {
@@ -748,16 +788,22 @@ export function setupAudio({ camera, doors }) {
     garages(fn) {
       inGarage = fn;
     },
-    /** `fn(feet)`: a foot (game point) in the water of the pond (pond.js `wading`): the step sounds wet. */
+    /** `fn(x, z, y)`: the water over a game point (m): wet steps, strokes, a blast in it. */
     water(fn) {
       water = fn;
+    },
+    /** The ears are under water, or above it again. */
+    submerge(on) {
+      if (on === submerged || !underGain) return;
+      submerged = on;
+      underGain.gain.setTargetAtTime(on ? MIX.under_loop[0] : 0, ctx.currentTime, 0.06);
     },
     /** The weather: `rain` 0..1 sets the volume of the rain, `wet` above 0.5 makes the steps on the street wet. */
     weather(rain, wet) {
       rainLevel = rain;
       wetness = wet;
     },
-    state: () => ({ context: ctx?.state ?? 'none', sounds: buffers.size, floors: floors.length, raining: rainLevel > 0, played: { ...played }, deaf, place }),
+    state: () => ({ context: ctx?.state ?? 'none', sounds: buffers.size, floors: floors.length, raining: rainLevel > 0, played: { ...played }, deaf, place, submerged }),
     /** The time of the AudioContext (s), 0 before the sounds are loaded. */
     now: () => ctx?.currentTime ?? 0,
     /** `on` = `play` makes no sound (the warm-up of the loading). */

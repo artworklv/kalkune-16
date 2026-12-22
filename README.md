@@ -409,7 +409,7 @@ that a rocket opens. All players see the same doors, lights and holes. The roads
 asphalt, gravel with loose stone, dirt with ruts and puddles. The fields are drawn from aerial photos, each with a scene
 of its own. `data/detail/blocks.json` lists the blocks and which of them are done. The photos are only a reference: they
 are not in this repository and no part of them is in a texture. The plans and the furniture of the houses are invented.
-`?nodetail` in the URL shows the simple houses. How to build a block: `AGENTS.md`, sections 2p and 5.2j.
+`?nodetail` in the URL shows the simple houses. How to build a block: `AGENTS.md`, sections 2s and 5.2k.
 
 ## Rebuild the model
 

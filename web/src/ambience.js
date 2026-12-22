@@ -5,6 +5,7 @@ import * as THREE from 'three';
 //   magpies, tits, sparrows), an owl at night (`TREES`, `BIRDS`).
 // - The open air: the wind (stronger high up), crows and dogs far away, the hum of the roads of the territory and
 //   single cars on them (`TRAFFIC`); more traffic in the rush hours, little at night.
+// - The waves at the nearest shore of the lake, the river and the ponds (`SHORE`), louder with the wind.
 // - The flats: a flat where somebody is at home (its lamps by the schedule of lights.js, or by day a hash) has a TV,
 //   a radio, a vacuum cleaner or a washing machine, and talk, laughter, dishes, a baby, a dog, children, steps,
 //   coughs, a quarrel. In a house they come from behind the flat door (`FLAT_HEAR`: dull through the door, duller
@@ -28,6 +29,7 @@ const WINDOW = { range: 32, count: 3, cut: 1100, volume: 0.45, from: 16.5, to: 1
 const TREES = { range: 70, cell: 16, slots: 3, min: 4, full: 20 };     // m, m, loops, trees of a group: least, full volume
 const BIRDS = { rate: 7, far: 2.5, owl: 0.6 };     // calls a minute: in a full group by day, far away, an owl at night
 const BIRD_KINDS = [['bird_crow', 0.3], ['bird_jackdaw', 0.2], ['bird_magpie', 0.15], ['bird_tit', 0.2], ['bird_sparrow', 0.15]];
+const SHORE = { range: 80, big: 60, small: 0.35 };     // m; a water larger than `big` m has waves, a pond this part of them
 // the wind of each weather of autumn.js (0..1)
 const WIND = { clear: 0.3, cloudy: 0.45, overcast: 0.5, drizzle: 0.55, rain: 0.8, fog: 0.12, sleet: 0.85 };
 // the roads of town_meta.json that sound: the weight of their hum and of their cars
@@ -78,9 +80,10 @@ function pick(list, r) {
  * @param {object} o.curtains   curtains.js (`windows`)
  * @param {object} o.trees      trees.js (`near`)
  * @param {object} o.townMeta   town_meta.json (`roads`)
+ * @param {object} o.pond       `pond` of k16_meta.json
  * @param {THREE.Object3D} o.root   the loaded model: the leaves of the willows at the pond count as trees
  */
-export function createAmbience({ audio, camera, lights, doors, curtains, trees, townMeta, root }) {
+export function createAmbience({ audio, camera, lights, doors, curtains, trees, townMeta, pond, root }) {
   const _p = new THREE.Vector3(), _q = new THREE.Vector3();
 
   // ---------------------------------------------------------------- the flats
@@ -170,6 +173,15 @@ export function createAmbience({ audio, camera, lights, doors, curtains, trees, 
     if (!w) continue;
     for (let i = 0; i + 3 < r.pts.length; i += 2) roads.push([r.pts[i] / 10, r.pts[i + 1] / 10, r.pts[i + 2] / 10, r.pts[i + 3] / 10, w, r.cls]);
   }
+
+  // the shores: { ring: [x, z, ...] (m), level, waves, x0, z0, x1, z1 }
+  const shores = [...townMeta.water.flatMap((w) => w.rings.map((r) => [w.level, r.map((v) => v / 10)])), [pond.water, pond.poly.flat()]].map(([level, ring]) => {
+    const xs = ring.filter((_, i) => i % 2 === 0), zs = ring.filter((_, i) => i % 2 === 1);
+    const min = (a) => a.reduce((m, v) => Math.min(m, v), Infinity), max = (a) => a.reduce((m, v) => Math.max(m, v), -Infinity);
+    const b = { ring, level, x0: min(xs), z0: min(zs), x1: max(xs), z1: max(zs) };
+    return { ...b, waves: Math.hypot(b.x1 - b.x0, b.z1 - b.z0) > SHORE.big ? 1 : SHORE.small };
+  });
+  const shore = { voice: null, at: new THREE.Vector3(), d: Infinity };
 
   // ---------------------------------------------------------------- the state
   let clock = 0, wait = 0, treeWait = 0, roadWait = 0, nextCar = 5, lastFlatEvent = 0, wind = 0.4;
@@ -341,6 +353,41 @@ export function createAmbience({ audio, camera, lights, doors, curtains, trees, 
     }
   }
 
+  // the nearest point of a shore, each second; over the water the waves are right below the ears
+  function updateShore() {
+    const { x, z } = camera.position;
+    let waves = 0;
+    shore.d = SHORE.range;
+    for (const { ring, level, waves: w, x0, z0, x1, z1 } of shores) {
+      if (x < x0 - shore.d || x > x1 + shore.d || z < z0 - shore.d || z > z1 + shore.d) continue;
+      let inside = false;
+      for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
+        const ax = ring[j], az = ring[j + 1], dx = ring[i] - ax, dz = ring[i + 1] - az;
+        if ((az > z) !== (az + dz > z) && x < ax + (z - az) / dz * dx) inside = !inside;
+        const u = THREE.MathUtils.clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1), 0, 1);
+        const d = Math.hypot(ax + u * dx - x, az + u * dz - z);
+        if (d >= shore.d) continue;
+        shore.d = d;
+        shore.at.set(ax + u * dx, level, az + u * dz);
+        waves = w;
+      }
+      if (!inside) continue;
+      shore.d = 0;
+      shore.at.set(x, level, z);
+      waves = w;
+      break;
+    }
+    const v = waves * (0.4 + 0.6 * wind);
+    if (!waves) {
+      shore.voice?.stop(3);
+      shore.voice = null;
+    } else if (!shore.voice) shore.voice = audio.voice('shore_loop', shore.at, { loop: true, volume: v, fade: 3, outdoor: true });
+    else {
+      shore.voice.move(shore.at, 1);
+      shore.voice.set(v, 20000, 2);
+    }
+  }
+
   function car(level) {
     if (!carRoads.length) return;
     const [x0, z0, x1, z1, w] = carRoads[Math.floor(Math.random() * carRoads.length)];
@@ -396,6 +443,7 @@ export function createAmbience({ audio, camera, lights, doors, curtains, trees, 
       if ((roadWait -= TICK) <= 0) {
         roadWait = 1;
         updateRoads(level);
+        updateShore();
       }
       if ((nextCar -= TICK) <= 0) {
         nextCar = -Math.log(1 - Math.random()) * CAR.every / Math.max(0.05, level);
@@ -409,7 +457,7 @@ export function createAmbience({ audio, camera, lights, doors, curtains, trees, 
       flats: flatList.length, doors: doorFlats.length, halls: doorFlats.filter((f) => f.hall).length, windows: windows.length, willows: willows.length, roads: roads.length,
       heard: { ...heard, loops: flatList.filter((f) => f.loop).map((f) => [f.key, f.loopName]), windowLoops: windows.filter((w) => w.loop).length },
       hushed: flatList.filter((f) => f.hush >= clock).map((f) => f.key),
-      road: Object.fromEntries(Object.entries(roadSlots).map(([k, s]) => [k, Math.round(s.d)])), wind: +wind.toFixed(2), events: { ...events },
+      road: Object.fromEntries(Object.entries(roadSlots).map(([k, s]) => [k, Math.round(s.d)])), shore: Math.round(shore.d), waves: !!shore.voice, wind: +wind.toFixed(2), events: { ...events },
     }),
     /** For tests: the flat `key` (`<house>:<flat ID>`): its door, the point of its sounds, its mood at hour `t`. */
     flat(key, t = 20, day = 0) {
