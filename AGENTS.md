@@ -956,6 +956,15 @@ Owner instruction of 2026-12-22. It applies to each screenshot in git (`producti
 2. Compress it: `magick shot.png -resize '1920x1920>' -quality 85 shot.webp`. If the file is larger than 300 KB, use a lower quality.
 3. Look at the compressed file before the commit: the detail that it proves must be visible. Commit only the compressed file.
 
+### 5.8 Models out of git (URGENT, planned, not done)
+
+Owner instruction of 2026-12-22, issue [#44](https://github.com/edgarMeinart/kalkune-16/issues/44). Until the issue is closed, the models stay in git and the build works as before.
+
+- Why: the repository has about 1 GB, the limit that GitHub recommends for the source repository of a Pages site. The old versions of files are 558 MB of the 1021 MB in the history of `main`; `k16.glb` alone has 30 versions, 235 MB. GitHub refuses a file larger than 100 MB, and `web/public/k16.glb` has 72.5 MB.
+- Plan: the files `web/public/*.glb` go to GitHub Releases. Git keeps a list with the name, the SHA-256 and the address of each model. A script downloads the models and checks them, on a developer machine and in `pages.yml` before the build. A published file is never replaced: a new version gets a new name with its hash. The addresses of the models on the site do not change.
+- Until then: commit a GLB only when the model of the game changes, once for each pull request with the final build, not each trial build. Before the commit, check that no file is larger than 100 MB.
+- Not part of the plan: a rewrite of the history (it needs a force push and a separate permission of the owner) and Git LFS (it has its own quotas for storage and traffic).
+
 ## 6. Change a flat layout
 
 1. Read the owner plan. Write down each room, door and wall in `x_w` and plan y.
