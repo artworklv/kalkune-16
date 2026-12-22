@@ -28,6 +28,7 @@ pack lights.glb  -tu normal,attrib
 pack c4.glb      -tu color,normal,attrib
 pack weapons.glb -tu color,normal,attrib
 pack car.glb     -tu normal,attrib
+pack trees.glb   -tu normal
 # characters: keep the constant tracks, the frame rate of the export (FPS = 30 in build_chars.py), 16-bit rotations
 pack chars_m.glb -tu normal,attrib -ac -af 30 -ar 16
 pack chars_f.glb -tu normal,attrib -ac -af 30 -ar 16
