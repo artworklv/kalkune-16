@@ -1,6 +1,7 @@
 // The plan of a house for the wall holes (destruction.js), in the frame of the house (houses.js).
 // Houses 16 and 20 have the plan '16', house 18 has the plan '18', house 14 has the plan '14', the water tower has
-// the plan 'WT', house 22 has the plan '22'. A plan gives:
+// the plan 'WT', house 22 has the plan '22', the garages have
+// the plan 'G' (nothing is cut). A plan gives:
 //
 // - `out`: the rectangles [x0, z0, x1, z1] of the outer wall faces (the footprint is their union);
 // - `stairs`: the stair halls inside their walls (nothing is cut there), `keeps`: the same a little wider (the
@@ -336,35 +337,47 @@ export function plan22(k) {
   });
 }
 
+/** The garages: no walls that holes cut (all their cells are yard cells). A footprint far below the site. */
+export function planG() {
+  const out = [[-60, 1000, -59, 1001]];
+  return finish({
+    key: 'G', out, stairs: [[-60, 1000, -59, 1001]], keeps: [[-60, 1000, -59, 1001]], planes: [-100], yFloor: -100, yOut: 1000,
+    levels: ['G'], blockAt: () => 0, levelAt: () => 0, nBlocks: 1, walls: [], slabs: [], balconies: [],
+    field: { min: [-60, -100, 1000], n: [4, 4, 4] }, ground: -100, footing: -101, brick: 'k16_gar_brick', brickShare: 0.3, drive: null,
+  });
+}
+
 const f = (v) => v.toFixed(4);
+// The rectangle tests have no `&&` and `||`: their branches in front of the `discard` of the hole cut (destruction.js)
+// made the Metal compiler 10 times slower (seconds for each building material, at its first draw).
+// > 0 inside the rectangles: the smallest distance to an edge of a rectangle, the largest one of all rectangles
+const least = (a) => a.reduce((u, v) => `min(${u}, ${v})`), most = (a) => a.reduce((u, v) => `max(${u},\n    ${v})`);
 // the twin of `inHalls`: `p` = the point
-const hallsGlsl = (rects) => rects.map(([x0, z0, x1, z1, y1]) => `(p.x > ${f(x0)} && p.x < ${f(x1)} && p.z > ${f(z0)} && p.z < ${f(z1)}${y1 === undefined ? '' : ` && p.y < ${f(y1)}`})`).join('\n    || ');
-const rectsGlsl = (rects) => rects.map(([x0, z0, x1, z1]) => `(q.x > ${f(x0)} - pad && q.x < ${f(x1)} + pad && q.y > ${f(z0)} - pad && q.y < ${f(z1)} + pad)`).join('\n    || ');
+const hallsGlsl = (rects) => most(rects.map(([x0, z0, x1, z1, y1]) => least([`p.x - ${f(x0)}`, `${f(x1)} - p.x`, `p.z - ${f(z0)}`, `${f(z1)} - p.z`, ...(y1 === undefined ? [] : [`${f(y1)} - p.y`])])));
+// the twin of `inRects`: `q` = (x, z), `pad`
+const rectsGlsl = (rects) => most(rects.map(([x0, z0, x1, z1]) => least([`q.x - (${f(x0)} - pad)`, `${f(x1)} + pad - q.x`, `q.y - (${f(z0)} - pad)`, `${f(z1)} + pad - q.y`])));
 
 /** The rules of a plan in GLSL: the twins of `inside`, `keepHorizontal`, `inStair`, `slabCuttable`. */
 export function planGlsl(p) {
   return /* glsl */ `
 // inside the outer wall faces of the house, 'pad' m wider
 bool k16dIn(vec2 q, float pad) {
-  return ${rectsGlsl(p.out)};
-}
-bool k16dKeepZone(vec3 p) {
-  return ${hallsGlsl(p.keeps)};
+  return ${rectsGlsl(p.out)} > 0.0;
 }
 // Horizontal surfaces cut like slabs (only deep in a hole): floors and ceilings (slab planes), the stair halls,
 // everything outside the walls of the house. Sills, wall tops and lintels inside the house are cut like walls.
 bool k16dKeep(vec3 p) {
-  if (!k16dIn(p.xz, 0.01) || p.y < ${f(p.yFloor)}) return true;
-  if (${p.planes.map((c) => `abs(p.y - ${f(c)}) < 0.03`).join(' || ')}) return true;
-  return k16dKeepZone(p);
+  float plane = ${least(p.planes.map((c) => `abs(p.y - ${f(c)})`))};
+  float zone = ${hallsGlsl(p.keeps)};
+  return any(bvec4(!k16dIn(p.xz, 0.01), p.y < ${f(p.yFloor)}, plane < 0.03, zone > 0.0));
 }
 // Inside the walls of a stair hall nothing is cut: the flights, landings and rails stay usable.
 bool k16dStair(vec3 p) {
-  return ${hallsGlsl(p.stairs)};
+  return ${hallsGlsl(p.stairs)} > 0.0;
 }
 // Slab-like faces that a deep hole cuts: not the basement floor on the ground, not the porches and pads outside.
 bool k16dSlab(vec3 p) {
-  return k16dIn(p.xz, 0.01) ? p.y > ${f(p.yFloor)} : p.y > ${f(p.yOut)};
+  return p.y > (k16dIn(p.xz, 0.01) ? ${f(p.yFloor)} : ${f(p.yOut)});
 }
 // outside the house, 3 cm off its outer wall faces: the low faces there go where the ground changed (terrain.js)
 bool k16tOutside(vec3 p) { return !k16dIn(p.xz, 0.03); }

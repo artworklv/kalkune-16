@@ -49,7 +49,7 @@ k16 = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(k16)
 k = types.SimpleNamespace(**vars(k16))
 S = k16.SITE
-# the lake Mičurinieša ezers and the dachas round it (AGENTS.md section 2n)
+# the lake Mičurinieša ezers and the dachas round it (AGENTS.md section 2o)
 _spec = importlib.util.spec_from_file_location('build_lake', os.path.join(ROOT, 'blender', 'build_lake.py'))
 LAKE = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(LAKE)

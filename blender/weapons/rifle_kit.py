@@ -199,17 +199,20 @@ def find_bone(arm, prefix):
 
 class Hands:
     """The hand bones of a source rig. `names(side)` gives hand, middle_01, index_01, pinky_01 and the 3 phalanges
-    of each finger. Rig names: martinez (`l_wrist`, `l_middle_low`, ...)."""
+    of each finger. Rig names: martinez (`l_wrist`, `l_middle_low`, ...), or a function (side, finger or None for the
+    hand, 0..2) -> bone name (rifle_pack.names)."""
 
     FINGERS = ('thumb', 'index', 'middle', 'ring', 'pinky')
 
     def __init__(self, arm, style='martinez'):
         self.arm = arm
         self.b = {}
+        if style == 'martinez':
+            style = lambda s, f=None, k=0: f'{s}_wrist' if f is None else f'{s}_{f}_{("low", "mid", "tip")[k]}'
         for s in ('l', 'r'):
-            d = dict(hand=find_bone(arm, f'{s}_wrist'))
+            d = dict(hand=find_bone(arm, style(s)))
             for f in self.FINGERS:
-                d[f] = [find_bone(arm, f'{s}_{f}_{k}') for k in ('low', 'mid', 'tip')]
+                d[f] = [find_bone(arm, style(s, f, k)) for k in range(3)]
             self.b[s] = d
         # curl side of each hand from the rest pose (as hand_frame of build_chars.py)
         self.curl = {}

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { FOG, NOISE_GLSL, WXU } from './autumn.js';
+import { NOISE_GLSL, WXU } from './autumn.js';
 import { BOX16 } from './house20.js';
 import { NOISE_GLSL as PCG_GLSL, rng } from './noise.js';
 import { TERRAIN_GLSL } from './terrain.js';
@@ -78,26 +78,14 @@ uniform vec3 uEye;
 uniform vec2 uRight;
 uniform float uPx;          // metres of a pixel at 1 m
 uniform vec4 uCars[${CARS}];      // the cars near the camera: x, z, the direction of the nose (x, z)
-uniform float uTime;
-uniform vec3 uWind;         // direction, strength
 uniform sampler2D uMap;
 uniform vec3 uTint;
 uniform sampler2D uK16Wx;
 uniform vec4 uK16WxBox;
-uniform float uWet;
 uniform vec2 uLift;         // the tone near and at the end of the range: against the ambient occlusion (LIFT_AO)
-uniform vec3 uSunDir, uSunCol, uSkyE;
-uniform highp sampler2D uSkyIrr;
-uniform highp sampler2DShadow uSunMap;
-uniform mat4 uSunMat;
-uniform float uSunBias, uSunOn;
-uniform vec3 fogColor;
-uniform float fogDensity;
-uniform vec4 k16FogH;
-uniform vec3 k16FogSun, k16FogSunCol;
 varying vec3 vCol;
 ${NOISE_GLSL}
-YARD_LIGHT
+VERTEX_LIGHT
 // the part of the blades at the distance d: at the reach of a level it is the part that the next level has
 float keep(float d) {
   return d < ${f(FULL)} ? 1.0 : d < ${f(REACH[0])} ? mix(1.0, ${PART[1]}, (d - ${f(FULL)}) / ${f(REACH[0] - FULL)})
@@ -146,12 +134,7 @@ void main() {
   alb = mix(alb, vec3(0.30, 0.235, 0.10), (1.0 - far) * g.b * t * smoothstep(0.35, 1.0, fract(rnd * 7.0)) * 0.7);      // dry tips in tall grass
   alb *= (1.0 + 0.4 * (mac - 0.5)) * (1.0 - 0.29 * uWet) * mix(uLift.x * mix(0.8, 1.35, t) * (0.85 + 0.3 * rnd), uLift.y, far);
   // the light
-  float sh = 1.0;
-  if (uSunOn > 0.5) {
-    vec4 q = uSunMat * vec4(root + vec3(0.0, 0.15, 0.0), 1.0);
-    q.xyz /= q.w;
-    if (all(greaterThan(q.xyz, vec3(0.0))) && all(lessThan(q.xyz, vec3(1.0)))) sh = textureLod(uSunMap, vec3(q.xy, q.z + uSunBias), 0.0);
-  }
+  float sh = k16SunShadow(root + vec3(0.0, 0.15, 0.0));
   vec3 E = uSunCol * mix(max(uSunDir.y, 0.0), 0.5, 0.3 * t) * sh + uSkyE;
   vec3 lamp = alb * k16YardLight(root + vec3(0.0, 0.1, 0.0)) / 3.14159;
   float top = max(lamp.r, max(lamp.g, lamp.b));
@@ -174,12 +157,12 @@ void main() {
  * @param {object[]} o.houses          houses.js
  * @param {object} o.meta              k16_meta.json
  * @param {object} o.terrain           terrain.js: `baseY`, `gen`, `count`, `uniform`
- * @param {object} o.autumn            autumn.js: `sun`, `skyE`, `skyIrr`, `wet`, `state()`, `scale`
- * @param {object} o.lights            lights.js: `yard`
- * @returns {{ update(dt: number, cars: object[]): void, addTile(key: string, meshes: THREE.Mesh[]): void, removeTile(key: string): void,
+ * @param {object} o.autumn            autumn.js: `scale`
+ * @param {object} o.light             vertexLight.js: `uniforms`, `glsl`
+ * @returns {{ update(cars: object[]): void, addTile(key: string, meshes: THREE.Mesh[]): void, removeTile(key: string): void,
  *   addHouses(list: object[]): void, enabled: boolean, ao: boolean, at(x: number, z: number): object, state(): object }}
  */
-export function createGrass({ renderer, scene, camera, root, houses, meta, terrain, autumn, lights }) {
+export function createGrass({ renderer, scene, camera, root, houses, meta, terrain, autumn, light }) {
   // ---------------------------------------------------------------- the map of the ground
   const field = new THREE.WebGLRenderTarget(TEXELS, TEXELS, {
     type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false,
@@ -298,19 +281,16 @@ export function createGrass({ renderer, scene, camera, root, houses, meta, terra
   const NEAR_SHAPE = { verts: [[-1, 0], [1, 0], [-0.7, 0.5], [0.7, 0.5], [0, 1]], index: [0, 1, 2, 2, 1, 3, 2, 3, 4] };
   const FAR_SHAPE = { verts: [[-1, 0], [1, 0], [0, 1]], index: [0, 1, 2] };
   const uniforms = {
-    ...lights.yard.uniforms, ...FOG, ...WXU,
+    ...light.uniforms, ...WXU,
     uField: { value: field.texture }, uBake: { value: new THREE.Vector3() }, uEye: { value: new THREE.Vector3() },
     uCars: { value: Array.from({ length: CARS }, () => new THREE.Vector4(1e6, 1e6, 1, 0)) },
-    uRight: { value: new THREE.Vector2(1, 0) }, uPx: { value: 0.001 }, uTime: { value: 0 }, uWind: { value: new THREE.Vector3(0.8, 0.6, 0.35) },
-    uLift: { value: new THREE.Vector2(...LIFT_AO) }, uMap: { value: soil.map }, uTint: { value: soil.color }, uWet: autumn.wet,
-    uSunDir: FOG.k16FogSun, uSunCol: { value: new THREE.Color() }, uSkyE: { value: autumn.skyE }, uSkyIrr: { value: autumn.skyIrr },
-    uSunMap: { value: null }, uSunMat: { value: autumn.sun.shadow.matrix }, uSunBias: { value: 0 }, uSunOn: { value: 0 },
-    fogColor: { value: scene.fog.color }, fogDensity: { value: 0 },
+    uRight: { value: new THREE.Vector2(1, 0) }, uPx: { value: 0.001 },
+    uLift: { value: new THREE.Vector2(...LIFT_AO) }, uMap: { value: soil.map }, uTint: { value: soil.color },
   };
   const material = new THREE.ShaderMaterial({
     name: 'k16_grass_blades', uniforms, side: THREE.DoubleSide, fog: false,
     defines: { USE_FOG: '', FOG_EXP2: '' },      // for FOG_CHUNK: the height fog of autumn.js
-    vertexShader: BLADE_VERTEX.replace('YARD_LIGHT', () => lights.yard.glsl)
+    vertexShader: BLADE_VERTEX.replace('VERTEX_LIGHT', () => light.glsl)
       .replace('FOG_CHUNK', () => THREE.ShaderChunk.fog_fragment.replaceAll('gl_FragColor', 'k16c')),
     fragmentShader: 'varying vec3 vCol; void main() { gl_FragColor = vec4(vCol, 1.0); }',
   });
@@ -411,23 +391,16 @@ export function createGrass({ renderer, scene, camera, root, houses, meta, terra
   }
   return {
     /** Once in a frame, with the final camera of the frame, before the picture is drawn. `cars` = the cars of vehicles.js. */
-    update(dt, cars) {
+    update(cars) {
       if (!enabled) return;
-      const u = uniforms, eye = camera.position, sun = autumn.sun;
+      const u = uniforms, eye = camera.position;
       if (dirty || genBaked !== terrain.gen || Math.hypot(eye.x - centre.x, eye.z - centre.y) > MOVE) bake();
       place();
       placeCars(cars);
-      u.uTime.value += dt;
-      u.uWind.value.z = 0.35 + 0.65 * autumn.state().rain;      // the wind of the pond (pond.js)
       u.uEye.value.copy(eye);
       const m = camera.matrixWorld.elements;
       u.uRight.value.set(m[0], m[2]).normalize();
       u.uPx.value = 2 / camera.projectionMatrix.elements[5] / (renderer.getDrawingBufferSize(_size).y * autumn.scale);
-      u.uSunCol.value.copy(sun.color).multiplyScalar(sun.intensity);
-      u.uSunMap.value = sun.shadow.map?.depthTexture ?? null;
-      u.uSunOn.value = u.uSunMap.value && sun.intensity > 0 ? 1 : 0;
-      u.uSunBias.value = sun.shadow.bias;
-      u.fogDensity.value = scene.fog.density;
     },
     /** A tile of the territory (town.js): its ground, and its water (the river bed has the grass material). */
     addTile(key, meshes) {

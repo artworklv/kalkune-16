@@ -2,7 +2,7 @@
 # requires-python = ">=3.11"
 # dependencies = ["numpy", "scipy", "shapely>=2", "laspy", "pillow"]
 # ///
-"""The lake Mičurinieša ezers and the dachas of Mičurinietis round it (AGENTS.md section 2n). Writes data/lake.json.
+"""The lake Mičurinieša ezers and the dachas of Mičurinietis round it (AGENTS.md section 2o). Writes data/lake.json.
 
     uv run tools/extract_lake.py [--lidar DIR] [--cadastre DIR] [--check out.png]
 

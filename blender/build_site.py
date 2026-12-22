@@ -64,7 +64,7 @@ CRATER_MAP = (-100, -92, 192, 164)      # the whole site: craters at the 5 house
 # Distance between the vertices of the ground mesh: 1 m on the crater map (the crater mesh of the game meets the
 # ground there), 2 m in the rectangles of NEAR (the houses; the water tower of Randene, build_randene.py
 # GROUND_GRID), 8 m beyond.
-NEAR = [(-110.0, -130.0, 200.0, 170.0), (-200.0, 110.0, -130.0, 180.0)]
+NEAR = [(-110.0, -130.0, 200.0, 170.0), (-200.0, 110.0, -130.0, 180.0), (-114.0, -238.0, 56.0, -90.0)]
 # The dirt track from the road in front of house 14 to the gate of the water tower (OpenStreetMap, data/randene/
 # osm_tower.json): track 716932385 from the road, track 716932426 to the junction north-west of the tower, the drive
 # 716932427 to the tower; its last point is the gate (build_randene.py).
@@ -209,6 +209,7 @@ def levels(k, k18, k14, wt, k22):
     MODEL = R.RoadModel(model_ways, terrain=lambda px, pz: bilinear(grid, px, pz))
     grid = MODEL.height(X, Z, grid)
     MODEL.report(title='site roads')
+    grid = k.GAR.level(grid, X, Z)              # the ground under the floors of the garages (build_garages.py)
     grid = k.POND.carve(grid, X, Z)            # the basin of the pond in the yard of house 16 (build_pond.py)
     H = np.round(grid * 1000) / 1000           # mm, as in k16_meta.json
 
@@ -283,8 +284,6 @@ def ways(k18, k14, wt, k22):
     A, D = 'asphalt', 'dirt'
     WAYS = [
         ([(-21.3, -81.6), (-2.4, -113.0), (29.3, -158.1), (37.3, -167.4), (45.9, -176.0), (55.9, -185.2)], 5.0, 'street', A),
-        ([(-21.3, -81.6), (-29.3, -95.6), (-30.3, -111.1), (-31.3, -175.3), (-38.7, -192.0)], 4.0, 'service', A),
-        ([(-30.3, -111.1), (-6.9, -112.7), (-2.4, -113.0)], 4.0, 'service', A),
         ([(-46.0, -76.5), (-58.4, -77.8), (-96.8, -84.4)], 4.5, 'service', A),
         ([(-17.0, -75.0), (7.0, -71.6), (12.0, -70.8), (33.9, -87.0)], 4.0, 'service', A),
         ([(7.0, -71.6), (6.4, -40.0), (5.6, z0)], 1.5, 'path', A),
@@ -393,10 +392,11 @@ def ground(k, k18, k14, wt, k22):
     paved = [blender(p) for p in roads(k18, k14) + [f['poly'] for f in MODEL.fillets if f['surface'] == 'asphalt']]
     dirty = [blender(p) for p in tracks(wt, k22) + k.POND.paths(k) + [f['poly'] for f in MODEL.fillets if f['surface'] != 'asphalt']]
     muddy = [blender(k.POND.mud_poly(k))]          # the floor of the pond basin: mud and fallen leaves (build_pond.py)
+    bare = [blender(p) for p in k.GAR.dirt()]      # the trodden soil between the garages (build_garages.py)
     leafy = [blender(p) for p in k.PARK.floor()]   # the leaf litter under the canopy of the park (build_park.py)
     outer = blender(rect(*GROUND))
     verts, faces = [], []
-    for poly in [outer] + holes + paved + dirty + muddy + leafy:
+    for poly in [outer] + holes + paved + dirty + muddy + leafy + bare:
         pts = [Vector(p) for p in poly]
         if sum(a.x * b.y - b.x * a.y for a, b in zip(pts, pts[1:] + pts[:1])) < 0:
             pts.reverse()
@@ -413,10 +413,11 @@ def ground(k, k18, k14, wt, k22):
     dirt = _in_any(dirty, cx, cy)
     mud = ~asphalt & ~dirt & _in_any(muddy, cx, cy)
     litter = ~asphalt & ~dirt & ~mud & _in_any(leafy, cx, cy)
+    soil = ~asphalt & ~dirt & _in_any(bare, cx, cy)
     # distance of each vertex to the nearest border of two surfaces (grass / asphalt / dirt / mud / litter), in the
     # vertex colour: min(d / 2 m, 1). autumn.js blends a soft verge there. Border points each 0.2 m in a KD tree.
     from mathutils.kdtree import KDTree
-    mid = np.where(asphalt, 0, np.where(dirt, 1, np.where(mud, 3, np.where(litter, 4, 2))))
+    mid = np.where(asphalt, 0, np.where(dirt, 1, np.where(mud, 3, np.where(litter, 4, np.where(soil, 5, 2)))))
     edge = {}
     for fi in np.nonzero(keep)[0]:
         f = list(out_faces[fi])
@@ -447,7 +448,7 @@ def ground(k, k18, k14, wt, k22):
             g.C = []
             tiles[key] = (g, {})
         g, index = tiles[key]
-        mat = 'asphalt' if asphalt[fi] else 'dirt' if dirt[fi] else 'pond_mud' if mud[fi] else 'park_floor' if litter[fi] else 'grass'
+        mat = 'asphalt' if asphalt[fi] else 'dirt' if dirt[fi] else 'pond_mud' if mud[fi] else 'park_floor' if litter[fi] else 'gar_dirt' if soil[fi] else 'grass'
         pts = [(V[i, 0], V[i, 1], Hv[i]) for i in f]
         for i, p in zip(f, pts):
             if i not in index:
@@ -620,6 +621,14 @@ def place_trees(k, k18, k14, wt, k22):
     prow, made = k.PARK.trees(k, names, kinds_table, height, lambda x, z: bool(free(np.array([x]), np.array([z]), False)[0]))
     rows += prow
     counts['park'] = (len(prow), made)
+    # the garages: no random tree stands among them; the trees of the laser scan do (build_garages.py `trees`)
+    keep = [(p[0], p[1]) for p in k.GAR.KEEP]
+    inside = _inside(keep, np.array([r[1] for r in rows], float), np.array([r[3] for r in rows], float))
+    rows = [r for r, hit in zip(rows, inside) if not hit]
+    for x, z, h, name in k.GAR.trees():
+        rows.append([names.index(name), x, round(height(x, z) - 0.1, 2), z, round(float(rng.uniform(0, 2 * math.pi)), 3),
+                     round(min(1.7, max(0.4, h / kinds_table[name]['h'])), 3)])
+    counts['garages'] = (len(k.GAR.TREES), {})
     TREES.update(kinds=names, list=rows)
     for zone, (n, made) in counts.items():
         print(f'trees: {zone} {n} ({", ".join(f"{a} {b}" for a, b in sorted(made.items()))})')

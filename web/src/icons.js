@@ -23,7 +23,7 @@ export function drawIcon(model, view, width, height, ratio = 1) {
   const tris = [];
   _box.makeEmpty();
   model.traverse((o) => {
-    if (!o.isMesh || !o.visible) return;
+    if (!o.isMesh || !o.visible || o.userData.window) return;
     _m.multiplyMatrices(_r, o.matrixWorld);
     const pos = o.geometry.attributes.position, index = o.geometry.index;
     const n = index ? index.count : pos.count;

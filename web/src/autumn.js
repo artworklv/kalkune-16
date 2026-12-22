@@ -235,6 +235,27 @@ const WEATHER = {
   k16_town_dirt: { macro: 0.2, wet: 1, puddles: 1, leaves: 0.4 },
   k16_town_pavement: { macro: 0.2, wet: 1, puddles: 1, leaves: 0.3 },
   k16_town_ballast: { macro: 0.2, wet: 1, puddles: 1, leaves: 0.2 },
+  // the garages (build_garages.py); their inside has no row: it stays dry
+  k16_gar_brick: { macro: 0.16, wet: 0.7 },
+  k16_gar_redbrick: { wet: 0.7 },
+  k16_gar_door: { macro: 0.1, wet: 0.8 },
+  k16_gar_slate: { macro: 0.16, wet: 1, leaves: 0.15 },
+  k16_gar_slate_dark: { macro: 0.16, wet: 1, leaves: 0.15 },
+  k16_gar_slate_brown: { macro: 0.16, wet: 1, leaves: 0.15 },
+  k16_gar_zinc: { wet: 1 },
+  k16_gar_white: { wet: 1 },
+  k16_gar_blue: { wet: 1 },
+  k16_gar_maroon: { wet: 1 },
+  k16_gar_felt: { wet: 1, puddles: 1, leaves: 0.25 },
+  k16_gar_steel: { wet: 1 },
+  k16_gar_redsteel: { wet: 1 },
+  k16_gar_rust: { wet: 1 },
+  k16_gar_pipe: { wet: 1 },
+  k16_gar_black: { wet: 1 },
+  k16_gar_wood: { wet: 0.6 },
+  k16_gar_concrete: { macro: 0.2, wet: 1, leaves: 0.2 },
+  k16_gar_pebble: { macro: 0.16, wet: 0.8 },
+  k16_gar_dirt: { macro: 0.2, wet: 1, puddles: 1, leaves: 0.3 },
   k16_town_curb: { macro: 0.2, wet: 1, leaves: 0.2 },
   k16_town_roof_metal: { wet: 1, puddles: 1 },
   k16_town_roof_slate: { wet: 1, puddles: 1 },
@@ -517,7 +538,7 @@ function makeSky(time, shared) {
 }
 
 // Rain streaks and snow flakes in a box round the camera. `u` = { uFog, uLight } of setupAutumn.
-const DROPS = 16000;
+const DROPS = 16000, ROW_MAX = 13;
 function makePrecipitation(u) {
   const N = DROPS;
   const BOX = new THREE.Vector3(46, 22, 46);
@@ -536,6 +557,7 @@ function makePrecipitation(u) {
     depthWrite: false,
     uniforms: {
       uCam: { value: new THREE.Vector3() }, uBox: { value: BOX }, uFog: u.uFog, uLight: u.uLight, ...DRY,
+      uRow: { value: Array.from({ length: ROW_MAX }, () => new THREE.Vector4()) }, uRowSize: { value: Array.from({ length: ROW_MAX }, () => new THREE.Vector3(0, 0, -1e3)) },
       uFall: { value: new THREE.Vector3() },      // the way that the drops fell since the start (the speed changes with the weather)
       uVel: { value: new THREE.Vector3() }, uLen: { value: 0 }, uAlpha: { value: 0 }, uSnow: { value: 0 },
     },
@@ -545,12 +567,22 @@ function makePrecipitation(u) {
       attribute float aEnd;
       varying float vA;
       ${DRY_GLSL}
+      // the rows of garages: middle, axis along the front, half length and half depth, the height of the roof
+      uniform vec4 uRow[${ROW_MAX}];
+      uniform vec3 uRowSize[${ROW_MAX}];
+      bool inRow(vec3 p) {
+        for (int i = 0; i < ${ROW_MAX}; i++) {
+          vec2 d = p.xz - uRow[i].xy, a = uRow[i].zw;
+          if (abs(dot(d, a)) < uRowSize[i].x && abs(dot(d, vec2(-a.y, a.x))) < uRowSize[i].y && p.y < uRowSize[i].z) return true;
+        }
+        return false;
+      }
       void main() {
         vec3 base = uCam - uBox * 0.5;
         vec3 p = base + mod(position * uBox + uFall - base, uBox);
         p -= uVel * uLen * aEnd;
         // dry under the roof
-        bool inside = k16Dry(p, 0.1, 0.45);
+        bool inside = k16Dry(p, 0.1, 0.45) || inRow(p);
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
         vA = inside ? 0.0 : uAlpha * (1.0 - smoothstep(5.0, 22.0, -mv.z));
         gl_Position = projectionMatrix * mv;
@@ -808,9 +840,9 @@ export function setupAutumn(renderer, scene, camera, fpCamera, fpLayer) {
     l.layers.enable(FX_LAYER);      // the same lights in each pass: else the light state changes between the passes
   }
   // the light looks at the middle of the regions near the camera (`fitShadow`): no corner of a region that is on is
-  // more than 134 m from this point
+  // more than 200 m from this point
   const center = new THREE.Vector3(55, 0, 20);
-  const SUN_DIST = 160;             // from `center` to the light: more than the way to the farthest corner + `near`
+  const SUN_DIST = 220;             // from `center` to the light: more than the way to the farthest corner + `near`
   sun.target.position.copy(center);
   sun.castShadow = true;
   sun.shadow.mapSize.set(4096, 4096);
@@ -837,16 +869,16 @@ export function setupAutumn(renderer, scene, camera, fpCamera, fpLayer) {
   const SHADOW_ON = 80, SHADOW_OFF = 95;
   // `corner(a, b)` = the game point (x, z) of the corner a, b (0 or 1); `dist(p)` = from a point to the box on the ground;
   // `dy` lifts the box (house 20), `top` = its top above y 0 (the water tower)
-  const shadowRegion = (corner, dist, dy = 0, top = 17) => {
+  const shadowRegion = (corner, dist, dy = 0, top = 17, bottom = -3) => {
     const pts = [];
     for (let i = 0; i < 8; i++) {
       const [x, z] = corner(i & 1, i >> 2);
-      pts.push(new THREE.Vector3(x, (i & 2 ? top : -3) + dy, z));
+      pts.push(new THREE.Vector3(x, (i & 2 ? top : bottom) + dy, z));
     }
     return { pts, dist, on: true };
   };
-  const shadowBox = (x0, z0, x1, z1, top = 17) => shadowRegion((a, b) => [a ? x1 : x0, b ? z1 : z0],
-    (p) => Math.hypot(Math.max(x0 - p.x, 0, p.x - x1), Math.max(z0 - p.z, 0, p.z - z1)), 0, top);
+  const shadowBox = (x0, z0, x1, z1, top = 17, bottom = -3) => shadowRegion((a, b) => [a ? x1 : x0, b ? z1 : z0],
+    (p) => Math.hypot(Math.max(x0 - p.x, 0, p.x - x1), Math.max(z0 - p.z, 0, p.z - z1)), 0, top, bottom);
   // house 16, house 18, house 14 with its road
   const shadowRegions = [shadowBox(-14, -14, 78, 24), shadowBox(70, -14, 114, 78), shadowBox(-30, -82, 8, -8)];
   const fixed = shadowRegions.length;
@@ -905,7 +937,7 @@ export function setupAutumn(renderer, scene, camera, fpCamera, fpLayer) {
         cam.top = Math.max(cam.top, y);
       }
     }
-    cam.far = Math.min(300, SUN_DIST - zlo + 2);      // the depth range of the regions: a finer depth, a bias in metres
+    cam.far = Math.min(420, SUN_DIST - zlo + 2);      // the depth range of the regions: a finer depth, a bias in metres
     cam.updateProjectionMatrix();
   }
 
@@ -1238,19 +1270,31 @@ export function setupAutumn(renderer, scene, camera, fpCamera, fpLayer) {
     scope,
     /**
      * The dry places of houses 18 and 14 and of the water tower (`places`) and of house 20: see `addDry`. House 20
-     * and the boxes `more` ([x0, z0, x1, z1, top] of the game frame: the water tower) become regions of the sun shadow
+     * and the boxes `more` ([x0, z0, x1, z1, top, bottom, late] of the game frame, `late` = m that the region goes on later: the water tower, house 22, the garages) become regions of the sun shadow
      * (`fitShadow`).
      */
     setDry(places, frame20, more = []) {
       addDry(places, frame20);
       shadowRegions.length = fixed;
-      for (const [x0, z0, x1, z1, top] of more) shadowRegions.push(shadowBox(x0, z0, x1, z1, top));
+      for (const [x0, z0, x1, z1, top, bottom, late = 0] of more) {
+        const r = shadowBox(x0, z0, x1, z1, top, bottom), dist = r.dist;
+        if (late) r.dist = (p) => { const d = dist(p); return d && d + late; };
+        shadowRegions.push(r);
+      }
       const X0 = -12, Z0 = -14, X1 = 76, Z1 = 22;      // house 20 with its yard, in its own frame
       shadowRegions.push(shadowRegion((a, b) => frame20.world(a ? X1 : X0, b ? Z1 : Z0), (p) => {
         const dx = p.x - frame20.x, dz = p.z - frame20.z;
         const x = dx * frame20.cos - dz * frame20.sin, z = dx * frame20.sin + dz * frame20.cos;
         return Math.hypot(Math.max(X0 - x, 0, x - X1), Math.max(Z0 - z, 0, z - Z1));
       }, frame20.y));
+    },
+    /** No rain in the garages: `rows` = [{ q: 4 corners [x, z] (the front from q[0] to q[1]), top: height of the roof }]. */
+    setRows(rows) {
+      rows.forEach(({ q, top }, i) => {
+        const [a, b, c] = q, l = Math.hypot(b[0] - a[0], b[1] - a[1]), d = Math.hypot(c[0] - b[0], c[1] - b[1]);
+        dropU.uRow.value[i].set((a[0] + c[0]) / 2, (a[1] + c[1]) / 2, (b[0] - a[0]) / l, (b[1] - a[1]) / l);
+        dropU.uRowSize.value[i].set(l / 2, d / 2, top);
+      });
     },
     /**
      * The sun shadow outside the site (town.js): a region of 160 x 160 m round (x, z), the only region on; `null`
@@ -1321,12 +1365,12 @@ export function setupAutumn(renderer, scene, camera, fpCamera, fpLayer) {
         raysMaterial.uniforms.uStrength.value = 0.6 * facing;
       }
     },
-    /** `a` = aim down the sights (0..1); `scoped` = the SVD scope is at the eye (a larger sharp middle: the lens). */
+    /** `a` = aim down the sights (0..1); `scoped` = a magnifying sight is at the eye (a larger sharp middle: the lens). */
     setAim(a, scoped) {
       aimBlur.uniforms.uAmount.value = a;
-      // the scope: the eye lens of the PSO-1 is 0.25 of the view height in radius (field 55°): sharp to its edge
-      aimBlur.uniforms.uInner.value = scoped ? 0.27 : 0.1;
-      aimBlur.uniforms.uOuter.value = scoped ? 0.37 : 0.4;
+      // the scope: sharp to the edge of its eye lens
+      aimBlur.uniforms.uInner.value = scoped ? scope.radius + 0.02 : 0.1;
+      aimBlur.uniforms.uOuter.value = scoped ? scope.radius + 0.12 : 0.4;
       aimBlur.enabled = opts.dof && a > 0.01;
       chain();
     },

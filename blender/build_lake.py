@@ -1,4 +1,4 @@
-"""The lake Mičurinieša ezers with its banks and the dachas of Mičurinietis (AGENTS.md section 2n), a part of the tiles
+"""The lake Mičurinieša ezers with its banks and the dachas of Mičurinietis (AGENTS.md section 2o), a part of the tiles
 of the territory: build_town.py loads this file and calls `apply` (the water, the bed, the houses of data/lake.json),
 `classes` (sand, garden beds, the bed of the lake), `water` and `wall`, `gen_dacha`, `details` (jetties, boats, the
 buoy, fences, greenhouses, poles, pylons, wires) and `rows` (trees, hedges, reeds).

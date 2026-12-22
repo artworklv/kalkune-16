@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { rng } from './noise.js';
 
-// The reeds round the lake (AGENTS.md section 2n): the plants of data/lake.json (the reed belt of the laser scan) come
+// The reeds round the lake (AGENTS.md section 2o): the plants of data/lake.json (the reed belt of the laser scan) come
 // with the tiles of the territory (town.js `addTile`: x, y, z, height, kind for each plant).
 //
 // The plants are made as the plants of TES V: Skyrim: a clump is a few crossed planes that lean outward, with a painted

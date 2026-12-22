@@ -5,16 +5,22 @@ rounds, the loose clip and the silencer, puts the pistol into the weapon frame a
 gives the parts body, mag (the magazine in the grip) and bolt (the slide with its sights and the safety lever).
 The grips are the hands of frame 0 of the clip `idle` in `w_pm_fp.json` (written by `w_pm_fp.py`).
 """
-import bpy, json, os
+import bpy, json, os, sys
 import numpy as np
 from mathutils import Matrix
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+import pistol_move as P
+
+ROOT = os.path.dirname(os.path.dirname(HERE))
 SRC = os.path.join(ROOT, 'data', 'sketchfab', 'pm_sirerdees', 'model.glb')
 FP = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'w_pm_fp.json')
 
 REAL_LENGTH = 0.161          # m, muzzle to the rear of the frame
 REAL_HEIGHT = 0.12675        # m
+SIDE = 0.066                 # y of the side mount, m (the front of the trigger guard is at 0.028)
 EYE_Y = -0.58                # m behind the origin: the pistol is held at arm's length
 # The muzzle in the weapon frame, metres (prepare() measures it and checks it). w_pm_fp.py aligns the source rig
 # with these numbers: the bore axis and the muzzle of the two models are the same line and point.
@@ -80,6 +86,8 @@ def prepare():
                 muzzle=(0.0, float(muzzle_y), 0.0),
                 sight=sight,
                 eye=(0.0, EYE_Y, sight[2]),
+                mounts=P.mounts(parts['bolt'], parts['body'] + parts['bolt'], SIDE, (0.0, float(muzzle_y), 0.0)),
+                rail='picatinny',
                 grips=grips,
                 checks=[('length', float(hi[1] - lo[1]) * 1000, REAL_LENGTH * 1000),
                         ('height', float(hi[2] - lo[2]) * 1000, REAL_HEIGHT * 1000),

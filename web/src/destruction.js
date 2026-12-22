@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { NOISE_GLSL, jag, rng } from './noise.js';
 import { createTerrain, TERRAIN_GLSL, LOW_UP } from './terrain.js';
-import { plan14, plan16, plan18, plan22, planWT, planGlsl } from './plans.js';
+import { plan14, plan16, plan18, plan22, planWT, planG, planGlsl } from './plans.js';
 import { Capsule } from 'three/addons/math/Capsule.js';
 import { FX_LAYER, SOFT, FOG } from './autumn.js';
 import { BOOK_GLSL, volumesTexture } from './fx.js';
@@ -337,7 +337,7 @@ class Growable {
  * @param {{ value: THREE.Color }} o.ambient   light on smoke and dust (autumn.js `light`)
  */
 export function setupDestruction({ renderer, scene, camera, root, octree, meta, houses, audio, physics = null, light, ambient }) {
-  const plans = { 14: plan14(meta.k14), 16: plan16(meta), 18: plan18(meta.k18), 22: plan22(meta.k22), WT: planWT(meta.wt) };
+  const plans = { 14: plan14(meta.k14), 16: plan16(meta), 18: plan18(meta.k18), 22: plan22(meta.k22), WT: planWT(meta.wt), G: planG() };
 
   // ---------------------------------------------------------------- materials found in the building
   const mats = {};
@@ -352,7 +352,7 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
 
   // ---------------------------------------------------------------- craters and soil (terrain.js)
   const terrain = createTerrain({
-    scene, light, ground: meta.ground, grids: [meta.wt.ground],
+    scene, light, ground: meta.ground, grids: [meta.wt.ground, meta.gar.ground],
     houses: houses.map((h) => {
       const plan = plans[h.plan];
       return { x: h.x, y: h.y, z: h.z, cos: h.cos, sin: h.sin, turned: h.group !== root, group: h.group, out: plan.out, ground: plan.ground, footing: plan.footing, drive: plan.drive };
@@ -2322,6 +2322,14 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
       hideEmpty() {
         for (const l of [...Object.values(liners), rebar]) if (!l.count) l.mesh.visible = false;
       },
+      /** One triangle without an area in each empty liner: a draw of no vertices does not warm its program. */
+      warmLiners() {
+        for (const l of [...Object.values(liners), rebar]) {
+          if (l.count) continue;
+          for (let i = 0; i < 3; i++) l.push([0, 0, 0], [0, 1, 0], [0, 0], NOCUT);
+          l.commit();
+        }
+      },
       /** This house has work in each frame: a balcony falls, rods wait for a prune. */
       get busy() { return rebarDirty || falling.some((f) => f.phase !== 'done'); },
       update(dt) {
@@ -2459,6 +2467,10 @@ export function setupDestruction({ renderer, scene, camera, root, octree, meta, 
     },
     /** House `h` stands again; `craters` = the craters that stay (game coordinates), from the server. */
     rebuild: (h = 0, craters = null) => rebuildHouse(h, craters),
+    /** The warm-up: the liners and the rebar of each house are drawn (`rebuild` empties them again). */
+    warmLiners() {
+      for (const H of insts) H.warmLiners();
+    },
     /** Removes the fire, the smoke, the debris and the shake of the blasts (the end of the warm-up of the loading). */
     clearEffects() {
       fire.clear();

@@ -70,5 +70,104 @@
   "license": "CC Attribution",
   "url": "https://sketchfab.com/3d-models/svd-full-306d7c8a716f411cb73e28dfaaa16581",
   "file": "data/sketchfab/svd_binh/model.glb"
+ },
+ "val_koziol": {
+  "uid": "19866d2cb0bb45099185c93fee408f0a",
+  "name": "AS Val",
+  "author": "Adrian Kozioł",
+  "username": "adrian.koziol23041999",
+  "license": "CC Attribution",
+  "url": "https://sketchfab.com/3d-models/as-val-19866d2cb0bb45099185c93fee408f0a",
+  "file": "data/sketchfab/val_koziol/model.glb"
+ },
+ "val_snedlee": {
+  "uid": "236d35cd6a6b410fbbe671da922c51e5",
+  "name": "[Animation] Low-Poly VAL",
+  "author": "snedleee",
+  "username": "snedlee",
+  "license": "CC Attribution",
+  "url": "https://sketchfab.com/3d-models/animation-low-poly-val-236d35cd6a6b410fbbe671da922c51e5",
+  "file": "data/sketchfab/val_snedlee/model.glb"
+ },
+ "m16_gintoki": {
+  "uid": "e6e96d6214c24134999691d22933c5c7",
+  "name": "M16 A4",
+  "author": "Gintoki1234",
+  "username": "Gintoki1234",
+  "license": "CC Attribution",
+  "url": "https://sketchfab.com/3d-models/m16-a4-e6e96d6214c24134999691d22933c5c7",
+  "file": "data/sketchfab/m16_gintoki/model.glb"
+ },
+ "m4_barcode": {
+  "uid": "662fc74dda2646cfb48fc610705768ef",
+  "name": "M4 - FPS Weapon Animations Pack (v.1)",
+  "author": "BarcodeGames",
+  "username": "barcodegames",
+  "license": "CC Attribution",
+  "url": "https://sketchfab.com/3d-models/m4-fps-weapon-animations-pack-v1-662fc74dda2646cfb48fc610705768ef",
+  "file": "data/sketchfab/m4_barcode/model.glb"
+ },
+ "mp5_steingames": {
+  "uid": "60ec470e41ff47368c792dd6caa74529",
+  "name": "MP5 | PBR | High Poly",
+  "author": "Stein Games",
+  "username": "steingames",
+  "license": "CC Attribution",
+  "url": "https://sketchfab.com/3d-models/mp5-pbr-high-poly-60ec470e41ff47368c792dd6caa74529",
+  "file": "data/sketchfab/mp5_steingames/model.glb"
+ },
+ "mp5_ccransh": {
+  "uid": "568f00dd76944baaa5eae1a1cc871423",
+  "name": "FPS Animations LowPoly MP5",
+  "author": "Cransh",
+  "username": "ccransh",
+  "license": "CC Attribution",
+  "url": "https://sketchfab.com/3d-models/fps-animations-lowpoly-mp5-568f00dd76944baaa5eae1a1cc871423",
+  "file": "data/sketchfab/mp5_ccransh/model.glb"
+ },
+ "rpk_petresco": {
+  "uid": "e2a9707c19954e9882ed6448e28553d9",
+  "name": "Rpk74M",
+  "author": "petresco",
+  "username": "petresco",
+  "license": "CC Attribution",
+  "url": "https://sketchfab.com/3d-models/rpk74m-e2a9707c19954e9882ed6448e28553d9",
+  "file": "data/sketchfab/rpk_petresco/model.glb"
+ },
+ "pkp_chipmunkman": {
+  "uid": "ee7b308b1a7d45479776aa1ca57faf0f",
+  "name": "PKP_pecheneg",
+  "author": "chipmunkman",
+  "username": "chipmunkman",
+  "license": "CC Attribution",
+  "url": "https://sketchfab.com/3d-models/pkp-pecheneg-ee7b308b1a7d45479776aa1ca57faf0f",
+  "file": "data/sketchfab/pkp_chipmunkman/model.glb"
+ },
+ "m249_notnathan": {
+  "uid": "3b743fa56cca42788d63d003118c678d",
+  "name": "M249 LightMachineGun",
+  "author": "NotNathanModel",
+  "username": "NotNathanModel",
+  "license": "CC Attribution",
+  "url": "https://sketchfab.com/3d-models/m249-lightmachinegun-3b743fa56cca42788d63d003118c678d",
+  "file": "data/sketchfab/m249_notnathan/model.glb"
+ },
+ "tt_egorbelous": {
+  "uid": "525134dace5646f282b7ce727e787fe2",
+  "name": "Tulsky Tokarev(TT)",
+  "author": "e.belous",
+  "username": "egorbelous",
+  "license": "CC Attribution",
+  "url": "https://sketchfab.com/3d-models/tulsky-tokarevtt-525134dace5646f282b7ce727e787fe2",
+  "file": "data/sketchfab/tt_egorbelous/model.glb"
+ },
+ "deagle_elseviers": {
+  "uid": "334462df58b942759122567fa0b81113",
+  "name": "Desert Eagle",
+  "author": "Minte Elseviers",
+  "username": "Minte_Elseviers",
+  "license": "CC Attribution",
+  "url": "https://sketchfab.com/3d-models/desert-eagle-334462df58b942759122567fa0b81113",
+  "file": "data/sketchfab/deagle_elseviers/model.glb"
  }
 }
