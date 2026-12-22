@@ -63,9 +63,14 @@ ROOF_TOP = ROOF + 0.09
 TOWER_TOP = ROOF + 0.18
 SILL, HEAD, DOOR_H = 0.80, 2.24, 2.05     # windows 1.44 m high on a sill of 0.8 m
 OUT_T, END_T, ZONE_T, ROOM_T = 0.30, 0.32, 0.21, 0.10      # wall thickness: facades, ends, bearing walls, partitions
+RECESS, RET_T = 1.00, 0.25                # the right part of a tower stands so far behind its left part; the walls there
+SECT_T = 0.30                             # the wall between two sections, also the screen between two loggias
+LOW_TOP = 0.30                            # the paint of the walls at the 2 entrances (below the 1st floor) ends here
+DOOR_GAP = 0.001                          # round the leaf of a street or yard door: by day a wider gap shows as a white line
 HALL_Y = 3.98 - ZONE_T / 2                # the face of the wall at the end of the landing
-RUN = (-0.53, 1.87)                       # the flights of a stair hall, package Y
-ENTRY = 0.67                              # the first riser of the 5 risers from the door D1 up to the landing
+RUN = (-0.18, 2.22)                       # the flights of a stair hall, package Y (the plan: -0.53, 1.87; 0.35 m further into
+                                          # the house, so that the landing in the shallow part of the tower is 0.7 m deep)
+ENTRY = 1.02                              # the first riser of the 5 risers from the door D1 up to the landing
 WELL = (7.63, 10.97)                      # the flight to the basement: its top at the 1st floor, its foot at the basement
 STEPS = (7.85, 8.45)                      # the 3 risers down from the corridor to the yard door (sheet 03)
 LOGGIA = (3.20, 11.291)                   # the width of a loggia and the face of the wall behind it (sheet 15: 3.20 x 1.19)
@@ -73,36 +78,45 @@ NICHE_Y = 11.181                          # the face of the wall with the yard d
 
 # name: (texture key or hex colour, uv tile (m), roughness, metallic, normal key, alpha), as MATDEF in build_k16.py
 MATDEF = {
-    'k14_brick': ('brick', (2.0, 2.0), 0.88, 0, 'brick_n', None),            # light brick of the stair towers
+    'k14_brick': ('k22_silicate', (3.12, 2.4), 0.9, 0, 'k22_silicate_n', None),      # white silicate brick: towers, ends, loggias
     'k14_panel': ('stone', (1.35, 1.35), 0.92, 0, 'stone_n', None),          # rough panels between the storeys
     'k14_infill': ('paint', (2.0, 2.0), 0.85, 0, 'paint_n', None),           # smooth warm grey fields at the windows
-    'k14_side': ('paint', (2.0, 2.0), 0.9, 0, 'paint_n', None),              # the end walls
     'k14_base': ('paint', (2.0, 2.0), 0.9, 0, 'paint_n', None),              # the plinth
-    'k14_door': ('door_planks', (2.6, 2.6), 0.6, 0, 'door_planks_n', None),  # dark street doors with vertical ribs
+    'k14_door': ('door_planks', (2.6, 2.6), 0.6, 0, 'door_planks_n', None),  # the ribbed doors of the refuse chambers
+    'k14_steel_door': ('paint', (2.0, 2.0), 0.5, 0.2, 'paint_n', None),      # the plain dark street doors
+    'k14_sheet_green': ('paint', (2.0, 2.0), 0.6, 0, 'paint_n', None),       # the sheets on the screens of some loggias
+    'k14_sheet_orange': ('paint', (2.0, 2.0), 0.6, 0, 'paint_n', None),
+    'k14_sheet_white': ('paint', (2.0, 2.0), 0.6, 0, 'paint_n', None),
+    'k14_sheet_rust': ('paint', (2.0, 2.0), 0.8, 0, 'paint_n', None),
     'k14_yard_door': ('paint', (2.0, 2.0), 0.6, 0, 'paint_n', None),         # the plain brown doors of the yard
     'k14_rail': ('paint', (2.0, 2.0), 0.85, 0, 'paint_n', None),             # the screens of the loggias
-    # the paint of the stair halls; build() sets the height of v = 0 (the 1st floor) after SITE.levels set DZ
+    # the paint of the stair halls; build() sets the height of v = 0 after SITE.levels set DZ: the 1st floor, and for
+    # the walls at the 2 entrances the ground (the band of oil paint goes on down to their floors)
     'k14_stairpaint': ('stairpaint', (4.0, FH), 0.7, 0, 'stairpaint_n', None),
+    'k14_stairpaint_low': ('stairpaint', (4.0, FH), 0.7, 0, 'stairpaint_n', None),
 }
-# the colours of the plans (Kalkunes14_Plans.pdf, sheet 20) on the textures of house 16: TINT of build_k16.py
+# the colours of the street photos (2024, 2026) on shared textures: TINT of build_k16.py
 TINT = {
-    'k14_brick': ('brick', '#dedbce'),
-    'k14_panel': ('stone', '#b6b2a7'),
-    'k14_door': ('door_planks', '#54392f'),
+    'k14_brick': ('k22_silicate', '#c4bfb1'),
+    'k14_panel': ('stone', '#aaa395'),
+    'k14_door': ('door_planks', '#432822'),
+    'k14_steel_door': ('paint', '#2c211e'),
+    'k14_sheet_green': ('paint', '#1f8a5c'),
+    'k14_sheet_orange': ('paint', '#b5702c'),
+    'k14_sheet_white': ('paint', '#d6d4ca'),
+    'k14_sheet_rust': ('paint', '#8a6f58'),
     'k14_yard_door': ('paint', ('#7c5e4c', '#8c6d5a')),
-    'k14_rail': ('paint', ('#a69686', '#b6a696')),
-    'k14_infill': ('paint', ('#988b7b', '#aa9d8d')),
-    'k14_side': ('paint', ('#c5bfb3', '#d7d1c5')),
-    'k14_base': ('paint', ('#776a5c', '#8d8070')),
+    'k14_rail': ('paint', ('#948674', '#a39482')),
+    'k14_infill': ('paint', ('#7d7466', '#8d8475')),
+    'k14_base': ('paint', ('#77736b', '#85817a')),
 }
 
 K = None        # build_k18.py: the cell grid tools
 
 
 def textures(k, T):
-    """The colours of the plans (Kalkunes14_Plans.pdf, sheet 20: brick #DEDBCE, panel #B6B2A7, infill #A19484,
-    door D1 #54392F, loggia screens #AE9E91). There is no photo: all materials use the textures of house 16 with
-    these mean colours (TINT); house 14 has no texture of its own."""
+    """House 14 has no texture of its own: its materials are textures of houses 16 and 22 in the colours of the
+    street photos (TINT)."""
 
 
 # ----------------------------------------------------------------------------- frames and sections
@@ -138,6 +152,8 @@ class Frame:
         return (y1 - y0, -(x1 - x0), v[2])
 
     def box(self, g, u0, u1, v0, v1, z0, z1, mat, **kw):
+        """`skip` and the first argument of a material callback name the faces in Blender axes: the package axes
+        +X, -X, +Y, -Y are '-y', '+y', '+x', '-x'."""
         a, b = self.P(u0, v0, z0), self.P(u1, v1, z1)
         self.k.box(g, min(a[0], b[0]), max(a[0], b[0]), min(a[1], b[1]), max(a[1], b[1]), min(a[2], b[2]), max(a[2], b[2]), mat, **kw)
 
@@ -165,18 +181,34 @@ class Section:
         self.hl, self.hr = self.zl + ZONE_T / 2, self.zr - ZONE_T / 2
         self.il, self.ir = self.l + OUT_T, self.r - OUT_T
         self.f, self.fi = -self.d, -self.d + OUT_T
-        self.door = (self.c - 0.28, self.c + 0.98)        # the street door (AGENT.md: 1.26 x 2.13)
-        self.canopy = (self.c - 1.27, self.c + 1.62)      # 2.89 x 1.48
+        # The tower of the street photos: its left part (up to xf) stands out to f and has the ribbed door of the refuse
+        # chamber; its right part is RECESS behind it, with the street door D1 and the 4 windows of the mid landings.
+        # xi, yi: the inner faces of the return wall between the two parts and of the wall of the recess
+        self.xf, self.yr = self.l + 2.42, self.f + RECESS
+        self.xi, self.yi = self.xf - RET_T, self.yr + RET_T
+        self.refuse = (self.l + 0.73, self.l + 1.98)
+        self.door = (self.xf + 0.03, self.xf + 0.91)
+        self.pane = (self.xf + 0.03, self.xf + 0.79)      # the windows above the street door
+        self.canopy = (self.l - 0.25, self.r + 0.30)
+        self.pad = (self.c - 1.27, self.c + 1.62)         # the asphalt from the road to the tower
         # the yard niche of the 1st floor (sheets 03, 20): between the flat border of the left flat and the room
         # behind it at the right; its wall on the right side is 0.2 m thick
         self.niche = (self.hl, NICHE_Y, self.c + 0.04, DEPTH)
         self.niche_wall = (self.c + 0.04, NICHE_Y - OUT_T, self.c + 0.24, DEPTH)
-        self.loggias = [(self.L, LOGGIA[1], self.L + LOGGIA[0], DEPTH), (self.R - LOGGIA[0], LOGGIA[1], self.R, DEPTH)]
+        # the loggias between their side walls: the end wall of the house or the wall between the sections goes on to
+        # the yard facade (sheets 08, 15, 21)
+        wl = END_T if i == 0 else SECT_T / 2
+        wr = END_T if i == len(BLOCKS) - 1 else SECT_T / 2
+        self.loggias = [(self.L + wl, LOGGIA[1], self.L + LOGGIA[0], DEPTH), (self.R - LOGGIA[0], LOGGIA[1], self.R - wr, DEPTH)]
+        # the walls that go down below the 1st floor: at the 5 risers from the street door, and at the low end of the
+        # corridor with the yard door
+        self.low = [(self.hl, 0.0, self.hr, RUN[1]), (self.hl, STEPS[0], self.c - ROOM_T / 2, NICHE_Y - OUT_T)]
 
 
 SECTIONS = [Section(i) for i in range(len(BLOCKS))]
 BODY = (0.0, 0.0, LENGTH, DEPTH)
 TOWERS = [(s.l, s.f, s.r, 0.0) for s in SECTIONS]
+TOWER_PARTS = [p for s in SECTIONS for p in ((s.l, s.f, s.xf, 0.0), (s.xf, s.yr, s.r, 0.0))]      # the footprint of the towers
 LOGGIAS = [g for s in SECTIONS for g in s.loggias]
 CELL_Z = [FLOOR[f] - 0.23 for f in FLOORS] + [ATTIC - 0.23]
 CELL_LEVELS = LEVELS + ['AT']
@@ -323,7 +355,7 @@ def outer_walls(lvl):
     # floors above, the last store of S3 is 0.6 m wide and its door has a clear width of 0.56 m: no player can pass.
     end = 0.08 if lvl == 'B1' else END_T
     out = [(0.0, 0.0, end, DEPTH), (LENGTH - end, 0.0, LENGTH, DEPTH)]
-    out += [(e - 0.15, 0.0, e + 0.15, DEPTH) for e in EDGES[1:-1]]
+    out += [(e - SECT_T / 2, 0.0, e + SECT_T / 2, DEPTH) for e in EDGES[1:-1]]
     if lvl == 'B1':
         for s in SECTIONS:
             out += [(s.hl, NICHE_Y - OUT_T, s.c + 0.04, NICHE_Y), (s.c + 0.04, NICHE_Y, s.c + 0.24, DEPTH - OUT_T)]
@@ -349,12 +381,14 @@ def outer_walls(lvl):
 # ----------------------------------------------------------------------------- facade materials
 
 def bands(x, y, n, z0, z1):
-    """The outer faces of the body between z0 and z1 as [(z0, z1, material)]. The ends are plain. The two long
-    facades have a plinth, a rough panel between the storeys and a smooth field in the height of the windows."""
+    """The outer faces of the body between z0 and z1 as [(z0, z1, material)]. The ends (the owner: brick, not the yellow
+    plaster of the photos) and the side walls of the loggias are brick. The two long facades have a plinth, a rough panel
+    between the storeys and a smooth field in the height of the windows."""
     if z0 < FH and any(s.niche[0] - 0.01 < x < s.niche[2] + 0.01 and s.niche[1] - 0.01 < y < DEPTH - 0.01 for s in SECTIONS):
         return [(z0, z1, 'k14_brick')]          # the walls of the yard niche are brick (sheet 20)
     if abs(n[0]) > 0.5:
-        return [(z0, z1, 'k14_side')]
+        base = GROUND + 0.665
+        return [(a, b, m) for a, b, m in ((z0, min(z1, base), 'k14_base'), (max(z0, base), z1, 'k14_brick')) if b - a > 1e-6]
     marks = [GROUND + 0.665] + [v for f in FLOOR.values() for v in (f + SILL, f + HEAD)]
     cuts = sorted({z0, z1, *[v for v in marks if z0 < v < z1]})
     out = []
@@ -367,7 +401,7 @@ def bands(x, y, n, z0, z1):
 
 def facade(x, y, n):
     """Material of a face of a slab edge or of an attic wall."""
-    return 'k14_side' if abs(n[0]) > 0.5 else 'k14_panel'
+    return 'k14_brick' if abs(n[0]) > 0.5 else 'k14_panel'
 
 
 # ----------------------------------------------------------------------------- one level
@@ -386,7 +420,9 @@ class Level:
         boxes = [door_rect(d, 0.03) for d in doors] + [g[1] for g in gaps] + windows
         halls = [(s.hl, 0.0, s.hr, HALL_Y) for s in SECTIONS]
         cuts = pockets(lvl)
-        grid = self.grid = K.Grid(np, walls + boxes + [BODY] + halls + cuts + [(s.hl, 0.0, s.c + 0.04, DEPTH) for s in SECTIONS])
+        low = [r for s in SECTIONS for r in s.low] if lvl in ('B1', 'F1') else []
+        grid = self.grid = K.Grid(np, walls + boxes + [BODY] + halls + cuts + low + [(s.hl, 0.0, s.c + 0.04, DEPTH) for s in SECTIONS])
+        self.low = grid.mask(low)
         self.inside = grid.mask([BODY]) & ~grid.mask(cuts)
         self.void = np.zeros(grid.shape, bool)
         self.solid = grid.mask(walls) & self.inside
@@ -530,11 +566,20 @@ def build_level(k, fr, lvl):
     def room_wall(r):
         return 'whitewash' if lvl == 'B1' else wall_mat.get(names[r]['name'], 'plaster')
 
+    LOW = L.count + 1       # the tag of a face at an entrance, below the 1st floor: the number of its room + LOW
+
     def side(tag, x, y, n, z0, z1):
+        if tag >= LOW:
+            # the oil paint from the floor of the entrance up to LOW_TOP; below that floor it is the basement
+            floor = GROUND if y < RUN[1] else YARD
+            cuts = sorted({z0, z1, *[v for v in (floor, LOW_TOP) if z0 < v < z1]})
+            return [(a, b, room_wall(tag - LOW) if (a + b) / 2 < floor or (a + b) / 2 > LOW_TOP else 'k14_stairpaint_low') for a, b in zip(cuts, cuts[1:])]
         if tag <= -2:
             kind = L.holes[-2 - tag]['kind']
             if kind == 'open' and y > DEPTH - OUT_T - 0.1:
                 return [(z0, z1, 'k14_brick')]          # the basement wall at the sides of a yard niche
+            if kind == 'open' and lvl == 'B1' and y < OUT_T + 0.1:
+                return [(z0, z1, 'k14_stairpaint_low')]     # the way from the tower to the stair hall
             return [(z0, z1, 'concrete' if kind in ('window', 'balcony') else 'plaster' if kind == 'open' else 'frame')]
         if tag == 0:
             return bands(x, y, n, z0, z1)
@@ -545,11 +590,12 @@ def build_level(k, fr, lvl):
     hz1 = np.array([h['z1'] for h in L.holes] + [0.0])
     cuts = sorted({L.zb, L.zt, *[min(max(v, L.zb), L.zt) for h in L.holes for v in (h['z0'], h['z1'])]})
     acc = defaultdict(list)
+    tags = np.where(L.low & (L.lab > 0), L.lab + LOW, L.lab)
     for za, zc in zip(cuts, cuts[1:]):
         if zc - za < 1e-4:
             continue
         opened = (L.hid >= 0) & (hz0[L.hid] <= za + 1e-4) & (hz1[L.hid] >= zc - 1e-4)
-        K.boundary(np, L.solid & ~opened, np.where(opened, -2 - L.hid, L.lab), acc, (za, zc))
+        K.boundary(np, L.solid & ~opened, np.where(opened, -2 - L.hid, tags), acc, (za, zc))
     K.emit_sides(fr, gs, grid, acc, side)
     for h in L.holes:
         x0, y0, x1, y1 = h['rect']
@@ -579,7 +625,7 @@ def build_level(k, fr, lvl):
             out = 1 if not h['in'][1] else -1                      # the leaf opens out into the niche (sheet 19)
             # near the outer face of the wall: the light of the corridor (lights.js) reaches 0.2 m into its walls
             line = (t1 - 0.04) if out > 0 else (t0 + 0.04)
-            k.door_leaf(f'door_J{block_at((x0 + x1) / 2) + 1}_yard', fr, True, line, u0 + 0.02, u1 - 0.02, h['z0'] + 0.012, h['z1'] - 0.03,
+            k.door_leaf(f'door_J{block_at((x0 + x1) / 2) + 1}_yard', fr, True, line, u0 + DOOR_GAP, u1 - DOOR_GAP, h['z0'] + DOOR_GAP, h['z1'] - DOOR_GAP,
                         line, 0.05, 'k14_yard_door', (0, out), 'entrance', hinge_end=hinge_end)
         elif h['kind'] != 'open':
             p, s = h.get('plan'), None
@@ -644,7 +690,7 @@ def stair_voids(lvl):
     of the corridor with the yard door and its niche (their floor is 0.525 m lower: `build_stair`)."""
     out = []
     for s in SECTIONS:
-        out += [(s.hl, 0.0, s.c, RUN[1]), (s.c, 0.0, s.hr, 1.87 if lvl == 'F1' else 1.57)]
+        out += [(s.hl, 0.0, s.c, RUN[1]), (s.c, 0.0, s.hr, RUN[1] if lvl == 'F1' else RUN[1] - 0.30)]
         if lvl == 'F1':
             out += [(s.c + ROOM_T / 2, WELL[0], s.hr, WELL[1]), (s.hl, STEPS[0], s.c - ROOM_T / 2, DEPTH),
                     (s.c - ROOM_T / 2, NICHE_Y - OUT_T, s.c + 0.04, DEPTH)]
@@ -694,10 +740,18 @@ def build_slabs(k, fr):
     grid = K.Grid(np, [BODY, roof] + halls + common + attic_walls() + up + out + [v for vs in voids.values() for v in vs])
     foot, land, land1 = grid.mask([BODY]), grid.mask(halls), grid.mask(common)
     in_void = lambda x, y, lvl: any(v[0] - 0.02 < x < v[2] + 0.02 and v[1] - 0.02 < y < v[3] + 0.02 for v in voids[lvl])
+
+    def void_side(x, y, lvl):
+        """The edge of a floor slab in the opening of a flight: a strip of the wall of the stair hall."""
+        if lvl != 'F1':
+            return 'plaster'
+        if y > NICHE_Y - 0.01:
+            return 'k14_brick'                          # the yard niche
+        return 'k14_stairpaint_low' if any(x < s.c + ROOM_T and x > s.hl - 0.02 for s in SECTIONS) or y < RUN[1] + 0.01 else 'whitewash'
     K.extrude(k, fr, gs, grid, foot, BASE - 0.2, BASE, lambda x, y, n: None, {'concrete': foot}, None)
     for lvl in FLOORS:
         floor = foot & ~grid.mask(voids[lvl])
-        side = lambda x, y, n, lvl=lvl: 'plaster' if in_void(x, y, lvl) else facade(x, y, n)
+        side = lambda x, y, n, lvl=lvl: void_side(x, y, lvl) if in_void(x, y, lvl) else facade(x, y, n)
         top = land1 if lvl == 'F1' else land
         K.extrude(k, fr, gs, grid, floor, FLOOR[lvl] - SLAB, FLOOR[lvl], side, {'terrazzo': top, 'concrete': ~top},
                   {'concrete': floor} if lvl == 'F1' else {'stair_ceiling': floor & land, 'ceiling': floor & ~land})
@@ -719,17 +773,74 @@ def build_slabs(k, fr):
             fr.box(gs, a, b, y0, y1, ROOF_TOP, CURB, curb, skip=('-z', '-x', '+x'))
 
 
+# The loggias from the street photos (April 2024, June 2026): for each loggia of LOGGIAS the floors F1..F5, the outer face of
+# the screen (c concrete, w white siding, g green, o orange, r rusty sheets, d dark tiles) and '#' = glazed.
+LOGGIA_LOOK = [
+    ('d#', 'r#', 'g', 'w#', 'c#'),        # S1, at the end of the house
+    ('w#', 'c', 'o#', 'w#', 'c#'),        # S1 | S2
+    ('w#', 'c', 'w#', 'w#', 'w#'),
+    ('w#', 'c#', 'w#', 'c', 'c#'),        # S2 | S3
+    ('w#', 'c', 'w#', 'g', 'c#'),
+    ('c', 'd#', 'c', 'c', 'w#'),          # S3, at the end of the house
+]
+SHEET = dict(c='k14_rail', w='k14_sheet_white', g='k14_sheet_green', o='k14_sheet_orange', r='k14_sheet_rust', d='metal_dark')
+
+
+def rail_line(k, fr, pts, z):
+    """A thin railing on the roof along the package points `pts`: posts each 2 m or less, two rails at 0.4 and 0.8 m."""
+    gd, gc = k.GEO['deco'], k.GEO['col']
+    for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+        for h in (0.4, 0.8):
+            fr.beam(gd, (x0, y0, z + h), (x1, y1, z + h), 0.03, 0.03, 'metal_dark')
+        n = max(1, math.ceil(math.hypot(x1 - x0, y1 - y0) / 2.0))
+        for i in range(n + 1):
+            x, y = x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n
+            fr.box(gd, x - 0.015, x + 0.015, y - 0.015, y + 0.015, z, z + 0.8, 'metal_dark', skip=('-z',))
+        fr.box(gc, min(x0, x1) - 0.02, max(x0, x1) + 0.02, min(y0, y1) - 0.02, max(y0, y1) + 0.02, z, z + 0.85, 'concrete')
+
+
+def build_roof_rails(k, fr):
+    """The railing on the edge of the roof and on the towers (street photos)."""
+    e, z, zt = 0.10, ROOF_TOP, TOWER_TOP + 0.07
+    first, last = SECTIONS[0], SECTIONS[-1]
+    rail_line(k, fr, [(first.l - 0.1, e), (e, e), (e, DEPTH - e), (LENGTH - e, DEPTH - e), (LENGTH - e, e), (last.r + 0.1, e)], z)
+    for s, t in zip(SECTIONS, SECTIONS[1:]):
+        rail_line(k, fr, [(s.r + 0.1, e), (t.l - 0.1, e)], z)
+    for s in SECTIONS:
+        rail_line(k, fr, [(s.l + e, -e), (s.l + e, s.f + e), (s.xf - e, s.f + e), (s.xf - e, s.yr + e), (s.r - e, s.yr + e), (s.r - e, -e)], zt)
+
+
+def build_foot(k, fr):
+    """The light wells of the basement along the street facade (a concrete rim with a grating) and the downpipe beside
+    each tower (street photos)."""
+    gs, gd = k.GEO['solid'], k.GEO['deco']
+    z0, z1 = GROUND, GROUND + 0.14
+    for s in SECTIONS:
+        for x in (s.l - 3.9, s.r + 1.9):
+            a, b, d, w = x, x + 1.7, -0.62, 0.10
+            fr.box(gs, a, b, d, d + w, z0, z1, 'curb', skip=('-z',))
+            for p in (a, b - w):
+                fr.box(gs, p, p + w, d + w, 0.0, z0, z1, 'curb', skip=('-z', '-x', '+x'))
+            fr.box(gs, a + w, b - w, d + w, 0.0, z0, z0 + 0.03, 'metal_dark', skip=('-z', '-x', '+x', '-y', '+y'))
+            for i in range(11):
+                t = a + w + (i + 0.5) * (b - a - 2 * w) / 11
+                fr.box(gd, t - 0.012, t + 0.012, d + w, 0.0, z1 - 0.03, z1 - 0.005, 'galvanized', skip=('-z',))
+        fr.box(gd, s.r + 0.05, s.r + 0.11, -0.09, -0.03, GROUND, GROUND + 2.6, 'metal_dark', skip=('-z',))
+
+
 def build_facade(k, fr):
     """The parts of the facades that stand out of the walls: a brick pilaster at each section edge and the small
     dark vents of the attic (6 for each wall field) on both long facades; on the yard facade a brick pilaster also at
     the inner side of each loggia and beside each yard niche (sheet 15). The screens of the loggias: a panel of 1.0 m
-    with a rail on its top (sheet 21; colour #AE9E91 of sheet 20)."""
+    with a cap, and the sheets and the glazing of LOGGIA_LOOK."""
     gs, gd, gc = k.GEO['solid'], k.GEO['deco'], k.GEO['col']
     brick = lambda kk, c, n: 'flashing' if kk == '+z' else 'k14_brick'
-    for e in EDGES:
-        fr.box(gs, e - 0.18, e + 0.18, -0.12, 0.0, GROUND - 0.3, ROOF, brick, skip=('-z',))
-        w = 0.15 if 0 < e < LENGTH else 0.18           # between two loggias: as wide as the wall between them
-        fr.box(gs, e - w, e + w, DEPTH, DEPTH + 0.12, GROUND - 0.3, ROOF, brick, skip=('-z', '-y'))
+    for e in EDGES:         # at the ends of the house as wide as the end wall, between two loggias as the wall between them
+        end = (0.0, END_T) if e == 0 else (LENGTH - END_T, LENGTH) if e == LENGTH else None
+        a, b = end or (e - 0.18, e + 0.18)
+        fr.box(gs, a, b, -0.12, 0.0, GROUND - 0.3, ROOF, brick, skip=('-z',))
+        a, b = end or (e - SECT_T / 2, e + SECT_T / 2)
+        fr.box(gs, a, b, DEPTH, DEPTH + 0.12, GROUND - 0.3, ROOF, brick, skip=('-z', '-x'))
     for s in SECTIONS:
         for a, b in ((s.L, s.l), (s.r, s.R)):
             for i in range(6):
@@ -737,26 +848,31 @@ def build_facade(k, fr):
                 fr.box(gd, t - 0.046, t + 0.046, -0.016, 0.0, 14.33, 14.423, 'metal_dark')
         piers = [s.loggias[0][2] + OUT_T / 2, s.loggias[1][0] - OUT_T / 2]
         for x in piers:
-            fr.box(gs, x - 0.18, x + 0.18, DEPTH, DEPTH + 0.12, GROUND - 0.3, ROOF, brick, skip=('-z', '-y'))
+            fr.box(gs, x - 0.18, x + 0.18, DEPTH, DEPTH + 0.12, GROUND - 0.3, ROOF, brick, skip=('-z', '-x'))
         # beside the niche: from its left wall outward, so that the opening of the niche stays free
-        fr.box(gs, s.hl - 0.36, s.hl, DEPTH, DEPTH + 0.12, GROUND - 0.3, ROOF, brick, skip=('-z', '-y'))
+        fr.box(gs, s.hl - 0.36, s.hl, DEPTH, DEPTH + 0.12, GROUND - 0.3, ROOF, brick, skip=('-z', '-x'))
         for a, b in ((s.L + 0.18, piers[0] - 0.18), (piers[0] + 0.18, s.hl - 0.36), (s.hl, piers[1] - 0.18), (piers[1] + 0.18, s.R - 0.18)):
             n = max(1, round((b - a) / 2.2))
             for i in range(n):
                 t = a + (i + 0.5) * (b - a) / n
                 fr.box(gd, t - 0.046, t + 0.046, DEPTH, DEPTH + 0.016, 14.33, 14.423, 'metal_dark')
     # the loggia screens: between the walls on the two sides of a loggia, 1 cm behind the edge of its slab
-    rail = lambda kk, c, n: 'concrete' if kk == '+z' else 'k14_rail'
-    for x0, _, x1, _ in LOGGIAS:
-        a = x0 + (END_T if x0 < 1e-6 else 0.15)
-        b = x1 - (END_T if x1 > LENGTH - 1e-6 else 0.15)
-        if not any(abs(x0 - e) < 1e-6 for e in EDGES):
-            a = x0
-        if not any(abs(x1 - e) < 1e-6 for e in EDGES):
-            b = x1
-        for f in FLOORS:
+    for looks, (a, _, b, _) in zip(LOGGIA_LOOK, LOGGIAS):
+        for f, look in zip(FLOORS, looks):
             z = FLOOR[f]
+            m = SHEET[look[0]]
+            rail = lambda kk, c, n: 'concrete' if kk == '+z' else m if kk == '+x' else 'k14_rail'
             fr.box(gs, a, b, DEPTH - 0.09, DEPTH - 0.01, z, z + 0.98, rail, skip=('-z',))
+            if look[0] in 'gor':          # the ribs of a corrugated sheet
+                n = round((b - a) / 0.2)
+                for i in range(n):
+                    t = a + (i + 0.5) * (b - a) / n
+                    fr.box(gd, t - 0.03, t + 0.03, DEPTH - 0.01, DEPTH + 0.005, z + 0.02, z + 0.97, m, skip=('-x', '-z', '+z'))
+            elif look[0] == 'w':          # siding boards
+                for i in range(1, 7):
+                    fr.box(gd, a, b, DEPTH - 0.01, DEPTH + 0.004, z + i * 0.14 - 0.01, z + i * 0.14 + 0.01, 'k14_rail', skip=('-x', '+y', '-y'))
+            if look[1:] == '#':           # glazed: a window on the cap of the screen, up to the slab above
+                k.window_unit(fr, True, DEPTH - 0.02, -1, a, b, z + 1.03, z + FH - SLAB, style='loggia')
             fr.box(gd, a, b, DEPTH - 0.11, DEPTH + 0.01, z + 0.98, z + 1.03, 'concrete', skip=('-z',))
             fr.box(gc, a, b, DEPTH - 0.11, DEPTH + 0.01, z, z + 1.1, 'concrete')
 
@@ -773,77 +889,118 @@ def build_stair(k, s):
     fr = Frame(k)
     gs, gd, gc = k.GEO['solid'], k.GEO['deco'], k.GEO['col']
     c, hl, hr, il, ir, f, fi = s.c, s.hl, s.hr, s.il, s.ir, s.f, s.fi
+    xf, xi, yr, yi = s.xf, s.xi, s.yr, s.yi
     left, right = (hl, c - 0.08), (c + 0.08, hr)
     land = lambda kk, cc, n: 'terrazzo' if kk == '+z' else ('stair_ceiling' if kk == '-z' else 'plaster')
     mids = [FLOOR[lvl] + FH / 2 for lvl in FLOORS[:-1]]
 
+    CHAMBER, BACK = mids[0] - 0.14, -0.55         # the ceiling of the refuse chamber and the front face of its back wall
+
     def shell(kk, cc, n):
         """A wall of the tower: brick outside and in the reveals, plaster in the stair hall."""
         x, y, z = plan_of(cc)
-        if abs(n[2]) > 0.5:
-            return 'flashing' if z > TOWER_TOP - 0.01 else 'concrete'
+        if abs(n[2]) > 0.5:         # LOW_TOP: a joint of the two paints in the wall, not a face
+            return None if min(abs(z - LOW_TOP), abs(z - CHAMBER)) < 0.01 else 'flashing' if z > TOWER_TOP - 0.01 else 'concrete'
         nx, ny = plan_dir(n)
-        if z > GROUND and ((abs(x - il) < 0.01 and nx > 0.5) or (abs(x - ir) < 0.01 and nx < -0.5) or (abs(y - fi) < 0.01 and ny > 0.5)):
-            return 'k14_stairpaint'
-        if y > -0.01 and ny > 0.5:
-            return 'k14_stairpaint' if il - 0.05 < x < ir + 0.05 or x < s.l + 0.05 or x > s.r - 0.05 else None
-        return 'k14_brick'
+        x, y = x + nx * 0.02, y + ny * 0.02          # a point in front of the face
+        if z > GROUND and il < x < s.r and y > fi and (x < xi or y > yi):
+            if z < CHAMBER and x < xi and y < BACK:
+                return 'whitewash'
+            return 'k14_stairpaint_low' if z < LOW_TOP else 'k14_stairpaint'
+        # y = 0: the end of a side wall. It stands 4 to 11 cm out of the wall of the stair hall behind it.
+        return 'k14_stairpaint_low' if y > 0.0 and z < LOW_TOP else 'k14_stairpaint' if y > 0.0 else 'k14_brick'
 
-    # the tower: the front wall with the street door, the right wall, the left wall with the 4 windows
+    # The tower (`Section`): the front wall with the ribbed door of the refuse chamber, the return wall, the wall of the
+    # recess with the street door and 4 windows, the right wall, the left wall with 4 windows
     z0 = GROUND - 0.5
-    K.wall_with_holes(fr, gs, s.l, s.r, f, fi, z0, TOWER_TOP, [(*s.door, GROUND, GROUND + 2.13)], shell)
-    fr.box(gs, s.r - OUT_T, s.r, fi, 0.0, z0, TOWER_TOP, shell)
+    joints = (GROUND, LOW_TOP, CHAMBER)
     across = Frame(k, lambda a, d: (d, a))
+    panes = [(*s.pane, m + 0.85, m + 1.80) for m in mids]
+    K.wall_with_holes(fr, gs, s.l, xf, f, fi, z0, TOWER_TOP, [(*s.refuse, GROUND, GROUND + 2.10)], shell, joints)
+    K.wall_with_holes(across, gs, fi, yr, xi, xf, z0, TOWER_TOP, [], shell, joints)
+    K.wall_with_holes(fr, gs, xi, s.r, yr, yi, z0, TOWER_TOP, [(*s.door, GROUND, GROUND + 2.10)] + panes, shell, joints)
+    for a0, a1, za, zb in panes:
+        k.window_unit(fr, True, yr + 0.10, 1, a0, a1, za, zb, style='single')
+    K.wall_with_holes(across, gs, yi, 0.0, s.r - OUT_T, s.r, z0, TOWER_TOP, [], shell, joints)
     wins = [(-1.69, -0.54, m + 0.80, m + 1.98) for m in mids]
-    K.wall_with_holes(across, gs, fi, 0.0, s.l, s.l + OUT_T, z0, TOWER_TOP, wins, shell)
+    K.wall_with_holes(across, gs, fi, 0.0, s.l, s.l + OUT_T, z0, TOWER_TOP, wins, shell, joints)
     for a0, a1, za, zb in wins:
-        k.window_unit(fr, False, s.l + 0.151, 1, a0, a1, za, zb)
-    fr.box(gs, s.l - 0.05, s.r + 0.05, f - 0.05, 0.0, TOWER_TOP, TOWER_TOP + 0.07, lambda kk, cc, n: 'roof' if kk == '+z' else 'flashing')
-    fr.box(gs, il, ir, fi, 0.0, ATTIC - SLAB, ATTIC, land, skip=('-x', '+x', '-y', '+y'))
-    k.door_leaf(f'door_J{s.i + 1}_entrance', fr, True, f + 0.15, s.door[0] + 0.02, s.door[1] - 0.02, GROUND + 0.012, GROUND + 2.10,
-                f + 0.15, 0.05, 'k14_door', (0, 1), 'entrance', hinge_end=True)
-    # the canopy (2.89 x 1.48) and the bracket of the lamp above it
-    fr.box(gs, *s.canopy, f - 1.48, f, GROUND + 2.24, GROUND + 2.35, lambda kk, cc, n: 'roof' if kk == '+z' else 'metal_dark', skip=('+y',))
-    fr.box(gd, c - 0.26, c - 0.21, f - 0.09, f, mids[0], mids[0] + 2.3, 'metal_dark', skip=('+y',))
-    fr.box(gd, c - 0.26, c - 0.21, f - 0.64, f - 0.09, mids[0] + 2.25, mids[0] + 2.32, 'metal_dark')
-    fr.box(gd, c - 0.38, c - 0.09, f - 0.93, f - 0.48, mids[0] + 2.17, mids[0] + 2.25, 'galvanized')
+        k.window_unit(fr, False, s.l + 0.151, 1, a0, a1, za, zb, style='single')
+    flash = lambda kk, cc, n: 'roof' if kk == '+z' else 'flashing'
+    fr.box(gs, s.l - 0.05, xf + 0.05, f - 0.05, 0.0, TOWER_TOP, TOWER_TOP + 0.07, flash)
+    fr.box(gs, xf + 0.05, s.r + 0.05, yr - 0.05, 0.0, TOWER_TOP, TOWER_TOP + 0.07, flash, skip=('+y',))
+
+    def floors(za, zb, y1, skip=()):
+        """A slab in the two parts of the tower, up to y1."""
+        fr.box(gs, il, xi, fi, y1, za, zb, land, skip=skip)
+        fr.box(gs, xi, ir, yi, y1, za, zb, land, skip=skip)
+
+    floors(ATTIC - SLAB, ATTIC, 0.0, ('-x', '+x', '-y', '+y'))
+    k.door_leaf(f'door_J{s.i + 1}_entrance', fr, True, yr + 0.10, s.door[0] + DOOR_GAP, s.door[1] - DOOR_GAP, GROUND + DOOR_GAP, GROUND + 2.10 - DOOR_GAP,
+                yr + 0.10, 0.05, 'k14_steel_door', (0, 1), 'entrance')
+    k.door_leaf(f'door_J{s.i + 1}_refuse', fr, True, f + 0.06, s.refuse[0] + DOOR_GAP, s.refuse[1] - DOOR_GAP, GROUND + DOOR_GAP, GROUND + 2.10 - DOOR_GAP,
+                f + 0.06, 0.05, 'k14_door', (0, 1), 'refuse')
+    fr.box(gd, s.door[1] + 0.10, s.door[1] + 0.18, yr - 0.03, yr, GROUND + 1.25, GROUND + 1.40, 'galvanized', skip=('+x',))     # the code lock
+    # the refuse chamber (street photos; the report on series 103: a chamber with a door of its own beside the entrance, a chute
+    # from the mid landings): its back wall and its right wall under the first mid landing, a container, the chute
+    paint = lambda kk, cc, n: ('k14_stairpaint_low' if plan_of(cc)[2] < LOW_TOP else 'k14_stairpaint') if kk in ('+x', '-y') else 'whitewash' if abs(n[2]) < 0.5 else None
+    for za, zb in ((GROUND, LOW_TOP), (LOW_TOP, CHAMBER)):
+        fr.box(gs, il, xi, BACK, BACK + 0.12, za, zb, paint)
+        fr.box(gs, xi - 0.12, xi, yr, BACK, za, zb, paint, skip=('+x', '-x'))
+    fr.box(gd, xi - 0.78, xi - 0.14, fi + 0.10, fi + 0.62, GROUND, GROUND + 0.95, 'galvanized', skip=('-z',))
+    px, py, pr = xi - 0.30, fi + 0.27, 0.20
+    ring = [(px + pr * math.cos(math.pi * i / 4), py + pr * math.sin(math.pi * i / 4)) for i in range(9)]
+    for (x0, y0), (x1, y1) in zip(ring, ring[1:]):
+        nh = ((x0 + x1) / 2 - px, (y0 + y1) / 2 - py, 0)
+        fr.poly(gs, [(x0, y0, CHAMBER - 0.35), (x1, y1, CHAMBER - 0.35), (x1, y1, ATTIC - SLAB), (x0, y0, ATTIC - SLAB)], 'concrete', nh)
+    for m in mids:
+        fr.box(gd, px - 0.15, px + 0.15, py + pr - 0.03, py + pr + 0.04, m + 0.70, m + 1.00, 'metal_dark')
+    # the canopy over both doors, the bracket of the old lamp on the brick wall
+    top = lambda kk, cc, n: 'roof' if kk == '+z' else 'concrete' if kk == '-z' else 'metal_dark'
+    fr.box(gs, s.canopy[0], xf, f - 0.40, f, GROUND + 2.24, GROUND + 2.40, top, skip=('+x', '-y'))
+    fr.box(gs, xf, s.canopy[1], f - 0.40, yr, GROUND + 2.24, GROUND + 2.40, top, skip=('+x', '+y'))
+    fr.box(gs, xf, s.r, f, yr, GROUND - 0.2, GROUND, lambda kk, cc, n: 'asphalt' if kk == '+z' else 'concrete', skip=('-z',))
+    za = mids[1] + 0.9
+    fr.box(gd, px - 0.33, px - 0.29, f - 0.05, f, za, za + 0.75, 'metal_dark', skip=('+x',))
+    fr.beam(gd, (px - 0.31, f - 0.03, za + 0.72), (px - 0.31, f - 0.42, za + 0.98), 0.035, 0.035, 'metal_dark')
     # the entrance level: the floor at the door and under the first flights; 5 risers to the 1st floor. The basement
     # room under the stair hall has this floor as a low ceiling.
-    fr.box(gs, il, ir, fi, 0.0, GROUND - 0.2, GROUND, land, skip=('-z',))
+    floors(GROUND - 0.2, GROUND, 0.0, ('-z',))
     fr.box(gs, hl, c, 0.0, RUN[1], GROUND - 0.2, GROUND, land)
-    fr.box(gs, c, hr, 0.0, 1.87, GROUND - 0.2, GROUND, land)
-    fr.box(gs, hl, c, RUN[1] - 0.12, RUN[1], GROUND, FLOOR['F1'] - 0.2, 'plaster', skip=('-z',))
-    K.flight(k, fr, right, ENTRY, GROUND, 1.87, FLOOR['F1'], 5, rail=right[0] + 0.02, blocks=GROUND)
-    # the corridor to the yard: 3 risers down, the floor of the yard door and of the niche, 2 risers to the ground.
+    fr.box(gs, c, hr, 0.0, RUN[1], GROUND - 0.2, GROUND, land)
+    fr.box(gs, hl, c, RUN[1] - 0.12, RUN[1], GROUND, FLOOR['F1'] - 0.2, 'k14_stairpaint_low', skip=('-z',))
+    K.flight(k, fr, right, ENTRY, GROUND, RUN[1], FLOOR['F1'], 5, rail=right[0] + 0.02, blocks=GROUND)
+    # the corridor to the yard: 3 risers down, the floor of the yard door and of the niche, 3 risers to the ground.
     # The floor lies over the basement; the walls round it go down to it (the floor slab of the 1st floor is open there)
     a, b, e = hl, c - ROOM_T / 2, c + 0.04
     door = (c - 1.42, c - 0.22)                 # the opening of the yard door (sheet 03: 1.20 m)
-    yard = lambda kk, cc, n: 'concrete' if kk in ('+z', '+y') else 'plaster'
+    yard = lambda kk, cc, n: 'concrete' if kk in ('+z', '+x') else 'plaster'
     K.flight(k, fr, (a, b), STEPS[1], YARD, STEPS[0], FLOOR['F1'], 3)
-    fr.box(gs, a, b, STEPS[1], DEPTH, YARD - 0.2, YARD, lambda kk, cc, n: ('terrazzo' if plan_of(cc)[1] < NICHE_Y - OUT_T else 'concrete') if kk == '+z' else yard(kk, cc, n), skip=('-x',))
-    fr.box(gs, b, e, NICHE_Y - OUT_T, DEPTH, YARD - 0.2, YARD, yard, skip=('-x', '+x'))
-    K.flight(k, fr, (a, e), DEPTH + 0.35, GROUND, DEPTH, YARD, 2, blocks=GROUND)
+    fr.box(gs, a, b, STEPS[1], DEPTH, YARD - 0.2, YARD, lambda kk, cc, n: ('terrazzo' if plan_of(cc)[1] < NICHE_Y - OUT_T else 'concrete') if kk == '+z' else yard(kk, cc, n), skip=('+y',))
+    fr.box(gs, b, e, NICHE_Y - OUT_T, DEPTH, YARD - 0.2, YARD, yard, skip=('+y', '-y'))
+    K.flight(k, fr, (a - 0.36, e), DEPTH + 0.72, GROUND, DEPTH + 0.12, YARD, 3, blocks=GROUND)
+    fr.box(gs, a, e, DEPTH, DEPTH + 0.12, GROUND, YARD, 'concrete', skip=('-z', '-x'))
     for u0, u1 in ((a, door[0]), (door[1], e)):           # the yard wall beside the door, below the floor slab
-        fr.box(gs, u0, u1, NICHE_Y - OUT_T, NICHE_Y, YARD, FLOOR['F1'], lambda kk, cc, n: 'k14_brick' if kk == '+y' else 'plaster', skip=('-z', '+z'))
-    fr.box(gs, e, e + 0.2, NICHE_Y - OUT_T, DEPTH - OUT_T, YARD - 0.2, -SLAB, lambda kk, cc, n: 'k14_brick' if kk == '-x' else 'plaster', skip=('+z',))
-    fr.box(gs, b, c + ROOM_T / 2, STEPS[0], NICHE_Y - OUT_T, YARD - 0.2, -SLAB, 'plaster', skip=('+z',))
+        fr.box(gs, u0, u1, NICHE_Y - OUT_T, NICHE_Y, YARD, FLOOR['F1'], lambda kk, cc, n: 'k14_brick' if kk == '+x' else 'k14_stairpaint_low', skip=('-z', '+z'))
+    fr.box(gs, e, e + 0.2, NICHE_Y - OUT_T, DEPTH - OUT_T, YARD - 0.2, -SLAB, lambda kk, cc, n: 'k14_brick' if kk == '+y' else 'plaster', skip=('+z',))
+    fr.box(gs, b, c + ROOM_T / 2, STEPS[0], NICHE_Y - OUT_T, YARD - 0.2, -SLAB, lambda kk, cc, n: 'k14_stairpaint_low' if kk == '+y' else 'whitewash', skip=('+z',))
     # a brick lining of 12 cm on the right side of the niche: the face of its wall is in the light of the basement room
     # behind it (lights.js: 2 cells of 10 cm into its walls; one grid row up to the floor slab of the 1st floor), and
     # that room is dark
-    fr.box(gs, e - 0.12, e, NICHE_Y, DEPTH, YARD, FH - SLAB, 'k14_brick', skip=('+x', '-z', '+z'))
+    fr.box(gs, e - 0.12, e, NICHE_Y, DEPTH, YARD, FH - SLAB, 'k14_brick', skip=('-y', '-z', '+z'))
     # the flights and the mid landings; the first mid landing is thinner: the street door opens under it
     for lvl, m in zip(FLOORS, mids):
         z = FLOOR[lvl]
         t = 0.14 if lvl == 'F1' else 0.2
         K.flight(k, fr, left, RUN[1], z, RUN[0] + 0.30, m, 8, rail=left[1] - 0.02)
-        fr.box(gs, il, ir, fi, RUN[0], m - t, m, land)
-        fr.box(gs, il, c, RUN[0], RUN[0] + 0.30, m - t, m, land, skip=('-y',))
-        K.flight(k, fr, right, RUN[0], m, 1.57, z + FH, 8, rail=right[0] + 0.02)
+        floors(m - t, m, RUN[0])
+        fr.box(gs, hl, c, RUN[0], RUN[0] + 0.30, m - t, m, land, skip=('-x',))
+        K.flight(k, fr, right, RUN[0], m, RUN[1] - 0.30, z + FH, 8, rail=right[0] + 0.02)
         # the rail of the mid landing at the gap between the flights
         fr.box(gc, c - 0.08, c + 0.08, RUN[0] - 0.02, RUN[0] + 0.02, m, m + 1.1, 'concrete')
     # the 5th floor: a rail at the edge of the landing, over the flight that comes up
     z5 = FLOOR['F5']
-    for p0, p1 in (((hl, RUN[1]), (c, RUN[1])), ((c, RUN[1]), (c, 1.57))):
+    for p0, p1 in (((hl, RUN[1]), (c, RUN[1])), ((c, RUN[1]), (c, RUN[1] - 0.30))):
         fr.beam(gd, (*p0, z5 + 0.94), (*p1, z5 + 0.94), 0.05, 0.05, 'handrail')
         n = max(2, round(math.hypot(p1[0] - p0[0], p1[1] - p0[1]) / 0.15))
         for i in range(n + 1):
@@ -965,7 +1122,10 @@ def place_lights(k, fr):
                 if t is None:
                     misses.append(f'{apt} {room}: switch not at the door')
                     t = spot(q, r, ((x0 + x1) / 2, (y0 + y1) / 2), K.SWITCH_HALF, f'{apt} {room} switch')
-                i = lamp(kind, gp((x0 + x1) / 2, (y0 + y1) / 2, CEIL[lvl]), round(turn_, 3), lvl, name, apt or None, room, [grect(v) for v in rects], len(SWITCHES))
+                # the lamp of the corridor: in the middle of the way from the landing to the yard door, at the top of the
+                # flight to the basement
+                at = ((s.hl + s.c) / 2, (HALL_Y + NICHE_Y) / 2) if room == 'Коридор' else ((x0 + x1) / 2, (y0 + y1) / 2)
+                i = lamp(kind, gp(*at, CEIL[lvl]), round(turn_, 3), lvl, name, apt or None, room, [grect(v) for v in rects], len(SWITCHES))
                 switch(gp(*out(t[1], t[2]), FLOOR[lvl] + k.SW_H), t[2], [i])
             # the landing: the panel on the wall at its end, on the left of the door straight ahead; the bulb above it
             t = spot(q, rs, (s.hl + 0.55, HALL_Y), K.PANEL_W / 2 + 0.04, f'{name} {lvl} panel', want=(0, -1), ok=lambda x, y: y > RUN[1] + 0.3)
@@ -978,7 +1138,7 @@ def place_lights(k, fr):
             ys = sorted((py - n[0] * w + n[1] * 0.005, py + n[0] * w + n[1] * (0.005 + K.PANEL_D)))
             fr.box(gc, xs[0], xs[1], ys[0], ys[1], FLOOR[lvl] + K.PANEL_H - 0.46, FLOOR[lvl] + K.PANEL_H + 0.46, 'metal_dark')
     for s in SECTIONS:       # under the canopy of each entrance; the long side of the lamp along the facade
-        lamp('bulkhead', gp(sum(s.door) / 2, s.f - 0.75, GROUND + 2.24), round(math.pi / 2, 3), 'F1', s.name, None, 'Подъезд', [], -1, out=True)
+        lamp('bulkhead', gp(sum(s.door) / 2, (s.f + s.yr) / 2, GROUND + 2.24), round(math.pi / 2, 3), 'F1', s.name, None, 'Подъезд', [], -1, out=True)
     print('K14 lamps', len(LAMPS) - n0[0], 'switches', len(SWITCHES) - n0[1], 'panels', len(PANELS) - n0[2], 'without a place', misses)
 
 
@@ -993,7 +1153,7 @@ PATH_X = 6.0                 # game x of the path behind the house (OpenStreetMa
 def pads():
     """Blender rectangles (X0, X1, Y0, Y1) of the asphalt pads from each street door to the road in front of the
     house. The street doors are at the level of the ground: a pad meets the floor of the tower without a step."""
-    return [(ROAD[1], s.f + AX, -(s.canopy[1] + BZ), -(s.canopy[0] + BZ)) for s in SECTIONS]
+    return [(ROAD[1], s.f + AX, -(s.pad[1] + BZ), -(s.pad[0] + BZ)) for s in SECTIONS]
 
 
 def yard_pads():
@@ -1008,6 +1168,26 @@ def build_site(k):
     asphalt = lambda kk, c, n: 'asphalt' if kk == '+z' else None
     for X0, X1, Y0, Y1 in pads() + yard_pads():
         k.box(gd, X0, X1, Y0, Y1, G, G + 0.012, asphalt)
+    # the curbs of the lawn in front of the house: along the road, and on both sides of each pad (street photos)
+    gs, w, h = k.GEO['solid'], 0.14, 0.10
+    X0 = ROAD[1]
+    sides = [(-Y1, -Y0) for _, _, Y0, Y1 in pads()]              # game z of the pads
+    ends = [BZ + 0.5] + [z for a, b in sides for z in (a - w, b + w)] + [BZ + LENGTH - 0.5]
+    for a, b in zip(ends[::2], ends[1::2]):
+        k.box(gs, X0, X0 + w, -b, -a, G, G + h, 'curb', skip=('-z',))
+    for a, b in sides:
+        for z in (a - w, b):
+            k.box(gs, X0, SECTIONS[0].f + AX - 0.6, -(z + w), -z, G, G + h, 'curb', skip=('-z',))
+
+
+def bushes():
+    """(game x, game z, scale) of the lilacs and the clipped bushes round the house (street photos); build_site.py
+    `place_trees` puts the kind `lilac` of the tree atlas there."""
+    big = [(-14.6, -69.6, 1.35), (-12.6, -70.6, 1.25), (-10.4, -69.8, 1.1), (-14.8, -15.6, 1.2), (-12.8, -14.9, 1.1),
+           (2.9, -19.4, 1.25), (3.6, -21.6, 1.15), (3.0, -23.4, 0.95), (3.4, -52.6, 0.95), (3.7, -47.8, 1.0), (3.4, -34.6, 0.9)]
+    low = [(x, s.c + BZ + d, k) for s in SECTIONS for x, d, k in ((-14.6, -3.0, 0.55), (-15.4, -3.3, 0.5))]
+    low += [(-14.7, SECTIONS[0].c + BZ + 3.2, 0.5), (-14.6, SECTIONS[2].c + BZ + 3.1, 0.5), (3.2, -30.6, 0.45), (3.3, -32.0, 0.5), (3.2, -44.6, 0.45)]
+    return big + low
 
 
 def platform():
@@ -1035,6 +1215,7 @@ def build(k):
     global K
     K = k.K18
     k.MATDEF['k14_stairpaint'] = ('stairpaint', (4.0, FH, DZ), 0.7, 0, 'stairpaint_n', None)    # the band at F1 + 1.5 m
+    k.MATDEF['k14_stairpaint_low'] = ('stairpaint', (4.0, FH, DZ + GROUND), 0.7, 0, 'stairpaint_n', None)
     saved = dict(k.GEO)
     k.GEO.clear()
     STATE.update(levels={}, apartments={}, plan={})
@@ -1043,6 +1224,8 @@ def build(k):
         build_level(k, fr, lvl)
     build_slabs(k, fr)
     build_facade(k, fr)
+    build_roof_rails(k, fr)
+    build_foot(k, fr)
     for s in SECTIONS:
         build_stair(k, s)
     build_site(k)
@@ -1094,7 +1277,11 @@ def meta():
     return dict(
         name='Kalkūnes iela 14',
         x=AX, y=round(DZ, 3), z=BZ,
-        boxes=[world(BODY)] + [world(t) for t in TOWERS],
+        boxes=[world(BODY)] + [world(t) for t in TOWER_PARTS],
+        # the brick walls of each tower for the liners of the holes: [x0, z0, x1, z1, thickness], for each section
+        towers=[[[round(v, 3) for v in (y0 + AX, x0 + BZ, y1 + AX, x1 + BZ, t)] for x0, y0, x1, y1, t in (
+            (s.l, s.f + OUT_T / 2, s.xf, s.f + OUT_T / 2, OUT_T), (s.l + (s.hl - s.l) / 2, s.fi, s.l + (s.hl - s.l) / 2, 0.0, s.hl - s.l),
+            ((s.hr + s.r) / 2, s.yi, (s.hr + s.r) / 2, 0.0, s.r - s.hr))] for s in SECTIONS],
         loggias=[world(g) for g in LOGGIAS],
         niches=[world(s.niche) for s in SECTIONS],
         blocks={s.name: world((s.L, s.f, s.R, DEPTH)) for s in SECTIONS},

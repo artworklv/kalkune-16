@@ -168,7 +168,7 @@ export function plan14(k) {
   const LEVELS = k.cells.levels;                            // B1 F1 F2 F3 F4 F5 AT
   const rows = k.cells.rows, cellY = k.cells.y;             // level boundaries of the cells: B1 | F1 | ... | F5 | AT
   const blockAt = (x, z) => (z < rows[0] ? 0 : z < rows[1] ? 1 : 2);
-  const [body, ...towers] = k.boxes;
+  const body = k.boxes[0];
   const tops = [...cellY.slice(1), k.top];                  // the top of each storey above the basement
   const walls = [];
   // the walls of the body are concrete panels: no brick in a hole
@@ -178,12 +178,9 @@ export function plan14(k) {
       if (wall) walls.push({ ...wall, brick: false });
     }
   }
-  // The brick walls of each tower (they are not in `levels`): the front and the 2 sides, between the outer faces of
-  // the tower and the stair hall in it. One part for each level of the cells; the walls start 0.5 m below the ground
-  // (build_k14.py `build_stair`).
-  towers.forEach(([x0, z0, x1, z1], i) => {
-    const [sx0, sz0, , sz1] = k.stairs[i];
-    const lines = [[(x0 + sx0) / 2, z0, (x0 + sx0) / 2, z1, sx0 - x0], [sx0, (z0 + sz0) / 2, x1, (z0 + sz0) / 2, sz0 - z0], [sx0, (sz1 + z1) / 2, x1, (sz1 + z1) / 2, z1 - sz1]];
+  // The brick walls of each tower (they are not in `levels`): the front of the refuse chamber and the 2 sides. One part
+  // for each level of the cells; the walls start 0.5 m below the ground (build_k14.py `build_stair`).
+  k.towers.forEach((lines, i) => {
     for (const li of LEVELS.keys()) {
       for (const w of lines) walls.push({ ...wallOf(w, li ? cellY[li - 1] : k.ground - 0.5, li ? tops[li - 1] : cellY[0], i * LEVELS.length + li), brick: true });
     }

@@ -236,14 +236,16 @@ front of house 20, the track from its north-west end, and the road from the park
 
 House 14 stands in front of the west end of house 16, at a right angle to it, at the place that the laser scan gives
 for the house with this address. It has 5 floors, a basement, a cold attic and 3 sections (S1–S3). The entrance facade
-looks to the road in front of the house. Each section has a through entrance: the street door D1 in the brick stair
-tower in front of the entrance facade (at the level of the ground, 5 risers up to the 1st floor), and the yard door D2
-at the back of a brick niche of 1.30 m in the yard facade (3 risers down from the corridor of the 1st floor, 2 risers
-down from the niche to the yard). The corridor goes from the landing of the 1st floor to the yard door, past the refuse
+looks to the road in front of the house. Each section has a brick stair tower in front of the entrance facade, as on
+the street photos: its left part has the ribbed door of the refuse chamber, its right part stands 1 m further back and
+has the street door (at the level of the ground, 5 risers up to the 1st floor) and the windows of the mid landings. Each
+section has a through entrance: the yard door D2 is at the back of a brick niche of 1.30 m in the yard facade (3 risers
+down from the corridor of the 1st floor, 3 steps down from the niche to the yard). The corridor goes from the landing of the 1st floor to the yard door, past the refuse
 room, the store and the flight down to the basement. From the street, flat `L` of a landing is on the left hand and
 flat `R` on the right hand. The 1st floor has 2 flats of 3 rooms in each section; the floors 2–5 have 3 flats of 2
 rooms (the middle flat looks to the yard): 42 flats, with the flat numbers of the register in the HUD. The yard facade
 has 6 loggias on each floor at the section edges (1 + 2 + 2 + 1); the rear room of each side flat has the loggia door.
+21 of the 30 loggias are glazed, and their screens have the sheets of the photos. The end walls are brick.
 The walls, doors and windows are those of the owner's plans `Kalkunes14_Plans.pdf` (edition 02 of 21.12.2026):
 `tools/extract_k14.py` reads the lines of the floor plans (sheets 03–07 and 10) into `data/k14/plan.json`, and
 `blender/build_k14.py` builds the house from them inside `build_k16.py`, with the tools of `build_k18.py`. One door of

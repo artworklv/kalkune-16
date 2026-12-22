@@ -597,7 +597,8 @@ export function setupLights({ renderer, scene, camera, meta, fpLayer, autumn, sh
   const units = switches.map((s, j) => {
     const first = lamps[s.lamps[0]], key = first.apt && `${s.house.id}:${first.apt}`;
     if (key && !aptIds.has(key)) aptIds.set(key, aptIds.size);
-    return { id: j, sw: j, house: s.house, lamps: s.lamps, type: first.apt ? 'flat' : 'none', room: roomType(first.name), apt: key ? aptIds.get(key) : -1, on: false, override: null, next: -Infinity };
+    // no flat: the corridor of house 14 has the hours of the stair halls, a basement only its switch
+    return { id: j, sw: j, house: s.house, lamps: s.lamps, type: first.apt ? 'flat' : first.lvl === 'B1' ? 'none' : 'common', room: roomType(first.name), apt: key ? aptIds.get(key) : -1, on: false, override: null, next: -Infinity };
   });
   for (const l of lamps) {
     if (l.sw >= 0) continue;
@@ -663,6 +664,10 @@ export function setupLights({ renderer, scene, camera, meta, fpLayer, autumn, sh
     const { x0: gx, z0: gz, nx, nz, K } = G, rows = H.plan.levels.length;
     const at = (i, k, row) => atK(G, i, k, row);
     const inHall = (l) => l.stair && G.inHall(l);
+    const inBox = (x, z) => K.boxes.some((b) => x >= b[0] && x <= b[2] && z >= b[1] && z <= b[3]);
+    // EDGE_K and more behind the faces of the recess of a tower (it is open to -x and lies on the +z side of the
+    // refuse chamber)
+    const inWalls = (x, z) => inBox(x - EDGE_K, z) && inBox(x, z + EDGE_K);
     // the cells that touch [lo, hi] (`pad` wider), or the cells with their centre in it (pad < 0: narrower)
     const touch = (lo, hi, o, n, pad) => (pad < 0
       ? [Math.max(0, Math.ceil((lo - pad - o) / CELL_K - 0.5)), Math.min(n - 1, Math.floor((hi + pad - o) / CELL_K - 0.5))]
@@ -695,6 +700,8 @@ export function setupLights({ renderer, scene, camera, meta, fpLayer, autumn, sh
         const below = bulbs.find((l) => l.column === row - 1), above = bulbs.find((l) => l.column === row);
         for (let i = i0; i <= i1; i++) {
           for (let k = k0; k <= k1; k++) {
+            // house 14: the recess of the street door is in the rectangle of the hall, but in the open air
+            if (!G.open && !inWalls(gx + (i + 0.5) * CELL_K, gz + (k + 0.5) * CELL_K)) continue;
             const o = at(i, k, row);
             grid[o] = grid[o + 1] = grid[o + 2] = grid[o + 3] = 0;
             if (below) setCell(o, 0, below.i + 1);

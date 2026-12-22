@@ -105,7 +105,7 @@ const SUN_LOW = new THREE.Color(0xff9a5a), SUN_HIGH = new THREE.Color(0xf1dfc2),
 // the water tower (k16_meta.json).
 // House 20 is the first place in the frame of house 20: `uK20Dry` = its game point (x, z) and the cosine and the sine
 // of its turn (house20.js), `uK20DryUp` = the height of its 1st floor. Before the model is loaded this point is far away.
-const DRY_MAX = 32;
+const DRY_MAX = 36;
 const DRY = {
   uK16Dry: { value: Array.from({ length: DRY_MAX }, () => new THREE.Vector4()) },
   uK16DryTop: { value: new Array(DRY_MAX).fill(0) },
@@ -204,7 +204,6 @@ const WEATHER = {
   k16_k14_door: { wet: 0.4 },
   k16_k14_panel: { macro: 0.16, wet: 1 },
   k16_k14_infill: { macro: 0.16, wet: 0.8 },
-  k16_k14_side: { macro: 0.16, wet: 0.8 },
   k16_k14_base: { macro: 0.16, wet: 1 },
   // house 22
   k16_k22_silicate: { macro: 0.16, wet: 0.7 },

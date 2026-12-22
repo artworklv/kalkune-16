@@ -657,7 +657,7 @@ function batchDoors() {
       if (!groups.has(key)) groups.set(key, { house: door.house, parent: door.node.parent, material: o.material, parts: [] });
       // a facade leaf or a gate swings out of the box of its cell: occlusion.js never hides it
       // a hatch lid opens out of its cell (up into the attic or above the roof)
-      const cell = door.kind === 'entrance' || door.kind === 'basement' || door.kind === 'balcony' || door.kind === 'gate' || door.hatch ? -1 : door.cell;
+      const cell = door.kind === 'entrance' || door.kind === 'basement' || door.kind === 'refuse' || door.kind === 'balcony' || door.kind === 'gate' || door.hatch ? -1 : door.cell;
       const part = { mesh: o, rel: new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld), batch: null, id: -1, cell, small: /^k16_(drip|door_brass)$/.test(o.material.name) };
       groups.get(key).parts.push(part);
       door.parts.push(part);
@@ -1029,7 +1029,7 @@ function updateAim() {
       : p.broken ? `Счётчик разбит: нет света ${where}` : `E — ${p.off ? 'включить' : 'отключить'} свет ${where}`;
     hintEl.style.display = 'block';
   } else if (aimed) {
-    const what = { entrance: 'дверь в подъезд', basement: 'дверь в подвал', apt_door: 'дверь квартиры', balcony: 'балконную дверь', door: 'дверь', gate: 'ворота', hatch: 'люк' }[aimed.kind] || 'дверь';
+    const what = { entrance: 'дверь в подъезд', basement: 'дверь в подвал', refuse: 'дверь мусорокамеры', apt_door: 'дверь квартиры', balcony: 'балконную дверь', door: 'дверь', gate: 'ворота', hatch: 'люк' }[aimed.kind] || 'дверь';
     hintEl.textContent = `E — ${aimed.target ? 'закрыть' : 'открыть'} ${what}`;
     hintEl.style.display = 'block';
   } else {
@@ -1737,7 +1737,7 @@ function frame(now = performance.now()) {
       // The node of a door far away is not visible: its glass is not drawn (the leaf is in a batch), and a bullet
       // does not stop at it. Facade doors stay.
       for (const d of doors) {
-        d.node.visible = d.kind === 'entrance' || d.kind === 'basement' || d.kind === 'balcony' || d.kind === 'gate' || d.at.distanceToSquared(camera.position) < 45 * 45;
+        d.node.visible = d.kind === 'entrance' || d.kind === 'basement' || d.kind === 'refuse' || d.kind === 'balcony' || d.kind === 'gate' || d.at.distanceToSquared(camera.position) < 45 * 45;
       }
       // the small parts of the far houses
       const k = gfx.lod ? 1 / zoom() : 0;      // 0 = all parts are drawn

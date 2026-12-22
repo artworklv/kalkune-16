@@ -1,11 +1,11 @@
-"""Billboard trees of the site (web/src/trees.js): 6 kinds of trees of late October in Latvia, modelled here with
+"""Billboard trees of the site (web/src/trees.js): 6 kinds of trees and a lilac bush of late October in Latvia, modelled here with
 random branches and leaf cards (no downloaded model) and rendered from the side into one atlas with alpha.
 
   /Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P blender/build_trees.py
 
-Writes web/public/trees/trees.png (RGBA, 3 columns x 2 rows of tiles of 512 x 1024 px, 1536 x 2048 px; v = 0 at the
+Writes web/public/trees/trees.png (RGBA, 3 columns x 3 rows of tiles of 512 x 1024 px, 1536 x 3072 px; v = 0 at the
 bottom) and web/public/trees/trees.json:
-  {size: [1536, 2048], kinds: {name: {uv: [u0, v0, u1, v1], w, h, trunk}}}
+  {size: [1536, 3072], kinds: {name: {uv: [u0, v0, u1, v1], w, h, trunk}}}
 `uv` is the rectangle of the tree in the atlas: v0 is the foot of the trunk, the middle of u0..u1 is the axis of the
 trunk. `w` and `h` are the width and the height of this rectangle in metres, `trunk` is the radius of the trunk at
 the ground (the collision of trees.js; the radius of KINDS × the width scale of `fit`). The order of `kinds` is the
@@ -26,7 +26,7 @@ import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, 'web', 'public', 'trees')
-TW, TH, COLS, ROWS = 512, 1024, 3, 2      # tile and atlas layout
+TW, TH, COLS, ROWS = 512, 1024, 3, 3      # tile and atlas layout
 BASE_PX = 8                               # the foot of the trunk: pixels above the bottom of its tile
 SAMPLES = 48
 
@@ -38,6 +38,7 @@ KINDS = {
     'rowan': dict(h=7.0, w=5.0, trunk=0.08),
     'spruce': dict(h=20.0, w=7.0, trunk=0.20),
     'pine': dict(h=18.0, w=8.0, trunk=0.18),
+    'lilac': dict(h=2.7, w=3.3, trunk=0.05),      # a bush of many stems, still green in late October
 }
 
 # Deciduous kinds: crown base (part of h), the height of the widest crown (part of the crown), primary branches, their
@@ -56,6 +57,9 @@ DECIDUOUS = {
     'rowan': dict(base=0.22, widest=0.55, n1=18, a1=(30, 50), bend=0.08, up=(0.05, 0.04, 0.02), n2=(5, 8), n3=(4, 6),
                   keep=0.30, leaf=0.17, leaves=('#c4692a', '#cf8a30', '#9e3a1e', '#8c8434', '#b5552a'),
                   bark=('#6f675e', '#5a4f47'), marks=None, stems=3, berries='#b8241c'),
+    'lilac': dict(base=0.10, widest=0.50, n1=56, a1=(25, 60), bend=0.10, up=(0.04, 0.03, 0.0), n2=(4, 7), n3=(3, 5),
+                  keep=0.80, leaf=0.075, leaves=('#4c6b34', '#587a3b', '#3f5a2c', '#6d8440', '#8a8a3c'),
+                  bark=('#6a6056', '#5a5048'), marks=None, stems=8, lean=(8, 38)),
 }
 CONIFER = {
     'spruce': dict(leaves=('#2f4a2c', '#26402a', '#38553a', '#2b4528'), bark=('#4e3e33', '#4e3e33')),
@@ -163,7 +167,7 @@ def deciduous(kind, rng):
     env = lambda s: max(0.0, math.sin(math.pi * min(1.0, max(0.0, s)) ** q)) ** 0.7
     stems = []
     for k in range(S['stems']):
-        lean = 0.0 if S['stems'] == 1 else math.radians(rng.uniform(7, 15))
+        lean = 0.0 if S['stems'] == 1 else math.radians(rng.uniform(*S.get('lean', (7, 15))))
         d = turn(np.array([0, 0, 1.0]), lean, 2 * math.pi * k / S['stems'] + rng.uniform(-0.4, 0.4))
         r0 = K['trunk'] * (1.0 if S['stems'] == 1 else 0.7)
         stems.append(grow(m, (0, 0, -0.2), d, H * 0.92, r0, 0.025, 48 if marks is not None else 16, 0.012, 0.015, rng, trunk_col))
