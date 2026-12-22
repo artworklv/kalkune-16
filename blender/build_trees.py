@@ -1,5 +1,5 @@
-"""The trees of the game (web/src/trees.js): 6 kinds of trees, a lilac bush and a white willow of late October in Latvia,
-modelled here with random branches and cards of twigs (no downloaded model; the bark is Poly Haven, CC0).
+"""The trees of the game (web/src/trees.js): 6 kinds of trees, a lilac bush, a white willow and the 8 plants of the sands
+(build_sands.py) of late October in Latvia, modelled here with random branches and cards of twigs (no downloaded model; the bark is Poly Haven, CC0).
 
   /Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P blender/build_trees.py
   tools/pack_glb.sh trees.glb
@@ -9,8 +9,8 @@ A tree has two forms, made from one model:
 - far: one card with a picture of the whole tree from the nearest of VIEWS directions (the impostor).
 
 Writes
-- data/glb/trees.glb: 3 quads that carry the textures: `k16_tree_leaf` (the twigs: a column for each kind, a row for each
-  of VARIANTS), `k16_tree_bark` (a column for each kind; colour and normal), `k16_tree_impostor` (IMP_COLS x IMP_ROWS
+- data/glb/trees.glb: 3 quads that carry the textures: `k16_tree_leaf` (the twigs: LEAF_COLS kinds side by side, a row for
+  each of VARIANTS, then the next LEAF_COLS kinds below), `k16_tree_bark` (a column for each kind; colour and normal), `k16_tree_impostor` (IMP_COLS x IMP_ROWS
   tiles; colour, and a normal map with the shade of the crown in its blue channel);
 - web/public/trees/trees.bin: the geometry (little-endian, game axes: y up, metres). A card is 16 floats: centre, size,
   U, roll, V, facing, normal, shade + 2 x variant. A bark vertex is 12 floats: position, normal, direction of the
@@ -41,11 +41,11 @@ OUT = os.path.join(ROOT, 'web', 'public', 'trees')
 GLB = os.path.join(ROOT, 'data', 'glb', 'trees.glb')
 PHOTOS = os.path.join(ROOT, 'data', 'polyhaven', 'textures')
 SAMPLES = 64
-LEAF_PX, VARIANTS = 512, 4                # a tile of the twig atlas
+LEAF_PX, VARIANTS, LEAF_COLS = 512, 4, 8  # a tile of the twig atlas; no atlas is larger than 4096 px
 LEAF_SHARE = (1.0, 0.9, 0.8, 0.65)        # the leaves of each variant
 BARK_W, BARK_H, GUTTER = 256, 1024, 8     # a column of the bark atlas: 240 px of the photo and its wrapped edges
 IMP_W, IMP_H, VIEWS = 256, 512, 8         # a tile of the impostor atlas
-IMP_COLS, IMP_ROWS = 16, 4
+IMP_COLS, IMP_ROWS = 16, 8
 FOOT_PX = 4                               # the ground: pixels above the bottom of an impostor tile
 LEAF_SCALE = 1.5                          # the leaves are larger than in nature: a twig of a card stands for several
 CURVE = 0.35                              # the corners of a card lean outward (trees.js: the same number)
@@ -60,7 +60,17 @@ KINDS = {
     'pine': dict(h=17.971, w=8.767, trunk=0.159),
     'lilac': dict(h=2.7, w=4.106, trunk=0.036),      # a bush of many stems, still green in late October
     'willow': dict(h=13.979, w=12.957, trunk=0.284),     # the white willows of the park behind house 16 (build_park.py)
+    # the sands (build_sands.py), after the panoramas of the place
+    'sallow': dict(h=4.2, w=4.4, trunk=0.045),           # Salix caprea: a round grey-green bush of many stems
+    'buckthorn': dict(h=3.0, w=3.0, trunk=0.040),        # Hippophae: silver leaves, orange berries round the shoots
+    'boxelder': dict(h=8.0, w=6.6, trunk=0.110),         # Acer negundo: several leaning stems, yellow-green
+    'aspen': dict(h=11.0, w=4.6, trunk=0.090),           # Populus tremula: a slim pale stem, yellow
+    'cherry': dict(h=6.4, w=5.2, trunk=0.080),           # Prunus padus: copper and red leaves, low boughs
+    'pinelet': dict(h=4.0, w=2.6, trunk=0.050),          # a young pine with boughs down to the ground
+    'briar': dict(h=1.7, w=2.3, trunk=0.015),            # Rosa: arching stems, red hips
+    'wormwood': dict(h=1.25, w=0.95, trunk=0.008),       # Artemisia and Tanacetum: dry brown stalks
 }
+N_LEAF_ROWS = VARIANTS * -(-len(KINDS) // LEAF_COLS)
 
 # Deciduous kinds: crown base (part of h), the height of the widest crown (part of the crown), primary branches, their
 # angle from the vertical (deg), bend, up tendency of the 2 orders, stems.
@@ -87,16 +97,43 @@ DECIDUOUS = {
     'willow': dict(base=0.16, widest=0.45, n1=27, a1=(48, 80), bend=0.10, up=(0.03, -0.18), stems=3,
                    leaf=('lance', 0.090, 430), green=0.55, leaves=('#8a9a4a', '#a3ad5c', '#b9b36a', '#c9bb55', '#7f8e49'),
                    twig='#5a524a', card=1.3, n=700, hang=0.0),
+    # `low` = the lowest card (m), `bark` = the triangles of the 2 bark levels
+    'sallow': dict(base=0.06, widest=0.55, n1=36, a1=(18, 50), bend=0.07, up=(0.10, 0.05), stems=9, lean=(6, 36), low=0.12, bark=(1300, 300),
+                   leaf=('ovate', 0.070, 74), green=0.45, leaves=('#76803f', '#8d8436', '#697845', '#a18a36', '#7f8a58'),
+                   twig='#5d5344', card=0.60, n=300, hang=0.1),
+    'buckthorn': dict(base=0.05, widest=0.58, n1=30, a1=(20, 55), bend=0.11, up=(0.06, 0.03), stems=6, lean=(5, 32), low=0.10, bark=(1100, 260),
+                      leaf=('lance', 0.058, 210), green=0.0, leaves=('#687a55', '#73835c', '#5a6b48', '#828a64', '#8c7a3e'),
+                      twig='#6b5b4c', card=0.52, n=330, hang=0.0, berries='#e07a14', clusters=9),
+    'boxelder': dict(base=0.14, widest=0.55, n1=30, a1=(30, 62), bend=0.10, up=(0.05, -0.02), stems=4, lean=(6, 24), low=0.35, bark=(2200, 420),
+                     leaf=('pinnate', 0.190, 34), green=0.25, leaves=('#c2b833', '#d2c03c', '#a9ad3a', '#dcc84c', '#b39f34'),
+                     twig='#6c6a4c', card=0.95, n=480, hang=0.35),
+    'aspen': dict(base=0.24, widest=0.40, n1=32, a1=(28, 52), bend=0.05, up=(0.10, 0.03), stems=1, low=0.7, bark=(1800, 400),
+                  leaf=('round', 0.055, 150), green=0.12, leaves=('#d9b23a', '#e2bf4c', '#c99f33', '#d08a2e', '#b9a83f'),
+                  twig='#625a4c', card=0.85, n=460, hang=0.55),
+    'cherry': dict(base=0.10, widest=0.45, n1=30, a1=(32, 66), bend=0.07, up=(0.08, 0.02), stems=3, lean=(4, 16), low=0.3, bark=(2000, 420),
+                   leaf=('ovate', 0.085, 92), green=0.14, leaves=('#a9672f', '#95502e', '#b78438', '#7d4630', '#a5883f', '#86702f'),
+                   twig='#3f322d', card=0.80, n=290, hang=0.45),
+    'briar': dict(base=0.05, widest=0.62, n1=20, a1=(35, 75), bend=0.16, up=(-0.10, -0.12), stems=10, lean=(12, 52), low=0.05, bark=(700, 160),
+                  leaf=('pinnate', 0.075, 40), green=0.3, leaves=('#a8762f', '#8c7a35', '#b5562c', '#6f7a3a'),
+                  twig='#6a4034', card=0.42, n=170, hang=0.15, berries='#c02a18', clusters=4),
+    'wormwood': dict(base=0.30, widest=0.70, n1=14, a1=(12, 32), bend=0.05, up=(0.12, 0.08), stems=9, lean=(2, 20), low=0.03, bark=(330, 60),
+                     leaf=('lance', 0.022, 170), green=0.06, leaves=('#8d7650', '#7b6444', '#a08a5e', '#6d5a40', '#97906a'),
+                     twig='#7d6444', card=0.36, n=62, hang=0.0, berries='#a8842f', clusters=7),
 }
 CONIFER = {
     'spruce': dict(leaves=('#2f4a2c', '#26402a', '#38553a', '#2b4528'), twig='#4e3e33', card=1.4, n=900),
     'pine': dict(leaves=('#3c5a34', '#34502d', '#48663c', '#30482b'), twig='#6b4a34', card=1.1, n=520),
+    'pinelet': dict(leaves=('#486a3c', '#3d5c34', '#567a45', '#3a5631'), twig='#7a5a40', card=0.60, n=120),
 }
+CONE = ('spruce', 'pinelet')
 # The bark: photo, saturation, mean colour (None = as the photo)
 BARK = {
     'birch': ('sakura_bark', 0.0, None), 'linden': ('bark_brown_02', 1.0, '#5a5148'), 'maple': ('bark_brown_01', 0.35, '#625a50'),
     'rowan': ('bark_platanus', 0.4, '#7a7369'), 'spruce': ('knotted_pine_bark', 1.0, '#5b4a3d'), 'pine': ('pine_bark', 1.0, None),
     'lilac': ('bark_brown_01', 0.35, '#6a6056'), 'willow': ('bark_willow', 1.0, '#6b6257'),
+    'sallow': ('bark_willow', 0.6, '#6d685a'), 'buckthorn': ('bark_brown_01', 0.35, '#655a4d'), 'boxelder': ('bark_brown_02', 0.6, '#786f60'),
+    'aspen': ('bark_platanus', 0.5, '#8e917c'), 'cherry': ('sakura_bark', 0.4, '#4d423c'), 'pinelet': ('knotted_pine_bark', 1.0, '#79604a'),
+    'briar': ('bark_brown_01', 0.6, '#6e4a3c'), 'wormwood': ('bark_brown_01', 0.5, '#84694a'),
 }
 PINE_HIGH = '#b8703a'                     # the bark of a pine above 45% of its height
 BIRCH_TWIG = '#5c463c'                    # the thin boughs of a birch
@@ -259,6 +296,11 @@ def outline(kind):
         w = 0.47 * np.sin(np.pi * s ** 0.52) ** 0.85 * (1 + 0.04 * np.where(np.arange(15) % 2 == 1, 1, -1))
         y = s - 0.13 * np.sin(np.pi * np.clip(s / 0.35, 0, 1))      # the 2 lobes at the stalk
         return list(zip(np.maximum(w, 0), y))
+    if kind == 'ovate':
+        return list(zip(0.27 * np.sin(np.pi * s ** 0.85) ** 0.8, s))
+    if kind == 'round':
+        w = 0.46 * np.sin(np.pi * np.clip(s, 0, 1) ** 0.8) ** 0.62 * (1 + 0.05 * np.where(np.arange(15) % 2 == 1, 1, -1))
+        return list(zip(np.maximum(w, 0), s))
     if kind == 'lance':
         return list(zip(0.075 * np.sin(np.pi * s ** 0.8) ** 0.8, s))
     return list(zip(0.17 * np.sin(np.pi * s ** 0.9) ** 0.75, s))      # a leaflet of the rowan
@@ -324,7 +366,14 @@ def twig_leaves(kind, S, share, variant, rng):
             else:
                 m.tube([p, q], 0.0025, 0.002, col * 0.7, 3)
                 m.leaf(q, d, n3, L, edge, col, rng)
-    if S.get('berries') and variant in (0, 2):
+    if S.get('clusters'):              # small bunches round the shoots (berries, hips, dry heads)
+        for _ in range(S['clusters'] if variant < 3 else 2):
+            pts, t0, _ = strands[int(rng.integers(len(strands)))]
+            t = rng.uniform(0.35, 1.0)
+            for j in range(9 if kind != 'briar' else 1):
+                p, _ = along(pts, min(1.0, t + 0.018 * j))
+                m.ball(p + rng.normal(0, 0.008, 3) + np.array([0, -0.012, 0]), {'briar': 0.013, 'wormwood': 0.0065}.get(kind, 0.0085), pick(rng, (S['berries'],)))
+    elif S.get('berries') and variant in (0, 2):
         c = strands[2][0][-1] + np.array([0, -0.05, -0.02])
         for _ in range(34):
             m.ball(c + rng.normal(0, 1, 3) * np.array([0.045, 0.03, 0.028]), 0.011, pick(rng, (S['berries'],)))
@@ -406,9 +455,14 @@ def fit_twig(m, size):
     return k
 
 
+def leaf_row(k, v):
+    """The row (0 = bottom) of the variant v of the kind k in the twig atlas."""
+    return N_LEAF_ROWS - 1 - (k // LEAF_COLS * VARIANTS + v)
+
+
 def twig_atlas(sc, cam, kinds):
     """The twig pictures: RGBA sRGB, row 0 = bottom; variant 0 is the upper row."""
-    A = np.zeros((LEAF_PX * VARIANTS, LEAF_PX * len(KINDS), 4), np.float32)
+    A = np.zeros((LEAF_PX * N_LEAF_ROWS, LEAF_PX * LEAF_COLS, 4), np.float32)
     sc.render.resolution_x = sc.render.resolution_y = LEAF_PX
     for n, kind in enumerate(KINDS):
         if kind not in kinds:
@@ -416,14 +470,14 @@ def twig_atlas(sc, cam, kinds):
         for v in range(VARIANTS):
             rng = np.random.default_rng(zlib.crc32(f'twig:{kind}:{v}'.encode()))
             S = DECIDUOUS.get(kind) or CONIFER[kind]
-            m = twig_spruce(S, LEAF_SHARE[v], rng) if kind == 'spruce' else twig_pine(S, LEAF_SHARE[v], rng) if kind == 'pine' \
+            m = twig_spruce(S, LEAF_SHARE[v], rng) if kind == 'spruce' else twig_pine(S, LEAF_SHARE[v], rng) if kind in ('pine', 'pinelet') \
                 else twig_leaves(kind, S, LEAF_SHARE[v], v, rng)
             k = fit_twig(m, S['card'])
             ob = to_blender(f'twig_{kind}_{v}', m)
             cam.data.ortho_scale = S['card']
             cam.location = (0, -20, S['card'] / 2)
             tile = bleed(render(sc, [ob], LEAF_PX, LEAF_PX))
-            y, x = (VARIANTS - 1 - v) * LEAF_PX, n * LEAF_PX
+            y, x = leaf_row(n, v) * LEAF_PX, n % LEAF_COLS * LEAF_PX
             A[y:y + LEAF_PX, x:x + LEAF_PX] = tile
             print(f'twig {kind} {v}: {len(m.F)} faces, scale {k:.2f}, cover {(tile[..., 3] > 0.5).mean():.2f}')
             bpy.data.objects.remove(ob)
@@ -506,7 +560,7 @@ class Tree:
 
 def crown_env(kind, S):
     """Radius of the crown (part of the largest) at the part s of its height."""
-    if kind == 'spruce':
+    if kind in CONE:
         return lambda s: (1 - np.clip(s, 0, 1)) ** 0.95 * 0.96 + 0.04
     if kind == 'pine':
         return lambda s: np.sqrt(np.clip(1 - ((s - 0.45) / 0.62) ** 2, 0.05, 1))
@@ -553,7 +607,7 @@ def deciduous(kind, rng):
         anchors.append((tp, [UP] * (len(tp) - 1), 0.88, 1.0, 1.2))
     # the cards: spread over the twigs by weight, evenly along each one
     w = np.array([a[4] for a in anchors])
-    low = 0.15 if kind == 'lilac' else 0.9
+    low = 0.15 if kind == 'lilac' else S.get('low', 0.9)
     hang = kind == 'willow'
     tries = 0
     while len(T.cards) < S['n'] and tries < 40 * S['n']:
@@ -614,6 +668,31 @@ def spruce(rng):
     return T
 
 
+def pinelet(rng):
+    """A young pine: a whorl of rising boughs for each year, the tufts at their ends and along them."""
+    K, S = KINDS['pinelet'], CONIFER['pinelet']
+    H, R = K['h'], K['w'] / 2
+    T = Tree()
+    tp, _ = path((0, 0, -0.25), UP, H * 0.93 + 0.25, 10, 0.02, 0.01, rng)
+    T.branch(tp, K['trunk'], 0.010, 0)
+    spots = [(tp[-1] - UP * 0.10 * j, UP) for j in range(4)]
+    whorls = 7
+    for w in range(whorls):
+        s = w / whorls
+        for k in range(5):
+            phi = w * 0.9 + k * 2 * math.pi / 5 + rng.uniform(-0.2, 0.2)
+            p, _ = along(tp, min(0.985, (0.12 + H * 0.90 * s + rng.uniform(-0.04, 0.04) + 0.25) / (H * 0.93 + 0.25)))
+            L = (R * (1 - s) ** 0.8 + 0.18) * rng.uniform(0.85, 1.12)
+            pts, ds = path(p, turn(UP, math.radians(76 - 34 * s + rng.uniform(-6, 6)), phi), L, 4, 0.05, 0.14, rng)
+            T.branch(pts, 0.020 * (1 - s) + 0.006, 0.005, 1)
+            spots += [(along(pts, t)[0], ds[-1]) for t in (1.0, 0.66)[:2 if s < 0.5 else 1]]
+    for j in range(S['n']):
+        p, d = spots[j % len(spots)]
+        v = unit(d + UP * 0.30 + rng.normal(0, 0.35, 3))
+        T.card(p + rng.normal(0, 0.06, 3), v, np.cross(v, unit(rng.normal(size=3))), S['card'] * rng.uniform(0.75, 1.15), 0.75, math.radians(rng.uniform(-35, 35)), 0.2)
+    return T
+
+
 def pine(rng):
     K, S = KINDS['pine'], CONIFER['pine']
     H, R = K['h'], K['w'] / 2
@@ -668,7 +747,7 @@ def fit(kind, T):
     c = p + v * (size * out)[:, None]
     # the few cards and boughs beyond the crown come back to its edge
     S = DECIDUOUS.get(kind)
-    base = {'spruce': 0.06, 'pine': 0.50}.get(kind) if S is None else S['base']
+    base = {'spruce': 0.06, 'pine': 0.50, 'pinelet': 0.04}.get(kind) if S is None else S['base']
     crown0, H, R = base * K['h'] * 0.95, K['h'], K['w'] / 2
     env = crown_env(kind, S)
     s = (c[:, 2] - crown0) / (H - crown0)
@@ -680,10 +759,10 @@ def fit(kind, T):
     for b in T.branches:
         b[0][:, :2] *= np.minimum(1, edge(b[0][:, 2]) * 0.92 / np.maximum(np.hypot(b[0][:, 0], b[0][:, 1]), 1e-6))[:, None]
     rho = np.hypot(c[:, 0], c[:, 1]) / (R * np.maximum(env(np.clip(s, 0.02, 0.98)), 0.15))
-    if kind != 'spruce':
+    if kind not in CONE:
         rho = np.maximum(rho, np.abs(s * 2 - 1) ** 2)      # the top and the bottom of the crown are its shell too
     ao = (0.35 + 0.65 * smooth(0.2, 1.0, rho)) * (0.7 + 0.3 * np.clip(s, 0, 1))
-    if kind == 'spruce':
+    if kind in CONE:
         radial = units(np.stack([c[:, 0], c[:, 1], np.zeros(len(c))], 1))
         n = units(radial + np.array([0, 0, 0.45]))
     else:
@@ -706,12 +785,15 @@ def tubes(kind, T, level):
     """The bark mesh: vertices (n, 12) in Blender axes (position, normal, direction, u, v, tint) and triangles."""
     H = KINDS[kind]['h']
     many = sum(1 for b in T.branches if b[3] == 0)
+    own = DECIDUOUS.get(kind, {}).get('bark', (2500, 500) if kind != 'pinelet' else (900, 200))
     if level == 0:
         shape = {0: (8, 12) if many < 4 else (5, 6), 1: (3, 3) if kind == 'spruce' else (5, 4), 2: (3, 2)}
-        limit = 2500
+        limit = own[0]
     else:
         shape = {0: (6, 6) if many == 1 else (5, 5) if many < 4 else (4, 3), 1: (3, 1) if kind == 'spruce' else (3, 2)}
-        limit = 500
+        limit = own[1]
+    if kind == 'wormwood':      # thin stalks
+        shape = {0: (3, 3), 1: (3, 1)} if level == 0 else {0: (3, 1)}
     picked = [b for b in T.branches if b[3] in shape]
     tris = lambda b: 2 * shape[b[3]][0] * shape[b[3]][1]
     room = limit - sum(tris(b) for b in picked if b[3] == 0)
@@ -787,8 +869,8 @@ def picture_mesh(kind, C, bark, tint, phi, name, scale=1.0, at=(0, 0, 0)):
     V, I = bark
     BP, BN = spin(V[:, :3], phi), spin(V[:, 3:6], phi)
     verts = np.concatenate([P.reshape(-1, 3), BP]) * scale + np.array(at)
-    row = VARIANTS - 1 - C['variant'][:, None]
-    uv0 = np.stack([(k + corners[None, :, 0] + 0.5) / len(KINDS) + 0 * row, (row + corners[None, :, 1] + 0.5) / VARIANTS], 2).reshape(-1, 2)
+    row = leaf_row(k, C['variant'][:, None])
+    uv0 = np.stack([(k % LEAF_COLS + corners[None, :, 0] + 0.5) / LEAF_COLS + 0 * row, (row + corners[None, :, 1] + 0.5) / N_LEAF_ROWS], 2).reshape(-1, 2)
     uv1 = np.stack([(k * BARK_W + GUTTER + V[:, 9] * (BARK_W - 2 * GUTTER)) / (BARK_W * len(KINDS)), V[:, 10]], 1)
     uvs = np.concatenate([uv0, uv1])
     nor = np.concatenate([N.reshape(-1, 3), BN])
@@ -1145,7 +1227,7 @@ def main():
     trees = {}
     for kind in kinds:
         rng = np.random.default_rng(zlib.crc32(f'tree:{kind}'.encode()))
-        T = spruce(rng) if kind == 'spruce' else pine(rng) if kind == 'pine' else deciduous(kind, rng)
+        T = spruce(rng) if kind == 'spruce' else pine(rng) if kind == 'pine' else pinelet(rng) if kind == 'pinelet' else deciduous(kind, rng)
         C, crown = fit(kind, T)
         trees[kind] = (C, tubes(kind, T, 0), tubes(kind, T, 1), crown)
         print(f'tree {kind}: {len(C["c"])} cards, bark {len(trees[kind][1][1])} / {len(trees[kind][2][1])} triangles')
@@ -1167,7 +1249,7 @@ def main():
             y, x = (IMP_ROWS - 1 - (k >> 1)) * IMP_H, (k & 1) * VIEWS * IMP_W
             cols += [imp[y:y + IMP_H, x + v * IMP_W:x + (v + 1) * IMP_W] * np.array([1, 1, 1, 1]) for v in (0, 2)]
         write_png(path, over(np.concatenate(cols, 1)))
-        write_png(path.replace('.png', '_twigs.png'), over(leaf[:, [i for k in kinds for i in range(list(KINDS).index(k) * LEAF_PX, (list(KINDS).index(k) + 1) * LEAF_PX)]]))
+        write_png(path.replace('.png', '_twigs.png'), over(leaf))
         write_png(path.replace('.png', '_bark.png'), bark)
     if only:
         return

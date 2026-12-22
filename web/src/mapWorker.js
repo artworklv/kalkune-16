@@ -293,6 +293,7 @@ function draw({ w, h, cx, cz, scale, zoom }) {
     g.restore();
   };
   for (const p of town.places) if (inFence(p.x, p.z)) label(p.name, p.x, p.z, 'bold 13px system-ui', '#1d1a16');
+  for (const p of town.spots ?? []) label(p.name, p.x, p.z, 'bold 13px system-ui', '#8a4a12');
   if (zoom >= 2) {
     for (const hs of houses) {
       const all = hs.rings.flat(), mid = (i) => (Math.min(...all.map((p) => p[i])) + Math.max(...all.map((p) => p[i]))) / 2;

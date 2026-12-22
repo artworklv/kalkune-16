@@ -98,9 +98,10 @@ export async function setupTown({ scene, renderer, camera, townMeta, gltfLoader,
   mats.k16_pond_water = river;
   // the lake (build_lake.py): its water, the paint of the boards, roofs and posts in the vertex colour
   const lake = mats.k16_lake_water = pond.lakeMaterial();
-  for (const n of ['k16_lake_paint', 'k16_lake_roof', 'k16_lake_solid']) if (mats[n]) mats[n].vertexColors = true;
+  for (const n of ['k16_lake_paint', 'k16_lake_roof', 'k16_lake_solid', 'k16_sands_concrete']) if (mats[n]) mats[n].vertexColors = true;
   if (mats.k16_lake_mesh) Object.assign(mats.k16_lake_mesh, { alphaTest: 0, transparent: true, side: THREE.DoubleSide });      // as k16_wt_mesh (main.js)
-  const groundNames = ['k16_town_grass', 'k16_town_asphalt', 'k16_town_dirt', 'k16_town_pavement', 'k16_town_ballast', 'k16_lake_sand', 'k16_lake_bed', 'k16_lake_soil', 'k16_lake_gravel'];
+  const groundNames = ['k16_town_grass', 'k16_town_asphalt', 'k16_town_dirt', 'k16_town_pavement', 'k16_town_ballast', 'k16_lake_sand', 'k16_lake_bed', 'k16_lake_soil', 'k16_lake_gravel',
+    'k16_sands_sand', 'k16_sands_turf', 'k16_sands_cliff', 'k16_sands_road'];
   for (const n of groundNames) if (mats[n]) mats[n].vertexColors = true;      // the soft verge of autumn.js (`Col`)
   for (const m of Object.values(mats)) {
     const tint = m.userData.k16_tint;
@@ -410,6 +411,8 @@ export async function setupTown({ scene, renderer, camera, townMeta, gltfLoader,
     loc(x, z) {
       if (inSite(x, z)) return null;
       if (!collision.solidAt(x, z) && !built.has(`${Math.floor((x - T.x0) / T.size)},${Math.floor((z - T.z0) / T.size)}`)) return '<b>Лес</b> · за оградой';
+      const spot = (M.spots ?? []).find((s) => (s.x - x) ** 2 + (s.z - z) ** 2 < s.r * s.r);      // a place with a name of its own (build_sands.py)
+      if (spot) return `<b>${spot.name}</b> · ${spot.note}`;
       let place = null, street = null, bestA = 150 * 150, bestS = 120 * 120;
       for (let k = 0; k < M.addrXZ.length; k++) {
         const [ax, az] = M.addrXZ[k];

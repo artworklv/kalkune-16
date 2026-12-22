@@ -381,6 +381,11 @@ scan, the fences from the parcels of the cadastre, the jetties and the beach fro
 the shore and mirrors the banks; a player can walk on the 12 jetties. `AGENTS.md`, section 2o, has the decisions;
 `tools/extract_lake.py` and `blender/build_lake.py` build it into the tiles.
 
+The sands (Пески) lie at the railway in the south-east: the embankment and the concrete piers of a road bridge that was
+never finished, with rusty reinforcement, and a sand pit in the end of the embankment. The relief and the piers come
+from the laser scan, the details from Google Street View. `AGENTS.md`, section 2q; `tools/extract_sands.py` and
+`blender/build_sands.py` build them into the tiles.
+
 Rebuild (section 5.2g of `AGENTS.md`): `tools/extract_town.py` (the map data, `data/town/town.json`),
 `tools/extract_town_ground.py` with the Python of Blender (54 LAS tiles, the ground grid, the heights of the
 buildings), `tools/classify_town.py` (the types; `--batches` and `--merge` round the subagents),
