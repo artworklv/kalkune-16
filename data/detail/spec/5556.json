@@ -1,0 +1,112 @@
+{
+ "id": 5556,
+ "addr": "Komunālā iela 71C, Kalkūni",
+ "inferred": false,
+ "road": 168019414,
+ "street_normal": [
+  0.3007,
+  0.9537
+ ],
+ "length": 30.56,
+ "width": 15.04,
+ "visible": true,
+ "confidence": 0.5,
+ "kind": "industrial",
+ "storeys": 1,
+ "attic": false,
+ "wall": {
+  "mat": "sheet",
+  "colour": "#8a959b",
+  "colour2": null,
+  "wear": 2
+ },
+ "plinth_h": 0,
+ "roof": {
+  "shape": "arch",
+  "mat": "metal",
+  "colour": "#a9b4b8",
+  "ridge": "along",
+  "chimneys": 0
+ },
+ "frame_colour": "#7a7a7a",
+ "nalichnik": false,
+ "features": [],
+ "fence": {
+  "type": "concrete",
+  "h": 2.0,
+  "colour": "#b5b5b0",
+  "setback": 4.0,
+  "gate_u": -0.5
+ },
+ "plants": [
+  {
+   "kind": "shrub",
+   "u": 0.85,
+   "dist": 3.0,
+   "h": 2.5
+  }
+ ],
+ "entrances": 1,
+ "facades": [
+  {
+   "side": "street",
+   "win": [],
+   "door": {
+    "u": 0.8,
+    "style": "metal",
+    "canopy": false
+   },
+   "balcony": [],
+   "inferred": false
+  },
+  {
+   "side": "left",
+   "win": [],
+   "door": null,
+   "balcony": [],
+   "inferred": true
+  },
+  {
+   "side": "right",
+   "win": [],
+   "door": {
+    "u": 0.5,
+    "style": "metal",
+    "canopy": false
+   },
+   "balcony": [],
+   "inferred": true
+  },
+  {
+   "side": "back",
+   "win": [],
+   "door": null,
+   "balcony": [],
+   "inferred": true
+  }
+ ],
+ "photos": [
+  {
+   "file": "5556_0_2011-09.webp",
+   "date": "2011-09",
+   "pano": "0koc451bww0UQr18WmYxLA",
+   "dist": 14.2
+  },
+  {
+   "file": "5556_1_2011-09.webp",
+   "date": "2011-09",
+   "pano": "PRJafnKr9gYrhEWsapm4EA",
+   "dist": 33.3
+  },
+  {
+   "file": "5556_2_2011-09.webp",
+   "date": "2011-09",
+   "pano": "Qt3Gq6t_K2BDSXYcvkbGXA",
+   "dist": 32.9
+  }
+ ],
+ "notes": [
+  "an arched hangar of corrugated steel; the ends that no photo shows are plain"
+ ],
+ "needs_review": true
+}

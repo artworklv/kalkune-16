@@ -1,0 +1,54 @@
+{
+ "tile": [
+  16,
+  6
+ ],
+ "segments": [
+  {
+   "id": 1298791181,
+   "s0": 175.0,
+   "s1": 200.0,
+   "road": {
+    "surface": "asphalt_patched",
+    "width": 7.5,
+    "wear": 2,
+    "potholes": 1,
+    "ruts": null,
+    "puddles": 1,
+    "shoulder": "dirt",
+    "loose_stone": 1,
+    "marking": "none"
+   },
+   "manholes": 0,
+   "features": [
+    {
+     "kind": "road_sign",
+     "side": "right",
+     "d": 6.5,
+     "s": 193.5
+    },
+    {
+     "kind": "road_sign",
+     "side": "right",
+     "d": 6,
+     "s": 196.5
+    }
+   ],
+   "photos": [
+    {
+     "file": "r1298791181_7f_2011-09.webp",
+     "date": "2011-09",
+     "pano": "NgpS6_Jdqf2DSM6Vmy9CkQ",
+     "dist": 2.4
+    },
+    {
+     "file": "r1298791181_7b_2011-09.webp",
+     "date": "2011-09",
+     "pano": "NgpS6_Jdqf2DSM6Vmy9CkQ",
+     "dist": 2.4
+    }
+   ]
+  }
+ ],
+ "fields": []
+}

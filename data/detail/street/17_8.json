@@ -10,9 +10,9 @@
    "s1": 1100.0,
    "road": {
     "surface": "asphalt_patched",
-    "width": 5.5,
+    "width": 6.0,
     "wear": 2,
-    "potholes": 1,
+    "potholes": 0,
     "ruts": null,
     "puddles": 0,
     "shoulder": "grass",

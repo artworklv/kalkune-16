@@ -1,0 +1,161 @@
+{
+ "id": 5960,
+ "addr": "Komunālā iela 100D, Kalkūni",
+ "inferred": false,
+ "road": 1298791181,
+ "street_normal": [
+  0.9392,
+  -0.3433
+ ],
+ "length": 9.7,
+ "width": 12.56,
+ "visible": true,
+ "confidence": 0.6,
+ "kind": "public",
+ "storeys": 1,
+ "attic": false,
+ "wall": {
+  "mat": "brick_red",
+  "colour": "#b5472f",
+  "colour2": null,
+  "wear": 3
+ },
+ "plinth_h": 0.3,
+ "roof": {
+  "shape": "flat",
+  "mat": "felt",
+  "colour": "#555555",
+  "ridge": null,
+  "chimneys": 0
+ },
+ "frame_colour": "#f0f0f0",
+ "nalichnik": false,
+ "features": [
+  {
+   "kind": "downpipe",
+   "side": "street",
+   "u": 0.98
+  }
+ ],
+ "fence": null,
+ "plants": [],
+ "entrances": 1,
+ "facades": [
+  {
+   "side": "street",
+   "win": [
+    {
+     "u": 0.2,
+     "floor": 0,
+     "w": 1.8,
+     "h": 1.4,
+     "sill": 0.9,
+     "type": "plastic"
+    },
+    {
+     "u": 0.82,
+     "floor": 0,
+     "w": 2.2,
+     "h": 1.9,
+     "sill": 0.4,
+     "type": "shop"
+    }
+   ],
+   "door": {
+    "u": 0.6,
+    "style": "glazed",
+    "canopy": false
+   },
+   "balcony": [],
+   "inferred": false
+  },
+  {
+   "side": "left",
+   "win": [
+    {
+     "w": 2.2,
+     "h": 2.0,
+     "sill": 0.2,
+     "type": "shop",
+     "u": 0.25,
+     "floor": 0
+    },
+    {
+     "w": 2.2,
+     "h": 2.0,
+     "sill": 0.2,
+     "type": "shop",
+     "u": 0.75,
+     "floor": 0
+    }
+   ],
+   "door": null,
+   "balcony": [],
+   "inferred": true
+  },
+  {
+   "side": "right",
+   "win": [
+    {
+     "w": 2.2,
+     "h": 2.0,
+     "sill": 0.2,
+     "type": "shop",
+     "u": 0.25,
+     "floor": 0
+    },
+    {
+     "w": 2.2,
+     "h": 2.0,
+     "sill": 0.2,
+     "type": "shop",
+     "u": 0.75,
+     "floor": 0
+    }
+   ],
+   "door": null,
+   "balcony": [],
+   "inferred": true
+  },
+  {
+   "side": "back",
+   "win": [
+    {
+     "w": 2.2,
+     "h": 2.0,
+     "sill": 0.2,
+     "type": "shop",
+     "u": 0.25,
+     "floor": 0
+    },
+    {
+     "w": 2.2,
+     "h": 2.0,
+     "sill": 0.2,
+     "type": "shop",
+     "u": 0.75,
+     "floor": 0
+    }
+   ],
+   "door": null,
+   "balcony": [],
+   "inferred": true
+  }
+ ],
+ "photos": [
+  {
+   "file": "5960_0_2011-09.webp",
+   "date": "2011-09",
+   "pano": "TUQbyQTq7QHuqWqB5hhMQg",
+   "dist": 12.9
+  },
+  {
+   "file": "5960_1_2011-09.webp",
+   "date": "2011-09",
+   "pano": "IKzAptqvs3eDE4WmOJZLVw",
+   "dist": 22.6
+  }
+ ],
+ "notes": [],
+ "needs_review": true
+}

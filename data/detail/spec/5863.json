@@ -1,0 +1,180 @@
+{
+ "id": 5863,
+ "addr": "Komunālā iela 75, Kalkūni",
+ "inferred": false,
+ "road": 616594068,
+ "street_normal": [
+  -0.9991,
+  -0.0433
+ ],
+ "length": 9.02,
+ "width": 11.31,
+ "visible": true,
+ "confidence": 0.6,
+ "kind": "house",
+ "storeys": 1,
+ "attic": true,
+ "wall": {
+  "mat": "brick_red",
+  "colour": "#a08068",
+  "colour2": null,
+  "wear": 3
+ },
+ "plinth_h": 0.2,
+ "roof": {
+  "shape": "gable",
+  "mat": "slate",
+  "colour": "#3f3f3b",
+  "ridge": "along",
+  "chimneys": 1
+ },
+ "frame_colour": "#e8e8e0",
+ "nalichnik": false,
+ "features": [],
+ "fence": null,
+ "plants": [
+  {
+   "kind": "shrub",
+   "u": 0.2,
+   "dist": 4,
+   "h": 3.5
+  },
+  {
+   "kind": "shrub",
+   "u": 0.9,
+   "dist": 4,
+   "h": 4.5
+  }
+ ],
+ "entrances": 1,
+ "facades": [
+  {
+   "side": "street",
+   "win": [
+    {
+     "u": 0.3,
+     "floor": 0,
+     "w": 1.2,
+     "h": 1.4,
+     "sill": 0.9,
+     "type": "small_panes"
+    },
+    {
+     "u": 0.78,
+     "floor": 0,
+     "w": 1.0,
+     "h": 1.4,
+     "sill": 0.9,
+     "type": "small_panes"
+    }
+   ],
+   "door": null,
+   "balcony": [],
+   "inferred": false
+  },
+  {
+   "side": "left",
+   "win": [
+    {
+     "w": 1.2,
+     "h": 1.4,
+     "sill": 0.9,
+     "type": "small_panes",
+     "u": 0.25,
+     "floor": 0
+    },
+    {
+     "w": 1.2,
+     "h": 1.4,
+     "sill": 0.9,
+     "type": "small_panes",
+     "u": 0.75,
+     "floor": 0
+    },
+    {
+     "u": 0.5,
+     "floor": 1,
+     "w": 0.9,
+     "h": 1.0,
+     "sill": 0.8,
+     "type": "attic"
+    }
+   ],
+   "door": {
+    "u": 0.38,
+    "style": "board",
+    "canopy": true
+   },
+   "balcony": [],
+   "inferred": true
+  },
+  {
+   "side": "right",
+   "win": [
+    {
+     "w": 1.2,
+     "h": 1.4,
+     "sill": 0.9,
+     "type": "small_panes",
+     "u": 0.25,
+     "floor": 0
+    },
+    {
+     "w": 1.2,
+     "h": 1.4,
+     "sill": 0.9,
+     "type": "small_panes",
+     "u": 0.75,
+     "floor": 0
+    },
+    {
+     "u": 0.5,
+     "floor": 1,
+     "w": 0.9,
+     "h": 1.0,
+     "sill": 0.8,
+     "type": "attic"
+    }
+   ],
+   "door": null,
+   "balcony": [],
+   "inferred": true
+  },
+  {
+   "side": "back",
+   "win": [
+    {
+     "w": 1.2,
+     "h": 1.4,
+     "sill": 0.9,
+     "type": "small_panes",
+     "u": 0.25,
+     "floor": 0
+    },
+    {
+     "w": 1.2,
+     "h": 1.4,
+     "sill": 0.9,
+     "type": "small_panes",
+     "u": 0.75,
+     "floor": 0
+    }
+   ],
+   "door": null,
+   "balcony": [],
+   "inferred": true
+  }
+ ],
+ "photos": [
+  {
+   "file": "5863_0_2011-09.webp",
+   "date": "2011-09",
+   "pano": "NmADt96oodx-bIHEKMFBLg",
+   "dist": 16.3
+  }
+ ],
+ "notes": [
+  "door on the left side: no photo shows one"
+ ],
+ "needs_review": true
+}

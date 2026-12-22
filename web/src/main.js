@@ -1238,8 +1238,8 @@ function updateAim() {
   } else if (aimed?.house?.def && !detail.usable(aimed)) {      // the rooms behind it are not there yet
     hud.hint('', () => [icon('wait')], 'Загрузка…');
   } else if (aimed) {
-    const what = { entrance: 'дверь в подъезд', basement: 'дверь в подвал', refuse: 'дверь мусорокамеры', apt_door: 'дверь квартиры', balcony: 'балконную дверь', door: 'дверь', gate: 'ворота', garage: 'ворота гаража', lift: 'ворота гаража', hatch: 'люк' }[aimed.kind] || 'дверь';
-    const pic = { gate: 'gate', garage: 'gate', lift: 'gate', hatch: 'hatch' }[aimed.kind] ?? (aimed.target ? 'closed' : 'door');
+    const what = { entrance: 'дверь в подъезд', basement: 'дверь в подвал', refuse: 'дверь мусорокамеры', apt_door: 'дверь квартиры', balcony: 'балконную дверь', door: 'дверь', gate: 'ворота', house_gate: 'створку ворот', garage: 'ворота гаража', lift: 'ворота гаража', hatch: 'люк' }[aimed.kind] || 'дверь';
+    const pic = { gate: 'gate', house_gate: 'gate', garage: 'gate', lift: 'gate', hatch: 'hatch' }[aimed.kind] ?? (aimed.target ? 'closed' : 'door');
     hud.hint('KeyE', () => [icon(pic)], `${aimed.target ? 'закрыть' : 'открыть'} ${what}`);
   } else {
     // a car under the crosshair

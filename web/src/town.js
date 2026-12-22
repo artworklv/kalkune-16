@@ -467,7 +467,9 @@ export async function setupTown({ scene, renderer, camera, townMeta, gltfLoader,
     address(bid) {
       const h = houseOf.get(bid);
       if (!h) return null;
-      return h.a >= 0 ? M.addr[h.a] : { a: 'жилой дом', h: 'дом', g: 'гараж', s: 'сарай', i: 'промышленное здание', p: 'общественное здание', r: 'магазин', c: 'церковь' }[h.t] ?? 'здание';
+      if (h.a >= 0) return M.addr[h.a];
+      const seen = detail?.houses.get(bid)?.def.kind;      // what the photo shows wins against the map
+      return { hangar: 'ангар', house: 'дом', flats: 'жилой дом', industrial: 'промышленное здание', public: 'общественное здание' }[seen] ?? { a: 'жилой дом', h: 'дом', g: 'гараж', s: 'сарай', i: 'промышленное здание', p: 'общественное здание', r: 'магазин', c: 'церковь' }[h.t] ?? 'здание';
     },
     /** The water of the river and the ponds of the territory over a point at the height `feet` (m). */
     waterDepth,

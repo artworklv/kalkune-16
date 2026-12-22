@@ -62,7 +62,15 @@ def setup(k16, tex_mod):
                            colmat='furn_veneer', front=0.70, cost=lambda r, p, c: 0.0 if F._under_window(r, p) else 0.5, build=_bench_work)
     P['chairs'] = dict(options=[(1.55, 0.50, 3), (1.03, 0.50, 2)], ext=F._whole(0.90), cols=lambda p: [(0, p.w, 0, 0.46, 0, 0.46)], colmat='furn_veneer',
                        cost=lambda r, p, c: 0.0, build=_chairs)
-    for n in ('iron_bed', 'brick_stove', 'buffet', 'gas', 'sewing', 'pc_desk', 'rack', 'bench_work', 'chairs'):
+    P['barrels'] = dict(options=[(1.90, 0.66, 3), (1.28, 0.66, 2)], ext=F._whole(0.92), cols=lambda p: [(0, p.w, 0, 0.62, 0, 0.88)], colmat='furn_metal',
+                        cost=lambda r, p, c: F._corner(p), build=_barrels)
+    P['tyres'] = dict(options=[(1.45, 0.72, 2), (0.72, 0.72, 1)], ext=F._whole(1.0), cols=lambda p: [(0, p.w, 0, 0.70, 0, 0.80)], colmat='furn_dark',
+                      cost=lambda r, p, c: F._corner(p), build=_tyres)
+    P['crates'] = dict(options=[(1.70, 0.62, None), (1.10, 0.62, None)], ext=F._whole(1.45), cols=lambda p: [(0, p.w, 0, 0.60, 0, 1.35)], colmat='furn_veneer',
+                       cost=lambda r, p, c: 0.0, build=_crates)
+    P['lathe'] = dict(options=[(2.10, 0.80, None)], ext=F._whole(1.45), cols=lambda p: [(0, p.w, 0, 0.75, 0, 1.10)], colmat='furn_metal', front=0.80,
+                      cost=lambda r, p, c: 0.0, build=_lathe)
+    for n in ('barrels', 'tyres', 'crates', 'lathe', 'iron_bed', 'brick_stove', 'buffet', 'gas', 'sewing', 'pc_desk', 'rack', 'bench_work', 'chairs'):
         F.BUILD[n] = P[n]['build']
     F.BUILD['tv_stand'] = _tv_stand
 
@@ -224,6 +232,86 @@ def _chairs(kk, fr, p, o):
             o.box(p, a + da + 0.01, a + da + 0.02, 0.035, 0.055, 0.45, 0.60, 'furn_metal', skip=('-z', '+z'))
 
 
+def _barrels(kk, fr, p, o):
+    """Бочки: 200 l oil drums, some rusty."""
+    rnd = random.Random(f'{p.room.apt}:{p.room.name}:{p.a0:.2f}')
+    for i in range(p.var):
+        a, m = 0.32 + i * 0.62, tex.alias('in_enamel', rnd.choice(('#4a5f78', '#6b4a36', '#5d6b4c', '#7a3a2c')))
+        o.cylinder(p, a, 0.33, 0, 0.88, 0.285, m, 12)
+        for z in (0.29, 0.58):
+            o.cylinder(p, a, 0.33, z, z + 0.02, 0.297, m, 12)
+        o.cylinder(p, a + 0.15, 0.33, 0.88, 0.90, 0.03, 'furn_metal', 6)
+
+
+def _tyres(kk, fr, p, o):
+    """Truck wheels in stacks: the tyre and its disc."""
+    rnd = random.Random(f'{p.room.apt}:{p.room.name}:{p.a0:.2f}:t')
+    rubber = tex.alias('in_misc', '#26272a')
+    for i in range(p.var):
+        n = rnd.choice((2, 3, 4)) if p.var > 1 else 3
+        for j in range(n):
+            a = 0.36 + i * 0.73
+            o.cylinder(p, a, 0.36, j * 0.215, j * 0.215 + 0.205, 0.34, rubber, 14)
+            o.cylinder(p, a, 0.36, j * 0.215 + 0.205, (j + 1) * 0.215, 0.20, tex.alias('in_enamel', '#7c5a3c'), 10)
+
+
+def _crates(kk, fr, p, o):
+    """Wooden boxes with battens, two or three high."""
+    rnd = random.Random(f'{p.room.apt}:{p.room.name}:{p.a0:.2f}:c')
+    a = 0.02
+    while a < p.w - 0.45:
+        w, z = min(rnd.uniform(0.62, 0.80), p.w - a - 0.02), 0.0
+        for j in range(rnd.choice((1, 2, 3))):
+            h = 0.42 - 0.03 * j
+            m = tex.alias('in_wood', rnd.choice(('#a98a5c', '#957547', '#8b7a5c')))
+            e = 0.02 * j
+            o.box(p, a + e, a + w - e, 0.03 + e, 0.57 - e, z, z + h, m, skip=('-z',))
+            for q in (0.04, h - 0.11):
+                o.box(p, a + e, a + w - e, 0.57 - e, 0.59 - e, z + q, z + q + 0.07, m, skip=('back',))
+            z += h
+        a += w + 0.05
+
+
+def _lathe(kk, fr, p, o):
+    """Токарный станок 1К62: bed on two cabinets, headstock, saddle, tailstock."""
+    green, iron, dark = tex.alias('in_enamel', '#6f8a78'), tex.alias('in_metal', '#8a9092'), 'furn_dark'
+    o.box(p, 0.02, 0.62, 0.08, 0.68, 0, 0.72, green, skip=('-z',))
+    o.box(p, 1.62, 2.06, 0.08, 0.68, 0, 0.72, green, skip=('-z',))
+    o.box(p, 0.62, 1.62, 0.12, 0.64, 0.42, 0.48, dark, skip=('lo', 'hi'))       # the chip tray
+    o.box(p, 0.02, 2.06, 0.18, 0.56, 0.72, 0.90, iron, skip=())
+    o.box(p, 0.02, 0.64, 0.12, 0.62, 0.90, 1.28, green, skip=('-z',))
+    o.box(p, 0.64, 0.74, 0.27, 0.47, 0.99, 1.19, iron, skip=('lo',))                # the chuck
+    o.box(p, 1.00, 1.26, 0.10, 0.68, 0.90, 0.98, iron, skip=('-z',))
+    o.box(p, 1.06, 1.18, 0.30, 0.44, 0.98, 1.10, iron, skip=('-z',))
+    o.box(p, 1.70, 1.96, 0.24, 0.50, 0.90, 1.16, green, skip=('-z',))
+    for a, z in ((0.14, 1.16), (0.32, 1.16), (0.50, 1.02)):
+        o.knob(p, a, z, 0.62, 0.66, 0.035, dark)
+    o.box(p, 0.20, 0.24, 0.30, 0.34, 1.28, 1.42, iron, skip=('-z',))
+
+
+def pallet(gd, gc, r, rnd):
+    """A pallet with crates or sacks in the middle of a hall; r = (x0, y0, x1, y1) on the floor."""
+    x0, y0, x1, y1 = r
+    k.box(gc, x0, x1, y0, y1, 0.0, 0.95, 'dt_in_wood', skip=('-z',))
+    wood = tex.alias('in_wood', '#96815e')
+    z = F.LIFT
+    for i in range(3):
+        a = x0 + (x1 - x0 - 0.1) * i / 2
+        k.box(gd, a, a + 0.1, y0, y1, z, z + 0.10, wood, skip=('-z', '+z'))
+    k.box(gd, x0, x1, y0, y1, z + 0.10, z + 0.13, wood)
+    z += 0.13
+    if rnd.random() < 0.5:
+        nx, ny = (2, 1) if x1 - x0 > y1 - y0 else (1, 2)
+        for i in range(nx):
+            for j in range(ny):
+                q = (x0 + (x1 - x0) * i / nx + 0.03, x0 + (x1 - x0) * (i + 1) / nx - 0.03, y0 + (y1 - y0) * j / ny + 0.03, y0 + (y1 - y0) * (j + 1) / ny - 0.03)
+                k.box(gd, *q, z, z + rnd.uniform(0.45, 0.78), tex.alias('in_wood', rnd.choice(('#a98a5c', '#957547'))), skip=('-z',))
+    else:
+        for j in range(4):
+            e = 0.03 + 0.035 * (j % 2) + 0.01 * j
+            k.box(gd, x0 + e, x1 - e, y0 + e, y1 - e, z + j * 0.17, z + j * 0.17 + 0.16, tex.alias('in_fabric', ('#b8b0a0', '#a89f8c')[j % 2]))
+
+
 # ----------------------------------------------------------------------------- Poly Haven models as static geometry
 
 def load_model(name, tris):
@@ -321,6 +409,11 @@ def pieces(room, style, kind):
         return ['rack', 'rack', 'rack']
     if kind == 'shop':
         return ['rack', 'rack', 'rack', 'desk', 'chairs']
+    if kind == 'depot':
+        out = ['lathe', 'bench_work', 'rack', 'rack', 'barrels', 'tyres', 'crates', 'rack', 'crates', 'barrels', 'rack', 'bench_work', 'crates', 'tyres', 'rack', 'barrels']
+        return out if r.random() < 0.6 else ['rack', 'rack', 'crates', 'crates', 'bench_work', 'tyres', 'barrels', 'rack', 'crates', 'lathe', 'rack', 'crates', 'barrels', 'rack', 'crates']
+    if kind == 'garage':
+        return ['bench_work', 'tyres', 'barrels', 'rack', 'crates', 'tyres', 'rack', 'barrels', 'crates', 'rack']
     if kind == 'workshop':
         return ['bench_work', 'rack', 'rack', 'bench_work', 'rack']
     return []

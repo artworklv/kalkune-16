@@ -34,7 +34,8 @@ RD, ST, DECAL = 'k16_dt_rd_', 'k16_dt_st_', 'k16_dt_decal'
 TILE_M = {'asphalt': 2.1, 'asphalt_old': 2.5, 'gravel': 2.0, 'dirt': 3.0, 'mud': 2.0, 'concrete_slab': 2.0, 'sett': 1.5, 'puddle': 4.0,
           'st_wood': 1.0, 'st_metal': 1.0, 'st_concrete': 2.0, 'st_brick': 1.0, 'st_mesh': 0.5, 'st_wire': 1.0,
           'st_hay': 1.0, 'st_rust': 1.0, 'stubble': 1.5, 'ploughed': 1.4, 'winter': 1.5,
-          GRASS: 2.5, ASPHALT: 2.1, DIRT: 3.0, 'k16_town_pavement': 1.0, 'k16_town_ballast': 1.5}
+          GRASS: 2.5, ASPHALT: 2.1, DIRT: 3.0, 'k16_town_pavement': 1.0, 'k16_town_ballast': 1.5, 'k16_town_curb': 2.5,
+          'k16_sands_road': 2.6, 'k16_sands_turf': 3.0, 'k16_sands_cliff': 2.6, 'k16_sands_sand': 4.2}
 PRIORITY = {'main': 4, 'street': 3, 'service': 2, 'track': 1, 'path': 0}
 # the linear colours of the new surfaces in damp October light; the vertex colour = colour / mean of the picture
 TONE = {'asphalt': (0.085, 0.080, 0.075), 'asphalt_old': (0.125, 0.120, 0.112), 'gravel': (0.215, 0.195, 0.165), 'dirt': (0.150, 0.112, 0.076), 'mud': (0.085, 0.063, 0.044),
@@ -524,6 +525,8 @@ class Roads:
             for g in w.segs:
                 if g['mesh']:
                     cut[sel[(s > g['s0'] - 3) & (s < g['s1'] + 3)]] = True
+        # a paved foot way is a sidewalk of the base, not a road: where a region takes a part of it, it stays what it is
+        owner[G.mat == 'k16_town_pavement'] = -1
         self._widen(cut)
         cut &= (np.sort(G.T, 1)[:, :-1] != np.sort(G.T, 1)[:, 1:]).all(1)
         cut &= self.rail_dist(M) > 3.5                # the rails and the sleepers of a level crossing lie on the base ground
@@ -884,7 +887,10 @@ class Roads:
                 half[e] = t
         for (a, b), t in half.items():
             u = half.get((b, a))
-            if u is not None and self.owner[t] >= 0 > self.owner[u] and (a, b) not in loose:
+            if u is None or (a, b) in loose or (b, a) in loose:
+                continue
+            # the edge of a road, of another road, of another ground: without a line there the new faces cross it in teeth
+            if self.owner[t] > self.owner[u] or self.owner[t] == self.owner[u] and a < b and G.mat[t] != G.mat[u]:
                 p, q = G.V[a][[0, 2]], G.V[b][[0, 2]]
                 T = np.linspace(0, 1, max(2, int(math.ceil(math.hypot(*(q - p)))) + 1))[:, None]
                 lines.append(p * (1 - T) + q * T)
@@ -1225,7 +1231,7 @@ class Roads:
         near_ = (k >= 0) & (np.abs(d) < 8)
         gone = near_ & (d <= 0) & (own >= 0)
         mat[gone], own[gone] = GRASS, -1
-        come = near_ & (d > 0) & (own < 0)
+        come = near_ & (d > 0) & (own < 0) & (mat == GRASS)              # not over a sidewalk or a road that another tool made
         own[come] = k[come]
         for k in [k for k in np.unique(own) if k >= 0]:
             m = np.nonzero(own == k)[0]
@@ -1233,7 +1239,8 @@ class Roads:
             o, s = w.project(M[m, 0], M[m, 1])
             q = self.seg_at(w, s, o)
             mat[m] = np.array([self.look(g) for g in w.segs], object)[q]
-            mat[m[np.array([not g['mesh'] for g in w.segs])[q]]] = ASPHALT
+            plain = m[np.array([not g['mesh'] for g in w.segs])[q]]
+            mat[plain] = self.G.mat[t[plain]]
             grass = np.array([g['grass'] for g in w.segs])[q] > 0
             c = o - self.sway(w, s)
             mat[m[grass & (np.abs(c) < self.crest(w, s, np.sign(c)))]] = 'crest'
@@ -2134,17 +2141,20 @@ def fronts(R, town):
         if not b.get('type') or b['type'] in ('shed', 'garage') or b.get('lake'):
             continue
         cx, cz = b['rect'][0], b['rect'][1]
-        if not (x0 - 60 <= cx < x1 + 60 and z0 - 60 <= cz < z1 + 60):
+        deep, wide = sorted(b['rect'][3:5])
+        if not (x0 - 60 - wide / 2 <= cx < x1 + 60 + wide / 2 and z0 - 60 - wide / 2 <= cz < z1 + 60 + wide / 2):
             continue
         a = b.get('addr')
         street = town['addresses'][a]['street'] if a is not None else None
+        seen = (spec_of(b['id']) or {}).get('road')            # the road of the photo wins: a corner house has the address of the other one
         best = None
         for w in R.ways:
             if w.cls in ('path', 'track'):
                 continue
             o, s = (float(v[0]) for v in w.project(np.array([cx]), np.array([cz])))
-            d = abs(o) - w.half - (0 if street and names[w.id] == street else 25)
-            if abs(o) < 45 and (best is None or d < best[0]):
+            d = abs(o) - w.half - (50 if w.id == seen else 0) + (0 if street and names[w.id] == street else 25)
+            if abs(o) < 40 + deep / 2 and (          # from the front of the house: a works stands far back
+                    best is None or d < best[0]):
                 best = (d, w, s, 1 if o > 0 else -1, abs(o))
         if best and 0.5 < best[2] < best[1].L - 0.5:
             out.setdefault((best[1].id, best[3]), []).append((best[2], b, best[1], best[4]))
@@ -2169,8 +2179,9 @@ def fences(R, town, G, keep, inst, col, clear, trees):
             setback = float(fence.get('setback') or (2.6 if w.curb else 2.0)) + (1.6 if w.walk else 0.0)
             o = side * (w.half + max(1.3 if not w.walk else 2.0, min(setback, off - w.half - 1.0)))
             half = max(b['rect'][3], b['rect'][4]) / 2 + 7
-            a = max((row[k - 1][0] + s) / 2 if k else -1e9, s - min(half, 18), 0.0)
-            e = min((row[k + 1][0] + s) / 2 if k + 1 < len(row) else 1e9, s + min(half, 18), w.L)
+            half = min(half, 18) if b['type'] == 'house' else half
+            a = max((row[k - 1][0] + s) / 2 if k else -1e9, s - half, 0.0)
+            e = min((row[k + 1][0] + s) / 2 if k + 1 < len(row) else 1e9, s + half, w.L)
             if e - a < 6:
                 continue
             # u of the gate runs from left to right for a person who looks at the house from the road
@@ -2532,16 +2543,106 @@ def build_street(tile, street, ground, houses, add, report=None):
     solid.emit(f'solid__st_{i}_{j}', add)
     deco.emit(f'deco__st_{i}_{j}', add)
     col.emit(f'col__st_{i}_{j}', add)
+    filled, tris['curb'] = curbs(R, ground.get('curbs') or [], add)
     count = lambda sh: sum(sum(len(f) - 2 for f in g['F']) for g in sh.by.values())
     tris.update(solid=count(solid), deco=count(deco), col=count(col))
     if report is not None:
-        report.update(R=R, regions=regions, F=F, D=D, keep=keep, tris=tris, scale=scale)
+        report.update(R=R, regions=regions, F=F, D=D, keep=keep, tris=tris, scale=scale, curbs=filled)
     # the base trees on a crop, a track or a ditch
     for t in ground.get('trees') or []:
         x, z = np.array([t[1]]), np.array([t[3]])
         if any((f.crop and f.inside(x, z)[0]) or f.bare(x, z)[0] > -0.8 or any(abs(w.project(x, z)[0][0]) < 1.9 for w in f.ditches) or any(math.hypot(t[1] - s['x'], t[3] - s['z']) < 0.7 * s['r'] for s in f.scenes) for f in R.fields):
             clear.append([round(t[1] - 0.1, 2), round(t[3] - 0.1, 2), round(t[1] + 0.1, 2), round(t[3] + 0.1, 2)])
     return dict(inst=inst, trees=trees, clear=clear, gcut=R.gcut())
+
+
+def curb_gaps(R, parts):
+    """The stretches of the road edges where the base tile left the curb out though nobody crosses there: where a foot way
+    runs along the road (build_town.py takes its strip for a crossing), and at the border of two tiles.
+    [(way, side, s0, s1, (part end at s0 or None), (part end at s1 or None))]; the ends are (x, y, z)."""
+    P = np.asarray(parts, np.float64).reshape(-1, 2, 3)
+    out = []
+    x0, z0, x1, z1 = R.rect
+    for w in R.ways:
+        if not w.curb or not len(P):
+            continue
+        o, s = w.project(P[..., 0], P[..., 2])
+        for side in (1, -1):
+            on = np.abs(o * side - w.half - 0.075).max(1) < 0.03
+            rows = sorted((min(a), max(a), *((p, q) if a[0] < a[1] else (q, p))) for a, (p, q) in zip(s[on].tolist(), P[on].tolist()) if abs(a[0] - a[1]) > 0.01)
+            for a, b in zip(rows, rows[1:]):
+                if b[0] - a[1] < 0.05:
+                    continue
+                q = np.linspace(a[1], b[0], max(2, int(math.ceil((b[0] - a[1]) / 0.1))) + 1)
+                E = np.array([w.at(v, side * (w.half + 0.075)) for v in q])
+                if not ((E[:, 0] >= x0) & (E[:, 0] < x1) & (E[:, 1] >= z0) & (E[:, 1] < z1)).all():
+                    continue                                       # it belongs to the other tile, or no tile knows all of it
+                free, along = np.ones(len(q), bool), np.zeros(len(q), bool)
+                for v in R.ways:
+                    if v is w:
+                        continue
+                    po, ps = v.project(E[:, 0], E[:, 1])
+                    under = (np.abs(po) < v.half + (0.02 if v.cls == 'path' else 0.3)) & (ps > 0) & (ps < v.L)
+                    if v.cls != 'path':
+                        free &= ~under
+                        continue
+                    k = np.clip(np.searchsorted(v.S, ps, side='right') - 1, 0, len(v.U) - 1)
+                    same = np.abs((v.U[k] * E[:, 2:4]).sum(1)) > 0.87          # within 30 degrees
+                    along |= under & same
+                    free &= ~(under & ~same)
+                # beside the road there is a sidewalk or grass, not a drive
+                t, _ = R.G.locate(E[:, 0] - side * E[:, 3] * 0.25, E[:, 1] + side * E[:, 2] * 0.25)
+                free &= (t >= 0) & np.isin(R.G.mat[np.maximum(t, 0)], ('k16_town_pavement', GRASS)) & (R.rail_dist(E[:, :2]) > 3.0)
+                border = min(np.abs(E[:, 0] - x0).min(), np.abs(E[:, 0] - x1).min(), np.abs(E[:, 1] - z0).min(), np.abs(E[:, 1] - z1).min()) < 2.1
+                if not (along.any() or border and q[-1] - q[0] < 2.1):
+                    continue
+                for run in np.split(np.arange(len(q)), np.nonzero(np.diff(free.astype(int)))[0] + 1):
+                    if free[run[0]] and q[run[-1]] - q[run[0]] > 0.3:
+                        out.append((w, side, float(q[run[0]]), float(q[run[-1]]), tuple(a[3]) if run[0] == 0 else None, tuple(b[2]) if run[-1] == len(q) - 1 else None))
+    return out
+
+
+def curbs(R, parts, add):
+    """The missing parts of the curbs in the measures of the base (0.15 m wide, 0.12 m high, 2 m long). They begin and end at
+    the faces of the parts that are there; those end faces are not made twice."""
+    V, F, UV = [], [], []
+    t = TILE_M['k16_town_curb']
+    rows = curb_gaps(R, parts)
+    for w, side, s0, s1, a, b in rows:
+        st = np.linspace(s0, s1, max(1, int(round((s1 - s0) / 2.0))) + 1)
+        C = np.array([w.at(s, side * (w.half + 0.075)) for s in st])
+        q, bar = R.G.locate(C[:, 0], C[:, 1])
+        y = R.base_at(C[:, :2], q, bar, R.G.V[:, 1]) + 0.12
+        # the height of the neighbour at the ends, fading into that of the ground
+        da, db = (a[1] - y[0] if a else 0.0), (b[1] - y[-1] if b else 0.0)
+        u = (st - s0) / (s1 - s0)
+        y = y + da * (1 - u) + db * u
+        for end, k in ((a, 0), (b, -1)):
+            if end:
+                C[k, :2] = end[0], end[2]
+        n0 = len(V)
+        for (x, z, ux, uz), h in zip(C.tolist(), y.tolist()):
+            for off, dy in ((-0.075, -0.17), (-0.075, 0.0), (0.075, 0.0), (0.075, -0.17)):
+                V.append((x - uz * off, h + dy, z + ux * off))
+        def quad(ids, uv):
+            F.append(ids[::-1])                      # counted from the road over the top: the other way round they look out
+            UV.extend(uv[::-1])
+        for k in range(len(st) - 1):
+            i, j = n0 + 4 * k, n0 + 4 * k + 4
+            u0, u1 = (st[k] - s0) / t, (st[k + 1] - s0) / t
+            for m, wide in ((0, 0.17), (1, 0.15), (2, 0.17)):
+                v0, v1 = 0.17 * min(m, 1) + 0.15 * max(m - 1, 0), 0.17 * min(m, 1) + 0.15 * max(m - 1, 0) + wide
+                quad((i + m, j + m, j + m + 1, i + m + 1), ((u0, v0 / t), (u1, v0 / t), (u1, v1 / t), (u0, v1 / t)))
+        caps = ((0.0, 0.0), (0.0, 0.17 / t), (0.15 / t, 0.17 / t), (0.15 / t, 0.0))
+        if not a:
+            quad((n0, n0 + 1, n0 + 2, n0 + 3), caps)
+        if not b:
+            e = len(V) - 4
+            quad((e + 3, e + 2, e + 1, e), caps)
+    if F:
+        # flat faces: each has its own vertices
+        add(f'solid__curb_{R.tile[0]}_{R.tile[1]}', 'k16_town_curb', [V[q] for f in F for q in f], [tuple(range(4 * k, 4 * k + 4)) for k in range(len(F))], UV, [(1.0, 1.0, 1.0)] * len(UV))
+    return rows, 2 * len(F)
 
 
 def _decal_normals(D):
@@ -2612,6 +2713,9 @@ def check(tile, ground, houses, meshes, extras, rep):
         # the limit holds at the vertices; between them the new mesh can take the other diagonal of a bump of the base
         mid = np.arange(len(M)) >= len(P)
         in_field = mid & (t >= 0) & (R.tag[np.maximum(t, 0)] >= 0)
+        # (the ground beside a road has vertices every 2 m: a face up to their diagonal follows them where the base has a wall)
+        long_ = np.concatenate([np.zeros(len(P)), np.max([np.linalg.norm(q, axis=1) for q in (B - A, C - B, A - C)], 0)[wide]])
+        in_field |= mid & (long_ < 2.9)
         if np.isnan(d).any() or np.abs(d[~ditch & ~mid]).max() > RELIEF + 0.002 or np.abs(d[~ditch & ~in_field]).max() > RELIEF + 0.05 or np.abs(d).max() > DITCH + 0.002:
             err.append(f"relief {np.nanmin(d):.3f} .. {np.nanmax(d):.3f} at {rep['worst']}")
     # decals: no two overlap, all lie on the ground
@@ -2718,7 +2822,7 @@ def _qa_material(bpy, name, atlas):
     col.layer_name = 'Col'
     short = name.replace('k16_dt_', '').replace('k16_town_', '')
     base = not name.startswith('k16_dt_')
-    pic = os.path.join(tex, 'detail', f'dt_{short}.jpg') if not base else os.path.join(tex, {'pavement': 'curb', 'ballast': 'curb'}.get(short, short) + '.jpg')
+    pic = os.path.join(tex, 'detail', f'dt_{short}.jpg') if not base else os.path.join(tex, {'pavement': 'curb', 'ballast': 'curb', 'curb': 'curb'}.get(short, short) + '.jpg')
     if name == DECAL and atlas is not None:
         t = new('ShaderNodeTexImage')
         t.image = atlas

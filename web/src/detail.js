@@ -311,7 +311,7 @@ export async function setupDetail({ scene, renderer, camera, gltfLoader, catalog
   fixtures.updateMatrixWorld(true);
   const models = new Map();        // lamp kind or 'switch' -> [{ part, rel, pool }]
   for (const kind of [...Object.keys(LAMP_KINDS).filter((k) => k !== 'street'), 'switch']) {
-    const root = fixtures.getObjectByName(`l_${kind}`), list = [];
+    const root = fixtures.getObjectByName(`l_${LAMP_KINDS[kind]?.model ?? kind}`), list = [];
     if (!root) continue;      // a lamp of the quarter: its model is in kvartal.glb
     const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
     root.traverse((o) => {
@@ -388,7 +388,7 @@ export async function setupDetail({ scene, renderer, camera, gltfLoader, catalog
     const side = d.rooms?.find((r) => r >= 0) ?? 0;
     const door = {
       node, town: key, box: new THREE.Box3(new THREE.Vector3(0, 0, -d.t / 2), new THREE.Vector3(d.w, d.h, d.t / 2)), house: h, chunk: d.c,
-      at: node.position.clone(), yaw: d.yaw, pitch: 0, angle, target: angle, openAngle: d.open, kind: d.ext ? 'house_door' : 'door', fixed: true, hatch: false,
+      at: node.position.clone(), yaw: d.yaw, pitch: 0, angle, target: angle, openAngle: d.open, kind: d.style === 'gate' ? 'house_gate' : d.ext ? 'house_door' : 'door', fixed: true, hatch: false,
       ext: !!d.ext, reach: Math.hypot(d.w, d.h) + 0.05, meshes, parts: [], tint: d.tint, style: d.style, room: h.roomBase + side + KEEP_BIT,
       size: new THREE.Matrix4().makeScale(d.w, d.h, d.t),
     };
