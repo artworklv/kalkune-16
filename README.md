@@ -375,6 +375,11 @@ the settlement and the street, and the address of the house the player looks at 
 Daugavpils`). The maps draw the roads, rails, water, houses and the fence. The camera sees 1200 m. Protocol 5: the
 positions go to the server as int32 cm. `AGENTS.md`, section 2j, has the decisions; section 5.2g the rebuild.
 
+The lake Mičurinieša ezers in the south of the territory has more detail: its shore, reeds and trees come from the laser
+scan, the fences from the parcels of the cadastre, the jetties and the beach from satellite images. The water is clear at
+the shore and mirrors the banks; a player can walk on the 12 jetties. `AGENTS.md`, section 2o, has the decisions;
+`tools/extract_lake.py` and `blender/build_lake.py` build it into the tiles.
+
 Rebuild (section 5.2g of `AGENTS.md`): `tools/extract_town.py` (the map data, `data/town/town.json`),
 `tools/extract_town_ground.py` with the Python of Blender (54 LAS tiles, the ground grid, the heights of the
 buildings), `tools/classify_town.py` (the types; `--batches` and `--merge` round the subagents),
