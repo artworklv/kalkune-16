@@ -8,6 +8,7 @@ import { GROUP_STATIC } from './physics.js';
 import { PoseTrack } from './remote.js';
 import { P } from './fx.js';
 import { CUTOFF, drive, newDrive, steer } from './drive.js';
+import { setupDash } from './dash.js';
 
 // the cars from this id on live in the garages (cars.json has the ones of the yard); paints of the Soviet catalogue
 const YARD_CARS = 5;
@@ -230,6 +231,7 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
   const burntHolder = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.01, 0.01), burnt);
   burntHolder.visible = false;
   tpl.add(burntHolder);
+  const dash = setupDash(tpl);
   autumn.patch(tpl);
   lights.patchTree(tpl);
   await Promise.all(lodJobs);
@@ -350,7 +352,7 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
 
     const C = {
       c, home: home.slice(), group, wheels, panes, steering, steerAxis: axis, steerQ0: steering?.quaternion.clone() ?? null, doors,
-      lampFront: own.get('k16_car_lamp_front') ?? null, lampRear: own.get('k16_car_lamp_rear') ?? null, glassMat, bodyMeshes, paint,
+      lampFront: own.get('k16_car_lamp_front') ?? null, lampRear: own.get('k16_car_lamp_rear') ?? null, glassMat, bodyMeshes, paint, dash: dash?.forCar(group) ?? null,
       body: null, ctl: null, colliders: [],
       auth: 0, seats: [0, 0, 0, 0, 0], hp: CAR_HP, flat: 0, glass: 0, st: 0, left: 0,
       input: { ...NO_KEYS }, lights: false, horn: false,
@@ -935,7 +937,7 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
       let part = null;
       const m = new THREE.Matrix4();
       for (let n = o; n && n !== C.group; n = n.parent) {
-        if (/^(body|tailgate|door_..|lamp_front|lamp_rear)$/.test(n.name)) part = n.name;
+        if (/^(body|tailgate|door_..|lamp_front|lamp_rear|dash_face)$/.test(n.name)) part = n.name;
         const D = C.doors[n.name];
         m.premultiply(_m.compose(n.position, D ? D.q0 : n.quaternion, n.scale));
       }
@@ -1452,6 +1454,12 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
       W.node.quaternion.setFromAxisAngle(Y, i < 2 ? C.steer : 0).multiply(_qs).multiply(W.q0);
     }
     if (C.steering) C.steering.quaternion.setFromAxisAngle(C.steerAxis, C.steer * 8).multiply(C.steerQ0);
+    if (C.dash) {
+      const mineHere = C.seats.includes(V.me), env = mineHere ? autumn.state() : null;
+      dash.update(C.dash, C, Math.abs(vf) * 3.6, camera.position.distanceTo(C.pos), env && {
+        lights: C.lights, brake: C.handbrake || C.braking, reverse: C.reverse, off: C.rpm === 0, night: env.day < 0.5, clock: env.clock,
+      }, dt);
+    }
     // the lamps
     if (C.lampFront) C.lampFront.emissiveIntensity = C.lights ? 1.6 : 0;
     if (C.lampRear) C.lampRear.emissiveIntensity = C.braking ? 2.0 : C.lights ? 0.6 : 0;
