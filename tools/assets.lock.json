@@ -339,13 +339,41 @@
   "url": "https://sketchfab.com/3d-models/ak74u-free-animation-2ab66220c48b465e9501067667965569",
   "sha256": "33d0f8ed95e4f88a5e0dcc5c0f064ee2a256a3fdce0c987f42d16ab7f0784441"
  },
+ "data/sketchfab/deagle_elseviers/model.glb": {
+  "url": "https://sketchfab.com/3d-models/desert-eagle-334462df58b942759122567fa0b81113",
+  "sha256": "a21990e886f16c7d511263e73e36b0ee58702859c2a4c63365114801757307bf"
+ },
+ "data/sketchfab/m16_gintoki/model.glb": {
+  "url": "https://sketchfab.com/3d-models/m16-a4-e6e96d6214c24134999691d22933c5c7",
+  "sha256": "6f23ec644493ce058fcac05f6264dcb5bc663c6126aed2873a4ec7d500fe1d1f"
+ },
+ "data/sketchfab/m249_notnathan/model.glb": {
+  "url": "https://sketchfab.com/3d-models/m249-lightmachinegun-3b743fa56cca42788d63d003118c678d",
+  "sha256": "e06c48efd1b40698bfb1629a29e67e3d8f98f3957e58c4b6c4ecff53d198748e"
+ },
+ "data/sketchfab/m4_barcode/model.glb": {
+  "url": "https://sketchfab.com/3d-models/m4-fps-weapon-animations-pack-v1-662fc74dda2646cfb48fc610705768ef",
+  "sha256": "8839159fe724392a364518bf993def080eed5056ec65818d4afbee505a39f193"
+ },
  "data/sketchfab/moskvich_2140sl/model.glb": {
   "url": "https://sketchfab.com/3d-models/azlh-2140-sl-moskvich-72d8d3694c34453ebc1b99ced63f0ab3",
   "sha256": "f6a9d4e8df493a82de6422d4430159574003a856a838b7dcbe19bdb1e5782f8e"
  },
+ "data/sketchfab/mp5_ccransh/model.glb": {
+  "url": "https://sketchfab.com/3d-models/fps-animations-lowpoly-mp5-568f00dd76944baaa5eae1a1cc871423",
+  "sha256": "f35ca925e4be773f80b0f1755e847656963630c939d9b354a5efb60a666d0ec0"
+ },
+ "data/sketchfab/mp5_steingames/model.glb": {
+  "url": "https://sketchfab.com/3d-models/mp5-pbr-high-poly-60ec470e41ff47368c792dd6caa74529",
+  "sha256": "a383c72d5301ae0ec8d7ec82cece306e3d8161c844bf19c5cc4d5ee630b0575e"
+ },
  "data/sketchfab/pistol_anim_martinez/model.glb": {
   "url": "https://sketchfab.com/3d-models/pistol-animations-blender-93e5143258aa48b4a20c836177969f34",
   "sha256": "012592691cc42257310d57c90625d85c082242c9da9f23fbb954a25a4bf3a11f"
+ },
+ "data/sketchfab/pkp_chipmunkman/model.glb": {
+  "url": "https://sketchfab.com/3d-models/pkp-pecheneg-ee7b308b1a7d45479776aa1ca57faf0f",
+  "sha256": "7334d19c639517855dd12e9ff70565f743d1449e585de8460859ea263251504c"
  },
  "data/sketchfab/pm_anim_ccransh/model.glb": {
   "url": "https://sketchfab.com/3d-models/makarov-pm-fps-animations-d02ebd58e3cf44acb7af73e3f156be28",
@@ -359,9 +387,25 @@
   "url": "https://sketchfab.com/3d-models/rpg-7-animations-f2bef085e0164a34a4b090c73dcdc3f5",
   "sha256": "c31ccfe560e8c2a4c296371aa860c1007272b432b4acb55bb3fe1d392a81a0a8"
  },
+ "data/sketchfab/rpk_petresco/model.glb": {
+  "url": "https://sketchfab.com/3d-models/rpk74m-e2a9707c19954e9882ed6448e28553d9",
+  "sha256": "1687e2c6a4044286bb32c60957c884f36351fc900ea930c4a4da583c5ce9ad26"
+ },
  "data/sketchfab/svd_binh/model.glb": {
   "url": "https://sketchfab.com/3d-models/svd-full-306d7c8a716f411cb73e28dfaaa16581",
   "sha256": "cccdb63c08b8960e8ccea67014edbf6a30aeb815dd9951f6a5d9721996475af5"
+ },
+ "data/sketchfab/tt_egorbelous/model.glb": {
+  "url": "https://sketchfab.com/3d-models/tulsky-tokarevtt-525134dace5646f282b7ce727e787fe2",
+  "sha256": "d083946ee641dd5b2483d1032a0fb051627f86e0555441445b854e404354e49c"
+ },
+ "data/sketchfab/val_koziol/model.glb": {
+  "url": "https://sketchfab.com/3d-models/as-val-19866d2cb0bb45099185c93fee408f0a",
+  "sha256": "99ecb68965f2eebaebd392f52f3de32fa6321b65a0e1446dffa02179b2e0cf6d"
+ },
+ "data/sketchfab/val_snedlee/model.glb": {
+  "url": "https://sketchfab.com/3d-models/animation-low-poly-val-236d35cd6a6b410fbbe671da922c51e5",
+  "sha256": "969efa995692a5ef9512ac7a4d040a08a001aa4cc9b2654ce4e773e364501701"
  },
  "data/ual/AnimationLibrary_Godot_Standard.bin": {
   "url": "https://raw.githubusercontent.com/J-Ponzo/gltf-universal-animation-library/main/glTF/AnimationLibrary_Godot_Standard.bin",

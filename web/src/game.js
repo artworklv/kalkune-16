@@ -2,36 +2,28 @@ import * as THREE from 'three';
 import { createNet, PROTO } from './net.js';
 import { Track, createPlayout } from './remote.js';
 import {
-  BULLETS, MAX_FLIGHT, ZERO, stepBullet,
+  MAX_FLIGHT, stepBullet,
   MAX_RICOCHETS, RICOCHET_DRAG, MIN_RICOCHET_SPEED, ROCKET_GLANCE, bulletRicochet, rocketGlance,
   rocketStage, rocketDist, rocketSpeed, rocketTime,
 } from './ballistics.js';
 import { drawIcon, drawSeatIcon } from './icons.js';
 import { createWheel } from './wheel.js';
+import {
+  GUNS, HELD, SIGHT, MUZZLE, UNDER, SIDE, MAG, SKIN, C4, RPG as BAZOOKA,
+  carried, defaultMods, effective, isBullet, isHeld, loadKit, mod, options, sanitizeKit, saveKit,
+} from './arsenal.js';
+import { createDevices } from './devices.js';
 
 // Multiplayer layer: the other players, weapons, armor, items, rockets, C4 charges and the combat HUD.
 // The server (repo kalkune-16-server) owns HP, armor, the magazines, items, deaths, respawns, charges, wall holes and
 // broken glass. This client owns its movement, counts its own rounds and reloads (the server checks them), and
-// reports its hits and the glass panes its shots break. The weapon numbers come from the server (`welcome`); names
-// and looks are here. Characters are actors.js, bullet holes and particles fx.js, glass glass.js; holes and blasts
+// reports its hits and the glass panes its shots break. The guns, their modules and all their numbers are in
+// arsenal.js (the server has the same table); the kit (5 carried weapons, the modules of all guns) is chosen in
+// inventory.js. Characters are actors.js, bullet holes and particles fx.js, glass glass.js; holes and blasts
 // destruction.js; the weapon wheel wheel.js with the icons of icons.js.
 
-// hip / ads = cone half-angle of the spread (rad); kick = [pitch up, ± random yaw, yaw drift to the right] (rad) of
-// the view per shot; heat = spread added per shot of a burst (rad); fov = field of view in the sights (°);
-// adsTime = seconds to raise the weapon to the eye.
-const WEAPONS = [
-  { name: 'ПМ', id: 'pm', hip: 0.030, ads: 0.0030, kick: [0.022, 0.008, 0], heat: 0, fov: 60, adsTime: 0.18 },
-  { name: 'АК-74М', id: 'ak74m', hip: 0.040, ads: 0.0015, kick: [0.012, 0.006, 0.002], heat: 0.0015, fov: 55, adsTime: 0.28 },
-  { name: 'СВД', id: 'svd', hip: 0.050, ads: 0.0004, kick: [0.045, 0.010, 0], heat: 0, fov: 55, adsTime: 0.35 },
-  { name: 'РПГ-7', id: 'rpg7', hip: 0.025, ads: 0.0020, kick: [0.015, 0.004, 0], heat: 0, fov: 60, adsTime: 0.40 },
-  { name: 'C4', id: 'c4' },
-];
-const TEST_RANGE = [80, 150, 400];     // k16.test.shoot without the server rules
 const DUMMY_ID = 60000;                // offline test players (k16.test.dummy) start here
-const BAZOOKA = 3;
-const C4 = 4;
 const ARMOR_KIND = 5;                  // the only item kind: the vest
-const FIRST_WEAPON = 1;                // in the hand at the first spawn: the AK-74M
 const RESTORE_NAME = 'SuperEdgar';     // the player who can restore the map (RESTORE_NAME of the server)
 const NO_WEAPON = 255;
 // the numbered kinds of a house in `meta.houses`, in the order of KINDS of the server (`n` of `join`)
@@ -41,7 +33,16 @@ const DEFUSE_REACH = 2.2;
 const SEND_DT = 1 / 30;                // state rate = server tick
 const RESPAWN = 5;                     // seconds, as on the server
 const TWO_PI = 2 * Math.PI;
-const STREAK = 2.5;                    // m: length of the visible streak of a bullet
+const STREAK = 2.5, TRACER_STREAK = 6;  // m: length of the visible streak of a bullet, of a tracer
+const LAMP_REACH = 60, LASER_REACH = 60;     // m: the lights and the lasers of the other players nearer than this are drawn
+const KIT_WAIT = 300;                  // ms: the kit goes to the server this long after the last change
+// lying down: factors of the view climb, the spread from the hip, in the sights, the heat of a burst and the breath sway
+const PRONE = { kick: 0.65, hip: 0.6, ads: 0.6, heat: 1, sway: 0.45 };
+const BIPOD = { kick: 0.25, hip: 0.35, ads: 0.5, heat: 0.5, sway: 0.15 };
+const STAND = { kick: 1, hip: 1, ads: 1, heat: 1, sway: 1 };
+const LEGS_WAIT = 0.25;                // s without a move before the bipod opens; it opens in the same time
+const MODE_NAMES = { semi: 'одиночный', auto: 'автоматический', burst: 'очередь по 3' };
+const BURST = 3;
 const HEAT_MAX = 0.01, HEAT_DECAY = 0.01;
 // the view returns RECOVER_DELAY s after the last shot; for an automatic weapon 1.5 shot intervals, so that a burst
 // climbs and the climb returns after it
@@ -52,12 +53,11 @@ const point = (v) => [round2(v.x), round2(v.y), round2(v.z)];
 const unit = (v) => [Math.round(v.x * 1e4) / 1e4, Math.round(v.y * 1e4) / 1e4, Math.round(v.z * 1e4) / 1e4];
 const clock = () => performance.now() / 1000;
 const ROCKET_HOLE = 1.5, C4_HOLE = 4.5;        // ROCKET.hole and C4.hole of the server, for the warm-up before `welcome`
-// the car (vehicles.js): the seats of the seat wheel, the kill causes of the server (`kill.w` 6 and 7)
+// the car (vehicles.js): the seats of the seat wheel, the kill causes of the server (`kill.w` 200 and 201)
 const SEATS = ['Водитель', 'Спереди справа', 'Сзади слева', 'Сзади посередине', 'Сзади справа'];
-const KILL_NAMES = { 6: 'взрыв машины', 7: 'Москвич-2137' };
+const KILL_NAMES = { 200: 'взрыв машины', 201: 'Москвич-2137' };
 const CAR_NAME = 'Москвич-2137';
-// the part of the speed that a bullet keeps through one panel of a car body; slower than 80 m/s it stops in it
-const PEN_KEEP = { pm: 0.55, ak74m: 0.8, svd: 0.9 };
+// a bullet slower than 80 m/s stops in a panel of a car body (`keep` of arsenal.json: the speed behind it)
 const MAX_CAR_PANELS = 4, MAX_CAR_PANES = 8;
 
 export function setupGame(ctx) {
@@ -74,12 +74,23 @@ export function setupGame(ctx) {
 
   let mode = 'menu', alive = false, welcomed = false, myId = 0, myName = '', myLook = 0;
   let hp = 0, armor = 0, cur = -1;
-  let pref = FIRST_WEAPON;       // the weapon that goes into the hand at a spawn: the last one in the hand
-  const ammo = [-1, -1, -1, -1, -1];   // rounds in the magazine of each weapon; -1 = dead
+  let kit = loadKit();           // { k: [main 1, main 2, pistol], m: the modules of each gun } (arsenal.js)
+  let list = carried(kit);       // the 5 carried weapons: the keys 1 to 5, the sectors of the wheel
+  let kitTimer = 0;              // the kit waits for its way to the server
+  let sentCur = -1;              // the weapon of the last state frame
+  let pref = kit.k[0];           // the weapon that goes into the hand at a spawn: the last one in the hand
+  const E = (w) => effective(w, kit.m[w]);      // the numbers of an own weapon with its modules
+  const ammo = GUNS.map(() => -1);     // rounds in the magazine of each weapon; -1 = dead
+  const modeAt = GUNS.map(() => 0);    // the fire mode of each gun (index in `modes`)
+  const fireMode = (w) => E(w).modes[modeAt[w]] ?? 'semi';
+  let burst = 0;                 // shots left of a burst
+  let device = false;            // the laser or the light of the gun is on
+  let hidden = false;            // the inventory is open: no arms, no weapon in the hand
+  let deployed = false, stillFor = 0, legsOpen = false;     // on the bipod (lying, still, legs open)
   let reload = null;             // { w, t0, end } (clock times): the magazine of weapon w is full at `end`
-  let rules = null, rocketRule = null, c4Rule = null;   // from `welcome`
+  let rocketRule = null, c4Rule = null;   // from `welcome`
   let firing = false, active = false, lastSend = 0, lastWheel = 0, kick = 0;
-  const lastFire = [0, 0, 0, 0, 0];    // clock time of the last shot of each weapon (`cd` of each, as the server)
+  const lastFire = GUNS.map(() => 0);  // clock time of the last shot of each weapon (`cd` of each, as the server)
   let killer = 0, deadUntil = 0, deadText = '', retryTimer = 0, toastTimer = 0;
   let fuse = 0;                  // index in FUSES
   let detonatorShow = 0;         // seconds the detonator stays in the hand after a press
@@ -88,7 +99,7 @@ export function setupGame(ctx) {
   const punch = { pitch: 0, yaw: 0, t: 0 };   // view punch of a hit, visual only
   let lastBlast = null;          // { p, t } of the last rocket or C4 blast: the push of a ragdoll
   let fp = null;                 // first-person arms and weapon (actors.js)
-  let testWeapon = -1;           // k16.test.equip without the server
+  let testWeapon = -1, testMods = null;      // k16.test.equip without the server
   let aimHeld = false;           // right mouse button
   let ads = 0, adsE = 0, adsW = -1;   // aim down the sights: 0 = hip .. 1 = at the eye; eased; weapon of the aim
   let heat = 0;                  // spread of a burst (rad)
@@ -98,7 +109,7 @@ export function setupGame(ctx) {
   let castShadows = false;       // graphics option: items, rockets and charges cast shadows
   let serverLights = false;      // the server knows the clock, the weather, the switches and the lamps
   let shade = null, shadeLook = -1;      // the body that casts the shadow of the own player (actors.js)
-  const mv = { speed: 0, onFloor: true, crouched: false };   // own movement of the last update: the spread
+  const mv = { speed: 0, onFloor: true, crouched: false, prone: false };   // own movement of the last update: the spread
 
   const players = new Map();     // id -> remote player
   const items = new Map();       // id -> { id, k, p, mesh, asked }
@@ -108,12 +119,13 @@ export function setupGame(ctx) {
   const charges = new Map();     // id -> { id, by, p, n, end (clock time, 0 = radio), group, led, screen }
   const lastHit = new Map();     // victim id -> { dir, point, part, w, t }: the push of a ragdoll
   // bullets in flight: { own, s, id (shooter), w, o (start of the current leg: the muzzle or the last ricochet), p, v,
-  // k (drag), t, flown, rico (ricochets), leg (`flown` at the start of the leg), g (panes broken), line, whizzed, from,
+  // k (drag), e (the numbers of the gun with its modules at the shot), t, flown, rico (ricochets), leg (`flown` at the start of the leg), g (panes broken), line, whizzed, from,
   // stopped }
   const bullets = [];
   const streaks = [];            // pooled lines
 
   const tracerMat = new THREE.LineBasicMaterial({ color: 0xffe9a8, transparent: true, opacity: 0.6 });
+  const brightMat = new THREE.LineBasicMaterial({ color: new THREE.Color(9, 2.2, 0.7), transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false });
   const UP = new THREE.Vector3(0, 1, 0);
 
   const rc = new THREE.Raycaster();
@@ -171,7 +183,7 @@ export function setupGame(ctx) {
 
   // The own player has a body: it walks (also on the start panel of ?debug) and is not a spectator.
   const hasBody = () => mode === 'menu' || (mode === 'play' && alive);
-  const _own = { pos: null, yaw: 0, pitch: 0, crouched: false, vel: null, onFloor: true };
+  const _own = { pos: null, yaw: 0, pitch: 0, crouched: false, prone: false, vel: null, onFloor: true };
   // The shadow of the own player: a body of the own look that no camera draws, moved as the own player.
   function moveShade(dt, motion) {
     if (!hasBody()) {
@@ -188,10 +200,11 @@ export function setupGame(ctx) {
     _own.yaw = v.yaw;
     _own.pitch = v.pitch;
     _own.crouched = v.crouched;
+    _own.prone = !!v.prone;
     _own.vel = ctx.velocity;
     _own.onFloor = motion.onFloor;
     const w = testWeapon >= 0 ? testWeapon : mode === 'play' ? cur : -1;
-    shade.setWeapon(w < C4 ? w : -1);
+    shade.setWeapon(w, ownMods(w));
     shade.setArmor(armor > 0);
     if (!players.size) actors.beginFrame(camera);      // else movePlayers did it
     seatFields(_own, ctx.seatState(), v.yaw, false);
@@ -205,7 +218,7 @@ export function setupGame(ctx) {
         selfLook = myLook;
       }
       selfActor.group.visible = true;
-      selfActor.setWeapon(seat.s !== 0 && w < C4 ? w : -1);
+      selfActor.setWeapon(seat.s !== 0 ? w : -1, ownMods(w));
       selfActor.setArmor(armor > 0);
       selfActor.update(dt, _own);
     } else if (selfActor) selfActor.group.visible = false;
@@ -261,16 +274,18 @@ export function setupGame(ctx) {
 
   // The magazine of weapon `w` as text: rounds / full magazine, or the reload. The reserve has no end.
   function magText(w) {
-    if (!rules || ammo[w] < 0) return '';
+    if (ammo[w] < 0) return '';
     if (reload?.w === w) return 'перезарядка…';
-    return `${ammo[w]} / ${rules[w].mag}`;
+    return `${ammo[w]} / ${E(w).mag}`;
   }
 
   function showStats() {
     let text = '';
     if (mode === 'play' && welcomed && alive && cur >= 0) {
-      text = `HP ${hp} · Броня ${armor} · ${WEAPONS[cur].name}: ${magText(cur)}`;
-      if (reload?.w !== cur && ammo[cur] < rules[cur].mag) text += ' (R)';
+      text = `HP ${hp} · Броня ${armor} · ${GUNS[cur].name}: ${magText(cur)}`;
+      if (reload?.w !== cur && ammo[cur] < E(cur).mag) text += ' (R)';
+      if (E(cur).modes.length) text += ` · ${MODE_NAMES[fireMode(cur)]}`;
+      if (deployed) text += ' · сошки';
       if (cur === C4) text += ` · взрыватель: ${fuseName(FUSES[fuse])} (T)`;
       const radio = myRadio();
       if (radio) text += ` · радиозарядов: ${radio} (F — взорвать)`;
@@ -304,14 +319,19 @@ export function setupGame(ctx) {
     // in a car: the first-person weapon only in the view from the eye, not for the driver
     const seat = ctx.seatState?.();
     const hands = !seat || (seat.view === 'fp' && seat.s !== 0);
-    c4Hand.visible = hands && alive && cur === C4;
-    detonator.visible = hands && alive && (cur === C4 || detonatorShow > 0);
+    c4Hand.visible = hands && !hidden && alive && cur === C4;
+    detonator.visible = hands && !hidden && alive && (cur === C4 || detonatorShow > 0);
     if (!fp) return;
-    const w = testWeapon >= 0 ? testWeapon : alive && hands && cur >= 0 && cur < C4 ? cur : -1;
-    fp.setWeapon(w);
-    fp.setVisible(w >= 0);
+    const w = testWeapon >= 0 ? testWeapon : alive && hands && isHeld(cur) ? cur : -1;
+    fp.setWeapon(w, ownMods(w));
+    fp.setVisible(w >= 0 && !hidden);
     if (w === BAZOOKA) fp.setRound(testWeapon >= 0 || ammo[BAZOOKA] > 0);
   }
+
+  /** The modules of the own weapon `w`. */
+  const ownMods = (w) => (w === testWeapon && testMods) || kit.m[w];
+  /** The modules of weapon `w` in the hands of another player. */
+  const modsOf = (pl, w) => pl?.mods?.[w] ?? defaultMods(w);
 
   const nameOf = (id) => (id === myId ? myName : players.get(id)?.name) ?? `Игрок ${id}`;
 
@@ -338,11 +358,12 @@ export function setupGame(ctx) {
     return sprite;
   }
 
-  function addPlayer(id, name, look = 0) {
+  /** `mods` = the modules of each gun of this player (`m` of `welcome.players`, `joined`, `kit`). */
+  function addPlayer(id, name, look = 0, mods = null) {
     const tag = nameSprite(name);
     scene.add(tag);
     const pl = {
-      id, name, look, actor: actors.create(look), tag, alive: false, crouched: false, weapon: NO_WEAPON, armored: false,
+      id, name, look, actor: actors.create(look), tag, alive: false, crouched: false, prone: false, device: false, mods, weapon: NO_WEAPON, armored: false,
       track: new Track(), pos: new THREE.Vector3(), vel: new THREE.Vector3(), yaw: 0, pitch: 0, walk: audio.walker(false),
     };
     // the magazine and the action of a remote reload, at the hands
@@ -367,14 +388,16 @@ export function setupGame(ctx) {
     lastHit.delete(pl.id);
   }
 
-  function setPose(pl, isCrouched, isAlive, weapon, armored) {
+  function setPose(pl, isCrouched, isAlive, weapon, armored, isProne = false, device = false) {
     pl.alive = isAlive;
     // alive again without a `spawn` (joined while the player was dead): a fresh body
     if (isAlive && !pl.actor.alive) pl.actor.respawn();
     pl.crouched = isCrouched;
+    pl.prone = isProne;
+    pl.device = device;
     if (pl.weapon !== weapon) {
       pl.weapon = weapon;
-      pl.actor.setWeapon(weapon < C4 ? weapon : -1);
+      pl.actor.setWeapon(weapon, modsOf(pl, weapon));
     }
     if (pl.armored !== armored) {
       pl.armored = armored;
@@ -404,7 +427,7 @@ export function setupGame(ctx) {
       );
       pl.pitch = view.getInt8(at + 16) / 80;
       const flags = view.getUint8(at + 17);
-      setPose(pl, (flags & 1) !== 0, (flags & 2) !== 0, view.getUint8(at + 18), (flags & 4) !== 0);
+      setPose(pl, (flags & 1) !== 0, (flags & 2) !== 0, view.getUint8(at + 18), (flags & 4) !== 0, (flags & 16) !== 0, (flags & 32) !== 0);
       // b3: leans out of the window of a car (the window goes down)
       const lean = (flags & 8) !== 0;
       if (lean !== !!pl.lean) {
@@ -427,7 +450,7 @@ export function setupGame(ctx) {
     }
   }
 
-  const _st = { pos: null, yaw: 0, pitch: 0, crouched: false, vel: null, onFloor: true };
+  const _st = { pos: null, yaw: 0, pitch: 0, crouched: false, prone: false, vel: null, onFloor: true };
   function movePlayers(now, dt) {
     if (!players.size) return;
     actors.beginFrame(camera);
@@ -455,12 +478,13 @@ export function setupGame(ctx) {
       _st.yaw = pl.yaw;
       _st.pitch = pl.pitch;
       _st.crouched = pl.crouched;
+      _st.prone = pl.prone;
       _st.vel = pl.vel;
       _st.onFloor = Math.abs(pl.vel.y) < 1.2;
       if (seatFields(_st, pl.seat && { ...pl.seat, lean: pl.lean }, pl.yaw, false)) pl.pos.copy(_st.pos);
       pl.actor.update(dt, _st);
       pl.actor.updateWounds();
-      pl.walk(pl.pos, dt, pl.crouched);
+      pl.walk(pl.pos, dt, pl.crouched || pl.prone);
       pl.tag.visible = pl.actor.group.visible;
       if (pl.tag.visible) pl.actor.tagPos(pl.tag.position);
     }
@@ -611,12 +635,15 @@ export function setupGame(ctx) {
     return line;
   }
 
-  function addBullet(own, s, id, w, o, d, from) {
+  /** `mods` = the modules of the gun at the shot. */
+  function addBullet(own, s, id, w, o, d, from, mods) {
+    const e = effective(w, mods);
     const b = {
-      own, s, id, w, o: o.clone(), p: o.clone(), prev: new THREE.Vector3(), v: d.clone().normalize().multiplyScalar(BULLETS[w].v0), k: BULLETS[w].k,
+      own, s, id, w, o: o.clone(), p: o.clone(), prev: new THREE.Vector3(), v: d.clone().normalize().multiplyScalar(e.v0), k: e.k, e,
       t: 0, flown: 0, rico: 0, leg: 0, g: [], l: [], m: [], cg: [], cp: [],
       line: streak(), whizzed: false, from, stopped: false,
     };
+    b.line.material = e.tracer ? brightMat : tracerMat;
     bullets.push(b);
     return b;
   }
@@ -641,7 +668,7 @@ export function setupGame(ctx) {
       pos.setXYZ(0, b.from.x, b.from.y, b.from.z);
       b.from = null;
     } else {
-      _a.copy(b.v).normalize().multiplyScalar(-Math.min(STREAK, b.flown - b.leg)).add(b.p);
+      _a.copy(b.v).normalize().multiplyScalar(-Math.min(b.e.tracer ? TRACER_STREAK : STREAK, b.flown - b.leg)).add(b.p);
       pos.setXYZ(0, _a.x, _a.y, _a.z);
     }
     pos.setXYZ(1, b.p.x, b.p.y, b.p.z);
@@ -662,7 +689,7 @@ export function setupGame(ctx) {
     const d = _seg.subVectors(b.p, prev);
     let len = d.length();
     d.divideScalar(len || 1);
-    const range = rules ? rules[b.w].range : TEST_RANGE[b.w];
+    const { range } = b.e;
     let end = b.t >= MAX_FLIGHT;
     if (b.flown + len >= range) {
       len = Math.max(0, range - b.flown);
@@ -715,7 +742,7 @@ export function setupGame(ctx) {
       b.flown += ch.t;
       fx.impact(ch.point, ch.normal, 'metal', d, V.cars[ch.c].group);
       audio.impact('metal', ch.point);
-      const speed = b.v.length(), keep = PEN_KEEP[WEAPONS[b.w].id] ?? 0;
+      const speed = b.v.length(), keep = b.e.keep;
       if (ch.kind === 'body' && ch.part === 0 && b.cp.length < MAX_CAR_PANELS && speed * keep >= 80) {
         b.cp.push(ch.c);
         // the shell is a closed surface: a panel has an outer and an inner wall; the bullet goes on behind both
@@ -822,6 +849,9 @@ export function setupGame(ctx) {
     }
   }
 
+  /** The factors of the own stance: lying on the bipod, lying, or upright. */
+  const lying = () => (deployed ? BIPOD : mv.prone ? PRONE : STAND);
+
   // Direction of an own shot: the view, the spread of the stance and the movement, the breath sway in the sights;
   // a bullet is raised by the zero angle of its sights. `exact` = no spread and no sway (k16.test.shoot).
   function aimDir(out, w, exact) {
@@ -830,29 +860,29 @@ export function setupGame(ctx) {
     _right.setFromMatrixColumn(camera.matrixWorld, 0).normalize();
     _up.setFromMatrixColumn(camera.matrixWorld, 1).normalize();
     if (!exact) {
-      const W = WEAPONS[w];
+      const W = E(w), L = lying();
       const m = (mv.crouched ? 0.7 : 1) * (mv.onFloor ? 1 : 2.5) * (1 + Math.min(mv.speed / 3, 2) * (adsE > 0.5 ? 3 : 1));
-      const spread = THREE.MathUtils.lerp(W.hip, W.ads, adsE) * m + heat * (adsE > 0.5 ? 1 : 0.5);
+      const spread = THREE.MathUtils.lerp(W.hip * L.hip, W.ads * L.ads, adsE) * m + heat * (adsE > 0.5 ? 1 : 0.5);
       const r = spread * Math.sqrt(Math.random()), phi = TWO_PI * Math.random();
       out.addScaledVector(_right, r * Math.cos(phi)).addScaledVector(_up, r * Math.sin(phi));
       const off = fp?.aimOff;
       if (off) out.addScaledVector(_up, off.pitch).addScaledVector(_right, -off.yaw);
       out.normalize();
     }
-    if (w < BAZOOKA) out.applyAxisAngle(_right, ZERO[w]);
+    if (isBullet(w)) out.applyAxisAngle(_right, effective(w, ownMods(w)).angle);
     return out;
   }
 
   // The view climbs with each shot; most of the climb returns by itself unless the player pulls down.
   function recoil(w) {
-    const W = WEAPONS[w];
-    const mult = (adsE < 0.5 ? 1.25 : 1) * (mv.crouched ? 0.8 : 1);
+    const W = E(w), L = lying();
+    const mult = (adsE < 0.5 ? 1.25 : 1) * (mv.crouched ? 0.8 : 1) * L.kick;
     const kp = W.kick[0] * mult;
     ctx.turn(-(W.kick[2] + (Math.random() * 2 - 1) * W.kick[1]) * mult, kp);
     debt += 0.7 * kp;
     since = 0;
-    recoverDelay = rules?.[w]?.auto ? Math.max(RECOVER_DELAY, 1.5 * rules[w].cd) : RECOVER_DELAY;
-    heat = Math.min(HEAT_MAX, heat + W.heat);
+    recoverDelay = W.auto ? Math.max(RECOVER_DELAY, 1.5 * W.cd) : RECOVER_DELAY;
+    heat = Math.min(HEAT_MAX, heat + W.heat * L.heat);
   }
 
   // The rules of a seat in a car (server: on_fire, on_plant): the driver does not shoot, the drone view does not
@@ -867,24 +897,28 @@ export function setupGame(ctx) {
   }
 
   function tryFire(now) {
-    if (mode !== 'play' || !alive || !active || cur < 0 || reload || activeWheel?.open) return;
+    if (mode !== 'play' || !alive || !active || hidden || cur < 0 || reload || activeWheel?.open) { burst = 0; return; }
     const seat = ctx.seatState();
     if (!seatAllows(seat)) {
       firing = false;
+      burst = 0;
       return;
     }
     if (ammo[cur] <= 0) {
+      burst = 0;
       startReload(cur);
       return;
     }
-    const rule = rules[cur];
-    if (now - lastFire[cur] < rule.cd) return;
+    const e = E(cur);
+    if (now - lastFire[cur] < e.cd) return;
+    flushKit();
     if (cur === C4) {
       plant(now);
       return;
     }
     lastFire[cur] = now;
     ammo[cur]--;
+    if (burst > 0) burst--;
     kick = 0.05;
     ctx.shotOrigin(_o);
     aimDir(_d, cur, false);
@@ -894,14 +928,14 @@ export function setupGame(ctx) {
       const far = Math.min(reachInfo(_a, _d, 300, false).dist, V.ray(_a, _d, 300, seat.c).find((h) => h.kind !== 'pane')?.t ?? 300);
       _d.copy(_a.addScaledVector(_d, far)).sub(_o).normalize();
     }
-    audio.shot(cur);
+    audio.shot(cur, null, e.quiet);
     fp?.fire();
     if (cur === BAZOOKA) net.send({ t: 'fire', w: cur, o: point(_o), d: unit(_d) });
     else {
       const from = seat && seat.view !== 'fp' ? _o.clone() : fp?.muzzleWorld(new THREE.Vector3()) ?? camera.localToWorld(new THREE.Vector3(0.22, -0.18, -0.8));
-      const b = addBullet(true, ++shotSeq, myId, cur, _o, _d, from);
+      const b = addBullet(true, ++shotSeq, myId, cur, _o, _d, from, kit.m[cur]);
       net.send({ t: 'fire', w: cur, o: point(_o), d: unit(_d), s: b.s });
-      muzzleLight(cur, from, _d, _o);
+      if (!e.quiet) muzzleLight(cur, from, _d, _o);
     }
     recoil(cur);
     if (ammo[cur] === 0) startReload(cur);      // the magazine is empty: a new one at once
@@ -909,25 +943,27 @@ export function setupGame(ctx) {
   }
 
   // ---------------------------------------------------------------- magazines
-  // A reload takes `rules[w].reload` s; the server fills its count a little earlier (RELOAD_SLACK) and refuses a
+  // A reload takes `reload` s (arsenal.js); the server fills its count a little earlier (RELOAD_SLACK) and refuses a
   // shot of weapon w until then. A change of the weapon stops the reload; the magazine keeps its rounds.
   function startReload(w) {
-    if (mode !== 'play' || !alive || w < 0 || reload || ammo[w] < 0 || ammo[w] >= rules[w].mag) return;
-    const now = clock();
-    reload = { w, t0: now, end: now + rules[w].reload };
+    if (mode !== 'play' || !alive || w < 0 || reload || ammo[w] < 0 || ammo[w] >= E(w).mag) return;
+    const now = clock(), dur = E(w).reload;
+    burst = 0;
+    flushKit();
+    reload = { w, t0: now, end: now + dur };
     net.send({ t: 'reload', w });
     if (w === C4) audio.play('weapon_pickup');      // a new charge out of the bag
     else {
       // the clip of the weapon gives the sounds of the magazine (clipEvent); the shadow body does the same
-      fp?.reload(ammo[w] === 0, rules[w].reload);
-      shade?.reloadAnim(ammo[w] === 0, rules[w].reload);
+      fp?.reload(ammo[w] === 0, dur);
+      shade?.reloadAnim(ammo[w] === 0, dur);
     }
     showStats();
   }
 
   function endReload(now) {
     if (!reload || now < reload.end) return;
-    ammo[reload.w] = rules[reload.w].mag;
+    ammo[reload.w] = E(reload.w).mag;
     if (reload.w === C4) audio.play('weapon_switch');
     if (reload.w === BAZOOKA) fp?.setRound(true);
     reload = null;
@@ -943,21 +979,23 @@ export function setupGame(ctx) {
 
   // The light of a muzzle flash: a little in front of the muzzle `from`; it shines also in the room of the eye `o`.
   function muzzleLight(w, from, d, o) {
-    ctx.lights.flash(WEAPONS[w]?.id ?? 'pm', _p.copy(from).addScaledVector(d, 0.25), [o]);
+    ctx.lights.flash(GUNS[w].id, _p.copy(from).addScaledVector(d, 0.25), [o]);
   }
 
   /** A bullet of another player leaves the muzzle. */
   function shotStart(o, d, w, shooter, s) {
     const pl = players.get(shooter);
     let from = null;
+    if (!GUNS[w]) return;
     if (pl?.alive && pl.actor.weapon) {
-      pl.actor.fireAnim(WEAPONS[w]?.id ?? 'pm');
+      pl.actor.fireAnim(GUNS[w].id);
       from = pl.actor.muzzleWorld(new THREE.Vector3());
     }
-    audio.shot(w, o);      // heard far away: audio.js blends the recordings by the distance
-    if (!BULLETS[w]) return;
-    addBullet(false, s, shooter, w, o, d, from);
-    muzzleLight(w, from ?? o, d, o);
+    const mods = modsOf(pl, w), { quiet } = effective(w, mods);
+    audio.shot(w, o, quiet);      // heard far away: audio.js blends the recordings by the distance
+    if (!isBullet(w)) return;
+    addBullet(false, s, shooter, w, o, d, from, mods);
+    if (!quiet) muzzleLight(w, from ?? o, d, o);
   }
 
   /**
@@ -966,7 +1004,7 @@ export function setupGame(ctx) {
    * `tr` = the trace of an own bullet.
    */
   function shotLand(o, d, p, w, hit, g, tr = null) {
-    const wid = WEAPONS[w]?.id ?? 'pm';
+    const wid = GUNS[w]?.id ?? 'pm';
     o = o.clone();
     d = d.clone().normalize();
     p = p.clone();
@@ -1081,9 +1119,9 @@ export function setupGame(ctx) {
   }
 
   // Line of sight from the blast to the chest of a player.
-  function exposed(from, p, feet, isCrouched) {
+  function exposed(from, p, feet, isCrouched, isProne) {
     _c.copy(feet);
-    _c.y += isCrouched ? 0.45 : 0.9;
+    _c.y += isProne ? 0.25 : isCrouched ? 0.45 : 0.9;      // `chest` of the server
     if (_c.distanceTo(p) >= rocketRule.radius) return false;
     const dist = _c.distanceTo(from);
     if (dist < 0.3) return true;
@@ -1099,8 +1137,8 @@ export function setupGame(ctx) {
     fx.trail(r.prev, _p, r.d, rocketStage(rocketRule, clock() - r.t0), false);     // the last metres up to the blast
     _a.copy(_p).addScaledVector(r.d, -0.1);   // a step back out of the wall
     const v = [];
-    for (const pl of players.values()) if (pl.alive && exposed(_a, _p, pl.pos, pl.crouched)) v.push(pl.id);
-    if (alive && exposed(_a, _p, ctx.feet(), ctx.view().crouched)) v.push(myId);
+    for (const pl of players.values()) if (pl.alive && exposed(_a, _p, pl.pos, pl.crouched, pl.prone)) v.push(pl.id);
+    if (alive && exposed(_a, _p, ctx.feet(), ctx.view().crouched, ctx.view().prone)) v.push(myId);
     const g = blastGlass(point(_a), rocketRule.radius);
     const { lamps: l, meters: m } = ctx.lights.blastHits(_a, rocketRule.radius, rocketRule.hole);
     net.send({ t: 'boom', id: rid, p: point(_p), v, g, l, m });
@@ -1355,6 +1393,8 @@ export function setupGame(ctx) {
     for (const id of [...charges.keys()]) removeCharge(id);
     for (const b of [...bullets]) dropBullet(b);
     playout.reset();
+    devices.clear();
+    device = false;
     wheel?.hide();
     seatWheel?.hide();
     activeWheel = null;
@@ -1369,6 +1409,9 @@ export function setupGame(ctx) {
     welcomed = false;
     alive = false;
     firing = false;
+    burst = 0;
+    clearTimeout(kitTimer);
+    kitTimer = 0;
     ads = adsE = 0;
     heat = debt = 0;
     hp = 0;
@@ -1420,13 +1463,12 @@ export function setupGame(ctx) {
         }
         clearWorld();
         myId = ev.id;
-        rules = ev.weapons;
         rocketRule = ev.rocket;
         c4Rule = ev.c4;
         welcomed = true;
         for (const p of ev.players) {
           if (p.id === myId) myName = p.name;
-          else addPlayer(p.id, p.name, p.look ?? 0);
+          else addPlayer(p.id, p.name, p.look ?? 0, p.m);
         }
         glass.setBroken(ev.glass ?? []);
         for (const it of ev.items) addItem(it);
@@ -1512,9 +1554,16 @@ export function setupGame(ctx) {
         refused('Версия игры устарела. Обновите страницу (Ctrl+Shift+R).');
         break;
       case 'joined':
-        addPlayer(ev.id, ev.name, ev.look ?? 0);
+        addPlayer(ev.id, ev.name, ev.look ?? 0, ev.m);
         showOnline();
         break;
+      case 'kit': {         // another player changed the modules of his guns
+        const pl = players.get(ev.id);
+        if (!pl) break;
+        pl.mods = ev.m;
+        if (pl.alive) pl.actor.setWeapon(pl.weapon, modsOf(pl, pl.weapon));
+        break;
+      }
       case 'left': {
         const pl = players.get(ev.id);
         if (pl) removePlayer(pl);
@@ -1598,7 +1647,7 @@ export function setupGame(ctx) {
         break;
       case 'reload': {      // another player changes the magazine
         const pl = players.get(ev.id);
-        if (pl?.alive && rules?.[ev.w]) pl.actor.reloadAnim(!!ev.full, rules[ev.w].reload);
+        if (pl?.alive && GUNS[ev.w]) pl.actor.reloadAnim(!!ev.full, effective(ev.w, modsOf(pl, ev.w)).reload);
         break;
       }
       case 'deflect': {
@@ -1647,7 +1696,7 @@ export function setupGame(ctx) {
         const panes = blastGlass(ev.p, c4Rule.hole);
         for (const i of panes) glass.breakPane(i, null, null, 3, p);
         if (panes.length) glassSound(p);
-        const wreck = ctx.lights.blastHits(p, rules[C4].range, c4Rule.hole);
+        const wreck = ctx.lights.blastHits(p, GUNS[C4].range, c4Rule.hole);
         for (const i of wreck.lamps) ctx.lights.breakLamp(i, null);
         for (const i of wreck.meters) ctx.lights.breakMeter(i, null);
         lastBlast = { p, t: clock() };
@@ -1715,7 +1764,7 @@ export function setupGame(ctx) {
         break;
       case 'kill': {
         const victim = nameOf(ev.id);
-        const cause = WEAPONS[ev.w]?.name ?? KILL_NAMES[ev.w] ?? '';
+        const cause = GUNS[ev.w]?.name ?? KILL_NAMES[ev.w] ?? '';
         feed(ev.by === ev.id ? `${victim} ${KILL_NAMES[ev.w] ? `погиб (${cause})` : 'подорвался'}` : `${nameOf(ev.by)} → ${victim} (${cause})`);
         if (ev.by === myId && ev.id !== myId) audio.play('ui_kill');
         if (ev.id === myId) {
@@ -1724,6 +1773,8 @@ export function setupGame(ctx) {
           wheel?.hide();
           alive = false;
           firing = false;
+          burst = 0;
+          device = false;
           hp = 0;
           armor = 0;
           ammo.fill(-1);
@@ -1807,7 +1858,7 @@ export function setupGame(ctx) {
 
   const net = createNet({
     onOpen: () => net.send({
-      t: 'join', name: myName, spec: mode === 'spec', look: myLook, v: PROTO,
+      t: 'join', name: myName, spec: mode === 'spec', look: myLook, v: PROTO, k: kit.k, m: kit.m,
       n: ctx.meta.houses.flatMap((h) => KIND_KEYS.map((k) => h[k] ?? 0)),
     }),
     onClose,
@@ -1879,7 +1930,7 @@ export function setupGame(ctx) {
       ctx.exitSeat(seat.c, seat.s, false);
     }
   }
-  const pickActive = (i) => (activeWheel === seatWheel ? pickSeat(i) : selectWeapon(i));
+  const pickActive = (i) => (activeWheel === seatWheel ? pickSeat(i) : selectWeapon(list[i]));
 
   function start(newMode, name, look = 0) {
     clearTimeout(retryTimer);
@@ -1940,18 +1991,47 @@ export function setupGame(ctx) {
       addPlayer(id, '', l);
       const pl = players.get(id);
       putPlayer(pl, x - 4 + l, feet, z + 5, 0);
-      setPose(pl, false, true, l % C4, l % 2 === 0);
+      setPose(pl, false, true, HELD[l % HELD.length], l % 2 === 0, l % 3 === 2);
       warm.dummies.push(id);
     }
     if (!fp) setLook(myLook);
+    warm.list = warmList();
     if (!wheel) makeWheel();        // the icons are drawn from the models once
+    for (let w = 0; w < GUNS.length; w++) iconOf(w, defaultMods(w));     // the inventory
     if (!seatWheel) makeSeatWheel();
     V?.warm({ x, feet, z });         // a car with a broken pane, a flat tyre, the lamps; a burning, burnt car
     return { x, feet, z, yaw: Math.PI, pitch: Math.atan2(b.Y + 0.3 - feet - 1.6, -z) };
   }
-  /** One frame of the warm-up: the first-person weapons in turn, with the muzzle flash, and the C4 in the hand. */
+  // The guns of the warm-up: each one as built, then each sight, muzzle and grip, the skins, the laser and the light.
+  function warmList() {
+    const out = HELD.map((w) => ({ w, mods: defaultMods(w) }));
+    const seen = new Set();
+    for (const w of HELD) for (const s of [SIGHT, MUZZLE, UNDER, SIDE, SKIN]) for (const v of options(w, s)) {
+      const key = `${s}|${v}`;
+      if (!v || seen.has(key)) continue;
+      seen.add(key);
+      const mods = defaultMods(w);
+      mods[s] = v;
+      // modules of other slots that this gun shows first go on it too: fewer guns in the list
+      const last = out[out.length - 1];
+      if (out.length > HELD.length && last.w === w && !last.set.has(s)) { last.mods[s] = v; last.set.add(s); } else out.push({ w, mods, set: new Set([s]) });
+    }
+    return out;
+  }
+  const WARM_FRAMES = 3;        // frames for each gun of the list
+  /**
+   * One frame of the warm-up: the first-person weapons in turn, with the muzzle flash, from the hip and in the sights,
+   * the laser and the light on, and the C4 in the hand.
+   */
   function warmFrame() {
-    testWeapon = Math.floor(warm.frame++ / 4) % C4;
+    const i = Math.floor(warm.frame / WARM_FRAMES), g = warm.list[i % warm.list.length];
+    testWeapon = g.w;
+    testMods = g.mods;
+    device = true;
+    aimHeld = active = true;
+    ads = adsE = warm.frame % WARM_FRAMES ? 1 : 0;
+    adsW = g.w;
+    warm.frame++;
     showWeapon();
     c4Hand.visible = detonator.visible = true;
     fp.flashT = 1;
@@ -1972,6 +2052,10 @@ export function setupGame(ctx) {
     V?.warmEnd();
     if (fp) fp.flashT = 0;
     testWeapon = -1;
+    testMods = null;
+    device = aimHeld = false;
+    ads = adsE = 0;
+    devices.clear();
     showWeapon();
     audio.silent(false);
     warm = null;
@@ -1980,10 +2064,10 @@ export function setupGame(ctx) {
   // ---------------------------------------------------------------- scripted checks (k16.test, ?debug only)
   let nextDummy = DUMMY_ID;
   const test = {
-    /** An offline player that stands still: { look, feet, yaw, weapon index (255 = none), armour }. */
-    dummy(look, x, feet, z, yaw = 0, weapon = NO_WEAPON, armored = false, pitch = 0) {
+    /** An offline player that stands still: { look, feet, yaw, weapon index (255 = none), armour, modules of the weapon }. */
+    dummy(look, x, feet, z, yaw = 0, weapon = NO_WEAPON, armored = false, pitch = 0, mods = null) {
       const id = nextDummy++;
-      addPlayer(id, `Манекен ${id - DUMMY_ID + 1}`, look);
+      addPlayer(id, `Манекен ${id - DUMMY_ID + 1}`, look, GUNS.map((_, w) => (w === weapon && mods) || defaultMods(w)));
       const pl = players.get(id);
       putPlayer(pl, x, feet, z, yaw);
       pl.pitch = pitch;
@@ -1991,19 +2075,26 @@ export function setupGame(ctx) {
       return id;
     },
     /** Moves a dummy (feet) with a velocity, for walk animations. */
-    move(id, x, feet, z, yaw, vx = 0, vz = 0, crouched = false) {
+    move(id, x, feet, z, yaw, vx = 0, vz = 0, crouched = false, prone = false) {
       const pl = players.get(id);
       putPlayer(pl, x, feet, z, yaw, vx, vz);
       pl.crouched = crouched;
+      pl.prone = prone;
+    },
+    /** The laser or the light of a dummy, or of the own gun (`id` null). */
+    device(on, id = null) {
+      if (id === null) device = on;
+      else players.get(id).device = on;
     },
     remove(id) {
       const pl = players.get(id);
       if (pl) removePlayer(pl);
     },
-    /** The first-person weapon without the server; -1 = none. */
-    equip(w) {
+    /** The first-person weapon without the server, with the modules `mods` (default: those of the kit); -1 = none. */
+    equip(w, mods = null) {
       if (!fp) setLook(myLook);
       testWeapon = w;
+      testMods = mods;
       showWeapon();
     },
     look(l) {
@@ -2023,14 +2114,14 @@ export function setupGame(ctx) {
       return fp ? fp.over.play(name, dur) : false;
     },
     /**
-     * The local bullet of weapon `w` (0..2) along the view, without spread, sway, network and ammo. It flies to its
+     * The local bullet of gun `w` along the view, without spread, sway, network and ammo. It flies to its
      * end at once (steps of 1/240 s).
      */
     shoot(w = 0) {
       camera.updateMatrixWorld(true);
       _o.copy(camera.getWorldPosition(new THREE.Vector3()));
-      const b = addBullet(true, 0, myId, w, _o, aimDir(_d, w, true), null);
-      muzzleLight(w, fp?.muzzleWorld(new THREE.Vector3()) ?? _o, _d, _o);
+      const b = addBullet(true, 0, myId, w, _o, aimDir(_d, w, true), null, ownMods(w));
+      if (!effective(w, ownMods(w)).quiet) muzzleLight(w, fp?.muzzleWorld(new THREE.Vector3()) ?? _o, _d, _o);
       let res = null;
       while (!res) res = advance(b, 1 / 240);
       const tr = res.tr;
@@ -2075,12 +2166,32 @@ export function setupGame(ctx) {
 
   // The weapon that can go to the eye now, or -1.
   function aimWeapon() {
-    if (testWeapon >= 0) return testWeapon <= BAZOOKA ? testWeapon : -1;
+    if (hidden) return -1;
+    if (testWeapon >= 0) return isHeld(testWeapon) ? testWeapon : -1;
     const seat = ctx.seatState();
     if (seat && (seat.view !== 'fp' || seat.s === 0)) return -1;      // the sights only from the eye, not at the wheel
-    return mode === 'play' && alive && active && cur >= 0 && cur <= BAZOOKA ? cur : -1;
+    return mode === 'play' && alive && active && isHeld(cur) ? cur : -1;
   }
   const canAim = () => aimWeapon() >= 0;
+
+  // The bipod: it opens by itself when the player lies still, and folds when he moves or gets up.
+  let legsT = 0;
+  function moveBipod(dt, motion) {
+    const w = testWeapon >= 0 ? testWeapon : cur;
+    const can = isHeld(w) && effective(w, ownMods(w)).bipod && mv.prone && mv.onFloor && mv.speed < 0.2 && !hidden;
+    stillFor = can ? stillFor + dt : 0;
+    const open = stillFor > LEGS_WAIT;
+    if (open !== legsOpen) {
+      legsOpen = open;
+      if (isHeld(w)) audio.play('bipod');
+    }
+    legsT = Math.max(0, Math.min(1, legsT + (open ? dt : -dt) / LEGS_WAIT));
+    const on = open && legsT >= 1;
+    if (on !== deployed) {
+      deployed = on;
+      showStats();
+    }
+  }
 
   // The weapon goes to the eye (or back) in `adsTime`; the view zooms with it. The recoil of the view returns.
   function updateAim(dt, motion) {
@@ -2090,11 +2201,11 @@ export function setupGame(ctx) {
       adsW = w;
     }
     if (w >= 0) {
-      const rate = dt / WEAPONS[w].adsTime;
+      const rate = dt / effective(w, ownMods(w)).adsTime;
       ads = aimHeld && !reload ? Math.min(1, ads + rate) : Math.max(0, ads - rate);      // no sights while it reloads
     }
     adsE = ads * ads * (3 - 2 * ads);
-    const fov = w >= 0 ? THREE.MathUtils.lerp(HIP_FOV, WEAPONS[w].fov, adsE) : HIP_FOV;
+    const fov = w >= 0 ? THREE.MathUtils.lerp(HIP_FOV, effective(w, ownMods(w)).fov, adsE) : HIP_FOV;
     if (Math.abs(fov - camera.fov) > 1e-4) {
       camera.fov = ctx.fpCamera.fov = fov;
       camera.updateProjectionMatrix();
@@ -2112,8 +2223,9 @@ export function setupGame(ctx) {
 
   function selectWeapon(i) {
     wheel?.hide();
-    if (!alive || !(ammo[i] >= 0)) return;      // also an index that is not a weapon
+    if (!alive || !list.includes(i) || !(ammo[i] >= 0)) return;      // also an index that is not a weapon
     if (cur !== i) {
+      burst = 0;
       audio.play('weapon_switch');
       if (reload) reload = null;                // the reload stops; the magazine keeps its rounds
     }
@@ -2128,11 +2240,104 @@ export function setupGame(ctx) {
   // middle button takes the weapon under the pointer, the right button closes it.
   function makeWheel() {
     const ratio = Math.min(2, window.devicePixelRatio || 1);
-    const slots = WEAPONS.map((W, w) => {
-      const model = w === C4 ? (c4Models ? c4Models.charge.clone() : new THREE.Group()) : actors.weaponModel(w);
-      return { name: W.name, key: String(w + 1), icon: drawIcon(model, w === C4 ? { yaw: -0.6, pitch: 0.55 } : 'side', 150, 62, ratio) };
-    });
-    wheel = createWheel($('wheel'), slots);
+    wheel = createWheel($('wheel'), list.map((w, i) => ({ name: GUNS[w].name, key: String(i + 1), icon: iconOf(w, kit.m[w], ratio) })));
+  }
+  /** The icon (canvas) of weapon `w` with the modules `mods`; drawn once for each combination. */
+  const icons = new Map();
+  function iconOf(w, mods, ratio = Math.min(2, window.devicePixelRatio || 1)) {
+    // the skin, the rounds and what the side view does not show make no new icon
+    const key = `${w}|${mods.slice(0, MAG + 1).join()}`;
+    let icon = icons.get(key);
+    if (!icon) {
+      const model = w === C4 ? (c4Models ? c4Models.charge.clone() : new THREE.Group()) : actors.fitted(w, mods).obj;
+      icons.set(key, icon = drawIcon(model, w === C4 ? { yaw: -0.6, pitch: 0.55 } : 'side', 150, 62, ratio));
+    }
+    return icon;
+  }
+
+  // ---------------------------------------------------------------- the kit (inventory.js)
+  /** The own kit becomes `next`: at once here, KIT_WAIT ms after the last change on the server. No magazine is filled. */
+  function setKit(next) {
+    const old = kit;
+    kit = sanitizeKit(next);
+    list = carried(kit);
+    saveKit(kit);
+    for (let w = 0; w < GUNS.length; w++) {
+      if (old.m[w].join() === kit.m[w].join()) continue;
+      if (reload?.w === w) {
+        reload = null;
+        fp?.stopReload();
+      }
+      if (ammo[w] > E(w).mag) ammo[w] = E(w).mag;
+    }
+    if (!list.includes(pref)) pref = kit.k[0];
+    if (cur >= 0 && !list.includes(cur)) {
+      reload = null;
+      cur = pref;
+    }
+    if (cur >= 0 && !E(cur).modes[modeAt[cur]]) modeAt[cur] = 0;
+    burst = 0;
+    if (cur < 0 || mod(kit.m[cur], SIDE).id === 'none') device = false;
+    wheel?.hide();
+    wheel = null;                // new sectors and icons at the next use
+    showWeapon();
+    showStats();
+    if (mode !== 'play' || !welcomed) return;
+    clearTimeout(kitTimer);
+    kitTimer = setTimeout(flushKit, KIT_WAIT);
+  }
+  /** The changed kit goes to the server now: before a shot, a reload, a new weapon in the hand. */
+  function flushKit() {
+    if (!kitTimer) return;
+    clearTimeout(kitTimer);
+    kitTimer = 0;
+    net.send({ t: 'kit', k: kit.k, m: kit.m });
+  }
+
+  // ---------------------------------------------------------------- the laser and the light on the guns
+  const devices = createDevices({
+    scene, camera, lights: ctx.lights,
+    trace(o, d, range, id) {
+      let dist = reachInfo(o, d, range).dist;
+      _ray.origin.copy(o);
+      _ray.direction.copy(d);
+      for (const pl of players.values()) {
+        if (!pl.alive || pl.id === id || !pl.actor.alive) continue;
+        const h = pl.actor.raycast(_ray, dist);
+        if (h) dist = h.dist;
+      }
+      return dist;
+    },
+  });
+  const _from = new THREE.Vector3(), _eye = new THREE.Vector3(), _way = new THREE.Vector3();
+  function moveDevices() {
+    const w = testWeapon >= 0 ? testWeapon : cur;
+    if (device && !hidden && fp && isHeld(w) && fp.beamWorld(_from)) {
+      _eye.copy(camera.position);
+      devices.set(-1, fp.S.side, _from, _eye, aimLine(_way), true);
+    }
+    for (const pl of players.values()) {
+      if (!pl.device || !pl.alive || pl.seat || !pl.actor.S?.beam) continue;
+      if (pl.pos.distanceToSquared(camera.position) > (pl.actor.S.side === 'laser' ? LASER_REACH : LAMP_REACH) ** 2) continue;
+      pl.actor.group.updateMatrixWorld(true);
+      pl.actor.beamWorld(_from);
+      _eye.copy(pl.pos).y += pl.prone ? 0.42 : pl.crouched ? 0.76 : 1.63;
+      const c = Math.cos(pl.pitch);
+      _way.set(-Math.sin(pl.yaw) * c, Math.sin(pl.pitch), -Math.cos(pl.yaw) * c);
+      devices.set(pl.id, pl.actor.S.side, _from, _eye, _way, false);
+    }
+    devices.sweep();
+  }
+  /** The line of the own shot without the spread and the zero angle: the view and the breath sway. */
+  function aimLine(out) {
+    out.set(0, 0, -1).transformDirection(camera.matrixWorld);
+    const off = fp?.aimOff;
+    if (off) {
+      _right.setFromMatrixColumn(camera.matrixWorld, 0);
+      _up.setFromMatrixColumn(camera.matrixWorld, 1);
+      out.addScaledVector(_up, off.pitch).addScaledVector(_right, -off.yaw).normalize();
+    }
+    return out;
   }
   const canWheel = () => mode === 'play' && alive && welcomed;
   function wheelDown() {
@@ -2143,7 +2348,7 @@ export function setupGame(ctx) {
     if (!canWheel()) return;
     if (!wheel) makeWheel();
     firing = false;
-    wheel.show(cur, magText);
+    wheel.show(list.indexOf(cur), (i) => magText(list[i]));
     activeWheel = wheel;
     audio.play('ui_click');
   }
@@ -2158,14 +2363,14 @@ export function setupGame(ctx) {
     get aiming() { return aimHeld && ads > 0; },
     /** Aim down the sights, eased: 0 = hip .. 1 = at the eye. */
     get ads() { return adsE; },
-    /** The PSO-1 scope of the SVD is at the eye. */
-    get scoped() { return adsW >= 0 && WEAPONS[adsW].id === 'svd' && adsE > 0.01; },
+    /** A magnifying sight is at the eye. */
+    get scoped() { return adsW >= 0 && !!fp?.lens && adsE > 0.01; },
     /** Mouse turn factor: slower when the view is zoomed, and slower again in the scope. */
     get sensitivity() {
       return Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) / Math.tan(THREE.MathUtils.degToRad(HIP_FOV / 2)) * (this.scoped ? 0.6 : 1);
     },
     /** Walk speed factor: slower with the weapon at the eye. */
-    get moveFactor() { return aimHeld && canAim() ? 0.55 : 1; },
+    get moveFactor() { return (aimHeld && canAim() ? 0.55 : 1) * (mode === 'play' && cur >= 0 ? E(cur).move : 1); },
     aim(down) { aimHeld = down; },
     /** Graphics option: items, rockets and charges cast shadows. */
     setShadows(on) {
@@ -2201,6 +2406,8 @@ export function setupGame(ctx) {
       }
       firing = down;
       if (!down) return;
+      if (burst > 0) return;            // a burst runs to its end
+      if (cur >= 0 && fireMode(cur) === 'burst') burst = BURST;
       if (mode === 'play' && alive && active && cur >= 0 && ammo[cur] === 0 && !reload) audio.play('dry_fire');
       tryFire(clock());
     },
@@ -2220,7 +2427,7 @@ export function setupGame(ctx) {
     /** Number key n (1..5 → 0..4): a seat of the open seat wheel, else a weapon. */
     digit(i) {
       if (activeWheel === seatWheel && seatWheel?.open) pickSeat(i);
-      else selectWeapon(i);
+      else selectWeapon(list[i]);
     },
     openSeats,
     pickSeat,
@@ -2234,6 +2441,43 @@ export function setupGame(ctx) {
     serverTime: (now) => playout.peek(now),
     /** The weapon in the hand changed its visibility (a seat, a view). */
     refreshWeapon: () => showWeapon(),
+    /** Key B: the next fire mode of the gun in the hand. */
+    nextMode() {
+      if (mode !== 'play' || !alive || cur < 0 || hidden) return;
+      const { modes } = E(cur);
+      if (modes.length < 2) return;
+      modeAt[cur] = (modeAt[cur] + 1) % modes.length;
+      burst = 0;
+      audio.play('switch');
+      toast(`Режим огня: ${MODE_NAMES[fireMode(cur)]}`);
+      showStats();
+    },
+    /** Key N: the laser or the light of the gun in the hand on or off. */
+    toggleDevice() {
+      if (hidden || !(testWeapon >= 0 || (mode === 'play' && alive))) return;
+      const w = testWeapon >= 0 ? testWeapon : cur;
+      if (!isHeld(w) || mod(ownMods(w), SIDE).id === 'none') {
+        device = false;
+        toast('На оружии нет фонаря или ЛЦУ');
+        return;
+      }
+      device = !device;
+      audio.play('light_click');
+    },
+    // the inventory (inventory.js)
+    get kit() { return kit; },
+    setKit,
+    flushKit,
+    iconOf,
+    /** The gun in the hand, or the one that comes at the next spawn. */
+    get inHand() { return cur >= 0 ? cur : pref; },
+    /** The inventory is open: the arms are away, no shot, no sights. */
+    set hands(on) {
+      hidden = !on;
+      if (hidden) firing = aimHeld = false;
+      showWeapon();
+    },
+    toast,
     /** Radio detonator: all own radio charges explode. */
     detonate() {
       if (mode !== 'play' || !alive) return;
@@ -2272,7 +2516,7 @@ export function setupGame(ctx) {
       const now = clock();
       if (!dir || now - lastWheel < 0.15) return;       // a trackpad sends a burst of wheel events
       lastWheel = now;
-      if (alive) selectWeapon((Math.max(cur, 0) + dir + ammo.length) % ammo.length);
+      if (alive) selectWeapon(list[(Math.max(list.indexOf(cur), 0) + dir + list.length) % list.length]);
     },
     onDoor(i, a) {
       if (mode === 'play') sendSet('door', i, a);
@@ -2283,6 +2527,8 @@ export function setupGame(ctx) {
     },
     warmStart,
     warmFrame,
+    /** Each gun and module of the warm-up was drawn. */
+    get warmDone() { return !warm || warm.frame >= warm.list.length * WARM_FRAMES; },
     warmEnd,
     /** The own player can restore the map: the server knows the player under the name RESTORE_NAME. */
     get canRestore() { return mode !== 'menu' && welcomed && myName === RESTORE_NAME; },
@@ -2345,12 +2591,17 @@ export function setupGame(ctx) {
       mv.speed = motion.speed;
       mv.onFloor = motion.onFloor;
       mv.crouched = motion.crouched;
+      mv.prone = !!motion.prone;
+      moveBipod(dt, motion);
       updateAim(dt, motion);
       movePlayers(now, dt);
       moveShade(dt, motion);
       moveRockets(now, dt);
       moveBullets(dt);
+      motion.sway = deployed || mv.prone ? lying().sway : undefined;
+      motion.legs = legsOpen;
       if (fp) fp.update(dt, motion, adsE);
+      moveDevices();
       ui.cross.classList.toggle('ads', adsE > 0.5);
       // the punch of a hit fades in 0.3 s
       if (punch.t > 0) {
@@ -2376,12 +2627,15 @@ export function setupGame(ctx) {
       const seat = ctx.seatState();
       if (mode === 'play' && alive) {
         if (!seat) pickNear(now);
-        if (firing && cur >= 0 && rules[cur].auto) tryFire(now);
+        if (cur >= 0 && (burst > 0 || (firing && fireMode(cur) === 'auto'))) tryFire(now);
         if (now - lastSend >= SEND_DT) {
           // a steady 30 Hz also when the frames do not divide it (60 FPS: each 2nd frame)
           lastSend = now - lastSend > 2 * SEND_DT ? now : lastSend + SEND_DT;
           const f = ctx.feet(), v = ctx.view();
-          net.sendState(f.x, f.y, f.z, v.yaw, v.pitch, (v.crouched ? 1 : 0) | (seat?.lean ? 2 : 0), cur < 0 ? NO_WEAPON : cur);
+          // the server refuses a weapon that is not in the kit it knows
+          if (cur !== sentCur) flushKit();
+          sentCur = cur;
+          net.sendState(f.x, f.y, f.z, v.yaw, v.pitch, (v.crouched ? 1 : 0) | (seat?.lean ? 2 : 0) | (v.prone ? 4 : 0) | (device ? 8 : 0), cur < 0 ? NO_WEAPON : cur);
         }
       }
       // the cars that this page simulates: 30 frames a second while awake or driven
@@ -2440,10 +2694,11 @@ export function setupGame(ctx) {
       mode, alive, connected: net.connected, id: myId, hp, armor, ammo: [...ammo], cur, fuse: FUSES[fuse], ads: adsE, bullets: bullets.length,
       // the magazine of weapon `w` is full in `left` s; the weapon wheel and its selected sector
       reload: reload && { w: reload.w, left: Math.max(0, reload.end - clock()) }, wheel: wheel?.open ? wheel.hover : -1,
+      carried: [...list], fireMode: cur >= 0 ? fireMode(cur) : null, deployed, device, devices: devices.count, kit: structuredClone(kit),
       // of each house: [house 16, house 18, house 20, house 14, the water tower, house 22]
       holes: destruction.houses.map((house) => house.holes.length),
       charges: [...charges.values()].map((c) => ({ id: c.id, by: c.by, p: c.p, fuse: c.end ? Math.max(0, c.end - clock()) : 0 })),
-      players: [...players.values()].map((pl) => ({ id: pl.id, name: pl.name, look: pl.look, alive: pl.alive, armored: pl.armored, x: pl.pos.x, y: pl.pos.y, z: pl.pos.z })),
+      players: [...players.values()].map((pl) => ({ id: pl.id, weapon: pl.weapon, prone: pl.prone, device: pl.device, mods: pl.mods?.[pl.weapon] ?? null, name: pl.name, look: pl.look, alive: pl.alive, armored: pl.armored, x: pl.pos.x, y: pl.pos.y, z: pl.pos.z })),
       items: [...items.values()].map((it) => ({ id: it.id, k: it.k, p: it.p })),
     }),
   };

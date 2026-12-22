@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { asset } from './assets.js';
 import { FX_LAYER, SOFT, FOG } from './autumn.js';
+import { GUN } from './arsenal.js';
 
 // Shot effects: bullet holes and stains (decals), dust, chips, sparks, blood, muzzle flashes, rocket trails,
 // electric arcs.
@@ -38,8 +39,6 @@ export const P = { smoke: 0, dust: 1, spark: 2, drop: 3, chip: 4, glitter: 5, sh
   fireBook: 16, smokeBook: 17, dustBook: 18 };
 const FLASH_JET = P.flashSide + 3;      // the side flash without the jets of a muzzle brake
 const variant = (tile) => tile + Math.floor(Math.random() * 4);
-const BLOOD_WALL = { pm: 0.25, ak74m: 0.35, svd: 0.5, rpg7: 0.5 };
-const FLASH = { pm: 0.12, ak74m: 0.25, svd: 0.3, rpg7: 0.6 };
 
 const DECALS = 2048;
 const DOOR_DECALS = 16, DOOR_TOTAL = 64;
@@ -593,7 +592,7 @@ export function createFx({ scene, octree, world, light, ambient }) {
     particles({ n: 4, p: point, dir: _back.copy(dir).negate(), cone: 0.6, speed: [1, 2.5], tile: P.drop, color: 0x5a0a0a, size: 0.01, life: 1.6, gravity: 1, drag: 0.3, stretch: 0.02, floor, stain: true, hold: true });
     _ray.set(point, dir);
     const d = world.rayDistance(_ray, 2.5, _n);
-    if (d < 2.5) decal(_v.copy(point).addScaledVector(dir, d), _w.copy(_n), Math.random() < 0.5 ? TILE.bloodA : TILE.bloodB, BLOOD_WALL[weapon] ?? 0.35);
+    if (d < 2.5) decal(_v.copy(point).addScaledVector(dir, d), _w.copy(_n), Math.random() < 0.5 ? TILE.bloodA : TILE.bloodB, GUN[weapon]?.blood ?? 0.35);
   }
 
   /** A bullet hits the plate carrier: fabric dust, fibres, a few sparks. */
@@ -773,7 +772,7 @@ export function createFx({ scene, octree, world, light, ambient }) {
    * backblast). `own` = a shot of the own player: actors.js draws its flames on the first-person layer; here only the smoke.
    */
   function muzzle(pos, dir, weapon = 'ak74m', own = false) {
-    const L = FLASH[weapon] ?? 0.25;
+    const L = GUN[weapon]?.flashSize ?? 0.25;
     const side = (d, len, tile = variant(P.flashSide)) => particles({ n: 1, p: _v.copy(pos).addScaledVector(d, len / 2), tile, color: 0xffe0a0, size: len * 0.5, axis: d, axisLen: 2, life: 0.05, additive: true, sizeJitter: 0.1 });
     if (!own) side(dir, L);
     if (weapon === 'rpg7') {

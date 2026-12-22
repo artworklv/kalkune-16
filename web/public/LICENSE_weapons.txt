@@ -1,4 +1,4 @@
-Weapons (weapons.glb) and their first-person clips (chars_m.glb, chars_f.glb, weapon_anims.json) are made from these
+Weapons (weapons.glb, arsenal.glb) and their first-person clips (chars_m.glb, chars_f.glb, weapon_anims.json) are made from these
 Sketchfab models, licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Changes: scaled to real
 size, parts split, textures baked into one set, clips retargeted onto the game characters.
 
@@ -16,6 +16,33 @@ SVD with PSO-1: "SVD_FULL" by binh6675
   https://sketchfab.com/3d-models/svd-full-306d7c8a716f411cb73e28dfaaa16581
 RPG-7, PG-7V and their clips: "RPG-7 Animations" by TheParaziT
   https://sketchfab.com/3d-models/rpg-7-animations-f2bef085e0164a34a4b090c73dcdc3f5
+AS Val: "AS Val" by Adrian Kozioł
+  https://sketchfab.com/3d-models/as-val-19866d2cb0bb45099185c93fee408f0a
+AS Val clips: "[Animation] Low-Poly VAL" by snedleee
+  https://sketchfab.com/3d-models/animation-low-poly-val-236d35cd6a6b410fbbe671da922c51e5
+M16A4: "M16 A4" by Gintoki1234
+  https://sketchfab.com/3d-models/m16-a4-e6e96d6214c24134999691d22933c5c7
+M16A4 clips: "M4 - FPS Weapon Animations Pack (v.1)" by BarcodeGames
+  https://sketchfab.com/3d-models/m4-fps-weapon-animations-pack-v1-662fc74dda2646cfb48fc610705768ef
+AKS-74U and its clips: "AK74U | FREE ANIMATION." by Alexander_Ovelar
+  https://sketchfab.com/3d-models/ak74u-free-animation-2ab66220c48b465e9501067667965569
+MP5: "MP5 | PBR | High Poly" by Stein Games
+  https://sketchfab.com/3d-models/mp5-pbr-high-poly-60ec470e41ff47368c792dd6caa74529
+MP5 clips: "FPS Animations LowPoly MP5" by Cransh
+  https://sketchfab.com/3d-models/fps-animations-lowpoly-mp5-568f00dd76944baaa5eae1a1cc871423
+RPK-74M: "Rpk74M" by petresco
+  https://sketchfab.com/3d-models/rpk74m-e2a9707c19954e9882ed6448e28553d9
+PKP Pecheneg: "PKP_pecheneg" by chipmunkman
+  https://sketchfab.com/3d-models/pkp-pecheneg-ee7b308b1a7d45479776aa1ca57faf0f
+M249: "M249 LightMachineGun" by NotNathanModel
+  https://sketchfab.com/3d-models/m249-lightmachinegun-3b743fa56cca42788d63d003118c678d
+TT (Tokarev): "Tulsky Tokarev(TT)" by e.belous
+  https://sketchfab.com/3d-models/tulsky-tokarevtt-525134dace5646f282b7ce727e787fe2
+Desert Eagle: "Desert Eagle" by Minte Elseviers
+  https://sketchfab.com/3d-models/desert-eagle-334462df58b942759122567fa0b81113
+TT and Desert Eagle clips: the Makarov PM clips above (Cransh, LokitoBlu), moved to these pistols
+RPK-74M, PKP Pecheneg and M249 clips: the AK-74M clips above (LokitoBlu), moved to these guns; the reloads of the PKP and
+  of the M249 are made for this game
 First-person arms (hands and jacket sleeves of the Mixamo character Ch08): "AK74U | FREE ANIMATION." by
   Alexander_Ovelar, https://sketchfab.com/3d-models/ak74u-free-animation-2ab66220c48b465e9501067667965569
   (fitted onto the bones of the game characters)
