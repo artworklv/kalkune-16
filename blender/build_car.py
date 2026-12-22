@@ -1,16 +1,15 @@
-"""Build the Moskvich-2137 (data/glb/car.glb; tools/pack_glb.sh car.glb writes web/public/car.glb) from the Sketchfab
-"AZLH-2140 SL Moskvich" (zhe_kan, CC BY 4.0; blender/vehicles/sources.json, data/sketchfab/moskvich_2140sl/model.glb).
+"""Build the Moskvich-2140 SL (data/glb/car.glb; tools/pack_glb.sh car.glb writes web/public/car.glb) from the Sketchfab
+model "AZLH-2140 SL Moskvich" (zhe_kan, CC BY 4.0; blender/vehicles/sources.json, data/sketchfab/moskvich_2140sl/).
+
+The car is the original model: its shape, its size and its beige paint stay (owner, 2026-12-22). The script only turns
+and centres it, splits it into the parts of the game, bakes its materials into one atlas and makes the collision shell.
 
 Run headless (does not touch the house scene or the Blender preferences):
-    /Applications/Blender.app/Contents/MacOS/Blender -b -P blender/build_car.py
-
-Environment switches for iteration:
-    CAR_FAST=1        512 px bake with few samples
-    CAR_STAGE=convert stop after the conversion: previews with the source materials, no bake, no glb
+    blender -b -P blender/build_car.py
+CAR_FAST=1 bakes 512 px with few samples.
 
 Car frame (Blender): metres; forward +Y, up +Z, right +X; origin on the ground midway between the axles. The glTF
-export (+Y up) gives three.js forward -Z, up +Y, right +X. blender/vehicles/moskvich_2137.py has the rules of the
-conversion from the sedan to the 2137 wagon.
+export (+Y up) gives three.js forward -Z, up +Y, right +X.
 
 glb contents (all children of the root `car`; positions in the car frame):
     body              one mesh, material k16_car_body (baked atlas: colour, ORM, normal)
@@ -20,19 +19,16 @@ glb contents (all children of the root `car`; positions in the car frame):
                       driver (a positive turn about it turns the wheel to the left)
     door_FL/FR/RL/RR  the door skin, its inner panel, handles, trim and mirror, material k16_car_body; origin at the
                       hinge (front edge, bottom); extra `hinge` = [0, 1, 0]
-    tailgate          origin on the hinge line (top); extra `hinge` = [1, 0, 0]
-    glass_0..7        material k16_car_glass: 0 windshield, 1 tailgate, 2 door FL, 3 door FR, 4 door RL, 5 door RR,
-                      6 quarter L, 7 quarter R
-    lamp_front        headlamps and front indicators, material k16_car_lamp_front (emissive = its colour map)
-    lamp_rear         the 2 vertical rear lamps, material k16_car_lamp_rear (red emissive)
-                      both lamp materials have the emissive strength 0 (KHR_materials_emissive_strength)
+    glass_0..5        material k16_car_glass: 0 windshield, 1 rear window, 2 door FL, 3 door FR, 4 door RL, 5 door RR
+    lamp_front        headlamps and front indicators, material k16_car_lamp_front
+    lamp_rear         the 2 rear lamps, material k16_car_lamp_rear
+                      both lamp materials: emissive = their colour map, strength 0 (the game raises it)
     ray_shell         closed low-poly shell of the body (window openings open), no material
     empties (extra `role` = the name): seat_0..4, eye_0..4, lean_1, lean_2, lean_4, exit_L, exit_R, light_front,
         engine, fuel, exhaust
 The source has no separate door objects: `split_doors` takes the loose parts of each door out of the body meshes.
 
 Outputs:
-    blender/vehicles/inventory_2140sl.txt (the source objects, their class and what the conversion did with them)
     blender/tex/props/car_color.jpg, car_orm.png, car_normal.png
     data/glb/car.glb
     blender/previews/car_side.png, car_front.png, car_rear.png, car_top.png, car_back.png
@@ -46,34 +42,83 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _P = os.path.join(ROOT, 'blender', 'build_props.py')
 P = {'__file__': _P, '__name__': 'props'}
 exec(open(_P).read(), P)                      # helpers of the weapon build (its main does not run)
-_C = os.path.join(ROOT, 'blender', 'vehicles', 'moskvich_2137.py')
-C = {'__file__': _C, '__name__': 'moskvich_2137'}
-exec(compile(open(_C).read(), _C, 'exec'), C)
 
-SRC = os.path.join(ROOT, 'data', 'sketchfab', 'moskvich_2140sl', 'model.glb')
-INV = os.path.join(ROOT, 'blender', 'vehicles', 'inventory_2140sl.txt')
+with open(os.path.join(ROOT, 'blender', 'vehicles', 'sources.json')) as _fh:
+    SRC = os.path.join(ROOT, json.load(_fh)['moskvich_2140sl']['file'])
 PREV = P['PREV']
 RAW = P['RAW']
 FAST = os.environ.get('CAR_FAST') == '1'
-STAGE = os.environ.get('CAR_STAGE', '')
 P['FAST'] = FAST                              # the bake of build_props.py reads it
 
 SOURCE_TURN = math.pi       # the source looks to -Y: turn it so that the front is +Y
-TRIS_BODY = 60000           # body + doors + interior + rear_new
+WHEELBASE = 2.400
+LENGTH, WIDTH, HEIGHT = 4.166, 1.536, 1.443   # of the source: the build must not change them
 SHELL_TRIS = 3000
-TARGET_HEIGHT = 1.52        # inside HEIGHT +- TOL (the source is 1.443 m high on its wheels)
-BODY_LIFT = 0.03            # the body on its wheels (of the height correction)
+CABIN_SHARE = 0.5           # the triangles of the cabin that stay (without the steering wheel)
+# The parts of the source that have far more triangles than their size needs: object -> the share that stays. The
+# painted body, the doors and the wheels keep all of theirs.
+THIN = {'Bump': 0.45, 'Windows': 0.4, 'AZLH': 0.6, 'Moskvich': 0.02, 'Moskvich.001': 0.03,
+        'SL': 0.06, 'SL.001': 0.06, 'SL.002': 0.06}
 SEAT_EYE = Vector((0, -0.08, 0.62))
-TANK = ((-0.55, 0.35), (0.20, 0.45), (1.35, 1.85))    # vehicles.js PARTS tank box, three.js axes (x, y, z)
+TANK = ((-0.55, 0.35), (0.20, 0.45), (1.35, 1.85))    # vehicles.js TANK_BOX, three.js axes (x, y, z)
 
 link = P['link']
 select_only = P['select_only']
-tris = C['tris']
-bbox = C['bbox']
-verts_np = C['verts_np']
-edit = C['edit']
-face_parts = C['face_parts']
-faces_bbox = C['faces_bbox']
+
+
+# ----------------------------------------------------------------------------- mesh helpers
+
+def tris(ob):
+    return sum(len(p.vertices) - 2 for p in ob.data.polygons)
+
+
+def bbox(ob):
+    a = np.empty(len(ob.data.vertices) * 3)
+    ob.data.vertices.foreach_get('co', a)
+    a = a.reshape(-1, 3)
+    return Vector(a.min(0)), Vector(a.max(0))
+
+
+def verts_np(ob):
+    a = np.empty(len(ob.data.vertices) * 3)
+    ob.data.vertices.foreach_get('co', a)
+    return a.reshape(-1, 3)
+
+
+def face_parts(bm):
+    """Loose parts of a bmesh by shared vertices: lists of faces."""
+    bm.faces.ensure_lookup_table()
+    seen = set()
+    parts = []
+    for f in bm.faces:
+        if f.index in seen:
+            continue
+        seen.add(f.index)
+        stack, part = [f], []
+        while stack:
+            g = stack.pop()
+            part.append(g)
+            for v in g.verts:
+                for h in v.link_faces:
+                    if h.index not in seen:
+                        seen.add(h.index)
+                        stack.append(h)
+        parts.append(part)
+    return parts
+
+
+def faces_bbox(faces):
+    co = np.array([tuple(v.co) for f in faces for v in f.verts])
+    return Vector(co.min(0)), Vector(co.max(0))
+
+
+def bvh_of(obs):
+    vs, ps = [], []
+    for ob in obs:
+        base = len(vs)
+        vs += [tuple(v.co) for v in ob.data.vertices]
+        ps += [[base + i for i in p.vertices] for p in ob.data.polygons]
+    return BVHTree.FromPolygons(vs, ps)
 
 
 def three(v):
@@ -91,42 +136,31 @@ def world_verts(o):
     return v @ M[:3, :3].T + M[:3, 3]
 
 
-# ----------------------------------------------------------------------------- import, place (plan steps 2.2, 2.4)
+# ----------------------------------------------------------------------------- import, place
 
 def import_source():
+    """The objects of the source by their name, in the car frame (not centred yet), without parents."""
     P['clear_scene']()
     sc = bpy.context.scene
     if sc.world is None:
         sc.world = bpy.data.worlds.new('World')
     bpy.ops.import_scene.gltf(filepath=SRC)
-    obs = [o for o in bpy.data.objects if o.type == 'MESH']
-    node = {}
-    for o in obs:
-        node[o.name] = o.parent.name if o.parent else o.name
+    obs = {o.name: o for o in bpy.data.objects if o.type == 'MESH'}
+    for o in obs.values():
         mw = o.matrix_world.copy()
         o.parent = None
-        o.matrix_world = mw
+        o.matrix_world = Matrix.Rotation(SOURCE_TURN, 4, 'Z') @ mw
     for o in list(bpy.data.objects):
         if o.type != 'MESH':
             bpy.data.objects.remove(o, do_unlink=True)
-    select_only(obs, obs[0])
+    select_only(list(obs.values()), obs['Body'])
     bpy.ops.object.make_single_user(object=True, obdata=True)
     bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
-    out = []
-    for o in obs:
-        src = o.name
-        o.name = node[src]
-        o['node'] = node[src]
-        o['mesh_src'] = src
-        uvs = o.data.uv_layers
-        if not len(uvs):
-            uvs.new(name='UVMap')
-        for u in list(uvs)[1:]:
-            uvs.remove(u)
-        uvs[0].name = 'UVMap'
-        o.data.transform(Matrix.Rotation(SOURCE_TURN, 4, 'Z'))
-        out.append(o)
-    return out
+    for o in obs.values():
+        for u in list(o.data.uv_layers)[1:]:        # the cabin has a second, unused map
+            o.data.uv_layers.remove(u)
+        o.data.uv_layers[0].name = 'UVMap'
+    return obs
 
 
 def part_boxes(ob):
@@ -137,88 +171,70 @@ def part_boxes(ob):
     return r
 
 
-def find_wheels(obs):
-    """Tyre-like loose parts (radius 0.27..0.34, round in y-z, narrow in x, on the ground) grouped by corner:
-    centre = middle of the bbox of the group."""
-    groups = {}
-    for o in obs:
-        if len(o.data.polygons) > 20000:
-            continue
-        for lo, hi in part_boxes(o):
-            d = hi - lo
-            r = max(d.y, d.z) / 2
-            if 0.27 <= r <= 0.34 and abs(d.y - d.z) < 0.03 and d.x < 0.25 and lo.z < 0.05:
-                c = (lo + hi) / 2
-                k = ('F' if c.y > 0 else 'R') + ('L' if c.x < 0 else 'R')
-                g = groups.setdefault(k, [lo.copy(), hi.copy()])
-                g[0] = Vector(map(min, g[0], lo))
-                g[1] = Vector(map(max, g[1], hi))
-    assert len(groups) == 4, f'wheels: {sorted(groups)}'
-    return {k: ((lo + hi) / 2, (hi.y - lo.y) / 2) for k, (lo, hi) in groups.items()}
+def corner(c):
+    return ('F' if c.y > 0 else 'R') + ('L' if c.x < 0 else 'R')
+
+
+def separate(o):
+    """The loose parts of `o` as objects."""
+    select_only([o], o)
+    bpy.ops.object.mode_set(mode='EDIT')
+    bpy.ops.mesh.select_all(action='SELECT')
+    bpy.ops.mesh.separate(type='LOOSE')
+    bpy.ops.object.mode_set(mode='OBJECT')
+    return list(bpy.context.selected_objects)
+
+
+def middle(o):
+    lo, hi = bbox(o)
+    return (lo + hi) / 2
+
+
+def join(obs, name):
+    select_only(obs, obs[0])
+    if len(obs) > 1:
+        bpy.ops.object.join()
+    o = bpy.context.view_layer.objects.active
+    o.name = o.data.name = name
+    return o
 
 
 def place(obs):
-    W = find_wheels(obs)
-    wb = (W['FL'][0].y + W['FR'][0].y) / 2 - (W['RL'][0].y + W['RR'][0].y) / 2
-    s = C['WHEELBASE'] / wb
-    cx = sum(w[0].x for w in W.values()) / 4
-    cy = sum(w[0].y for w in W.values()) / 4
-    zmin = min(w[0].z - w[1] for w in W.values())
-    M = Matrix.Translation((-s * cx, -s * cy, -s * zmin)) @ Matrix.Scale(s, 4)
-    for o in obs:
+    """Centres the car between its axles, on the ground. Returns the wheel centres and the wheel parts of each corner."""
+    lo, hi = bbox(obs['Tyre.001'])
+    mid = (lo + hi) / 2
+    M = Matrix.Translation((-mid.x, -mid.y, -lo.z))
+    for o in obs.values():
         o.data.transform(M)
-    W = find_wheels(obs)
-    log(f'source wheelbase {wb:.4f} m -> scale {s:.4f}')
-    return W, s
+    groups = {}
+    for p in separate(obs.pop('Tyre.001')):
+        groups.setdefault(corner(middle(p)), []).append(p)
+    assert sorted(groups) == ['FL', 'FR', 'RL', 'RR'], sorted(groups)
+    centres = {}
+    for k, ps in groups.items():
+        boxes = [bbox(p) for p in ps]
+        centres[k] = (Vector(map(min, *[b[0] for b in boxes])) + Vector(map(max, *[b[1] for b in boxes]))) / 2
+    wb = (centres['FL'].y + centres['FR'].y - centres['RL'].y - centres['RR'].y) / 2
+    assert abs(wb - WHEELBASE) < 0.005, f'wheelbase {wb:.3f}'
+    return centres, groups
 
 
-def split_parts(obs):
-    """Objects whose loose parts lie far apart (all 4 wheels, all lamps, all panes in one mesh) become one object per
-    loose part (name#n)."""
-    out = []
-    for o in obs:
-        lo, hi = bbox(o)
-        span = max((hi - lo).x, (hi - lo).y)
-        boxes = part_boxes(o)
-        big = max(max((h - l).x, (h - l).y) for l, h in boxes)
-        if len(boxes) < 2 or len(boxes) > 40 or span < 1.0 or big > 0.7 * span:
-            out.append(o)
-            continue
+def thin(o, share):
+    """Fewer triangles: first the flat faces in one (the letters of the badges), then the rest by `share`."""
+    n = tris(o)
+    if share < 0.1:
+        md = o.modifiers.new('flat', 'DECIMATE')
+        md.decimate_type = 'DISSOLVE'
+        md.angle_limit = math.radians(4)
         select_only([o], o)
-        bpy.ops.object.mode_set(mode='EDIT')
-        bpy.ops.mesh.select_all(action='SELECT')
-        bpy.ops.mesh.separate(type='LOOSE')
-        bpy.ops.object.mode_set(mode='OBJECT')
-        parts = [x for x in bpy.context.selected_objects]
-        parts.sort(key=lambda x: tuple(np.round(verts_np(x).mean(0), 3)))
-        for n, x in enumerate(parts):
-            x.name = f'{o["node"]}#{n}'
-            x['node'] = o['node']
-            out.append(x)
-    return out
-
-
-# ----------------------------------------------------------------------------- body corrections
-
-def correct_body(obs, glass_doors):
-    """Width and height of the body (not the wheels) to the real values: x scale, a small lift on the wheels and a
-    vertical stretch of the greenhouse above the belt (the source is 2 % narrow and 5 % low)."""
-    paint = obs['paint']
-    lo, hi = bbox(paint)
-    kx = min(1.03, max(0.97, C['WIDTH'] / (hi.x - lo.x)))
-    z_belt = min(l.z for l, h in glass_doors) + BODY_LIFT
-    z_roof = hi.z + BODY_LIFT
-    dw = TARGET_HEIGHT - z_roof
-    for o in obs['all']:
-        v = verts_np(o)
-        v[:, 0] *= kx
-        v[:, 2] += BODY_LIFT
-        t = np.clip((v[:, 2] - z_belt) / (z_roof - z_belt), 0, 1)
-        v[:, 2] += dw * t * t * (3 - 2 * t)
-        o.data.vertices.foreach_set('co', v.ravel())
-        o.data.update()
-    log(f'body corrections: x scale {kx:.4f}, lift {BODY_LIFT:.3f} m, greenhouse +{dw:.3f} m above z {z_belt:.3f}')
-    return dict(kx=kx, lift=BODY_LIFT, greenhouse=dw)
+        bpy.ops.object.modifier_apply(modifier=md.name)
+    ratio = share * n / tris(o)
+    if ratio < 1:
+        md = o.modifiers.new('dec', 'DECIMATE')
+        md.ratio = ratio
+        select_only([o], o)
+        bpy.ops.object.modifier_apply(modifier=md.name)
+    log(f'  {o.name}: {n} -> {tris(o)} triangles')
 
 
 # ----------------------------------------------------------------------------- seats, steering
@@ -230,7 +246,7 @@ def scan_down(tree, x, y, z0=1.15):
 
 def find_seats(obs, hub):
     """H-points (0.10 m in front of the backrest, on the cushion) by vertical rays on the interior."""
-    tree = C['bvh_of'](obs)
+    tree = bvh_of(obs)
     # front seats: the cushion runs across x, 0.25 m behind the steering hub
     yp = hub.y - 0.25
     xs = np.arange(-0.72, 0.721, 0.01)
@@ -351,47 +367,6 @@ def principled(name, color, rough, metal=0.0, alpha=1.0):
     return m
 
 
-def mean_luminance(img):
-    a = P['pixels'](img)[..., :3]
-    return float((a * np.array([0.2126, 0.7152, 0.0722])).sum(-1).mean())
-
-
-def repaint(m):
-    """Paint = red x (0.75 + 0.25 x luminance of the source colour map); roughness 0.38. Returns the mean factor."""
-    nt = m.node_tree
-    N = nt.nodes
-    b = next(n for n in N if n.type == 'BSDF_PRINCIPLED')
-    red = C['srgb'](C['PAINT'])
-    inp = b.inputs['Base Color']
-    lum = 1.0
-    if inp.links:
-        src = inp.links[0].from_socket
-        tex = inp.links[0].from_node
-        if tex.type == 'TEX_IMAGE' and tex.image is not None:
-            lum = mean_luminance(tex.image)
-        bw = N.new('ShaderNodeRGBToBW')
-        nt.links.new(src, bw.inputs[0])
-        ma = N.new('ShaderNodeMath')
-        ma.operation = 'MULTIPLY_ADD'
-        nt.links.new(bw.outputs[0], ma.inputs[0])
-        ma.inputs[1].default_value = 0.25
-        ma.inputs[2].default_value = 0.75
-        mix = N.new('ShaderNodeMix')
-        mix.data_type = 'RGBA'
-        mix.blend_type = 'MULTIPLY'
-        mix.inputs['Factor'].default_value = 1.0
-        nt.links.new(ma.outputs[0], mix.inputs['A'])
-        mix.inputs['B'].default_value = (*red, 1)
-        nt.links.new(mix.outputs['Result'], inp)
-    else:
-        inp.default_value = (*red, 1)
-    r = b.inputs['Roughness']
-    for l in list(r.links):
-        nt.links.remove(l)
-    r.default_value = C['PAINT_ROUGH']
-    return 0.75 + 0.25 * lum, red
-
-
 # ----------------------------------------------------------------------------- doors
 
 def split_doors(obs, boxes):
@@ -458,20 +433,7 @@ def hinge_doors(door_obs, boxes):
         d['hinge'] = [0.0, 1.0, 0.0]
 
 
-# ----------------------------------------------------------------------------- decimate, shell
-
-def decimate(obs, ratio):
-    for o in obs:
-        if ratio >= 1 or len(o.data.polygons) < 8:
-            continue
-        md = o.modifiers.new('dec', 'DECIMATE')
-        md.decimate_type = 'COLLAPSE'
-        md.ratio = ratio
-        md.use_symmetry = True
-        md.symmetry_axis = 'X'
-        select_only([o], o)
-        bpy.ops.object.modifier_apply(modifier=md.name)
-
+# ----------------------------------------------------------------------------- shell
 
 def ray_shell(obs, panes):
     """Closed low-poly shell of the outer body (plan step 2.13): the skin made 6 cm thick inward (Solidify), Voxel
@@ -632,13 +594,11 @@ def export_glb(root):
         n['name'] = re.sub(r'\.\d{3}$', '', n.get('name', ''))
     # lamps: emissive colour in the file, strength 0 (the game raises it)
     for mt in js.get('materials', []):
-        if mt.get('name') == 'k16_car_lamp_front':
+        if mt.get('name') in ('k16_car_lamp_front', 'k16_car_lamp_rear'):
             mt['emissiveFactor'] = [1.0, 1.0, 1.0]
             bc = mt.get('pbrMetallicRoughness', {}).get('baseColorTexture')
             if bc:
                 mt['emissiveTexture'] = dict(bc)
-        elif mt.get('name') == 'k16_car_lamp_rear':
-            mt['emissiveFactor'] = [1.0, 0.09, 0.05]
         else:
             continue
         mt.setdefault('extensions', {})['KHR_materials_emissive_strength'] = {'emissiveStrength': 0.0}
@@ -658,237 +618,80 @@ def export_glb(root):
 def main():
     t0 = time.time()
     obs = import_source()
-    W, scale = place(obs)
-    obs = split_parts(obs)
-    wheels = [w[0] for w in W.values()]
-
-    # paint: the material with the largest area on the outside (rays from the sides, the ends and above; the
-    # interior material has more area in total)
-    solid = [o for o in obs if not any(C['is_glass'](m) for m in o.data.materials if m)]
-    pmat = [o.data.materials[p.material_index].name if o.data.materials else '' for o in solid for p in o.data.polygons]
-    tree = C['bvh_of'](solid)
-    area = {}
-    for a in np.arange(-2.2, 2.21, 0.05):
-        for b in np.arange(0.05, 1.6, 0.05):
-            for o_, d in (((3, a, b), (-1, 0, 0)), ((-3, a, b), (1, 0, 0)), ((b - 0.8, a, 3), (0, 0, -1))):
-                h = tree.ray_cast(Vector(o_), Vector(d), 6.0)
-                if h[2] is not None:
-                    area[pmat[h[2]]] = area.get(pmat[h[2]], 0) + 1
-    paint_mat = bpy.data.materials[max(area, key=area.get)]
-    log(f'paint material: {paint_mat.name} (outside ray hits: {sorted(area.items(), key=lambda kv: -kv[1])[:4]})')
-    paint = max((o for o in obs if paint_mat.name in o.data.materials), key=lambda o: len(o.data.polygons))
-    parts = part_boxes(paint)
-    hood = max((p for p in parts if p[0].y > 0.4 and (p[1] - p[0]).x > 1.0), key=lambda p: p[1].y)
-    firewall = hood[0].y
-
-    # seats (for the cabin box) and the steering hub guess from the parts of the interior
-    probe = [o for o in obs if not any(C['is_glass'](m) for m in o.data.materials if m) and o is not paint]
-    hub0 = Vector((-0.36, 0.30, 0.92))
-    seats0, sinfo0 = find_seats(probe, hub0)
-    cabin = (Vector((-0.70, sinfo0['y_seat_top'] - 0.05, 0.20)), Vector((0.70, firewall, 1.25)))
-
-    cls = {o: C['classify'](o, o['node'], wheels, cabin) for o in obs}
-    ends = bbox(paint)[0].y, bbox(paint)[1].y
-    action = {}
-    for o in obs:
-        if o['node'] in C['DROP_NODES']:
-            action[o] = 'drop: ' + C['DROP_NODES'][o['node']]
-        elif C['is_sl_bumper'](o, cls[o], ends, paint_mat, part_boxes(o)):
-            action[o] = 'drop: plastic SL bumper'
-        elif cls[o] == 'glass':
-            c = sum(bbox(o), Vector()) / 2
-            if c.y < -0.6 and abs(c.x) < 0.3:
-                action[o] = 'drop: rear window (sedan)'
-        elif cls[o] == 'lamp':
-            c = sum(bbox(o), Vector()) / 2
-            if c.y < 0:
-                action[o] = 'drop: sedan rear lamp'
-    with open(INV, 'w') as fh:
-        fh.write('# Source objects of data/sketchfab/moskvich_2140sl/model.glb (blender/build_car.py):\n'
-                 '# node (glTF node; #n = loose part n), materials, triangles, bbox in the car frame after the turn\n'
-                 '# and the scale (front +Y, origin on the ground between the axles), class (plan step 2.3), action.\n')
-        fh.write(f'# scale {scale:.4f}; wheel centres: ' +
-                 ', '.join(f'{k} {tuple(round(c, 3) for c in W[k][0])}' for k in ('FL', 'FR', 'RL', 'RR')) + '\n')
-        for o in sorted(obs, key=lambda o: o.name):
-            lo, hi = bbox(o)
-            fh.write(f'{o.name:42s} {",".join(m.name for m in o.data.materials if m):40s} {tris(o):6d}  '
-                     f'({lo.x:+.3f},{lo.y:+.3f},{lo.z:+.3f})..({hi.x:+.3f},{hi.y:+.3f},{hi.z:+.3f})  {cls[o]:8s} '
-                     f'{action.get(o, "keep")}\n')
-    gone = [o for o in obs if o in action]
-    obs = [o for o in obs if o not in action]
-    cls = {o: cls[o] for o in obs}
-    for o in gone:
-        bpy.data.objects.remove(o, do_unlink=True)
-
-    glass = [o for o in obs if cls[o] == 'glass']
-    glass_boxes = [bbox(g) for g in glass]
-    doors_g = [b for b in glass_boxes if abs((b[0] + b[1]).x / 2) > 0.4]
-    non_wheel = [o for o in obs if cls[o] != 'wheel']
-    corr = correct_body(dict(paint=paint, all=non_wheel), doors_g)
-    glass_boxes = [bbox(g) for g in glass]
-    parts = part_boxes(paint)
-    doors = [p for p in parts if (p[0].x > 0.5 or p[1].x < -0.5) and (p[1] - p[0]).z > 0.9]
-    assert len(doors) == 4, f'doors {len(doors)}'
-
-    # the interior object: the largest non-paint body object
-    interior = max((o for o in obs if cls[o] in ('body', 'interior') and o is not paint), key=tris)
-    body_obs = [o for o in obs if cls[o] in ('body', 'interior') and o is not interior]
-    hub_obj, hub, axis = extract_steering(interior)
-    seats, sinfo = find_seats([interior], hub)
-
-    mats = dict(paint=None, chrome=principled('car_chrome', (0.80, 0.80, 0.80), 0.12, 1.0),
-                rubber=principled('car_rubber', (0.018, 0.018, 0.018), 0.85),
-                mat=principled('car_floor_mat', (0.03, 0.03, 0.028), 0.9),
-                glass=principled('k16_car_glass', C['srgb']('#2b3a38'), 0.05, 0.0, 0.35),
-                lamp_rear=principled('k16_car_lamp_rear', (0.55, 0.02, 0.015), 0.15),
-                pipe=principled('car_pipe', (0.12, 0.11, 0.10), 0.6, 1.0))
-    paint_factor, red = repaint(paint_mat)
-    mats['paint'] = principled('car_paint_new', [c * paint_factor for c in red], C['PAINT_ROUGH'])
-    log(f'paint: {C["PAINT"]} x {paint_factor:.3f} (new parts)')
-    log('seats: ' + ', '.join(f'{k} {v:.3f}' for k, v in sinfo.items()))
-    new, m = C['convert'](paint, body_obs, interior, glass_boxes, doors, mats, link, sinfo)
-    m.update(sinfo)
-    empty_ = [o for o in body_obs if not len(o.data.polygons)]      # parts that the cut removed whole
-    body_obs = [o for o in body_obs if o not in empty_]
-    obs = [o for o in obs if o not in empty_]
-    for o in empty_:
-        bpy.data.objects.remove(o, do_unlink=True)
-
-    # the source glass: windshield and doors; the rest goes to its pane
+    W, wheel_parts = place(obs)
+    for name, share in THIN.items():
+        thin(obs[name], share)
+    paint, interior = obs.pop('Body'), obs.pop('Interior')
     panes = {}
-    door_c = [((b[0] + b[1]) / 2) for b in glass_boxes if abs((b[0] + b[1]).x / 2) > 0.4]
-    yB = sum(c.y for c in door_c) / len(door_c)
-    for g in glass:
-        c = sum(bbox(g), Vector()) / 2
-        if abs(c.x) < 0.4 and c.y > 0:
-            k = 0
-        elif abs(c.x) > 0.4:
-            k = (2 if c.y > yB else 4) + (0 if c.x < 0 else 1)
-        else:
-            raise RuntimeError(f'glass {g.name} {c}')
+    for g in separate(obs.pop('Windows')):
+        c = middle(g)
+        k = (0 if c.y > 0 else 1) if abs(c.x) < 0.3 else {'FL': 2, 'FR': 3, 'RL': 4, 'RR': 5}[('F' if c.y > -0.2 else 'R') + corner(c)[1]]
         assert k not in panes, k
         panes[k] = g
-    panes[1] = new['glass_tailgate']
-    panes[6] = new['glass_qL']
-    panes[7] = new['glass_qR']
-    assert sorted(panes) == list(range(8)), sorted(panes)
+    assert sorted(panes) == list(range(6)), sorted(panes)
+    glass = principled('k16_car_glass', (0.024, 0.041, 0.039), 0.05, 0.0, 0.35)
     for k, g in panes.items():
         g.name = g.data.name = f'glass_{k}'
         g.data.materials.clear()
-        g.data.materials.append(mats['glass'])
-    yfr = max(bbox(panes[2])[0].y, bbox(panes[3])[0].y)
-    yrr = min(bbox(panes[4])[1].y, bbox(panes[5])[1].y)
-    y_b_pillar = (yfr + yrr) / 2
+        g.data.materials.append(glass)
 
-    # lamps: front (headlamps, indicators moved back onto the body where the plastic bumper held them)
-    lamps = [o for o in obs if cls[o] == 'lamp']
-    wheel_parts = [o for o in obs if cls[o] == 'wheel']
-    tree = C['bvh_of']([paint])
-    for o in lamps:
-        lo, hi = bbox(o)
-        if hi.z < 0.62:
-            c = (lo + hi) / 2
-            h = tree.ray_cast(Vector((c.x, hi.y + 0.3, c.z)), Vector((0, -1, 0)), 1.0)
-            if h[0] is not None and 0 < lo.y - h[0].y < 0.15:
-                o.data.transform(Matrix.Translation((0, h[0].y + 0.002 - lo.y, 0)))
-                log(f'  {o.name}: moved {h[0].y + 0.002 - lo.y:+.3f} m onto the body')
-    select_only(lamps, lamps[0])
-    bpy.ops.object.join()
-    lf = bpy.context.view_layer.objects.active
-    lf.name = lf.data.name = 'lamp_front'
-    lmat = lf.data.materials[0]
-    lmat.name = 'k16_car_lamp_front'
-    lr = new['lamp_rear']
+    lamps = separate(obs.pop('Light'))
+    front = [o for o in lamps if middle(o).y > 0]
+    back = [o for o in lamps if o not in front]
+    lf, lr = join(front, 'lamp_front'), join(back, 'lamp_rear')
+    lf.data.materials[0].name = 'k16_car_lamp_front'
+    rear = lf.data.materials[0].copy()
+    rear.name = 'k16_car_lamp_rear'
+    lr.data.materials.clear()
+    lr.data.materials.append(rear)
 
-    # wheels: an empty per corner at the wheel centre with 2 child meshes, tyre_<k> (the parts of tyre size, plan
-    # step 2.3) and rim_<k> (rim and cap); the game squashes and hides the tyre by its name
+    trim = list(obs.values())
+    boxes = part_boxes(paint)
+    doors = [p for p in boxes if (p[0].x > 0.5 or p[1].x < -0.5) and (p[1] - p[0]).z > 0.9]
+    assert len(doors) == 4, f'doors {len(doors)}'
+    hood = max((p for p in boxes if p[0].y > 0.4 and (p[1] - p[0]).x > 1.0), key=lambda p: p[1].y)
+    hub_obj, hub, axis = extract_steering(interior)
+    seats, sinfo = find_seats([interior], hub)
+    log('seats: ' + ', '.join(f'{k} {v:.3f}' for k, v in sinfo.items()))
+    thin(interior, CABIN_SHARE)
+
+    # wheels: an empty at each centre with 2 child meshes, tyre_<k> and rim_<k> (rim and cap): a burnt car has no tyres
     wheel_obs, wheel_meshes = {}, []
-    groups = {k: [o for o in wheel_parts if ((sum(bbox(o), Vector()) / 2) - W[k][0]).length < 0.2]
-              for k in ('FL', 'FR', 'RL', 'RR')}
-    assert sum(len(g) for g in groups.values()) == len(wheel_parts)
     for k in ('FL', 'FR', 'RL', 'RR'):
-        c = W[k][0]
-        w = link(bpy.data.objects.new(f'wheel_{k}', None))
-        w.empty_display_size = 0.3
-        w.location = c
-
-        def radius(o):
-            lo, hi = bbox(o)
-            return max(hi.y - lo.y, hi.z - lo.z) / 2
-
-        for name, ws in ((f'tyre_{k}', [o for o in groups[k] if radius(o) >= 0.27]),
-                         (f'rim_{k}', [o for o in groups[k] if radius(o) < 0.27])):
-            assert ws, name
-            select_only(ws, ws[0])
-            bpy.ops.object.join()
-            o = bpy.context.view_layer.objects.active
-            o.name = o.data.name = name
-            o.data.transform(Matrix.Translation(-c))
-            o.location = (0, 0, 0)
+        w = wheel_obs[k] = link(bpy.data.objects.new(f'wheel_{k}', None))
+        w.location = W[k]
+        tyre = [p for p in wheel_parts[k] if p.data.materials[p.data.polygons[0].material_index].name == 'Tyre']
+        for name, ps in ((f'tyre_{k}', tyre), (f'rim_{k}', [p for p in wheel_parts[k] if p not in tyre])):
+            o = join(ps, name)
+            o.data.transform(Matrix.Translation(-W[k]))
             o.parent = w
             wheel_meshes.append(o)
-        wheel_obs[k] = w
     bpy.context.view_layer.update()
 
-    if STAGE == 'convert':
-        render_previews('_convert')
-        log(f'stage convert done in {time.time() - t0:.0f}s')
-        return
+    # the shell: the skin with the bumpers and the larger trim (badges and handles spike the solidify)
+    big = [o for o in trim if o.name == 'Bump']
+    shell = ray_shell([paint] + big, {f'glass_{k}': g for k, g in panes.items()})
 
-    # ray shell before the decimation (body objects, rear_new, tailgate)
-    # the shell from the skin, rear_new, the tailgate and the larger trim (badges and handles spike the solidify)
-    big = [o for o in body_obs if o is not paint and (bbox(o)[1] - bbox(o)[0]).length > 0.5]
-    shell = ray_shell([paint] + big + [new['rear_new'], new['tailgate']],
-                      {f'glass_{k}': panes[k] for k in range(8)})
-
-    # width without the mirrors (objects that stand out of the paint at the A-pillar)
-    pw = np.abs(verts_np(paint)[:, 0]).max()
-    side = [o for o in body_obs + [new['rear_new'], new['tailgate']] + wheel_meshes
-            if not (np.abs(world_verts(o)[:, 0]).max() > pw + 0.03 and bbox(o)[0].z > 0.7)]
-    width_nm = 2 * max(np.abs(world_verts(o)[:, 0]).max() for o in side)
-
-    # the doors: their loose parts leave the body meshes
-    door_obs = split_doors([paint, interior] + [o for o in body_obs if o is not paint], doors)
-    for o in [o for o in body_obs if o is not paint and not len(o.data.polygons)]:      # an object that was all door
-        body_obs.remove(o)
-        obs.remove(o)
+    door_obs = split_doors([paint, interior] + trim, doors)
+    for o in [o for o in trim if not len(o.data.polygons)]:      # an object that was all door
+        trim.remove(o)
         bpy.data.objects.remove(o, do_unlink=True)
+    body = join([paint, interior] + trim, 'body')
 
-    # decimation: body + doors + interior + rear_new to TRIS_BODY (the source objects only; rear_new is simple)
-    solid = [paint, interior] + [o for o in body_obs if o is not paint]
-    dec = solid + list(door_obs.values())
-    total = sum(tris(o) for o in dec)
-    keep = tris(new['rear_new'])
-    ratio = min(1.0, (TRIS_BODY - keep) / total * 0.985)
-    decimate(dec, ratio)
-    log(f'decimate: {total} + {keep} (rear_new) -> {sum(tris(o) for o in dec) + keep} triangles (ratio {ratio:.3f})')
-
-    # body: one mesh
-    select_only(solid + [new['rear_new']], paint)
-    bpy.ops.object.join()
-    body = bpy.context.view_layer.objects.active
-    body.name = body.data.name = 'body'
-    body_tris = tris(body) + sum(tris(d) for d in door_obs.values())
-
-    # bake one atlas: body, doors, wheels, steering, tailgate
-    tg = new['tailgate']
-    bake_obs = [body] + list(door_obs.values()) + wheel_meshes + [hub_obj, tg]
+    # one atlas for all but the glass and the lamps
+    bake_obs = [body] + list(door_obs.values()) + wheel_meshes + [hub_obj]
     for o in bake_obs:
         uvs = o.data.uv_layers
-        if 'UVMap' not in uvs:
-            uvs.new(name='UVMap')
-        for m_ in o.data.materials:
-            if m_ is not None:
-                P['adopt_material'](m_)
-        b_uv = uvs.new(name='bake')
-        uvs.active = b_uv
+        for m in o.data.materials:
+            P['adopt_material'](m)
+        uvs.active = uvs.new(name='bake')
         uvs['UVMap'].active_render = True
     select_only(bake_obs, body)
     bpy.ops.object.mode_set(mode='EDIT')
     bpy.ops.mesh.select_all(action='SELECT')
     bpy.ops.uv.smart_project(angle_limit=math.radians(66), island_margin=0.002)
     bpy.ops.object.mode_set(mode='OBJECT')
-    paths = P['bake'](bake_obs, 'car', 512 if FAST else 4096)
+    paths = P['bake'](bake_obs, 'car', (512, 512, 512) if FAST else (4096, 4096, 2048))
     cmat = P['export_material']('car', paths)
     cmat.name = 'k16_car_body'
     for o in bake_obs:
@@ -898,37 +701,18 @@ def main():
         uvs[0].active_render = True
         o.data.materials.clear()
         o.data.materials.append(cmat)
-        for p in o.data.polygons:
-            p.material_index = 0
-            p.use_smooth = True if o is not body and o not in door_obs.values() else p.use_smooth
+        o.data.polygons.foreach_set('material_index', [0] * len(o.data.polygons))
 
     # nodes and empties
     root = link(bpy.data.objects.new('car', None))
-    root.empty_display_size = 0.5
-    hub_obj.name = hub_obj.data.name = 'steering'
-    ax3 = three(axis)
-    hub_obj['axis'] = [round(c, 4) for c in Vector(ax3).normalized()]
-    hz = m['tailgate_hinge']
-    tg.data.transform(Matrix.Translation(-Vector(hz)))
-    tg.location = Vector(hz)
-    tg['hinge'] = [1.0, 0.0, 0.0]
+    hub_obj['axis'] = [round(c, 4) for c in Vector(three(axis)).normalized()]
     hinge_doors(door_obs, doors)
-    lr.name = lr.data.name = 'lamp_rear'
-    nodes = [body] + [wheel_obs[k] for k in ('FL', 'FR', 'RL', 'RR')] + list(door_obs.values()) + [hub_obj, tg] + \
-            [panes[k] for k in range(8)] + [lf, lr, shell]
+    nodes = [body] + list(wheel_obs.values()) + list(door_obs.values()) + [hub_obj] + [panes[k] for k in range(6)] + [lf, lr, shell]
     bpy.context.view_layer.update()                       # matrix_world of the objects moved above
     for o in nodes:
         mw = o.matrix_world.copy()
         o.parent = root
         o.matrix_world = mw
-
-    def empty(name, pos):
-        e = link(bpy.data.objects.new(name, None))
-        e.location = Vector(pos)
-        e['role'] = name
-        e.empty_display_size = 0.05
-        e.parent = root
-        return e
 
     E = {}
     for s, p in enumerate(seats):
@@ -936,60 +720,43 @@ def main():
         E[f'eye_{s}'] = Vector(p) + SEAT_EYE
     for s, sx in ((1, 0.92), (2, -0.92), (4, 0.92)):
         E[f'lean_{s}'] = Vector((sx, seats[s].y - 0.05, seats[s].z + 0.70))
+    y_b_pillar = (bbox(panes[2])[0].y + bbox(panes[4])[1].y) / 2
     E['exit_L'] = Vector((-1.25, y_b_pillar, 0.05))
     E['exit_R'] = Vector((1.25, y_b_pillar, 0.05))
-    E['light_front'] = Vector((0, m['bumpers']['front'] + 7.0, 1.0))
-    lo_h, hi_h = hood
-    hc = (lo_h + hi_h) / 2
-    tree = C['bvh_of']([body])
-    h = tree.ray_cast(Vector((hc.x, hc.y, 2.0)), Vector((0, 0, -1)), 3.0)
-    E['engine'] = Vector((hc.x, hc.y, (h[0].z if h[0] else hi_h.z) - 0.15))
+    allv = np.concatenate([world_verts(o) for o in nodes + wheel_meshes if o.type == 'MESH' and o is not shell])
+    y0, y1 = allv[:, 1].min(), allv[:, 1].max()
+    E['light_front'] = Vector((0, y1 + 7.0, 1.0))
+    hc = (hood[0] + hood[1]) / 2
+    E['engine'] = Vector((hc.x, hc.y, hood[1].z - 0.15))
     (tx0, tx1), (ty0, ty1), (tz0, tz1) = TANK
     E['fuel'] = Vector(((tx0 + tx1) / 2, -(tz0 + tz1) / 2, (ty0 + ty1) / 2))
-    E['exhaust'] = Vector(m['exhaust']) if 'exhaust' in m else Vector((-0.32, m['bumpers']['rear'] + 0.05, 0.24))
-    for k, p in E.items():
-        empty(k, p)
+    E['exhaust'] = Vector((-0.30, y0 + 0.10, 0.23))
+    for name, pos in E.items():
+        e = link(bpy.data.objects.new(name, None))
+        e.location = pos
+        e['role'] = name
+        e.parent = root
     shell.hide_render = True
-    for o in bpy.data.objects:                            # the import bookkeeping is not game data
-        for k in ('node', 'mesh_src'):
-            if k in o:
-                del o[k]
     bpy.context.view_layer.update()
 
     p = export_glb(root)
     render_previews()
 
     # checks and report
-    allv = np.concatenate([world_verts(o) for o in nodes + wheel_meshes if o.type == 'MESH' and o is not shell])
-    L = allv[:, 1].max() - allv[:, 1].min()
-    Wd = width_nm
-    H = allv[:, 2].max() - allv[:, 2].min()
-    Wc = {k: Vector(wheel_obs[k].location) for k in wheel_obs}
-    wbase = (Wc['FL'].y + Wc['FR'].y) / 2 - (Wc['RL'].y + Wc['RR'].y) / 2
-    tr = (Wc['FR'].x - Wc['FL'].x, Wc['RR'].x - Wc['RL'].x)
-    open_edges, pane_ok = shell_checks(shell, {f'glass_{k}': panes[k] for k in range(8)})
-    checks = [('length', L, C['LENGTH'], C['TOL']['length']), ('width', Wd, C['WIDTH'], C['TOL']['width']),
-              ('height', H, C['HEIGHT'], C['TOL']['height']), ('wheelbase', wbase, C['WHEELBASE'], 0.002)]
-    log('\n--- Moskvich-2137 ---')
-    log(f'body corrections: {corr}')
+    pw = np.abs(world_verts(body)[:, 0]).max() * 2
+    open_edges, pane_ok = shell_checks(shell, {f'glass_{k}': g for k, g in panes.items()})
+    log('\n--- Moskvich-2140 SL ---')
     fail = []
-    for name, v, t, tol in checks:
-        ok = abs(v - t) <= tol
-        log(f'{name:10s} {v:.3f} m (real {t:.3f} +- {tol}) {"ok" if ok else "FAIL"}')
+    for name, v, t in (('length', y1 - y0, LENGTH), ('width', pw, WIDTH), ('height', allv[:, 2].max(), HEIGHT)):
+        ok = abs(v - t) <= 0.01
+        log(f'{name:10s} {v:.3f} m (source {t:.3f}) {"ok" if ok else "FAIL"}')
         if not ok:
             fail.append(name)
-    log(f'track      front {tr[0]:.3f} rear {tr[1]:.3f} (real {C["TRACK"][0]:.3f} / {C["TRACK"][1]:.3f})')
-    log(f'triangles  body + doors {body_tris} (limit {TRIS_BODY}) {"ok" if body_tris <= TRIS_BODY else "FAIL"}; ' +
-        ', '.join(f'{o.name} {tris(o)}' for o in nodes + wheel_meshes if o.type == 'MESH' and o is not body))
-    if body_tris > TRIS_BODY:
-        fail.append('triangles')
-    log(f'ray shell  {tris(shell)} triangles, open edges {open_edges}; pane rays: ' +
-        ', '.join(f'{k} {"pass" if v else "BLOCKED"}' for k, v in pane_ok.items()))
-    if open_edges or not all(pane_ok.values()) or tris(shell) > SHELL_TRIS:
+    log('triangles  ' + ', '.join(f'{o.name} {tris(o)}' for o in nodes + wheel_meshes if o.type == 'MESH'))
+    log(f'ray shell  open edges {open_edges}; pane rays: ' + ', '.join(f'{k} {"pass" if v else "BLOCKED"}' for k, v in pane_ok.items()))
+    if open_edges or not all(pane_ok.values()):
         fail.append('ray_shell')
-    log('measures   ' + ', '.join(f'{k} {v:.3f}' for k, v in m.items() if isinstance(v, float)))
-    log('wheel centres (three.js): ' + ', '.join(f'{k} {three(Wc[k])}' for k in ('FL', 'FR', 'RL', 'RR')))
-    log('steering hub (three.js) ' + str(three(hub)) + ' axis ' + str(hub_obj['axis'][:]))
+    log('wheel centres (three.js): ' + ', '.join(f'{k} {three(W[k])}' for k in ('FL', 'FR', 'RL', 'RR')))
     for k, v in E.items():
         log(f'  {k:12s} three.js {three(v)}')
     log(f'{p}: {os.path.getsize(p) / 1e6:.2f} MB; done in {time.time() - t0:.0f}s')

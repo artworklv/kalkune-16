@@ -14,12 +14,14 @@ missing file is downloaded from the URL of the lock. Delete an entry to take the
 """
 import functools
 import hashlib
+import io
 import json
 import os
 import sys
 import time
 import urllib.error
 import urllib.request
+import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LOCK = os.path.join(ROOT, 'tools', 'assets.lock.json')
@@ -150,7 +152,8 @@ def save(url, path):
 
 def sketchfab(key, src):
     """A model of blender/weapons/sources.json or blender/vehicles/sources.json: the lock pins its sha256; the
-    download URL of the API is new each time."""
+    download URL of the API is new each time. With `member` it is this file of the archive that the author uploaded,
+    not the GLB that Sketchfab made of it."""
     path = os.path.join(ROOT, src['file'])
     rel = os.path.relpath(path, ROOT)
     if not os.path.exists(path):
@@ -161,7 +164,7 @@ def sketchfab(key, src):
                                      headers={**UA, 'Authorization': f'Token {token}'})
         for wait in (30, 60, 120, 240, None):       # HTTP 429: the API limits the downloads
             try:
-                url = json.loads(urllib.request.urlopen(req, timeout=60).read())['glb']['url']
+                url = json.loads(urllib.request.urlopen(req, timeout=60).read())['source' if 'member' in src else 'glb']['url']
                 break
             except urllib.error.HTTPError as e:
                 if e.code != 429 or wait is None:
@@ -170,6 +173,8 @@ def sketchfab(key, src):
                 time.sleep(wait)
         os.makedirs(os.path.dirname(path), exist_ok=True)
         data = get(url)
+        if 'member' in src:
+            data = zipfile.ZipFile(io.BytesIO(data)).read(src['member'])
         with open(path, 'wb') as fh:
             fh.write(data)
         print(f'{len(data) // 1024:6d} KiB  {rel}')
