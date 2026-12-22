@@ -712,7 +712,8 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
     /**
      * Snapshot state: `pos` = feet, `vel` estimate (m/s), `yaw`, `pitch`, `crouched`, `prone`, `onFloor`.
      * In a car: `seat` = 'drive' | 'sit', `pos` = the seat H-point (world; the pelvis bone goes there), `quat` = the car
-     * quaternion, `relYaw` = the look yaw relative to the car (the upper body turns up to ±60°), `seatDead` = a dead
+     * quaternion, `feet` = the 2 ankles on the floor of the car (world; the clips sit on a chair, higher than a car
+     * seat), `relYaw` = the look yaw relative to the car (the upper body turns up to ±60°), `seatDead` = a dead
      * occupant (the 'Sit' pose of the whole body, the head down, no weapon; no ragdoll).
      * Thrown out of a car: `thrown` = { axis, k, h }: the body lies (k = 1; 0 = upright) head first along its flight,
      * turned about the horizontal `axis`, its middle `h` above the feet.
@@ -741,6 +742,7 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
     updateSeated(dt, st, dist) {
       this.seated = true;
       this.seatDead = !!st.seatDead;
+      this.feet = st.feet;
       this.group.quaternion.copy(st.quat);
       const name = st.seat === 'drive' ? 'Drive' : 'Sit';
       // the driver holds the wheel, a dead occupant drops the weapon pose: the whole body from the clip
@@ -888,7 +890,31 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
         const ang = sp.ax.length();
         this.turn(bone, _q.setFromAxisAngle(_v.copy(sp.ax).divideScalar(ang), ang));
       }
+      if (this.seated) {
+        this.group.updateMatrixWorld(true);
+        this.legTo('l', this.feet[0]);
+        this.legTo('r', this.feet[1]);
+      }
       this.group.updateMatrixWorld(true);      // the only update: the capsules, the muzzle and the name tag read the bones
+    }
+
+    /** Bends the leg `side` so that its ankle comes to the world point `to`: the knee up, the foot keeps its angle. */
+    legTo(side, to) {
+      const thigh = this.bones[`thigh_${side}`], calf = this.bones[`calf_${side}`], foot = this.bones[`foot_${side}`];
+      const hip = _hip.setFromMatrixPosition(thigh.matrixWorld), knee = _knee.setFromMatrixPosition(calf.matrixWorld);
+      const shin = _shin.setFromMatrixPosition(foot.matrixWorld).sub(knee);
+      knee.sub(hip);      // from here all points are relative to the hip
+      const a = knee.length(), b = shin.length();
+      const dir = _dir.subVectors(to, hip), d = THREE.MathUtils.clamp(dir.length(), Math.abs(a - b) + 0.01, a + b - 0.01);
+      dir.normalize();
+      const along = (a * a + d * d - b * b) / (2 * d);
+      const pole = _pole.copy(UP).applyQuaternion(this.group.quaternion).addScaledVector(dir, -dir.dot(_pole)).normalize();
+      const bent = pole.multiplyScalar(Math.sqrt(Math.max(0, a * a - along * along))).addScaledVector(dir, along);
+      const q1 = _legQ1.setFromUnitVectors(knee.normalize(), _v.copy(bent).normalize());
+      const q2 = _legQ2.setFromUnitVectors(shin.applyQuaternion(q1).normalize(), dir.multiplyScalar(d).sub(bent).normalize());
+      this.turn(thigh, q1);
+      this.turn(calf, q2);
+      this.turn(foot, q2.multiply(q1).invert());
     }
 
     // ---- hits
@@ -1520,6 +1546,8 @@ function worldQuat(o, out) {
   for (let n = o; n; n = n.parent) out.premultiply(n.quaternion);
   return out;
 }
+const _hip = new THREE.Vector3(), _knee = new THREE.Vector3(), _shin = new THREE.Vector3(), _dir = new THREE.Vector3(), _pole = new THREE.Vector3();
+const _legQ1 = new THREE.Quaternion(), _legQ2 = new THREE.Quaternion();
 /** Turns a bone by a world-space rotation `q` (local' = parentW⁻¹ · q · parentW · local). The caller updates the matrices. */
 function rotateBoneWorld(bone, q) {
   worldQuat(bone.parent, _wq);
