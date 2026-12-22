@@ -1,6 +1,6 @@
 # The Moskvich with a fifth of its triangles
 
-Date: 2026-12-22. Pull request: PRLINK.
+Date: 2026-12-22. Pull request: [#55](https://github.com/edgarMeinart/kalkune-16/pull/55).
 
 ## What changes for the player
 
