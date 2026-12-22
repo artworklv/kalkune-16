@@ -7,7 +7,7 @@ folder lists the licence, the author and the source of each file. Output: mono O
 -3 dBFS, silence cut at both ends. A name that ends in `_loop` keeps its full length. index.json gives the number
 of takes of each sound to web/src/audio.js, which also needs a row for each name in its table `MIX`.
 
-Needs `ffmpeg` and a `tar` that reads 7z (bsdtar, the `tar` of macOS). The downloads (about 230 MB) stay in
+Needs `ffmpeg`, numpy and a `tar` that reads 7z (bsdtar, the `tar` of macOS). The downloads (about 230 MB) stay in
 ~/.cache/k16-sfx; set K16_SFX_CACHE for another folder.
 
 `python3 tools/fetch_sounds.py swim gasp` makes only the files of these names; the other files stay as they are.
@@ -20,6 +20,8 @@ import subprocess
 import sys
 import urllib.request
 import zipfile
+
+import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, 'web', 'public', 'sfx')
@@ -148,8 +150,7 @@ FREESOUND = {
     725397: ('serøutōnin--deprivəd', 7157894, 'An M16 Rifle being reloaded while empty; full sequence'),
     770346: ('quetum', 16217353, 'flashlightClick'),
     855598: ('qubodup', 71257, 'Pulling and Releasing Barrett M82A1 Charging Handle to Load Round 1'),
-    # ---- the car (Moskvich-2137): no CC0 recording of a Lada or a Moskvich exists; old European 4-cylinder cars
-    686742: ('Dokuta_Gerovv', 11310256, 'car_engine_mini_cooper_1976.wav'),
+    # ---- the car (Moskvich-2140): no CC0 recording of a Lada or a Moskvich exists; old European 4-cylinder cars
     141240: ('lovretta', 581937, 'Renault 19 underhood acceleration'),
     250009: ('launemax', 389377, 'old car engine start and stop'),
     260078: ('supersnd', 3877322, 'car door opening5'),
@@ -274,7 +275,13 @@ LOCAL_SOURCES = {
 }
 
 # Loops without the `_loop` suffix (the car, plan step 12).
-LOOPS = {'car_idle', 'car_rev', 'car_horn', 'car_skid'}
+LOOPS = {'car_idle', 'car_low', 'car_rev', 'car_horn', 'car_skid'}
+
+# The loops of the engine: the ignitions per second at the start and at the end of the take, and in the file. The speed
+# of an engine is never steady in a recording: a loop of it sounds like an automatic gearbox that shifts all the time.
+# `steady` plays the take faster and slower, so that the engine turns evenly. A 4-cylinder engine: rpm = 30 × this
+# (`ENGINE_LOOPS` in web/src/vehicles.js has the rpm of the files).
+FLAT = {'car_idle': (25.5, 25.6, 80 / 3), 'car_low': (82.0, 86.0, 80.0), 'car_rev': (153.0, 177.0, 160.0)}
 
 GUNS = 'Prepared SFX Library/'
 
@@ -372,8 +379,9 @@ SOUNDS = {
     'death': [(173126,), (554443,)],
     'body_fall': [(187136,)],
     # ---- the car
-    'car_idle': [(686742, None, 10.0, 6.0)],
-    'car_rev': [(141240, None, 39.0, 3.5)],
+    'car_idle': [(141240, None, 26.9, 2.6)],
+    'car_low': [(141240, None, 59.0, 6.0)],
+    'car_rev': [(141240, None, 46.2, 1.6)],
     'car_start': [(250009, None, 0.4, 3.5)],
     'car_door_open': [(260078,)],
     'car_door_close': [(842579,)],
@@ -527,8 +535,56 @@ def seamless(src, start, length, tmp):
     return tmp
 
 
-def convert(src, dst, start, length, loop, level=0):
-    if loop and length:
+def steady(src, start, length, tmp, first, last, to):
+    """`length` s of the engine recording `src` from `start` at an even engine speed: the ignitions per second go from
+    about `first` to about `last` in the recording and are `to` in the result, a loop of whole engine cycles."""
+    rate = 44100
+    raw = subprocess.run(['ffmpeg', '-v', 'error', '-ss', str(start), '-t', str(length), '-i', src, '-ac', '1',
+                          '-ar', str(rate), '-f', 'f32le', '-'], check=True, capture_output=True).stdout
+    x = np.frombuffer(raw, np.float32).astype(float)
+    # the ignitions per second of each window: the best sum of the first harmonics near the expected line
+    size = int(rate * max(0.25, 10 / first))
+    at = np.arange(0, len(x) - size, rate // 50)
+    pad, window, track = 8 * size, np.hanning(size), []
+    for a in at:
+        s = np.abs(np.fft.rfft(x[a:a + size] * window, pad))
+        guess = first + (last - first) * (a + size / 2) / len(x)
+        f = np.linspace(0.88 * guess, 1.12 * guess, 241)
+        level = sum(np.interp(k * f, np.arange(len(s)) * rate / pad, np.sqrt(s)) for k in (1, 2, 3, 4))
+        track.append(f[np.argmax(level)])
+    mid, track = (at + size / 2) / rate, np.array(track)
+    fit = np.polyfit(mid, track, 4)
+    for _ in range(3):                                      # without the windows that found another tone
+        off = np.abs(np.polyval(fit, mid) - track) / track
+        ok = off <= max(0.01, np.median(off) * 2)
+        fit = np.polyfit(mid[ok], track[ok], 4)
+    t = np.arange(len(x)) / rate
+    turns = np.cumsum(np.polyval(fit, np.clip(t, mid[0], mid[-1]))) / rate      # ignitions since the start
+    # one engine cycle = 4 ignitions; the fade is a whole number of cycles too, so the two sounds add up in phase
+    fade = 4 * round(LOOP_FADE * to / 4)
+    count = 4 * int((turns[-1] - fade) / 4)
+    where = np.interp(np.arange(round((count + fade) * rate / to)) * to / rate, turns, np.arange(len(x)))
+    i = np.clip(where.astype(int), 1, len(x) - 3)
+    u = where - i
+    a, b, c, d = x[i - 1], x[i], x[i + 1], x[i + 2]
+    y = b + 0.5 * u * (c - a + u * (2 * a - 5 * b + 4 * c - d + u * (3 * (b - c) + d - a)))
+    n = round(count * rate / to)
+    # an even level too: the loudness of the recording changes with the load
+    m = rate // 5
+    loud = np.sqrt(np.convolve(np.pad(y * y, m, 'reflect'), np.ones(m) / m, 'same')[m:-m])
+    y = y / loud
+    w = np.linspace(0, 1, len(y) - n)
+    y[:len(w)] = y[:len(w)] * w + y[n:] * (1 - w)
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'f32le', '-ar', str(rate), '-ac', '1', '-i', '-', '-c:a', 'pcm_f32le', tmp],
+                   check=True, input=(0.1 * y[:n]).astype(np.float32).tobytes())
+    print(f'{os.path.basename(tmp)[:-8]}: {track[0]:.1f}..{track[-1]:.1f} -> {to:.1f} ignitions/s, {n / rate:.2f} s')
+    return tmp
+
+
+def convert(src, dst, start, length, loop, level=0, flat=None):
+    if flat:
+        src, start, length = steady(src, start, length, dst + '.wav', *flat), 0, None
+    elif loop and length:
         src, start, length = seamless(src, start, length, dst + '.wav'), 0, None
     cut = ['-ss', str(start)] + (['-t', str(length)] if length else []) + ['-i', src]
     # Float samples in both runs: the mix to mono of integer samples has another level.
@@ -560,7 +616,7 @@ def main(only=()):
             out = f'{name}_{n + 1}.ogg' if len(takes) > 1 else f'{name}.ogg'
             text, licence = credit(key, member)
             if not only or name in only:
-                convert(source(key, member), os.path.join(OUT, out), start, length, name.endswith('_loop') or name in LOOPS, level)
+                convert(source(key, member), os.path.join(OUT, out), start, length, name.endswith('_loop') or name in LOOPS, level, FLAT.get(name))
             lines.append(f'{out:24s}{LICENSES[licence][0]:14s}{text}')
             used.add(licence)
     head = ''.join(f'{LICENSES[k][0]:14s}{LICENSES[k][1]}\n' for k in LICENSES if k in used)

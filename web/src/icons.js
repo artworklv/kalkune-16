@@ -90,7 +90,7 @@ function viewTurn(model, view) {
 }
 
 /**
- * The icon of seat `seat` (0 driver, 1 front right, 2 rear left, 3 rear middle, 4 rear right) of the Moskvich-2137 for
+ * The icon of seat `seat` (0 driver, 1 front right, 2 rear left, 3 rear middle, 4 rear right) of the Moskvich-2140 for
  * the seat wheel: the car from above (4.165 × 1.55 m, the front on the right), the 2 front seats, the rear bench of 3,
  * the steering wheel; the selected seat in red. `width` × `height` CSS pixels (× `ratio`).
  */

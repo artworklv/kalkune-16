@@ -136,17 +136,19 @@ def write_png(path, arr, noncolor=True):
 
 
 def cycles_device():
-    """Metal GPU when present (session only: a background run does not save the preferences)."""
-    try:
-        p = bpy.context.preferences.addons['cycles'].preferences
-        p.compute_device_type = 'METAL'
-        p.get_devices()
-        gpus = [d for d in p.devices if d.type == 'METAL']
-        for d in p.devices:
-            d.use = d.type == 'METAL'
-        return 'GPU' if gpus else 'CPU'
-    except (KeyError, TypeError, AttributeError):
-        return 'CPU'
+    """Metal or OptiX GPU when present (session only: a background run does not save the preferences)."""
+    for kind in ('METAL', 'OPTIX'):
+        try:
+            p = bpy.context.preferences.addons['cycles'].preferences
+            p.compute_device_type = kind
+            p.get_devices()
+            for d in p.devices:
+                d.use = d.type == kind
+            if any(d.use for d in p.devices):
+                return 'GPU'
+        except (KeyError, TypeError, AttributeError):
+            pass
+    return 'CPU'
 
 
 def bake(obs, root, res):

@@ -35,19 +35,20 @@ wheel. While the wheel is open, the mouse moves its pointer, not the view, and t
 R reloads. An empty magazine reloads by itself; a weapon change stops a reload (the magazine keeps its rounds).
 T C4 fuse (radio or timer 5–30 s), F radio detonator, E on a charge defuses it.
 Right mouse button aims down the sights (a PSO-1, an ACOG and a night sight show a picture in the picture); in the sights Shift holds the breath (up to 4 s).
-Cars: E at a Moskvich-2137 opens the seat wheel (5 seats with icons; 1–5 or a click selects); E again gets out. The
-driver: W throttle, S brake (at a stop: reverse), A/D steering, Space handbrake, L headlamps, H horn. V changes the view:
+Cars: E at a Moskvich-2140 opens the seat wheel (5 seats with icons; 1–5 or a click selects); E again gets out. The
+driver: W throttle, S brake (at a stop: reverse), Space brake, left Shift handbrake, A/D steering, L headlamps, H horn. V changes the view:
 from the eye, from behind the car, a drone that circles it. Q (front right and rear side seats) leans out of the
 window; the RPG-7 fires only out of the window, the driver does not shoot, C4 cannot be planted from a car.
 
 ## The cars
 
-A red Moskvich-2137 (AZLK wagon, 1976–85) stands in the yard of houses 16, 18, 20, 14 and 22 (`web/public/cars.json`),
+A beige Moskvich-2140 SL (AZLK sedan, 1981–87) stands in the yard of houses 16, 18, 20, 14 and 22 (`web/public/cars.json`),
 8 more in other colours stand in the garages (see "The garages").
-`web/src/vehicles.js` drives it with a Rapier raycast vehicle: rear drive, the torque curve of the UZAM-412 (× 0.95),
-the real ratios of the 4-speed gearbox (an automatic shift), the real mass and wheelbase. On the long straight of the
-territory: 0→100 km/h in about 16 s, about 137 km/h top speed, 49 m to a stop from 100 km/h (dry), a turning circle of
-11.4 m at 10 km/h. A tyre can be flat (it pulls to its side: about 3 m in 100 m at 45 km/h), each of the 8 panes breaks (the windshield only cracks),
+`web/src/vehicles.js` drives it with a Rapier raycast vehicle: rear drive, the real mass and wheelbase; `web/src/drive.js`
+has the torque curve of the UZAM-412, the real ratios of the 4-speed gearbox with an automatic shift, and the steering.
+0→100 km/h in about 16 s with 3 shifts, then the 4th gear stays; about 140 km/h top speed; 37 m to a stop from 100 km/h
+(dry asphalt; 63 m on grass), 24 m from 60 km/h with the handbrake only, which also lets the tail slide in a turn; a
+turning circle of about 11 m at 10 km/h. The steering lock falls with the speed: a swerve at 130 km/h does not roll the car. A tyre can be flat (it pulls to its side: about 3 m in 100 m at 45 km/h), each of the 8 panes breaks (the windshield only cracks),
 the body takes the damage of bullets (an engine hit × 1.5, a tank hit can set it on fire), rockets, C4 and crashes: at
 0 HP it burns for 10 s and explodes, at −300 HP at once; the wreck is new at its home place after 120 s. A bullet goes
 through up to 4 panels of a body (slower; the player behind takes 0.7 × the damage for each panel). A car that runs
@@ -65,8 +66,8 @@ Water: in the pond, a river or a lake the engine stalls (30 cm of water at the e
 stays there until the map is restored, and starts again only after 3 s on dry ground.
 Overturned: a car on its side or its roof explodes 10 s after it went over (the HUD counts down), if it does not stand
 on its wheels again before. Each car explosion kills its occupants and everybody within 5 m of it.
-The model: `blender/build_car.py` converts the Sketchfab model "AZLH-2140 SL Moskvich" (zhe_kan, CC BY 4.0,
-`web/public/LICENSE_car.txt`) into the 2137 wagon.
+The model: the Sketchfab model "AZLH-2140 SL Moskvich" (zhe_kan, CC BY 4.0,
+`web/public/LICENSE_car.txt`) with its own shape and paint; `blender/build_car.py` only splits it into parts and bakes it.
 
 ## Shooting
 
@@ -454,7 +455,7 @@ are not in this repository and no part of them is in a texture. The plans and th
    magazine and bolt tracks of the clips). It reads the grips from `data/glb/weapons.glb` and the first-person clips
    from `blender/weapons/w_<w>_fp.json`.
    `/Applications/Blender.app/Contents/MacOS/Blender -b -P blender/build_car.py` — writes `data/glb/car.glb` (the
-   Moskvich-2137 from the Sketchfab model of `blender/vehicles/sources.json`) and the previews
+   Moskvich-2140 from the Sketchfab model of `blender/vehicles/sources.json`) and the previews
    `blender/previews/car_*.png`; `CAR_FAST=1` bakes at 512 px.
 7. `tools/pack_glb.sh` — packs each GLB of `data/glb/` into `web/public/` (KTX2 textures, meshopt buffers). It needs
    gltfpack 1.3 (the macOS binary of https://github.com/zeux/meshoptimizer/releases; on `PATH`, in

@@ -217,7 +217,8 @@ hurt_4.ogg              CC0 1.0       unfa, "Oof (original)", https://freesound.
 death_1.ogg             CC0 1.0       Replix, "Death sound (male)", https://freesound.org/s/173126/
 death_2.ogg             CC0 1.0       Blankened, "Male Death Sound", https://freesound.org/s/554443/
 body_fall.ogg           CC0 1.0       000600, "BodyFall.wav", https://freesound.org/s/187136/
-car_idle.ogg            CC0 1.0       Dokuta_Gerovv, "car_engine_mini_cooper_1976.wav", https://freesound.org/s/686742/
+car_idle.ogg            CC0 1.0       lovretta, "Renault 19 underhood acceleration", https://freesound.org/s/141240/
+car_low.ogg             CC0 1.0       lovretta, "Renault 19 underhood acceleration", https://freesound.org/s/141240/
 car_rev.ogg             CC0 1.0       lovretta, "Renault 19 underhood acceleration", https://freesound.org/s/141240/
 car_start.ogg           CC0 1.0       launemax, "old car engine start and stop", https://freesound.org/s/250009/
 car_door_open.ogg       CC0 1.0       supersnd, "car door opening5", https://freesound.org/s/260078/
