@@ -136,17 +136,19 @@ def write_png(path, arr, noncolor=True):
 
 
 def cycles_device():
-    """Metal GPU when present (session only: a background run does not save the preferences)."""
-    try:
-        p = bpy.context.preferences.addons['cycles'].preferences
-        p.compute_device_type = 'METAL'
-        p.get_devices()
-        gpus = [d for d in p.devices if d.type == 'METAL']
-        for d in p.devices:
-            d.use = d.type == 'METAL'
-        return 'GPU' if gpus else 'CPU'
-    except (KeyError, TypeError, AttributeError):
-        return 'CPU'
+    """Metal or OptiX GPU when present (session only: a background run does not save the preferences)."""
+    for kind in ('METAL', 'OPTIX'):
+        try:
+            p = bpy.context.preferences.addons['cycles'].preferences
+            p.compute_device_type = kind
+            p.get_devices()
+            for d in p.devices:
+                d.use = d.type == kind
+            if any(d.use for d in p.devices):
+                return 'GPU'
+        except (KeyError, TypeError, AttributeError):
+            pass
+    return 'CPU'
 
 
 def bake(obs, root, res):
@@ -187,6 +189,11 @@ def bake(obs, root, res):
     set_pass('normal', None)
     for o in sc.objects:
         o.hide_render = False
+    return save_maps(imgs, root)
+
+
+def save_maps(imgs, root):
+    """Writes the baked images {col, rough, metal, normal, ao} as the 3 maps of `root` and removes them; returns the paths."""
     paths = dict(col=os.path.join(TEX, f'{root}_color.jpg'), orm=os.path.join(TEX, f'{root}_orm.png'),
                  nrm=os.path.join(TEX, f'{root}_normal.png'))
     c = imgs['col']

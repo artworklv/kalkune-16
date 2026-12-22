@@ -34,7 +34,7 @@ LEAF = 0.05                         # the thickness of a leaf; its outer face is
 SET = 0.06
 OPEN = math.radians(106)            # a leaf opens outward by this angle
 HEAD = 1.98                         # the least clear height of a gate
-CAR = (0.80, 2.10, 1.56)            # half width, half length and height of the Moskvich-2137 (vehicles.js HALF)
+CAR = (0.80, 2.10, 1.56)            # half width, half length and height of the box of a car (vehicles.js HALF)
 CAR_IN = 0.40                       # a parked car stands this far behind the gate
 # the lamps (lights.js LAMP_KINDS) and how often: a bare bulb is the common lamp of a garage
 LAMP_MIX = [('bulb_ceiling', 34), ('bulb_wall', 20), ('bulkhead', 16), ('plafond', 12), ('fluor_flat', 11), ('fluor_wood', 7)]

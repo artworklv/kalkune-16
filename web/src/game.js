@@ -56,10 +56,10 @@ const clock = () => performance.now() / 1000;
 const ROCKET_HOLE = 1.5, C4_HOLE = 4.5;        // ROCKET.hole and C4.hole of the server, for the warm-up before `welcome`
 // the car (vehicles.js): the seats of the seat wheel, the kill causes of the server (`kill.w` 200 and 201)
 const SEATS = ['Водитель', 'Спереди справа', 'Сзади слева', 'Сзади посередине', 'Сзади справа'];
-const KILL_NAMES = { 200: 'взрыв машины', 201: 'Москвич-2137' };
+const KILL_NAMES = { 200: 'взрыв машины', 201: 'Москвич-2140' };
 const DROWNED = 202;
 const SWIM_LIFT = 1.15;      // m: a swimmer is drawn as one who lies, this high above his feet
-const CAR_NAME = 'Москвич-2137';
+const CAR_NAME = 'Москвич-2140';
 // a bullet slower than 80 m/s stops in a panel of a car body (`keep` of arsenal.json: the speed behind it)
 const MAX_CAR_PANELS = 4, MAX_CAR_PANES = 8;
 
@@ -308,12 +308,14 @@ export function setupGame(ctx) {
       const h = V.hud(seat.c);
       const tyres = [0, 1, 2, 3].map((i) => ((h.flat >> i) & 1 ? '○' : '●')).join('');
       text = `${CAR_NAME} · ${Math.round(h.kmh)} км/ч · ${h.gear} · двигатель ${h.engine}% · шины ${tyres} · вид: ${VIEW_NAMES[seat.view]} (V)`;
+      if (h.handbrake) text += ' · РУЧНИК';
+      if (h.braking) text += ' · ТОРМОЗ';
       if (h.stalled) text += ' · двигатель заглох (вода)';
       if (h.flood > 0) text += ` · вода в салоне ${Math.floor(h.flood * 100)}%`;
       if (h.boom !== null) text += ` · ВЗРЫВ ЧЕРЕЗ ${Math.ceil(h.boom)} с — E выйти`;
       const keys = [V.locked(seat.c) ? 'двери держит вода: откроются, когда салон зальёт' : 'E — выйти', 'V — вид'];
       if (seat.s === 1 || seat.s === 2 || seat.s === 4) keys.push('Q — высунуться');
-      if (seat.s === 0) keys.push('L — фары', 'H — гудок');
+      if (seat.s === 0) keys.push('Пробел — тормоз', 'Shift — ручник', 'L — фары', 'H — гудок');
       text += `\n${keys.join(' · ')}`;
     }
     if (text !== carText) ui.car.textContent = carText = text;

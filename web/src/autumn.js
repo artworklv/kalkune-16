@@ -179,7 +179,7 @@ const WEATHER = {
   k16_brick: { macro: 0.16, wet: 0.7 },
   k16_door_planks: { wet: 0.4 },
   k16_porch: { macro: 0.2, wet: 1, puddles: 1, leaves: 0.35 },
-  k16_car_body: { wet: 1 },          // the Moskvich-2137 (vehicles.js)
+  k16_car_body: { wet: 1 },          // the Moskvich-2140 (vehicles.js)
   k16_car_glass: { wet: 1 },
   k16_car_burnt: { wet: 1 },
   k16_moss: { wet: 1 },

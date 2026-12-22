@@ -7,24 +7,27 @@ import { bend, bendArrays } from './dent.js';
 import { GROUP_STATIC } from './physics.js';
 import { PoseTrack } from './remote.js';
 import { P } from './fx.js';
+import { CUTOFF, drive, newDrive, steer } from './drive.js';
+import { setupDash } from './dash.js';
 
 // the cars from this id on live in the garages (cars.json has the ones of the yard); paints of the Soviet catalogue
 const YARD_CARS = 5;
-const RED = 0.38;      // the red of the paint in the texture (linear)
+const BEIGE = 0.36;    // the red channel of the beige paint in the texture (linear)
 const PAINTS = ['#c9c2ae', '#2f5d8a', '#5d6f4a', '#b9851f', '#d8d6cd', '#6f1d1b', '#7f96a3', '#3a4a3c'];
 
 /**
- * The cars of the site: a red Moskvich-2137 in the yard of each house (web/public/cars.json, blender/build_car.py).
+ * The cars of the site: a beige Moskvich-2140 SL in the yard of each house (web/public/cars.json, blender/build_car.py).
  *
- * Physics: a Rapier body with a raycast vehicle controller (4 wheels, rear drive, an automatic 4-speed gearbox with the
- * real ratios and torque curve of the UZAM-412). The client that has the authority of a car (`auth` of the server, or
+ * Physics: a Rapier body with a raycast vehicle controller (4 wheels, rear drive; drive.js has the engine, the automatic
+ * gearbox and the steering). The client that has the authority of a car (`auth` of the server, or
  * each car offline) simulates it and sends its state 30 times a second (`packState`, binary type 6); the other clients
  * draw it from the type-7 frames on the time line of the players (`applyRemote`, PoseTrack of remote.js) and move it
  * as a kinematic body. The server owns the seats, the damage, the fire, the explosion and the respawn.
  *
  * Car frame: forward −Z, up +Y, right +X; the origin on the ground midway between the axles (as the player yaw:
- * forward = (−sin yaw, 0, −cos yaw)). Pane indices: 0 windshield, 1 tailgate, 2..5 doors FL FR RL RR, 6..7 quarters
- * L R. Wheels FL FR RL RR. Seats: 0 driver, 1 front right, 2 rear left, 3 rear middle, 4 rear right.
+ * forward = (−sin yaw, 0, −cos yaw)). Pane indices: 0 windshield, 1 rear window, 2..5 doors FL FR RL RR (6 and 7 of the
+ * server: the sedan has no such panes). Wheels FL FR RL RR. Seats: 0 driver, 1 front right, 2 rear left, 3 rear middle,
+ * 4 rear right.
  *
  * `setupVehicles(...)` returns V:
  *   cars                    the cars ({ c, group, body, hp, flat, glass, st, seats, auth, ... })
@@ -35,7 +38,8 @@ const PAINTS = ['#c9c2ae', '#2f5d8a', '#5d6f4a', '#b9851f', '#d8d6cd', '#6f1d1b'
  *   remoteBodies            () => [{ id, pos (feet), vel, crouched }] of the living unseated remote players
  *   create(list)            the cars of `welcome.cars` or of cars.json ({ home: [x, y|null, z, yaw], ... })
  *   setAuth, setSeat, setDamage, fire, boom, respawn, push, breakPane, lowerWindow
- *   setControls(c, {throttle, brake, steer, handbrake}), setLights(c, on), setHorn(c, on)
+ *   setControls(c, {throttle, brake, foot, steer, handbrake}), setLights(c, on), setHorn(c, on)
+ *                           brake = brake, then reverse (S); foot = brake only (Space)
  *   update(dt, rt)          after physics.step: the drawn poses, wheels, lamps, effects, sounds, contacts
  *   ray(o, d, max, skip)    the car parts on a ray (bullets): [{ t, c, kind, pane, wheel, part, point, normal }]
  *   collide(capsule, skip)  the deepest contact of a player capsule with a car (not car `skip`), or false
@@ -53,11 +57,6 @@ const BOX_Y = 0.78;
 const WHEELS = [[-0.6235, -1.20], [0.6235, -1.20], [-0.6185, 1.20], [0.6185, 1.20]];   // x, z of FL FR RL RR
 const CONNECT_Y = 0.41, REST = 0.22, RADIUS = 0.30, FLAT_RADIUS = 0.24, WHEEL_W = 0.17;
 const MASS = 1100;
-const TORQUE = [[800, 70], [1500, 88], [2500, 100], [3600, 108], [4500, 104], [5200, 96], [5800, 91], [6200, 80]];
-const CUTOFF = 6300, IDLE = 800, UP_RPM = 5400, DOWN_RPM = 2200, SHIFT_S = 0.35;
-// the torque at the wheels of the curve above × this: the losses that the curve of the brochure does not have
-// (tuned on the long straight of the territory: 0→100 km/h in about 17 s, top speed about 140 km/h)
-const TORQUE_SCALE = 0.95;
 // the hulls of the body start this high above the ground: a bump of the road meets the wheels, not the sills
 const HULL_FLOOR = 0.28;
 // The suspension: a step of the road compresses a raycast wheel at once; the force cap (about 4 × the static load of
@@ -67,19 +66,19 @@ const SUSP_COMPRESSION = 3.0, SUSP_RELAXATION = 4.5, SUSP_MAX_FORCE = 12000;
 // real 0.50 m, and each axle has an anti-roll bar (N per m of the difference of the two suspension lengths); else a
 // camber change of a road of the territory at speed rolls the car over
 const COM_Y = 0.32, ANTI_ROLL = 26000;
-const GEARS = [3.39, 3.49, 2.04, 1.33, 1.00];    // index 0 = reverse
-const FINAL = 4.22, EFF = 0.88;
-const REVERSE_MAX = 25 / 3.6;
-// the brake force of a wheel in N (Rapier takes it as the largest impulse of a step: × dt); 40–50 m from 100 km/h
-const BRAKE_FRONT = 4300, BRAKE_REAR = 2600, HANDBRAKE = 2500, PARKED = 2500;
+// the brake force of a wheel in N (Rapier takes it as the largest impulse of a step: × dt)
+// on dry asphalt, less with less grip (Rapier limits only the side force well); about 37 m from 100 km/h
+const BRAKE_FRONT = 3700, BRAKE_REAR = 1900, HANDBRAKE = 3000, PARKED = 2500;
+// the part of the side grip that the rear wheels keep with the handbrake: the tail slides
+const HANDBRAKE_SIDE = 0.06;
 const FLAT_DRAG = 1200;     // N: the rolling drag of a flat tyre (a brake on its wheel): the car pulls to its side
-const ENGINE_BRAKE = 25;
 const CD_A = 0.5 * 1.2 * 0.55 * 1.95, ROLL = 162;
 // the grip of a tyre on dry asphalt (Rapier friction slip)
 const SLIP = 1.2;
-// The steering lock (rad, less with the speed: lock / (1 + v / 12)). The plan had 0.48: its circle at 10 km/h is at
-// least 11.9 m (the path of the origin); 0.52 gives about 11 m, as the real car.
-const STEER_LOCK = 0.52;
+// The loops of the engine (tools/fetch_sounds.py FLAT): [name, the engine speed of the recording]. Two neighbours mix
+// only in a narrow band, away from the engine speeds of a steady drive: two loops at once beat against each other.
+const ENGINE_LOOPS = [['car_idle', 800], ['car_low', 2400], ['car_rev', 4800]];
+const ENGINE_BANDS = [[1000, 1600], [2700, 3300]];
 // A flat front tyre turns the car to its side (rad of steering at 10 m/s and more: a few metres in 100 m hands-off)
 const FLAT_PULL = 0.0011;
 const SURFACE_GRIP = { asphalt: 1, tile: 0.9, plaster: 0.9, brick: 0.9, metal: 0.7, wood: 0.7, soft: 0.6, grass: 0.55 };
@@ -97,7 +96,7 @@ const WADE_DRAG = 0.68, WADE_STILL = 1.5;        // the drag of the water: 1/m o
 // Deep water (`water`): the cabin is CABIN_H high with its middle at CABIN_Y. The closed car floats (LIFT × its weight
 // when it is all under water), the water fills it up to the level outside in about FLOOD_S, and then it sinks
 // (LIFT_FULL). The lift is always too small for a level at which the water stops: each deep car fills to the end.
-const CABIN_Y = 0.82, CABIN_H = 1.10, FLOOR_Y = 0.27;
+const CABIN_Y = 0.82, CABIN_H = 1.10, FLOOR_Y = 0.24;
 const LIFT = 2.2, LIFT_FULL = 0.5, LIFT_NOSE = 0.88;      // the engine pulls the nose down
 const FLOATS = [[-0.6, -1.5], [0.6, -1.5], [-0.6, 1.5], [0.6, 1.5]];
 const FLOOD_S = 18, DRAIN_S = 10, DEEP = 1.7;             // DEEP: m of water over the ground that cover the roof
@@ -113,22 +112,12 @@ const DOOR_OF_SEAT = ['door_FL', 'door_FR', 'door_RL', 'door_RL', 'door_RR'];
 // the parts of the body for a bullet (car frame): the engine bay and the fuel tank
 const ENGINE_BOX = new THREE.Box3(new THREE.Vector3(-0.40, 0.30, -1.70), new THREE.Vector3(0.40, 0.85, -0.80));
 const TANK_BOX = new THREE.Box3(new THREE.Vector3(-0.55, 0.20, 1.35), new THREE.Vector3(0.35, 0.45, 1.85));
+const NO_KEYS = Object.freeze({ throttle: 0, brake: 0, foot: 0, steer: 0, handbrake: 0 });
 const ME_OFFLINE = 0xffff;
 const UP = new THREE.Vector3(0, 1, 0);
 
 const clamp = THREE.MathUtils.clamp;
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
-function torqueAt(rpm) {
-  if (rpm <= TORQUE[0][0]) return TORQUE[0][1];
-  for (let i = 1; i < TORQUE.length; i++) {
-    const [r1, t1] = TORQUE[i];
-    if (rpm <= r1) {
-      const [r0, t0] = TORQUE[i - 1];
-      return t0 + (t1 - t0) * (rpm - r0) / (r1 - r0);
-    }
-  }
-  return rpm >= CUTOFF ? 0 : TORQUE[TORQUE.length - 1][1];
-}
 
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _u = new THREE.Vector3(), _n = new THREE.Vector3();
 const _q = new THREE.Quaternion(), _qi = new THREE.Quaternion(), _qs = new THREE.Quaternion();
@@ -242,6 +231,7 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
   const burntHolder = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.01, 0.01), burnt);
   burntHolder.visible = false;
   tpl.add(burntHolder);
+  const dash = setupDash(tpl);
   autumn.patch(tpl);
   lights.patchTree(tpl);
   await Promise.all(lodJobs);
@@ -255,8 +245,8 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
   let hidden = false;
 
   // ---------------------------------------------------------------- one car
-  // The paint is red in the texture of the body, with the chrome, the tyres and the dirt beside it: the red texels get
-  // the colour `hex` and keep their light and shade.
+  // The paint is beige in the texture of the body, with grey parts (chrome, rubber, the cabin) beside it: the coloured
+  // texels get the colour `hex` and keep their light and shade.
   function repaint(m, hex) {
     const prev = m.onBeforeCompile, key = `${m.customProgramCacheKey()}|paint`, colour = { value: new THREE.Color(hex) };
     m.onBeforeCompile = (shader, r) => {
@@ -265,8 +255,8 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
       shader.fragmentShader = 'uniform vec3 uK16Paint;\n' + shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
         {
           vec3 k16p = diffuseColor.rgb;
-          float k16red = smoothstep(0.35, 0.7, (k16p.r - max(k16p.g, k16p.b)) / max(k16p.r, 1e-3));
-          diffuseColor.rgb = mix(k16p, uK16Paint * min(k16p.r / ${RED.toFixed(3)}, 1.6), k16red);
+          float k16paint = smoothstep(0.4, 0.6, (k16p.r - k16p.b) / max(k16p.r, 1e-3));
+          diffuseColor.rgb = mix(k16p, uK16Paint * min(k16p.r / ${BEIGE.toFixed(3)}, 1.6), k16paint);
         }`);
     };
     m.customProgramCacheKey = () => key;
@@ -362,11 +352,11 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
 
     const C = {
       c, home: home.slice(), group, wheels, panes, steering, steerAxis: axis, steerQ0: steering?.quaternion.clone() ?? null, doors,
-      lampFront: own.get('k16_car_lamp_front') ?? null, lampRear: own.get('k16_car_lamp_rear') ?? null, glassMat, bodyMeshes, paint,
+      lampFront: own.get('k16_car_lamp_front') ?? null, lampRear: own.get('k16_car_lamp_rear') ?? null, glassMat, bodyMeshes, paint, dash: dash?.forCar(group) ?? null,
       body: null, ctl: null, colliders: [],
       auth: 0, seats: [0, 0, 0, 0, 0], hp: CAR_HP, flat: 0, glass: 0, st: 0, left: 0,
-      input: { throttle: 0, brake: 0, steer: 0, handbrake: 0 }, lights: false, horn: false,
-      rpm: 0, gear: 1, shiftT: 0, steer: 0, spin: [0, 0, 0, 0], susp: [0.11, 0.11, 0.11, 0.11], braking: false, reverse: false,
+      input: { ...NO_KEYS }, lights: false, horn: false,
+      ...newDrive(), spin: [0, 0, 0, 0], susp: [0.11, 0.11, 0.11, 0.11], braking: false, reverse: false, handbrake: false, tone: 0,
       grip: [1, 1, 1, 1], gripT: 0, stalled: false,
       pos: new THREE.Vector3(), quat: new THREE.Quaternion(), vel: new THREE.Vector3(), hasPrev: false,
       // the velocity after the last step and before it, the part of the water; the open crash, the push of a car that rammed it
@@ -502,54 +492,20 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
     _q.set(r.x, r.y, r.z, r.w);
     const fwd = _w.set(0, 0, -1).applyQuaternion(_q);
     const vf = _v.dot(fwd), speed = _v.length();
-    const drive = driverMe(C) && C.st === 0;
-    const inp = C.input;
-    const throttleKey = drive ? inp.throttle : 0, brakeKey = drive ? inp.brake : 0;
-    // the gear: S at a stop = reverse, W in reverse at a stop = first
-    if (drive) {
-      if (C.gear !== 0 && brakeKey > 0 && vf < 1 && throttleKey === 0) C.gear = 0;
-      else if (C.gear === 0 && throttleKey > 0 && vf > -1) C.gear = 1;
-    }
-    const rev = C.gear === 0;
-    const throttle = rev ? brakeKey : throttleKey;
-    let brakeIn = 0;
-    if (!rev && brakeKey > 0 && vf >= 1) brakeIn = brakeKey;
-    if (throttleKey > 0 && vf < -1) brakeIn = Math.max(brakeIn, throttleKey);
-    if (rev && throttleKey > 0) brakeIn = Math.max(brakeIn, throttleKey);
-    // the engine
-    const ratio = GEARS[C.gear] * FINAL;
-    const wheelRpm = Math.abs(vf) / RADIUS * 60 / (2 * Math.PI);
-    let rpm = wheelRpm * ratio;
-    const engineOn = drive && !C.stalled;
-    let torque = 0;
-    if (engineOn) {
-      if ((C.gear <= 1) && rpm < 1200) rpm = 1200 + throttle * 2000;
-      rpm = Math.max(rpm, IDLE);
-      torque = rpm >= CUTOFF ? 0 : torqueAt(rpm) * TORQUE_SCALE * throttle;
-      // the automatic gearbox
-      C.shiftT = Math.max(0, C.shiftT - dt);
-      if (!rev && C.shiftT === 0) {
-        if (rpm > UP_RPM && C.gear < 4) { C.gear++; C.shiftT = SHIFT_S; }
-        else if (rpm < DOWN_RPM && C.gear > 1) { C.gear--; C.shiftT = SHIFT_S; }
-      }
-      if (C.shiftT > 0) torque = 0;
-      if (rev && -vf > REVERSE_MAX) torque = 0;
-    } else rpm = 0;
-    C.rpm = rpm;
+    const driven = driverMe(C) && C.st === 0;
+    const inp = driven ? C.input : NO_KEYS;
+    const engineOn = driven && !C.stalled;
+    const load = CD_A * vf * vf + ROLL + MASS * 9.81 * fwd.y;
+    const { force, brake: brakeIn } = drive(C, inp, vf, load, engineOn, ctl.wheelIsInContact(2) || ctl.wheelIsInContact(3), dt);
     C.engineOn = engineOn;
-    let force = torque * ratio * EFF / RADIUS / 2 * (rev ? -1 : 1);
-    // the engine brake: no throttle in a gear
-    if (engineOn && throttle === 0 && Math.abs(vf) > 1) force -= Math.sign(vf) * ENGINE_BRAKE * ratio / RADIUS / 2;
-    const parked = !drive && speed < 2;
-    const hand = drive ? inp.handbrake : 0;
+    // a car without a driver stands; with a driver it does not roll away while he presses nothing
+    const parked = driven ? speed < 0.4 && !inp.throttle && !inp.brake : speed < 2;
+    const hand = inp.handbrake;
     C.braking = brakeIn > 0;
-    C.reverse = rev && engineOn;
-    // the steering
-    const target = (drive ? inp.steer : 0) * STEER_LOCK / (1 + speed / 12);
+    C.handbrake = hand > 0;
+    C.reverse = C.gear === 0 && engineOn;
     // + = to the left: the flat front left tyre (bit 0) pulls left, the flat front right (bit 1) right
     const pull = (((C.flat & 1) ? 1 : 0) - ((C.flat & 2) ? 1 : 0)) * FLAT_PULL * Math.min(1, Math.max(0, vf) / 10);
-    const rate = (target !== 0 ? 1.8 : 2.6) * dt;
-    C.steer += clamp(target - C.steer, -rate, rate);
     // the surface under each wheel, each 0.1 s
     C.gripT -= dt;
     const wet = autumn.state().wet > 0.5 ? 0.8 : 1;
@@ -565,16 +521,24 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
         C.grip[i] = hit.tri ? SURFACE_GRIP[hit.tri.surface] ?? 0.9 : 0.55;
       }
     }
+    const left = -_v.dot(_a.set(1, 0, 0).applyQuaternion(_q));
+    steer(C, inp.steer, vf, vf > 4 ? Math.atan2(left, vf) : 0, SLIP * wet * (C.grip[0] + C.grip[1]) / 2, dt);
     for (let i = 0; i < 4; i++) {
       const flat = (C.flat >> i) & 1, front = i < 2;
       ctl.setWheelRadius(i, flat ? FLAT_RADIUS : RADIUS);
       ctl.setWheelFrictionSlip(i, SLIP * C.grip[i] * wet * (flat ? 0.35 : 1));
-      ctl.setWheelSideFrictionStiffness(i, (flat ? 0.5 : 1) * (!front && hand ? 0.5 : 1));
-      ctl.setWheelEngineForce(i, front ? 0 : force);
+      ctl.setWheelSideFrictionStiffness(i, (flat ? 0.5 : 1) * (!front && hand ? HANDBRAKE_SIDE : 1));
       let brake = brakeIn * (front ? BRAKE_FRONT : BRAKE_REAR);
       if (!front && hand) brake = Math.max(brake, HANDBRAKE);
+      brake *= Math.min(1, C.grip[i] * wet);
       if (!front && parked) brake = Math.max(brake, PARKED);
       if (flat) brake = Math.max(brake, FLAT_DRAG);
+      // Rapier ignores the brake of a wheel with an engine force, also a small one: the engine brake would switch the
+      // rear brakes and the handbrake off. A driven wheel gets the larger of the two; the engine brake is a brake.
+      let drives = front ? 0 : force / 2;
+      if (drives * vf < 0 && C.pedal === 0) { brake += Math.abs(drives); drives = 0; }
+      if (Math.abs(drives) > brake) { drives -= Math.sign(drives) * brake; brake = 0; } else drives = 0;
+      ctl.setWheelEngineForce(i, drives);
       ctl.setWheelBrake(i, brake * dt);
       if (front) ctl.setWheelSteering(i, C.steer + pull);
     }
@@ -847,7 +811,7 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
     if (s === 0) {
       if (id) { C.restT = 0; C.restSent = false; C.body?.wakeUp(); }
       if (id && id === V.me && C.st === 0) audio.play('car_start', C.pos);
-      if (!id) { C.input.throttle = C.input.brake = C.input.steer = C.input.handbrake = 0; C.horn = false; }
+      if (!id) { Object.assign(C.input, NO_KEYS); C.horn = false; }
     }
     const door = C.doors[DOOR_OF_SEAT[s]];
     if (door && !door.lost && !quiet && was !== id) {
@@ -973,7 +937,7 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
       let part = null;
       const m = new THREE.Matrix4();
       for (let n = o; n && n !== C.group; n = n.parent) {
-        if (/^(body|tailgate|door_..|lamp_front|lamp_rear)$/.test(n.name)) part = n.name;
+        if (/^(body|tailgate|door_..|lamp_front|lamp_rear|dash_face)$/.test(n.name)) part = n.name;
         const D = C.doors[n.name];
         m.premultiply(_m.compose(n.position, D ? D.q0 : n.quaternion, n.scale));
       }
@@ -1273,8 +1237,7 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
     C.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
     C.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
     physics.track(C.body);
-    C.gear = 1;
-    C.rpm = 0;
+    Object.assign(C, newDrive());
     C.restT = 0;
     C.restSent = false;
     C.hasPrev = false;
@@ -1327,27 +1290,26 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
     if (C) C.horn = on;
   }
   function stopEngine(C) {
-    for (const k of ['idle', 'rev', 'skid', 'horn', 'wade', 'fill', 'sink', 'air']) { C.sounds[k]?.stop(); C.sounds[k] = null; }
+    for (const k of Object.keys(C.sounds)) if (k !== 'fire') { C.sounds[k]?.stop(); C.sounds[k] = null; }
     C.rpm = 0;
     C.engineOn = false;
   }
 
   function sounds(C, dt, throttle) {
     const d = C.pos.distanceTo(camera.position);
-    const on = C.rpm > 0 && d < 250;
     const S = C.sounds;
-    if (on) {
-      S.idle ??= audio.loop('car_idle', C.pos);
-      S.rev ??= audio.loop('car_rev', C.pos);
-      S.idle?.move(C.pos);
-      S.rev?.move(C.pos);
-      S.idle?.rate?.(clamp(C.rpm / 800, 0.8, 2.0));
-      S.idle?.gain?.(1 - smooth(1200, 2500, C.rpm));
-      S.rev?.rate?.(clamp(C.rpm / 3000, 0.6, 2.0));
-      S.rev?.gain?.(smooth(1200, 2500, C.rpm) * (0.5 + 0.5 * throttle));
-    } else {
-      for (const k of ['idle', 'rev']) { S[k]?.stop(); S[k] = null; }
-    }
+    // the engine: the loops by its speed, louder under load (with the pedal, not at once)
+    const rpm = d < 250 ? Math.min(C.rpm, CUTOFF) : 0;
+    C.tone += (throttle - C.tone) * Math.min(1, 6 * dt);
+    ENGINE_LOOPS.forEach(([name, ref], i) => {
+      const from = i > 0 ? smooth(...ENGINE_BANDS[i - 1], rpm) : 1, to = i < ENGINE_BANDS.length ? 1 - smooth(...ENGINE_BANDS[i], rpm) : 1;
+      const g = rpm > 0 ? Math.sqrt(from * to) : 0;
+      if (g === 0) { S[name]?.stop(); S[name] = null; return; }
+      S[name] ??= audio.loop(name, C.pos);
+      S[name]?.move(C.pos);
+      S[name]?.rate(rpm / ref);
+      S[name]?.gain(g * (i > 0 ? 0.45 + 0.55 * C.tone : 1));
+    });
     // the skid: the side slip of the fastest-sliding wheel
     let slip = 0;
     if (mine(C) && C.body.bodyType() === RAPIER.RigidBodyType.Dynamic) {
@@ -1355,7 +1317,8 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
       _v.set(lv.x, lv.y, lv.z);
       _w.set(1, 0, 0).applyQuaternion(C.quat);
       slip = Math.abs(_v.dot(_w));
-      if (C.input.handbrake && driverMe(C)) slip += 0.4 * _v.length();
+      if (C.handbrake) slip += 0.4 * _v.length();
+      else if (C.foot > 0.9 && _v.length() > 6) slip += 0.15 * _v.length();
     }
     const g = clamp((slip - 2) / 4, 0, 1);
     if (g > 0.02 && d < 150) {
@@ -1411,7 +1374,7 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
     rt = time;
     const now = performance.now() / 1000;
     for (const C of [...V.cars, ...V.extra]) {
-      let throttle = C.input.throttle;
+      let throttle = C.pedal;
       if (C.body && mine(C) && C.body.bodyType() === RAPIER.RigidBodyType.Dynamic) {
         physics.pose(C.body, C.pos, C.quat);
         const lv = C.body.linvel();
@@ -1468,6 +1431,7 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
     C.reverse = !!(f & 8);
     C.remoteThrottle = f & 16 ? 1 : 0;
     C.asleep = !!(f & 32);
+    C.handbrake = !!(f & 64);
     C.stalled = !!(f & 128);
     C.gear = b[29] === 255 ? 1 : b[29];
     for (let i = 0; i < 4; i++) C.susp[i] = b[30 + i] / 100;
@@ -1490,6 +1454,12 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
       W.node.quaternion.setFromAxisAngle(Y, i < 2 ? C.steer : 0).multiply(_qs).multiply(W.q0);
     }
     if (C.steering) C.steering.quaternion.setFromAxisAngle(C.steerAxis, C.steer * 8).multiply(C.steerQ0);
+    if (C.dash) {
+      const mineHere = C.seats.includes(V.me), env = mineHere ? autumn.state() : null;
+      dash.update(C.dash, C, Math.abs(vf) * 3.6, camera.position.distanceTo(C.pos), env && {
+        lights: C.lights, brake: C.handbrake || C.braking, reverse: C.reverse, off: C.rpm === 0, night: env.day < 0.5, clock: env.clock,
+      }, dt);
+    }
     // the lamps
     if (C.lampFront) C.lampFront.emissiveIntensity = C.lights ? 1.6 : 0;
     if (C.lampRear) C.lampRear.emissiveIntensity = C.braking ? 2.0 : C.lights ? 0.6 : 0;
@@ -1850,7 +1820,7 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
     dv.setInt8(28, clamp(Math.round(C.steer * 100), -127, 127));
     dv.setUint8(29, clamp(Math.round(C.rpm / 40), 0, 255));
     const f = (C.braking ? 1 : 0) | (C.lights ? 2 : 0) | (C.horn ? 4 : 0) | (C.reverse ? 8 : 0)
-      | (C.input.throttle > 0 && driverMe(C) ? 16 : 0) | (asleep ? 32 : 0) | (C.input.handbrake && driverMe(C) ? 64 : 0) | (C.stalled ? 128 : 0);
+      | (C.pedal > 0.05 ? 16 : 0) | (asleep ? 32 : 0) | (C.handbrake ? 64 : 0) | (C.stalled ? 128 : 0);
     dv.setUint8(30, f);
     dv.setUint8(31, C.engineOn ? C.gear : 255);
     for (let i = 0; i < 4; i++) dv.setUint8(32 + i, clamp(Math.round(C.susp[i] * 100), 0, 255));
@@ -1916,14 +1886,14 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
     }
   }
 
-  /** The HUD of car `c`: km/h, gear text, engine %, flat tyres, `boom` = s to the explosion (burning, overturned) or null. */
+  /** The HUD of car `c`: km/h, gear text, engine %, flat tyres, the brakes, `boom` = s to the explosion (burning, overturned) or null. */
   function hud(c) {
     const C = V.cars[c];
     _w.set(0, 0, -1).applyQuaternion(C.quat);
     const kmh = Math.abs(C.vel.dot(_w)) * 3.6;
     const gear = !C.engineOn && C.rpm === 0 ? 'N' : C.gear === 0 ? 'R' : String(C.gear);
     const until = C.st === 1 ? C.burnUntil : C.over;
-    return { kmh, gear, engine: Math.max(0, Math.round(C.hp / 6)), flat: C.flat, st: C.st, stalled: C.stalled, flood: C.flood, over: C.over > 0, boom: until ? Math.max(0, until - performance.now() / 1000) : null };
+    return { kmh, gear, engine: Math.max(0, Math.round(C.hp / 6)), braking: C.braking, handbrake: C.handbrake, flat: C.flat, st: C.st, stalled: C.stalled, flood: C.flood, over: C.over > 0, boom: until ? Math.max(0, until - performance.now() / 1000) : null };
   }
 
   // ---------------------------------------------------------------- warm-up (main.js warmUp)
@@ -1966,7 +1936,7 @@ export async function setupVehicles({ scene, physics, world, fx, audio, lights, 
 
   Object.assign(V, {
     create, fromWelcome, setAuth, setSeat, setDamage, crash, cover, fire, boom, respawn, push, breakPane, lowerWindow,
-    setControls(c, ctl) { const C = V.cars[c]; if (C) Object.assign(C.input, ctl); if (C && (ctl.throttle || ctl.steer || ctl.brake)) C.body.wakeUp(); },
+    setControls(c, ctl) { const C = V.cars[c]; if (C) Object.assign(C.input, ctl); if (C && (ctl.throttle || ctl.steer || ctl.brake || ctl.foot)) C.body.wakeUp(); },
     setLights, setHorn, update, ray, collide, aim, near, seatPose, eye, exitPoint, throwPoint, packState, applyRemote, hud, warm, warmEnd, state,
     setFlood, locked, headUnder, footPoints,
     isMine: (c) => !!V.cars[c] && mine(V.cars[c]),

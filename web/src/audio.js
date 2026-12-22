@@ -91,7 +91,7 @@ const MIX = {
   jump: [0.3, 1.5, 15], land: [0.6, 2, 25], cloth: [0.3, 1, 8], punch: [0.8, 2, 25],
   hurt: [0.7, 2.5, 30], death: [0.8, 3, 40], body_fall: [0.6, 2, 25],
   door_open: [0.5, 2, 30], door_close: [0.6, 2.5, 35], door_creak: [0.3, 2, 25], switch: [0.5, 1, 12], spark: [0.6, 2, 35],
-  car_idle: [0.5, 4, 120], car_rev: [0.7, 5, 250], car_start: [0.8, 4, 120],
+  car_idle: [0.5, 4, 120], car_low: [0.6, 5, 200], car_rev: [0.7, 5, 250], car_start: [0.8, 4, 120],
   car_door_open: [0.6, 2, 40], car_door_close: [0.7, 2, 50],
   car_horn: [0.9, 8, 400], car_skid: [0.6, 5, 150], car_crash: [1, 8, 400],
   tire_burst: [0.9, 6, 250], car_fire_loop: [0.7, 4, 150],

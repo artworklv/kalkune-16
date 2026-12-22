@@ -6,6 +6,7 @@
   "username": "zhe_kan",
   "license": "CC Attribution",
   "url": "https://sketchfab.com/3d-models/azlh-2140-sl-moskvich-72d8d3694c34453ebc1b99ced63f0ab3",
-  "file": "data/sketchfab/moskvich_2140sl/model.glb"
+  "file": "data/sketchfab/moskvich_2140sl/AZLH.glb",
+  "member": "source/AZLH.glb"
  }
 }

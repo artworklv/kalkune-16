@@ -353,7 +353,7 @@ let grass = null;           // the blades of grass round the camera (grass.js)
 let pond = null;            // the pond in the yard of house 16 and its willows (pond.js)
 let town = null;            // the territory round the site: streamed tiles, the far layer (town.js)
 let reeds = null;           // the reeds round the lake Mičurinieša ezers (reeds.js)
-let vehicles = null;        // the cars: Moskvich-2137 in the yard of each house (vehicles.js)
+let vehicles = null;        // the cars: Moskvich-2140 in the yard of each house (vehicles.js)
 let kvartal = null;         // the quarter at Jubilejas iela: its buildings, rooms, roofs (kvartal.js)
 let garages = null;         // the garages: gates, light of the day, colliders, HUD (garages.js)
 let inventory = null;       // the weapons and their modules (inventory.js, key I)
@@ -1248,7 +1248,7 @@ function updateAim() {
     const st = c >= 0 ? vehicles.cars[c].st : -1;
     if (st >= 0) {
       const boom = vehicles.hud(c).boom;
-      hintEl.textContent = st === 0 && boom !== null ? `Машина перевёрнута — взрыв через ${Math.ceil(boom)} с` : st === 0 ? 'E — сесть в машину (Москвич-2137)' : st === 1 ? 'Машина горит' : 'Машина сгорела';
+      hintEl.textContent = st === 0 && boom !== null ? `Машина перевёрнута — взрыв через ${Math.ceil(boom)} с` : st === 0 ? 'E — сесть в машину (Москвич-2140)' : st === 1 ? 'Машина горит' : 'Машина сгорела';
       hintEl.style.display = 'block';
     } else hintEl.style.display = 'none';
   }
@@ -2082,11 +2082,11 @@ function frame(now = performance.now()) {
   requestAnimationFrame(frame);
 }
 
-// The keys of the driver: throttle W, brake (and reverse) S, steering A/D, handbrake Space, horn H.
+// The keys of the driver: throttle W, brake (and reverse) S, brake Space, steering A/D, handbrake left Shift, horn H.
 function driveControls(on) {
   if (seat.s !== 0) return;
   const k = (code) => (on && keys[code] ? 1 : 0);
-  vehicles.setControls(seat.c, { throttle: k('KeyW'), brake: k('KeyS'), steer: k('KeyA') - k('KeyD'), handbrake: k('Space') });
+  vehicles.setControls(seat.c, { throttle: k('KeyW'), brake: k('KeyS'), foot: k('Space'), steer: k('KeyA') - k('KeyD'), handbrake: k('ShiftLeft') });
   vehicles.setHorn(seat.c, !!k('KeyH'));
 }
 
@@ -2292,7 +2292,7 @@ const loadWorld = () => loading ??= load().then(async () => {
           const out = [];
           const n = Math.round(seconds * 60);
           for (let i = 0; i <= n; i++) {
-            vehicles.setControls(seat.c, { throttle: 0, brake: 0, steer: 0, handbrake: 0, ...ctl });
+            vehicles.setControls(seat.c, { throttle: 0, brake: 0, foot: 0, steer: 0, handbrake: 0, ...ctl });
             if (i % 30 === 0) {
               const h = vehicles.hud(seat.c), p = vehicles.cars[seat.c].pos;
               out.push({ t: i / 60, kmh: +h.kmh.toFixed(1), gear: h.gear, x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2) });
@@ -2304,7 +2304,7 @@ const loadWorld = () => loading ??= load().then(async () => {
             placeSeated();
             syncCamera(1 / 60);
           }
-          vehicles.setControls(seat.c, { throttle: 0, brake: 0, steer: 0, handbrake: 0 });
+          vehicles.setControls(seat.c, { throttle: 0, brake: 0, foot: 0, steer: 0, handbrake: 0 });
           return out;
         },
       }),
