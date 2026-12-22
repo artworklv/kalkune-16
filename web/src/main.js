@@ -22,6 +22,7 @@ import { createLods, capLevels, CAPS } from './lod.js';
 import { createResolution } from './resolution.js';
 import { setupTrees } from './trees.js';
 import { createGrass } from './grass.js';
+import { createReeds } from './reeds.js';
 import { addToCells, walkCells, segDist2, cellKey } from './grid2.js';
 import { setupOcclusion } from './occlusion.js';
 import { setupBeacon } from './beacon.js';
@@ -328,6 +329,7 @@ let trees = null;           // billboard trees of the yard and the horizon (tree
 let grass = null;           // the blades of grass round the camera (grass.js)
 let pond = null;            // the pond in the yard of house 16 and its willows (pond.js)
 let town = null;            // the territory round the site: streamed tiles, the far layer (town.js)
+let reeds = null;           // the reeds round the lake Mičurinieša ezers (reeds.js)
 let vehicles = null;        // the cars: Moskvich-2137 in the yard of each house (vehicles.js)
 let ambience = null;        // trees, birds, wind, traffic far away, the sounds of the flats (ambience.js)
 let townMeta = null;        // web/public/town_meta.json
@@ -354,6 +356,7 @@ function applyGraphics() {
   actors?.setHairCoverage(gfx.aa);
   if (trees) trees.aa = gfx.aa;
   if (grass) { grass.enabled = gfx.grass; grass.ao = gfx.ao; }
+  if (reeds) reeds.enabled = gfx.grass;
   if (pond) pond.aa = gfx.aa;
   res.max = gfx.scale / 100;
   res.enabled = gfx.dynres;
@@ -552,7 +555,9 @@ async function load() {
   batches.push(...curtains.batches);
   occlusion = setupOcclusion({ renderer, camera, houses, destruction, lights, batches: batches.filter((b) => b.userData.cells) });
   // the territory round the site: after the collision, the lights, the trees and the pond (its materials take their patches)
-  town = await setupTown({ scene, renderer, camera, townMeta, gltfLoader, k16Root: gltf.scene, lights, autumn, destruction, physics, trees, pond, occlusion, grass, velocity: () => velocity });
+  reeds = createReeds({ renderer, scene, camera, autumn, lights });
+  reeds.enabled = gfx.grass;
+  town = await setupTown({ scene, renderer, camera, townMeta, gltfLoader, k16Root: gltf.scene, lights, autumn, destruction, physics, trees, pond, occlusion, grass, reeds, velocity: () => velocity });
   ambience = createAmbience({ audio, camera, lights, doors, curtains, trees, townMeta, root: gltf.scene });
   progress(0.95, 'Загрузка персонажей…');
   lods = createLods({ camera, zoom });
@@ -1768,6 +1773,7 @@ function frame(now = performance.now()) {
     props.update(dt);
     trees.update(dt);
     town.update(dt);
+    reeds.update(dt);
     pond.update(dt);
     if (seat && !active) driveControls(false);
     physics.step(dt);
@@ -1863,6 +1869,7 @@ async function warmUp() {
     lights.warm(null);
     trees?.warmEnd();
     town?.warmEnd();
+    reeds?.warmEnd();
     destruction.forceCut = null;
     autumn.warmShadows(false);
     audio.silent(false);
@@ -1880,6 +1887,7 @@ async function warmEffects() {
   placePlayer(at.x, at.feet, at.z, at.yaw);
   trees.warm(at);
   town.warmStart(at);
+  reeds.warm(at);
   pitch = at.pitch;
   // the free real lamp lights draw their shadow maps at the warm-up site and at a lamp of each house
   lights.warm([new THREE.Vector3(at.x, at.feet + 2.5, at.z + 4)]);

@@ -56,6 +56,9 @@ export const FOG = { k16FogH: { value: new THREE.Vector4() }, k16FogSun: { value
 // Screen-space reflections in puddles (option `ssr`): the colour and the half-size depth of the last frame.
 const ssrU = { uK16PrevCol: { value: null }, uK16PrevDepth: { value: null }, uK16PrevVP: { value: new THREE.Matrix4() }, uK16PrevNF: { value: new THREE.Vector3() } };
 
+/** The last frame for the water of the lake (pond.js): the same uniforms. */
+export const SSR = ssrU;
+
 // The static noise of the weather layers, baked once (0.25 m texels): r = grass, g = leaves, b = puddles.
 const WX = { x0: -200, z0: -100, x1: 208, z1: 172, cell: 0.25 };      // 1632 x 1088 texels
 export const WXU = { uK16Wx: { value: null }, uK16WxBox: { value: new THREE.Vector4(WX.x0, WX.z0, 1 / (WX.x1 - WX.x0), 1 / (WX.z1 - WX.z0)) } };
@@ -247,6 +250,13 @@ const WEATHER = {
   k16_town_fence_far: { macro: 0.2, wet: 1, puddles: 0 },
   k16_town_far: { macro: 0.2, wet: 1, puddles: 0 },
   k16_town_rail: { wet: 1 },
+  k16_lake_sand: { macro: 0.16, wet: 0.7, leaves: 0.25 },
+  k16_lake_bed: { macro: 0.2, wet: 0 },
+  k16_lake_gravel: { macro: 0.2, wet: 0.8, puddles: 1, leaves: 0.4 },
+  k16_lake_soil: { macro: 0.2, wet: 0.9, leaves: 0.5 },
+  k16_lake_paint: { macro: 0.1, wet: 0.6, paint: 1 },
+  k16_lake_roof: { macro: 0.1, wet: 0.8, paint: 1 },
+  k16_lake_solid: { wet: 0.3, paint: 1 },
   k16_town_rail_top: { wet: 0.3 },
   k16_town_sleeper: { wet: 1 },
   k16_town_pole: { macro: 0.16, wet: 1 },
@@ -347,7 +357,7 @@ function patchSurface(material, cfg, time, rain, wetAll) {
   material.envMapIntensity = 1.0;
   // a photo normal map with the roughness in its blue channel (build_k16.py NR_KEYS): z comes from x and y
   if (material.userData.k16_nr) material.defines = { ...material.defines, USE_PACKED_NORMALMAP: '', K16_NR: '' };
-  const edge = !!material.vertexColors;      // the ground: distance to the border of grass and asphalt (build_site.py)
+  const edge = !!material.vertexColors && !cfg.paint;      // `paint`: the vertex colour is the paint (build_lake.py); the ground: distance to the border of grass and asphalt (build_site.py)
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, {
       uK16Time: time,
@@ -1019,9 +1029,10 @@ export function setupAutumn(renderer, scene, camera, fpCamera, fpLayer) {
         gl_FragColor = vec4(min(min(a, b), min(c, d)), 0.0, 0.0, 1.0);
       }`,
   }));
+  let mirror = false;      // the lake is near: its water reads the last frame (pond.js)
   const depthDown = new Pass();
   depthDown.needsSwap = false;
-  depthDown.enabled = opts.ao || opts.ssr;
+  depthDown.enabled = opts.ao || opts.ssr || mirror;
   depthDown.render = (r) => {
     r.setRenderTarget(halfDepth);
     downQuad.render(r);
@@ -1140,7 +1151,7 @@ export function setupAutumn(renderer, scene, camera, fpCamera, fpLayer) {
   fpPass.clear = false;
   const renderWorld = fpPass.render.bind(fpPass);
   fpPass.render = (r, writeBuffer, readBuffer, ...rest) => {
-    if (opts.ssr) {
+    if (opts.ssr || mirror) {
       copyQuad.material.uniforms.tDiffuse.value = view.texture;
       r.setRenderTarget(prevCol);
       copyQuad.render(r);
@@ -1263,6 +1274,13 @@ export function setupAutumn(renderer, scene, camera, fpCamera, fpLayer) {
       shadowRegions.push(roam);
       if (key !== roamKey) { roamKey = key; roamChanged = sun.shadow.needsUpdate = true; }
     },
+    /** Keeps the picture of the last frame for the reflections of the lake (town.js: a tile with its water is loaded). */
+    mirror(on) {
+      if (mirror === on) return;
+      mirror = on;
+      depthDown.enabled = opts.ao || opts.ssr || mirror;
+      if (!on && !opts.ssr) ssrU.uK16PrevNF.value.z = 0;
+    },
     /** Weather layers on the exterior materials of the loaded building. */
     patch(root) {
       const done = new Set();
@@ -1323,14 +1341,14 @@ export function setupAutumn(renderer, scene, camera, fpCamera, fpLayer) {
       }
       scope.setSamples(samples);
       gtao.enabled = aoQuad.visible = opts.ao;
-      depthDown.enabled = opts.ao || opts.ssr;
+      depthDown.enabled = opts.ao || opts.ssr || mirror;
       bloom.enabled = opts.bloom;
       final.fxaa = !!opts.fxaa;
       if (!opts.rays) rays.visible = false;
       if (!opts.dof) aimBlur.enabled = false;
       if (opts.bump !== bump) applyBump();
       for (const m of ssrMats) applySsr(m);
-      if (!opts.ssr) ssrU.uK16PrevNF.value.z = 0;
+      if (!opts.ssr && !mirror) ssrU.uK16PrevNF.value.z = 0;
       chain();
       redrawShadows();      // the casters changed
     },

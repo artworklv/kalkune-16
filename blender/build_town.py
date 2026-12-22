@@ -49,6 +49,10 @@ k16 = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(k16)
 k = types.SimpleNamespace(**vars(k16))
 S = k16.SITE
+# the lake Mičurinieša ezers and the dachas round it (AGENTS.md section 2n)
+_spec = importlib.util.spec_from_file_location('build_lake', os.path.join(ROOT, 'blender', 'build_lake.py'))
+LAKE = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(LAKE)
 
 # ---- materials of the territory: name -> (texture key or colour, tile, roughness, metallic, normal key, alpha)
 # (the row format of MATDEF in build_k16.py). The names of the game are 'k16_' + name.
@@ -96,6 +100,8 @@ TINT = {
     'town_sleeper': ('curb', '#8b8a84'),
     'town_ceiling': ('paint', ('#e9e7e1', '#f6f5f1')),
 }
+MATDEF.update(LAKE.MATDEF)
+TINT.update(LAKE.TINT)
 k16.MATDEF.update(MATDEF)
 k16.TINT.update(TINT)
 # the materials whose textures are those of a material of k16.glb: town_parts.glb carries 4 x 4 px stand-ins for
@@ -103,7 +109,7 @@ k16.TINT.update(TINT)
 SHARE = {'town_grass': 'k16_grass', 'town_asphalt': 'k16_asphalt', 'town_dirt': 'k16_dirt', 'town_curb': 'k16_curb',
          'town_plinth': 'k16_curb', 'town_sleeper': 'k16_curb', 'town_pole': 'k16_curb', 'town_pavement': 'k16_porch',
          'town_door': 'k16_door_planks', 'town_wall_wood': 'k16_door_planks', 'town_wallpaper': 'k16_wallpaper',
-         'town_ceiling': 'k16_ceiling', 'town_linoleum': 'k16_linoleum'}
+         'town_ceiling': 'k16_ceiling', 'town_linoleum': 'k16_linoleum', **LAKE.SHARE}
 # the flat colours of the QA renders (the tiles have bare materials)
 QA_COLOUR = {'town_grass': '#5c7a3a', 'town_asphalt': '#5a5a5c', 'town_dirt': '#8a7555', 'town_pavement': '#a9a8a3',
              'town_ballast': '#7d7467', 'town_curb': '#b8b6ae', 'town_roof_slate': '#6e6f70', 'town_roof_metal': '#7b7e80',
@@ -111,7 +117,7 @@ QA_COLOUR = {'town_grass': '#5c7a3a', 'town_asphalt': '#5a5a5c', 'town_dirt': '#
              'town_wall_panel': '#b5b3ad', 'town_wall_wood': '#7a6a52', 'town_plinth': '#8e8c86', 'town_door': '#4a3326',
              'town_window': '#8aa0a8', 'town_rail': '#3d3a37', 'town_rail_top': '#9a9a96', 'pond_water': '#3b5566',
              'town_wallpaper': '#d8c9a8', 'town_ceiling': '#f0eee8', 'town_linoleum': '#8c6b4a', 'town_frame': '#eeeeea',
-             'town_far': '#cfc3a6', 'town_fence_far': '#9c9a93', 'treeline': '#2f4a2a', 'town_shore': '#2a3a40'}
+             'town_far': '#cfc3a6', 'town_fence_far': '#9c9a93', 'treeline': '#2f4a2a', 'town_shore': '#2a3a40', **LAKE.QA_COLOUR}
 
 STOREY = {'apartments': 2.8, 'house': 2.7, 'shed': 2.7, 'garage': 2.7, 'industrial': 4.0, 'public': 4.0, 'retail': 4.0, 'church': 4.0}
 PITCH = {'apartments': 3.0, 'house': 2.8, 'industrial': 4.5, 'public': 4.5, 'retail': 4.5, 'church': 4.5}
@@ -440,6 +446,8 @@ def water_levels():
     gx0, gz0 = GJ['x0'], GJ['z0']
     gx1, gz1 = gx0 + GJ['nx'] - 1, gz0 + GJ['nz'] - 1
     for w in TOWN['water']:
+        if w.get('fixed'):          # the lake: the level of the scan (build_lake.py)
+            continue
         ring = max(w['rings'], key=lambda r: abs(signed_area(r)))
         # only the vertices on the ground grid: the ring of the Daugava goes 40 km beyond it
         pts = [p for p in ring if gx0 <= p[0] <= gx1 and gz0 <= p[1] <= gz1] or ring
@@ -591,11 +599,15 @@ def road_polys(roads, rect):
     return asphalt, pave, dirt, walk
 
 
+NAMES = ['town_asphalt', 'town_pavement', 'town_ballast', 'town_dirt', 'town_grass', 'lake_sand', 'lake_soil', 'lake_bed', 'lake_gravel']
+
+
 def build_ground(i, j, rect, geo, extras, ctx):
     """The ground of the tile: a CDT over the tile (the site rectangle is a hole) with the strips of the roads, the
     sidewalks, the rails, the streams and the water rings as constraints; the material by the face centroid."""
     x0, z0, x1, z1 = rect
     pad = 2.0
+    bl_ = lambda poly: [(x, -z) for x, z in poly]
     grown = (x0 - pad, z0 - pad, x1 + pad, z1 + pad)
     roads = FEAT.near(FEAT.roads, rect, 24)
     rails = [r for r in FEAT.near(FEAT.rails, rect, 24)]
@@ -613,6 +625,7 @@ def build_ground(i, j, rect, geo, extras, ctx):
             r = TOWN['roads'][c['road']]['width'] / 2 + 2
             discs.append([(c['x'] + r * math.cos(t * math.pi / 8), c['z'] + r * math.sin(t * math.pi / 8)) for t in range(16)])
     water = [(w, ring) for w, ring in FEAT.near(FEAT.water, rect, 4)]
+    lake = [([bl_(clip_rect(p, grown)) for p in polys], mat) for polys, mat in LAKE.classes(rect)]
     site_hole = S.rect(*SITE) if not (SITE[2] < x0 or SITE[0] > x1 or SITE[3] < z0 or SITE[1] > z1) else None
     # the fillets of the junction mouths (roads.py), by their surface
     fillets = [f for f in ROADS.fillets if x0 - 24 <= f['node'][0] <= x1 + 24 and z0 - 24 <= f['node'][1] <= z1 + 24]
@@ -635,6 +648,8 @@ def build_ground(i, j, rect, geo, extras, ctx):
         cl = [p for p in cl if len(p) >= 3]
         classes.append((cl, cls))
         loops += cl
+    for polys, _ in lake:
+        loops += [p for p in polys if len(p) >= 3]
     wrings = []
     for w, ring in water:
         c = clip_rect(ring, grown)
@@ -660,6 +675,8 @@ def build_ground(i, j, rect, geo, extras, ctx):
         w = r['way']
         for s0, part in clip_line(r['pts'], rect, 12):
             keep |= np_line_dist(part, X, Z) < w.reach()
+    if lake:
+        keep |= LAKE.fine(X, Z)
     if site_hole:
         keep &= ~((X > SITE[0]) & (X < SITE[2]) & (Z > SITE[1]) & (Z < SITE[3]))
     for x, z in zip(X[keep], Z[keep]):
@@ -693,13 +710,25 @@ def build_ground(i, j, rect, geo, extras, ctx):
     for ci, (polys, _) in reversed(list(enumerate(classes))):
         if polys:
             cls[S._in_any(polys, cx, cy)] = ci
+    for polys, mat in lake:
+        m = S._in_any([p for p in polys if len(p) >= 3], cx, cy) if any(len(p) >= 3 for p in polys) else np.zeros(len(cls), bool)
+        cls[m & (cls == 4)] = NAMES.index(mat)
+    if lake:                        # the streets of the village: light gravel
+        cls[(cls == 3) & (cx > LAKE.BOX[0]) & (cx < LAKE.BOX[2]) & (-cy > LAKE.BOX[1]) & (-cy < LAKE.BOX[3])] = NAMES.index('lake_gravel')
     in_water = np.zeros(len(out_faces), bool)
+    in_lake = np.zeros(len(out_faces), bool)
     wlevel = np.zeros(len(out_faces))
     for w, ring in wrings:
         m = S._inside(ring, cx, cy)
+        if LAKE.is_lake(w):         # its bed is in the ground grid
+            in_lake |= m
+            continue
         in_water |= m
         wlevel[m] = w['level']
     cls[in_water] = 4
+    cls[in_lake] = NAMES.index('lake_bed')
+    if in_lake.any():               # the sand goes on under the water and up to it
+        cls[(in_lake | ((cls == 4) & (LAKE.shore(0, cx, -cy)[0] < 5))) & LAKE.sandy(cx, -cy)] = NAMES.index('lake_sand')
     # vertices whose faces are all water faces go down to level - 0.5
     deep = np.ones(len(V), bool)
     lowest = np.full(len(V), np.inf)
@@ -730,11 +759,11 @@ def build_ground(i, j, rect, geo, extras, ctx):
         tree.balance()
         for vi in range(len(V)):
             dist[vi] = tree.find((V[vi, 0], V[vi, 1], 0.0))[2]
+    mown = LAKE.lots(gx, gz) if lake else None        # the blue of the vertex colour: grass.js
     g = TGeo()
     g.smooth = True
     g.C = []
     index = {}
-    NAMES = ['town_asphalt', 'town_pavement', 'town_ballast', 'town_dirt', 'town_grass']
     for fi in np.nonzero(inside_tile)[0]:
         f = list(out_faces[fi])
         if (V[f[1], 0] - V[f[0], 0]) * (V[f[2], 1] - V[f[0], 1]) - (V[f[2], 0] - V[f[0], 0]) * (V[f[1], 1] - V[f[0], 1]) < 0:
@@ -745,16 +774,22 @@ def build_ground(i, j, rect, geo, extras, ctx):
             if q not in index:
                 index[q] = len(g.V)
                 g.V.append(p)
-                g.C.append(min(dist[q] / 2.0, 1.0))
+                c = min(dist[q] / 2.0, 1.0)
+                g.C.append((c, c, 0.0 if mown[q] else c) if lake else c)
                 g.A0.append(0.0)
                 g.A1.append(0.0)
         g.F.append(tuple(index[q] for q in f))
         g.UV.extend(k16.auto_uv(pts, (0, 0, 1), mat))
         g.M.append(mat)
     geo[f'solid__W_{i}_{j}_ground'] = g
-    ctx['classes'] = {NAMES[c][5:]: int(((cls == c) & inside_tile).sum()) for c in range(5)}
+    ctx['classes'] = {NAMES[c][5:]: int(((cls == c) & inside_tile).sum()) for c in range(len(NAMES))}
     # water: the ring polygons at their level, clipped to the tile; the shore wall in the collision object
     for w, ring in water:
+        if LAKE.is_lake(w):
+            LAKE.water(geo, i, j, rect, w)
+            LAKE.wall(geo, i, j, rect, w)
+            extras['water'].append(dict(id=w['id'], level=w['level'], name=w.get('name')))
+            continue
         c = clip_rect(ring, rect)
         if len(c) < 3:
             continue
@@ -932,6 +967,8 @@ def nearest_road(c, maxd=80.0):
 def house_y(b):
     """(y0, ye): the foot of the walls (0.3 m under the ground of the building) and the eave."""
     y0 = b['yg'] - 0.3
+    if 'eave' in b:             # the roofs of the scan (build_lake.py)
+        return y0, b['yg'] + b['eave']
     return y0, y0 + 0.3 + b['levels'] * STOREY[b['type']]
 
 
@@ -1137,7 +1174,7 @@ def tile_trees(i, j, rect, extras, rng):
         return True
 
     def put(kind, x, z, scale=None, gap=3.0):
-        if not (x0 <= x < x1 and z0 <= z < z1) or not free(x, z, gap):
+        if not (x0 <= x < x1 and z0 <= z < z1) or LAKE.covers(x, z) or not free(x, z, gap):
             return
         taken.setdefault((int(x // 3), int(z // 3)), []).append((x, z))
         rows.append([kind_i[kind], round(x, 2), 0.0, round(z, 2), round(rng.uniform(0, 2 * math.pi), 3),
@@ -1205,7 +1242,11 @@ def tile_trees(i, j, rect, extras, rng):
         hs = hmod(np.array([r_[1] for r_ in rows]), np.array([r_[3] for r_ in rows]))
         for r_, h in zip(rows, hs):
             r_[2] = round(float(h) - 0.15, 2)
-    extras['trees'] = rows
+    # the trees of the scan and the reeds round the lake
+    own, reeds = LAKE.rows(rect, TREES_JSON['kinds'], kind_i)
+    extras['trees'] = rows + own
+    if reeds:
+        extras['reeds'] = reeds
 
 
 def tile_fence(rect, extras):
@@ -1267,10 +1308,15 @@ def build_tile(i, j, coll, mats, out_dir, render_dir):
     build_decks(i, j, rect, geo)
     build_rails(i, j, rect, geo, extras)
     solid, deco, glass = TGeo(), TGeo(), TGeo()
+    dacha = LAKE.CGeo(), LAKE.CGeo(), TGeo()
+    LAKE.lattice(rect)
     x0, z0, x1, z1 = rect
     houses = [b for b in FEAT.near(FEAT.blds, rect, 0) if x0 <= b['c'][0] < x1 and z0 <= b['c'][1] < z1 and b['type']]
     for b in houses:
-        gen_house(b, solid, deco, glass)
+        if b.get('lake'):
+            LAKE.gen_dacha(b, *dacha)
+        else:
+            gen_house(b, solid, deco, glass)
         extras['houses'].append(b['id'])
     if solid.F:
         geo[f'solid__W_{i}_{j}_houses'] = solid
@@ -1278,6 +1324,10 @@ def build_tile(i, j, coll, mats, out_dir, render_dir):
         geo[f'deco__W_{i}_{j}_houses'] = deco
     if glass.F:
         geo[f'glass__W_{i}_{j}_houses'] = glass
+    for kind, g in zip(('solid', 'deco', 'glass'), dacha):
+        if g.F:
+            geo[f'{kind}__W_{i}_{j}_dachas'] = g
+    LAKE.details(i, j, rect, geo)
     tile_fence(rect, extras)
     tile_poles_signs(rect, extras)
     tile_trees(i, j, rect, extras, np.random.default_rng(zlib.crc32(f'town:{i}:{j}'.encode())))
@@ -1371,6 +1421,8 @@ def far_layer(coll, mats, out_dir):
         zs = z0 + np.arange(n) * 16.0
         X, Z = np.meshgrid(xs, zs)
         Hh = hmod(X, Z)
+        if LAKE.classes(rect):      # the far ground does not show the bed of the lake
+            Hh = np.where(RM.poly_inside(LAKE.RING, X, Z), LAKE.LEVEL - 0.6, Hh)
         # shared vertices (a quarter of the data of separate quads); the uv of the grass tile
         vid = {}
         def vert(aa, bb):
@@ -1432,6 +1484,11 @@ def far_layer(coll, mats, out_dir):
                 g.poly([BL(c10[0], ye, c10[1]), BL(c11[0], ye, c11[1]), BL(r1[0], yr, r1[1])], 'town_far', BL(ca, 0, sa), uv=[(0, 0), (1, 0), (0, 1)], a0=bid, uv1=[(0, 0)] * 3, uv2=[(sh, 0)] * 3)
             else:
                 g.poly([BL(x, ye, z) for x, z in ring], 'town_roof_felt', (0, 0, 1), a0=bid)
+        for ring in (LAKE.RING, LAKE.PRING):
+            c = clip_rect(ring, rect)
+            if len(c) >= 3:         # the lake from afar: one polygon
+                lev = LAKE.LEVEL if ring is LAKE.RING else LAKE.POND
+                g.poly([BL(x, lev, z) for x, z in simplify(c, 0.4)], 'pond_water', (0, 0, 1))
         if g.F:
             objs.append(make_object(f'far_houses_{i}_{j}', g, coll, mats))
         # fence quads
@@ -1628,6 +1685,7 @@ def textures(T):
     T['town_sign'] = k16.save_image('town_sign', sign, size=512)
     bar = np.where(((xx * 4) % 1 < 0.5)[..., None], k16.rgb('#d6242f')[None, None, :], k16.rgb('#f0efe8')[None, None, :]) * np.ones((C, C, 3))
     T['town_barrier'] = k16.save_image('town_barrier', bar, size=256)
+    LAKE.textures(T, photo, put)
     T['treeline'] = bpy.data.images.load(os.path.join(ROOT, 'web', 'public', 'trees', 'treeline.png'), check_existing=True)
 
 
@@ -1795,6 +1853,8 @@ def main():
     coll = bpy.data.collections.new('TOWN')
     bpy.context.scene.collection.children.link(coll)
     setup_heights()
+    LAKE.apply(TOWN, sys.modules[__name__] if __name__ in sys.modules else types.SimpleNamespace(**globals()))
+    LAKE.init_geo()
     BORDER = site_border()
     setup_roads()
     if opt['check']:

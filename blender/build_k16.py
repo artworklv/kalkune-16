@@ -2226,7 +2226,8 @@ def make_object(name, g, coll, mats, loc=(0, 0, 0), props=None):
     if C:
         # one value per vertex (build_site.py ground: distance to the grass/asphalt border), read by autumn.js
         ca = me.color_attributes.new('Col', 'FLOAT_COLOR', 'POINT')
-        rgba = np.repeat(np.array(C, np.float32), 4).reshape(-1, 4)
+        C = np.array(C, np.float32)          # or one colour per vertex (build_lake.py)
+        rgba = np.repeat(C, 4).reshape(-1, 4) if C.ndim == 1 else np.concatenate([C, np.ones((len(C), 1), np.float32)], 1)
         rgba[:, 3] = 1.0
         ca.data.foreach_set('color', rgba.ravel())
         me.color_attributes.active_color = ca
