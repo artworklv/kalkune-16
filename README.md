@@ -447,8 +447,8 @@ A sound of another player comes from its place. The page loads the sounds togeth
   action of each weapon at the moments of the reload clip (also of other players); the falling case (soft on grass),
   the click of an empty weapon, the launch, the flight (with Doppler) and the blast of a rocket (near and far
   recordings), a new weapon in the hand, a taken item.
-- Hearing: a loud shot near the ears or in a room and a near blast dull the hearing for some seconds; a near blast
-  makes the ears ring.
+- Hearing: a loud shot of another player near the ears and a near blast dull the hearing for some seconds; a near blast
+  makes the ears ring. The own shots and the blasts of the own rockets do not.
 - C4: the charge on the wall, the beep of its timer, the button of the detonator, a defused charge, the blast, the
   storeys of the house that fall on each other.
 - Bullets: the hit on a body, on a vest, on a wall, on wood, on glass and on metal (from the material of the model),
