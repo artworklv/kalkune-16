@@ -534,7 +534,7 @@ The owner asked for the requirements 55 and 56. The decisions in this section ar
 5. A thrown player starts outside the car (`throwPoint`), goes past the trunk that the car hit, and has no control until he lies for 1 s (`thrown` in `main.js`; the other pages lay the actor flat, `st.thrown` in `actors.js`).
 6. Water. `waterDepth` = the pond or the rings of `town_meta.json`. The engine stalls at 0.30 m and starts again after 3 s on dry ground. The drag of the water is not an impact. A road on a bridge is above the water.
 7. Overturned: the up axis of the car is below 0.35. A car explosion kills within 5 m, for each cause of the explosion.
-8. A car that was just put at its place waits for its static ground (`settling`, `physics.built`): else it fell through the ground on a slow page.
+8. A car that was just put at its place waits for its static ground (`settling`, `physics.built`): else it fell through the ground on a slow page. The wait is over at once where the ground is built already (a join), thus `makeBody` computes the mass itself (`recomputeMassPropertiesFromColliders`): `updateVehicle` with the mass 0 of a body before its first step gives NaN, and Rapier disables the body without a message (`body.isEnabled()` is false, the engine runs, the car stands).
 9. Network protocol: a change of the crash messages needs a new `PROTO` in both repositories.
 
 ## 2n. The garages
