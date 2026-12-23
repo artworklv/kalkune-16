@@ -1,5 +1,7 @@
 # World loading, collision memory and rendering
 
+[Pull request #61](https://github.com/edgarMeinart/kalkune-16/pull/61) · Related issues [#23](https://github.com/edgarMeinart/kalkune-16/issues/23), [#37](https://github.com/edgarMeinart/kalkune-16/issues/37) and [#60](https://github.com/edgarMeinart/kalkune-16/issues/60)
+
 ## Reference build
 
 The reference uses client `8583278b54593eb55788c73312fe905b8aaea0fb` and

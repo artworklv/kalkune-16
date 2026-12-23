@@ -1,5 +1,7 @@
 # The drives, trees and apartment blocks at Kalkūnes 16
 
+[Pull request #61](https://github.com/edgarMeinart/kalkune-16/pull/61)
+
 Views 7 and 17–18 set the parking edges, turns and walk beside 18. View 31
 shows a different lane. The owner selected its cracked and patched finish
 for these drives. Individual potholes, repairs and paint losses are estimates.
@@ -178,5 +180,4 @@ do not establish the cause of the slower render sample.
 The p95 target remains open. This comparison checks the additional
 exteriors. The [earlier measurements](2026-12-23-world-performance.md)
 cover cold loading, memory and transfer. The raw traces and survey files
-remain in the sibling `exterior-evidence` folder. This is a local review
-branch with no deployment.
+remain in the sibling `exterior-evidence` folder.

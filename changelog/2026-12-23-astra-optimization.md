@@ -1,5 +1,7 @@
 # Prepare the Kalkūni optimization and furnishing work
 
+[Pull request #61](https://github.com/edgarMeinart/kalkune-16/pull/61)
+
 [`PLAN.md`](../PLAN.md) sets out the baseline, performance trials, exterior survey,
 individual trees around Kalkūnes 16 and furniture for five houses. The plan protects
 the GIS positions and existing building designs. The game and assets are unchanged.
