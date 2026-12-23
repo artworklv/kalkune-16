@@ -48,6 +48,12 @@ in the sibling `astra-evidence` directory, outside Git.
 - The verification pass is recorded even where a goal was missed.
   Keep these changes on this branch for review.
 
+The [exterior follow-up](changelog/2026-12-23-exteriors.md) covers the four
+priority facades, trees and drives at 16. The owner selected the parking
+layout in 7 and 17–18 with the wear in 31. All eight facade views now
+score at least 8/10. The full neighbourhood pass in step 5 remains open
+for the surrounding fences, garages and utilities.
+
 ## Team
 
 The primary Codex session is the mediator. Delegate by role, give each worker an

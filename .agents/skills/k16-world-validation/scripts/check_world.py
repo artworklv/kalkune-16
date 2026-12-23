@@ -53,7 +53,7 @@ def item_points(meta):
     return items
 
 
-def check_server(points, houses, items):
+def check_server(points, houses, items, extras):
     if points['items'] != items:
         raise ValueError('Ordered armor points differ from the server')
     if [h['key'] for h in points['houses']] != ORDER:
@@ -65,6 +65,17 @@ def check_server(points, houses, items):
             if server['ranges'][name] != [start, end]:
                 raise ValueError(f"Server range mismatch for {client['key']} {name}")
             start = end
+    # House ranges are immutable. Outer loggia panes follow the quarter.
+    next_id = sum(h['panes'] for h in houses)
+    expected = [(next_id + i, pane['h']) for i, pane in enumerate(extras)]
+    actual = []
+    for owner, house in enumerate(points['houses']):
+        for first, end in house.get('extra_panes', []):
+            if not next_id <= first < end <= next_id + len(extras):
+                raise ValueError(f'Invalid extra pane range for {ORDER[owner]}')
+            actual.extend((i, owner) for i in range(first, end))
+    if sorted(actual) != expected:
+        raise ValueError('Additional pane IDs or owners differ from the server')
 
 
 def snapshot(public, points):
@@ -77,12 +88,14 @@ def snapshot(public, points):
     ids = apartments(meta, h12)
     items = item_points(meta)
     if points is not None:
-        check_server(read(points), houses, items)
+        check_server(read(points), houses, items, meta.get('extraPanes', []))
     protected = {key: meta[key] for key in (
         'ground', 'elevations', 'levels', 'apartments', 'balconies', 'k14', 'k18', 'k20',
         'ladders', 'spawn', 'panes', 'lamps', 'switches', 'panels', 'curtains')}
     protected.update({f'KV.{key}': kv[key] for key in ('panes', 'lamps', 'switches', 'ladders')})
     protected.update(H12=h12, houses=houses, items=items)
+    if meta.get('extraPanes'):
+        protected['extraPanes'] = meta['extraPanes']
     return {
         'flats': {key: len(rows) for key, rows in ids.items()},
         'apartment_ids': ids,
