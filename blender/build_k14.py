@@ -874,6 +874,11 @@ def build_facade(k, fr):
             if look[1:] == '#':           # glazed: a window on the cap of the screen, up to the slab above
                 k.window_unit(fr, True, DEPTH - 0.02, -1, a, b, z + 1.03, z + FH - SLAB, style='loggia')
             fr.box(gd, a, b, DEPTH - 0.11, DEPTH + 0.01, z + 0.98, z + 1.03, 'concrete', skip=('-z',))
+            # The exposed loggia caps have a narrow folded drip edge. Stop at
+            # each pier and keep the three-sash glazing clear.
+            if look == 'c':
+                fr.box(gd, a + 0.01, b - 0.01, DEPTH + 0.01, DEPTH + 0.045,
+                       z + 0.982, z + 1.028, 'flashing', skip=('-x',))
             fr.box(gc, a, b, DEPTH - 0.11, DEPTH + 0.01, z, z + 1.1, 'concrete')
 
 
@@ -926,6 +931,9 @@ def build_stair(k, s):
     K.wall_with_holes(across, gs, fi, 0.0, s.l, s.l + OUT_T, z0, TOWER_TOP, wins, shell, joints)
     for a0, a1, za, zb in wins:
         k.window_unit(fr, False, s.l + 0.151, 1, a0, a1, za, zb, style='single')
+        # A projecting concrete lintel above each side window of the brick tower.
+        # Package +X points into the wall here (Blender -Y).
+        fr.box(gd, s.l - 0.055, s.l, a0 - 0.14, a1 + 0.14, zb, zb + 0.17, 'concrete', skip=('-y',))
     flash = lambda kk, cc, n: 'roof' if kk == '+z' else 'flashing'
     fr.box(gs, s.l - 0.05, xf + 0.05, f - 0.05, 0.0, TOWER_TOP, TOWER_TOP + 0.07, flash)
     fr.box(gs, xf + 0.05, s.r + 0.05, yr - 0.05, 0.0, TOWER_TOP, TOWER_TOP + 0.07, flash, skip=('+y',))

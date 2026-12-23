@@ -1660,6 +1660,10 @@ def build_balcony(t, lvl, b, seed):
     t.box(gs, x0, x1, min(yw, yo), max(yw, yo), z0 - 0.14, z0 - 0.04, 'concrete')
     t.box(gs, x0, x1, *sorted((yw, yw + (yo - yw) * 0.2)), z0 - 0.30, z0 - 0.14, 'concrete')
     out = 1 if yo > yw else -1
+    # A thin folded edge under the screens. End short of the steel corner
+    # posts, with the back against the existing slab. Shared by 16 and 20.
+    t.box(gd, x0 + 0.03, x1 - 0.03, *sorted((yo, yo + out * 0.029)),
+          z0 - 0.072, z0 - 0.042, 'flashing', skip=('-y' if front else '+y',))
     zs0, zs1, zr = z0 + 0.04, z0 + 0.90, z0 + 0.99
     xm = (x0 + x1) / 2
     # two screens with a gap at the middle post (owner's photo)
@@ -1685,6 +1689,96 @@ def build_balcony(t, lvl, b, seed):
     t.box(gc, x0, x1, *sorted((yo, yo + out * 0.04)), z0 - 0.04, z0 + 1.25, 'concrete')
     for xs in (x0, x1):
         t.box(gc, xs - 0.02, xs + 0.02, *sorted((yw, yo)), z0 - 0.04, z0 + 1.25, 'concrete')
+
+
+def balcony_fittings(coll, mats):
+    """Individual repairs on the shared 16/20 structure, from the June street views.
+    Attach in the frame of the existing decoration cell after linking the copy. Its
+    house, level and blast field then apply without duplicating any structural mesh.
+    Keep all trim inside the 80 mm margin of the balcony cut in destruction.js.
+    """
+    cells = defaultdict(Geo)
+    for b in BALCONIES:
+        x0, x1, z, lvl = b['X0'], b['X1'], b['Y'], b['level']
+        mid = (x0 + x1) / 2
+        section = 'ABCD'[int(mid // 16)]
+        front = b['wall'] < 5
+        # Blender Y points out of the street facade. The original split screens
+        # cover the first 20 mm. Omit the back of each sheet against the screen.
+        y, sign = (-b['Z0'], 1) if front else (-b['Z1'], -1)
+        if front and section == 'D' and lvl == 'F2':
+            g = cells['D_F2']
+            # Four short rusty clips on the top rail below the flower boxes.
+            for f in (0.16, 0.36, 0.65, 0.87):
+                x = x0 + (x1 - x0) * f
+                box(g, x - 0.023, x + 0.023, y + 0.025, y + 0.073,
+                    z + 0.966, z + 1.014, 'wt_rust', skip=('-y',))
+            # The narrow horizontal ties show through the central gap.
+            for h in (0.18, 0.76):
+                for a, c in ((mid - 0.10, mid - 0.025), (mid + 0.025, mid + 0.10)):
+                    box(g, a, c, y + 0.003, y + 0.017,
+                        z + h, z + h + 0.014, 'metal_dark', skip=('-x', '+x'))
+        if not front and section == 'D' and mid > 56 and lvl in ('F2', 'F3', 'F4'):
+            # The east end of the last stack has three different repairs.
+            side = {'F2': 'k14_sheet_white', 'F3': 'gar_zinc', 'F4': 'gar_redsteel'}[lvl]
+            box(cells['D_' + lvl], x1 + 0.015, x1 + 0.029, y + 0.028, -b['wall'] - 0.025,
+                z + 0.042, z + 0.898, side, skip=('-x',))
+        if front and lvl == 'F2' and section in 'ABC':
+            # 20: red replacement at the A end, oxide paint on the central pair.
+            key = SITE.K20_BLOCK[section] + '_' + lvl
+            finish = 'wt_red' if section == 'A' else 'wt_tank_low'
+        elif not front and section == 'D' and lvl == 'F3' and mid > 56:
+            key, finish = 'D_F3', 'gar_zinc'
+        elif not front and section == 'C' and lvl == 'F5' and mid > 40:
+            key, finish = 'C_F5', 'gar_redsteel'
+        elif not front and section == 'D' and lvl == 'F5':
+            # 16: the cream end pair and its green neighbour face the park.
+            key = 'D_F5'
+            finish = 'k14_sheet_white' if mid > 56 else 'k14_sheet_green'
+        else:
+            continue
+        for a, c in ((x0 + 0.032, mid - 0.102), (mid + 0.102, x1 - 0.032)):
+            box(cells[key], a, c, *sorted((y + sign * 0.020, y + sign * 0.046)),
+                z + 0.042, z + 0.898, finish, skip=('-y' if front else '+y',))
+    for key, geo in cells.items():
+        ob = make_object('balcony_trim_' + key, geo, coll, mats)
+        ob.parent = coll.objects['deco__' + key]
+
+
+def entrance_fittings_20(coll, mats):
+    """Dark folded fascia over the porch and pale punched attic grilles.
+    House 16 keeps its galvanized fascia and unpainted vent openings.
+    """
+    for section, (off, sign, src) in SECTIONS.items():
+        t = Tr(off, sign)
+        key = SITE.K20_BLOCK[section]
+        x0, z0, x1, z1 = PLAN['facade'][src]['canopy']
+        g = Geo()
+        # The existing galvanized rim ends at plan y = -2.662.
+        t.box(g, x0 - 0.012, x1 + 0.012, -2.69, -2.662, z0 - 0.035, z1 + 0.025,
+              'metal_dark', skip=('-y',))
+        ob = make_object('porch_trim_' + key, g, coll, mats)
+        ob.parent = coll.objects['deco__' + key + '_F1']
+
+        g = Geo()
+        # Stamp four slots within each 540 x 180 mm opening. The outside
+        # plane meets the reveal. The existing dark vent remains behind it.
+        def strip(a, b, low, high):
+            g.poly([(a, 0.15, low), (b, 0.15, low), (b, 0.15, high), (a, 0.15, high)],
+                   'k14_sheet_white', (0, 1, 0))
+
+        for opening in PLAN['levels']['AT'][src]['openings']:
+            a, ya, b, yb = opening['box']
+            if ya != 0 or yb != 0:
+                continue
+            left, right = sorted((t.X(a), t.X(b)))
+            strip(left, right, 14.47, 14.51)
+            strip(left, right, 14.61, 14.65)
+            for i in range(5):
+                u = left + (right - left - 0.036) * i / 4
+                strip(u, u + 0.036, 14.51, 14.61)
+        ob = make_object('vent_trim_' + key, g, coll, mats)
+        ob.parent = coll.objects['deco__' + key + '_AT']
 
 
 def build_attic(t, d, hatch):
@@ -2397,6 +2491,8 @@ def main():
                      meters=4 * (len(PANELS) - own_lights['panels']))
     HOUSES[2].update(doors=len(own_doors), panes=own_panes, curtains=HOUSES[0]['curtains'], **own_lights)
     SITE.copy_house(k, coll, [c for c in cells if c] + [col], [door_obs[n] for n in own_doors], own_panes, props)
+    balcony_fittings(coll, mats)
+    entrance_fittings_20(coll, mats)
     # house 14 after the copy: the panes of a house have the numbers after those of the house before it. Its own
     # cells (solid__J1_F2, ...) and collision helper; its lamps are in the lists after those of house 18.
     first = dict(doors=len(DOORS), panes=len(PANES), lamps=len(LAMPS), switches=len(SWITCHES), panels=len(PANELS))
