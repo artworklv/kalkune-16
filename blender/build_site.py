@@ -539,6 +539,27 @@ TREE_ZONES = {
 TREES = dict(kinds=[], list=[])
 
 
+# June 2026 views 9 and 10 show a rounded flowering crown by the D end,
+# and 9 shows a young upright tree in front of the adjacent first-floor window.
+# View 16 shows a divided flowering crown beside the last entrance of house 18.
+# The kinds represent the visible shapes in October. Species and roots are inferred.
+# The random yard generator excludes these strips. Keep the existing low shrub at D.
+# Stable ID: kind, game X, game Z, yaw (radians), scale.
+ENTRANCE_TREES = {
+    '16_D_corner': ('cherry', 64.52, -1.56, 2.967, .480),
+    '16_D_sapling': ('aspen', 60.92, -1.24, 2.094, .275),
+    '18_B4_lilac': ('rowan', 81.80, 71.06, 1.920, .785),
+}
+
+
+def add_entrance_trees(rows, names, ground):
+    """Add the named trees after the generated rows so other trees retain their IDs and rotations."""
+    for ident, (kind, x, z, yaw, scale) in ENTRANCE_TREES.items():
+        if any((row[1] - x) ** 2 + (row[3] - z) ** 2 < 1.5 ** 2 for row in rows):
+            raise ValueError(f'{ident}: check for a duplicate tree')
+        rows.append([names.index(kind), x, round(ground(x, z) - .06, 2), z, yaw, scale])
+
+
 def _value_noise(rng, area, period):
     """Value noise on a lattice of `period` metres over the game rectangle `area`: (x, z) arrays -> 0..1."""
     x0, z0, x1, z1 = area
@@ -636,6 +657,7 @@ def place_trees(k, k18, k14, wt, k22):
         rows.append([names.index(name), x, round(height(x, z) - 0.1, 2), z, round(float(rng.uniform(0, 2 * math.pi)), 3),
                      round(min(1.7, max(0.4, h / kinds_table[name]['h'])), 3)])
     counts['garages'] = (len(k.GAR.TREES), {})
+    add_entrance_trees(rows, names, height)
     TREES.update(kinds=names, list=rows)
     for zone, (n, made) in counts.items():
         print(f'trees: {zone} {n} ({", ".join(f"{a} {b}" for a, b in sorted(made.items()))})')

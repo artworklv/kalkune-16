@@ -223,6 +223,12 @@ def facade_at(x, y, z, n):
         return 'plinth'
     if any(r[0] - 0.03 <= x <= r[2] + 0.03 and r[1] - 0.03 <= y <= r[3] + 0.03 for r in BAY_RECTS):
         return 'k18_infill'
+    # A merged lintel or sill can span several openings, with its midpoint
+    # directly behind a pier. Classify that plane by the full recessed wall
+    # run. The projecting brick piers themselves are built in build_loggias.
+    if n[1] > 0.5 and any(lg['axis'] == 0 and abs(y - lg['wall']) < 0.003
+                          and lg['lo'] <= x <= lg['hi'] for lg in LOGGIAS):
+        return 'k18_infill'
     if n[1] < -0.5:
         for name in LONG:
             b = BLOCKS[name]
@@ -1100,6 +1106,10 @@ def build_stair(k, name):
             return 'k18_brick' if 0 < ca < W else outer      # the reveal of a door or a window; the side of the hall
         if ca < 0 or ca > W:
             return None if d > 0 else outer          # a side wall: against the block, or its end to the street
+        # On the long row the wall between the red brick returns is
+        # faced in crushed stone. Leave the wing and the reveals alone.
+        if st.long and d < -0.5 and z >= F1:
+            return 'k18_panel'
         return inner if d > 0 else outer
 
     top = PARAPET
@@ -1107,6 +1117,10 @@ def build_stair(k, name):
         for a0, a1 in ((-SIDE, 0.0), (W, W + SIDE)):
             for z0, z1 in ((BASE, F1), (F1, top)):
                 sf.box(gs, a0, a1, -1.2, 0.0, z0, z1, shell)
+        # Folded metal over the projecting stair front. The brick returns
+        # already reach the roof, so the band sits on their outer faces.
+        sf.box(gd, -SIDE, W + SIDE, -1.26, -1.20, 7.72, 7.88, 'galvanized', skip=('+x',))
+        sf.box(gd, 0.0, W, -1.20, D_WALL0, 7.72, 7.88, 'galvanized', skip=('-x', '+x', '-y', '+y'))
     # the wall with the street doors and the stair windows
     door_top = ENTRY + 2.0
     left_door, right_port = (0.06, 1.06), (W - 1.10, W - 0.10)
@@ -1189,6 +1203,38 @@ def build_hatch(k, name):
     k.ladder(gd, *world(a0, a1, d0, d1), side((0, -1)), FLOOR['F3'] + DZ, HATCH_CURB + DZ - 0.06, HATCH_CURB + DZ + 0.05, 1)
 
 
+def facade_drains(k, fr):
+    """Galvanized leaders at the three inside corners of the stepped street wall."""
+    gd = k.GEO['deco']
+    # Shallow gutters along the entrance eaves, divided by the brick ribs.
+    # The left end of each run starts beyond the previous stepped return.
+    for i, name in enumerate(LONG):
+        block = BLOCKS[name]
+        y = block['front']
+        start = BLOCKS[LONG[i - 1]]['x'][1] + 0.199 if i else block['x'][0] + 0.025
+        a, b = block['stair']
+        # In Blender, sheet x is -Y. Omit the ends against the stair
+        # piers and the hopper 199 mm past the previous return.
+        fr.box(gd, start, a - SIDE, y - 0.126, y, ROOF - 0.08, ROOF + 0.035,
+               'flashing', skip=('+x', '-y', '+y') if i else ('+x', '-y'))
+        fr.box(gd, b + SIDE, block['x'][1] - 0.025, y - 0.126, y, ROOF - 0.08, ROOF + 0.035,
+               'flashing', skip=('+x', '+y'))
+    for left, right in zip(LONG, LONG[1:]):
+        # The previous block ends at a brick return. Keep both faces clear
+        # of its corner and stay inside the solid pier before the first window.
+        edge = BLOCKS[left]['x'][1]
+        x, y = edge + 0.115, BLOCKS[right]['front']
+        # A separate piece per floor keeps the pipe in the same visibility
+        # cell as the wall. The two hidden end faces at each joint are omitted.
+        levels = (GROUND + 0.30, FLOOR['F2'] - 0.22, FLOOR['F3'] - 0.26, ROOF - 0.11)
+        for i, (a, b) in enumerate(zip(levels, levels[1:])):
+            skip = ('-z', '+z') if i else ('+z',)
+            fr.box(gd, x - 0.045, x + 0.045, y - 0.14, y - 0.05, a, b, 'galvanized', skip=skip)
+            fr.box(gd, x - 0.06, x + 0.06, y - 0.152, y + 0.003, b - 0.48, b - 0.438, 'flashing', skip=('+x',))
+        fr.box(gd, x - 0.084, x + 0.084, y - 0.19, y + 0.003, levels[-1], ROOF + 0.055,
+               'galvanized', skip=('+x',))
+
+
 def build_loggias(k, fr):
     """Loggias set into the house on all three floors: brick sides, concrete slabs, light screens, a closed base."""
     gs = k.GEO['solid']
@@ -1207,7 +1253,15 @@ def build_loggias(k, fr):
                 x0, y0, x1, y1 = lrect(lg, u0, u1, 0.0, lg['depth'])
                 fr.box(gs, x0, x1, y0, y1, f - 0.16, f - 0.02, 'concrete')
                 x0, y0, x1, y1 = lrect(lg, u0, u1, lg['depth'] - 0.147, lg['depth'])
-                fr.box(gs, x0, x1, y0, y1, f + 0.06, f + 1.05, 'k18_shield')
+                # Red replacement facing beside the B1/B2 step on the upper
+                # pair. Sheet +y faces Blender +x. Retain the pale inside.
+                screen = 'k18_shield'
+                if lg['block'] == 'B1' and f == FLOOR['F3'] and (u0, u1) in lg['bays'][-2:]:
+                    screen = lambda side, c, n: 'wt_red' if side == '+x' else 'k18_shield'
+                fr.box(gs, x0, x1, y0, y1, f + 0.06, f + 1.05, screen)
+                # A continuous dark top edge between brick piers on each bay.
+                x0, y0, x1, y1 = lrect(lg, u0 + 0.008, u1 - 0.008, lg['depth'] - 0.11, lg['depth'])
+                fr.box(k.GEO['deco'], x0, x1, y0, y1, f + 1.05, f + 1.087, 'metal_dark', skip=('-z',))
     x0, y0, x1, y1 = CONNECTOR
     for z0, z1 in ((GROUND - 0.3, FLOOR['F1']), (FLOOR['F1'], CEIL['F3'])):
         fr.box(gs, x0, x1, y0, y1, z0, z1, pier)
@@ -1483,6 +1537,7 @@ def build(k):
         build_stair(k, name)
         build_hatch(k, name)
     build_loggias(k, fr)
+    facade_drains(k, fr)
     build_site(k)
     place_lights(k, fr)
     k.FURN.house_grid(k, fr, globals(), 1)      # furniture of the flats (build_furniture.py); after the lamps and switches

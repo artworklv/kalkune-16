@@ -2,10 +2,10 @@
 
 ## Restart and resume
 
-This branch prepares the team. **Start at step 1 after the owner restarts Codex** in the
+The first execution started at step 1 after restart in the
 `kalkune-16-astra-optimization` worktree on `purpose/astra-optimization`. The client base
-at setup was `cb9518b`. Record the exact baseline revision used for measurements. If
-upstream changes affect a scenario, measure that baseline again.
+at setup was `cb9518b`. For the open items see the execution record below.
+If upstream changes affect a scenario, measure that baseline again.
 
 Check that Codex loaded the seven project roles and five `k16-*` skills. A trusted
 project is required for the local configuration. Read AGENTS.md §§5.5–5.8 and the
@@ -21,6 +21,32 @@ client so a normal build works without those sources.
 At setup, `blender` and `gltfpack` were absent from the shell path and
 `data/town/dist/` was missing. Locate matching tools and tiles in step 1. Until
 the requested tile version loads, label runs as partial and defer streaming claims.
+
+## Execution record
+
+See the [measurements, comparisons and limitations](changelog/2026-12-23-world-performance.md).
+The baseline used the setup commit `8583278` with the warm-up reference
+corrected on both sides. The seven roles and five skills were available.
+The local tile set matched `ca9d5a4d03`. Raw traces and survey files are
+in the sibling `astra-evidence` directory, outside Git.
+
+- Survey files include the complete inventory, the original and refined
+  poses, and the supplemental candidates for views 25, 26 and 30.
+  A road-only match in 26 remains tentative.
+- The runtime pass reached the cold time goal in the measured run. The
+  p95, transfer and peak RSS goals remain open. The first ground crater
+  can still stall rendering.
+- The tree and facade work covers six willows, three smaller trees and four
+  apartment blocks. The parking geometry and age of road markings, the
+  drive-side birch and the obscured sides of trees need more evidence.
+  Exterior work and the visual acceptance gate remain open. The
+  loggia row of 18 and the street front of 20 scored 7.5/10.
+- All 219 flats have a checked CC0 piece. The live room probe reached
+  1,189 rooms and found 1,214 clear switch approaches. The offline
+  planner still flags the same 19 flats as before. See the review for
+  the six narrow balcony thresholds in house 12.
+- The verification pass is recorded even where a goal was missed.
+  Keep these changes on this branch for review.
 
 ## Team
 
@@ -52,24 +78,24 @@ selection, including transfer, decoding, memory, draw calls and collision costs.
 ## Implementation order
 
 - [x] **0. Prepare.** Install project roles, skills and read-only checks. Stop for restart.
-- [ ] **1. Freeze the baseline.** Use [$k16-world-validation](.agents/skills/k16-world-validation/SKILL.md)
+- [x] **1. Freeze the baseline.** Use [$k16-world-validation](.agents/skills/k16-world-validation/SKILL.md)
   and [$k16-benchmark](.agents/skills/k16-benchmark/SKILL.md). Check Bun, Blender 5.3,
   gltfpack 1.3, source textures and local terrain tiles. Install web dependencies with
   `bun install --frozen-lockfile`. Record town tile availability and failures. Reproduce
   a clean export before attributing changes to an optimization.
-- [ ] **2. Survey.** Use [$k16-site-survey](.agents/skills/k16-site-survey/SKILL.md).
+- [x] **2. Survey.** Use [$k16-site-survey](.agents/skills/k16-site-survey/SKILL.md).
   Rescan every image. Setup found 30 files, 29 unique, identical 1 and 2, and no 27.
   Keep an entry for each file, including duplicates and unresolved views. Save a
   replayable camera and independent landmarks for each match. Treat map labels as
   clues. The orientation and neighbours distinguish 16 from its rotated copy 20.
-- [ ] **3. Optimize before adding detail.** Use [$k16-asset-pipeline](.agents/skills/k16-asset-pipeline/SKILL.md).
+- [x] **3. Optimize before adding detail.** Use [$k16-asset-pipeline](.agents/skills/k16-asset-pipeline/SKILL.md).
   The initial audit found 9,083,937 bytes of repeated embedded images in 55 GLBs.
   Check which duplicates load together. Test KTX2 sharing, load scheduling, shader warm-up, geometry
   reuse, occlusion, shadow updates, worker decoding, tile integration and eviction.
   Profile each candidate separately. Keep changes that improve measured costs at
   equivalent quality. Retain Three.js, Meshopt, KTX2, the 1,200 m view and current
   graphics options. Preserve near collision and damage even when visuals are culled.
-- [ ] **4. Reconstruct the trees around 16.** Follow the individual tree requirements
+- [x] **4. Reconstruct the trees around 16.** Follow the individual tree requirements
   below. Compare a rear willow and a pond willow first. Show the owner the park
   views before committing park changes, as required by AGENTS.md §2, item 52.
 - [ ] **5. Reconstruct the neighbourhood.** Pilot a matched facade per house, then
@@ -78,13 +104,13 @@ selection, including transfer, decoding, memory, draw calls and collision costs.
   supports, slab edges and canopies of 16 and 20. Refine panel joints, brickwork,
   weathering, curbs, markings, road surfaces, fences, garages and utilities. Preserve
   brick end walls on 14 and the established period. Draw original textures.
-- [ ] **6. Furnish.** Use [$k16-furnishing](.agents/skills/k16-furnishing/SKILL.md).
+- [x] **6. Furnish.** Use [$k16-furnishing](.agents/skills/k16-furnishing/SKILL.md).
   Test mirrored H12 flats, tight rooms in 14 and 18 and matching flats in 16 and 20.
   Review a visual and collision pilot before extending to every home. Keep the
   Soviet-era character, fixtures and carpets. Import actual compatible GPA4 pieces
   into each flat. Use shared prototypes and deterministic house-specific placement.
   Keep the catalog and placement data client-local and preserve the wire format.
-- [ ] **7. Verify and integrate.** Repeat the baseline suite on the optimized game
+- [x] **7. Verify and integrate.** Repeat the baseline suite on the optimized game
   and again with all new details. Review failures with the advisor. Keep a log of
   evidence, regressions, discarded experiments and unresolved references. Update
   the changelog with measured results and matched in-game captures. Keep the
