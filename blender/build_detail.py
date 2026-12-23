@@ -28,6 +28,7 @@ import math
 import os
 import random
 import struct
+import subprocess
 import sys
 import time
 import zlib
@@ -55,6 +56,7 @@ h01 = furn.h01
 
 TOWN = json.load(open(os.path.join(ROOT, 'data', 'town', 'town.json'), encoding='utf-8'))
 TX0, TZ0, TILE = TOWN['tiles']['x0'], TOWN['tiles']['z0'], TOWN['tiles']['size']
+CENTRES = np.array([b['rect'][:2] if b.get('rect') else (1e9, 1e9) for b in TOWN['buildings']])
 STREET = os.path.join(os.path.dirname(ROOT), '.street')
 SPEC_DIRS = [os.path.join(ROOT, 'data', 'detail', 'spec')]
 PUB = os.path.join(ROOT, 'web', 'public', 'detail')
@@ -308,6 +310,8 @@ class House(forms.Forms, arch.Arch):
         self.chunks = {}
         self.rooms, self.panes, self.doors, self.inst, self.notes = [], [], [], defaultdict(list), []
         self._heights(ground)
+        self.bodies = []                # the closed volumes of the shells: (rectangle, half spaces of the roof)
+        self.near = self._near_rings()
         self._find_bays([(q[0] - main[0], q[1] - main[1]) for q in ring])
         self.annex += self._lean_tos()
 
@@ -381,22 +385,39 @@ class House(forms.Forms, arch.Arch):
             a = min(max(sd.at(ft['u']), sd.lo + w / 2 + 0.3), sd.hi - w / 2 - 0.3)
             r = sd.b6(a - w / 2, a + w / 2, -d, 0, 0, 1)
             r = (r[0], r[2], r[1], r[3])
-            if any(r[0] < q[2] + 0.5 and q[0] < r[2] + 0.5 and r[1] < q[3] + 0.5 and q[1] < r[3] + 0.5 for q in [*self.annex, *(b['rect'] for b in self.bays)]):
+            if self._at_neighbour([(u, v) for u in (r[0], (r[0] + r[2]) / 2, r[2]) for v in (r[1], (r[1] + r[3]) / 2, r[3])], 0.0) or any(r[0] < q[2] + 0.5 and q[0] < r[2] + 0.5 and r[1] < q[3] + 0.5 and q[1] < r[3] + 0.5 for q in [*self.annex, *(b['rect'] for b in self.bays)]):
                 self.notes.append(f'{ft["kind"]} dropped: no free place')
                 continue
             out.append(r)
         return out
 
     # ---- openings from the spec
-    def _covered(self, sd, a0, a1, y=0.0):
-        """The part a0..a1 of a facade of the main house is behind an annex or a bay. y: the height from which on it
+    def _near_rings(self):
+        """[(outline in the frame of this house, height)] of the houses whose outline comes within 1.5 m of its rectangle."""
+        c = self.world((self.L / 2, self.W / 2, 0))
+        out = []
+        for i in np.nonzero(np.hypot(*(CENTRES - (c[0], c[2])).T) < 90)[0].tolist():
+            b = TOWN['buildings'][i]
+            if b['id'] == self.bid or not b.get('rect'):
+                continue
+            q = [((x - self.O[0]) * self.U[0] + (z - self.O[1]) * self.U[1], (x - self.O[0]) * self.Vd[0] + (z - self.O[1]) * self.Vd[1]) for x, z in b['pts']]
+            if min(p[0] for p in q) < self.L + 1.5 and max(p[0] for p in q) > -1.5 and min(p[1] for p in q) < self.W + 1.5 and max(p[1] for p in q) > -1.5:
+                out.append((q, b.get('h') or 3.0 * b['levels']))
+        return out
+
+    def _at_neighbour(self, pts, y):
+        """One of the points lies in the outline of another house that is there at the height y (its roof starts lower than its top)."""
+        return any(y < 0.8 * h and any(inside(q, *p) for p in pts) for q, h in self.near)
+
+    def _covered(self, sd, a0, a1, y=0.0, deep=0.6):
+        """The part a0..a1 of a facade of the main house is behind an annex, a bay or (up to `deep` before it) another house. y: the height from which on it
         matters: an annex is one storey high (`_annexes`: its roof starts at 2.45 m and rises 0.2 for each metre)."""
         low = [q for q in self.annex if y < 2.45 + ROOF_T + 0.2 * (q[2] - q[0] if not sd.along_u else q[3] - q[1]) + 0.15]
         for r in [*low, *(b['rect'] for b in self.bays)]:
             q = Side(sd.name, (0, 0, self.L, self.W)).b6(a0, a1, -0.6, 0, 0, 1)
             if q[0] < r[2] - 0.05 and r[0] < q[1] - 0.05 and q[2] < r[3] - 0.05 and r[1] < q[3] - 0.05:
                 return True
-        return False
+        return bool(self.near) and self._at_neighbour([sd.P(a, -d, 0)[:2] for a in np.linspace(a0 + 0.05, a1 - 0.05, 5) for d in np.arange(0.1, deep + 0.01, 0.25)], y)
 
     def openings(self):
         """(windows, doors, attic windows): plans.Win rows with their type, [(side, a, style, canopy)]."""
@@ -415,8 +436,8 @@ class House(forms.Forms, arch.Arch):
                 places = [sd.at(d['u'])]
             for a in places:
                 a = min(max(a, sd.lo + 1.1), sd.hi - 1.1)
-                if self._covered(sd, a - 0.8, a + 0.8):
-                    self.notes.append(f'door on {fc["side"]} is behind an annex')
+                if self._covered(sd, a - 0.8, a + 0.8, deep=0.9):
+                    self.notes.append(f'door on {fc["side"]} is behind an annex or a neighbour')
                     continue
                 doors.append((fc['side'], a, d['style'], d['canopy']))
         if not doors:
@@ -425,7 +446,7 @@ class House(forms.Forms, arch.Arch):
                 sd = Side(name, rect)
                 for t in (0.5, 0.25, 0.75, 0.12, 0.88):
                     a = min(max(sd.at(t), sd.lo + 1.1), sd.hi - 1.1)
-                    if not doors and sd.len > 2.4 and not self._covered(sd, a - 0.8, a + 0.8):
+                    if not doors and sd.len > 2.4 and not self._covered(sd, a - 0.8, a + 0.8, deep=0.9):
                         doors.append((name, a, 'board', True))
         for fc in self.spec['facades']:
             sd = Side(fc['side'], rect)
@@ -538,6 +559,10 @@ class House(forms.Forms, arch.Arch):
         out = []
         if self.plan:
             self._open_bays()
+            # a window that the plan added must not look into the wall of a neighbour
+            blind = [w for w in self.plan.windows if w.src < 0 and self._covered(Side(w.side, self.rect), w.a0, w.a1, w.floor * self.sh + w.sill)]
+            for ws in [self.plan.windows] + [f.windows for f in self.plan.floors]:
+                ws[:] = [w for w in ws if w not in blind]
             for w in self.plan.windows:
                 if w.src >= 0 and self.types[w.src].startswith('bay '):
                     continue
@@ -585,10 +610,11 @@ class House(forms.Forms, arch.Arch):
             self.main_planes = {} if flat else {slopes[q]: q for q in planes if q in slopes}
             self.dormers = self._wall_dormers()
             voids = [(b['side'], b['a0'], b['a1'], 99.0 if b['n'] == self.storeys and b['side'] in self.main_planes else b['n'] * self.sh) for b in self.bays]
+        self.bodies.append((rect, [((0, 0, 1), eave + 0.12)] if flat else [((-gu, -gv, 1), c + ROOF_T / 2) for c, gu, gv in planes]))
         base = eave + PARAPET if flat else min(self._under(planes, *sd.P(a, 0, 0)[:2]) for sd in sides.values() for a in (sd.lo, sd.hi))
         ycuts = sorted({foot, base} | {round(q[3], 4) for q in voids if q[3] < base} | {round(h[q], 4) for h in holes for q in ('y0', 'y1')})
         gable_mat = mat
-        if s['wall'].get('colour2') and not flat:
+        if s['wall'].get('colour2') and not flat and self.kind == 'house':       # boards in the gable: a works has its brick up to the roof
             gable_mat = A('ex_boards_v', s['wall']['colour2'])
         elif not flat and not self.wood and roof is None and h01(self.bid, 'gable') < 0.45:
             gable_mat = A('ex_boards_v', ('#7a6a50', '#6b5038', '#8a8272')[int(h01(self.bid, 'gc') * 3)])
@@ -1860,6 +1886,30 @@ def make_house(b, ground):
     return h.build()
 
 
+def neighbours(houses, i, j):
+    """The detailed houses of the tiles around that touch a house of this one, built from the ground of their own tile: they
+    are the same as in the GLB of that tile."""
+    have, out = {h.bid for h in houses}, []
+    for di in (-1, 0, 1):
+        for dj in (-1, 0, 1):
+            q = (i + di, j + dj)
+            if q == (i, j):
+                continue
+            boxes = [(h, bbox([p for r in h.outline() for p in r])) for h in houses]
+            ids = []
+            for bid in houses_of(*q):
+                a = bbox(TOWN['buildings'][bid]['pts'])
+                if bid not in have and any(a[0] < b[2] + 1.5 and b[0] < a[2] + 1.5 and a[1] < b[3] + 1.5 and b[1] < a[3] + 1.5 for _, b in boxes):
+                    ids.append(bid)
+            if ids:
+                if not os.path.exists(os.path.join(STREET, 'tiles', f'g_{q[0]}_{q[1]}.json')):
+                    subprocess.run(['bun', os.path.join(ROOT, 'tools', 'town_ground.mjs'), f'{q[0]},{q[1]}'], check=True)
+                g = Ground(*q)
+                out += [make_house(TOWN['buildings'][bid], g) for bid in ids]
+                print(f'tile {i} {j}: at houses {ids} of the tile {q[0]} {q[1]}')
+    return out
+
+
 def build_houses(i, j, extra=()):
     ground = Ground(i, j)
     out = []
@@ -1872,6 +1922,7 @@ def build_houses(i, j, extra=()):
               f'{len(h.doors)} doors, {len(h.annex)} annexes, {[(b["side"], len(b["open"]), b["n"]) for b in h.bays]} bays, tris outside {sum(tri(g) for g in h.geo.values())}, inside {[sum(tri(g) for g in c.values()) for c in h.chunks.values()]}, {time.time() - t0:.1f} s', flush=True)
         for n in h.notes:
             print(f'house {bid}: note: {n}')
+    forms.part_houses(out, neighbours(out, i, j))
     return ground, out
 
 

@@ -1,0 +1,315 @@
+{
+ "id": 4727,
+ "addr": "Kalkūnes iela 23B, Kalkūni",
+ "inferred": false,
+ "road": 1298791183,
+ "street_normal": [
+  -0.7647,
+  0.6444
+ ],
+ "length": 32.2,
+ "width": 18.54,
+ "visible": true,
+ "confidence": 0.7,
+ "kind": "public",
+ "storeys": 1,
+ "attic": false,
+ "wall": {
+  "mat": "silicate",
+  "colour": "#c8b79c",
+  "colour2": "#a8553d",
+  "wear": 2
+ },
+ "plinth_h": 1.2,
+ "roof": {
+  "shape": "shed",
+  "mat": "metal",
+  "colour": "#4a4f55",
+  "ridge": "along",
+  "chimneys": 0
+ },
+ "frame_colour": "#f2f2f2",
+ "nalichnik": false,
+ "features": [
+  {
+   "kind": "downpipe",
+   "side": "street",
+   "u": 0.98
+  }
+ ],
+ "fence": null,
+ "plants": [
+  {
+   "kind": "shrub",
+   "u": 0.5,
+   "dist": 6,
+   "h": 1.2
+  },
+  {
+   "kind": "birch",
+   "u": 0.62,
+   "dist": 8,
+   "h": 9
+  },
+  {
+   "kind": "shrub",
+   "u": 0.2,
+   "dist": 6,
+   "h": 1
+  }
+ ],
+ "entrances": 1,
+ "facades": [
+  {
+   "side": "street",
+   "win": [
+    {
+     "u": 0.08,
+     "floor": 0,
+     "w": 1.2,
+     "h": 1.4,
+     "sill": 1.5,
+     "type": "plastic"
+    },
+    {
+     "u": 0.27,
+     "floor": 0,
+     "w": 1.1,
+     "h": 2.25,
+     "sill": 0.8,
+     "type": "small_panes"
+    },
+    {
+     "u": 0.37,
+     "floor": 0,
+     "w": 1.1,
+     "h": 2.25,
+     "sill": 0.8,
+     "type": "small_panes"
+    },
+    {
+     "u": 0.52,
+     "floor": 0,
+     "w": 1.1,
+     "h": 2.0,
+     "sill": 0.8,
+     "type": "one_sash"
+    },
+    {
+     "u": 0.6,
+     "floor": 0,
+     "w": 1.1,
+     "h": 2.0,
+     "sill": 0.8,
+     "type": "one_sash"
+    },
+    {
+     "u": 0.72,
+     "floor": 0,
+     "w": 1.1,
+     "h": 2.0,
+     "sill": 0.8,
+     "type": "one_sash"
+    },
+    {
+     "u": 0.8,
+     "floor": 0,
+     "w": 1.0,
+     "h": 1.8,
+     "sill": 0.8,
+     "type": "plastic"
+    },
+    {
+     "u": 0.93,
+     "floor": 0,
+     "w": 1.4,
+     "h": 1.2,
+     "sill": 1.0,
+     "type": "plastic"
+    }
+   ],
+   "door": null,
+   "balcony": [],
+   "inferred": false
+  },
+  {
+   "side": "left",
+   "win": [
+    {
+     "w": 1.1,
+     "h": 2.0,
+     "sill": 0.8,
+     "type": "one_sash",
+     "u": 0.125,
+     "floor": 0
+    },
+    {
+     "w": 1.1,
+     "h": 2.0,
+     "sill": 0.8,
+     "type": "one_sash",
+     "u": 0.375,
+     "floor": 0
+    },
+    {
+     "w": 1.1,
+     "h": 2.0,
+     "sill": 0.8,
+     "type": "one_sash",
+     "u": 0.625,
+     "floor": 0
+    },
+    {
+     "w": 1.1,
+     "h": 2.0,
+     "sill": 0.8,
+     "type": "one_sash",
+     "u": 0.875,
+     "floor": 0
+    }
+   ],
+   "door": null,
+   "balcony": [],
+   "inferred": true
+  },
+  {
+   "side": "right",
+   "win": [
+    {
+     "w": 1.1,
+     "h": 2.0,
+     "sill": 0.8,
+     "type": "one_sash",
+     "u": 0.125,
+     "floor": 0
+    },
+    {
+     "w": 1.1,
+     "h": 2.0,
+     "sill": 0.8,
+     "type": "one_sash",
+     "u": 0.375,
+     "floor": 0
+    },
+    {
+     "w": 1.1,
+     "h": 2.0,
+     "sill": 0.8,
+     "type": "one_sash",
+     "u": 0.625,
+     "floor": 0
+    },
+    {
+     "w": 1.1,
+     "h": 2.0,
+     "sill": 0.8,
+     "type": "one_sash",
+     "u": 0.875,
+     "floor": 0
+    }
+   ],
+   "door": null,
+   "balcony": [],
+   "inferred": true
+  },
+  {
+   "side": "back",
+   "win": [
+    {
+     "w": 1.1,
+     "h": 2.0,
+     "sill": 0.8,
+     "type": "one_sash",
+     "u": 0.062,
+     "floor": 0
+    },
+    {
+     "w": 1.1,
+     "h": 2.0,
+     "sill": 0.8,
+     "type": "one_sash",
+     "u": 0.188,
+     "floor": 0
+    },
+    {
+     "w": 1.1,
+     "h": 2.0,
+     "sill": 0.8,
+     "type": "one_sash",
+     "u": 0.312,
+     "floor": 0
+    },
+    {
+     "w": 1.1,
+     "h": 2.0,
+     "sill": 0.8,
+     "type": "one_sash",
+     "u": 0.438,
+     "floor": 0
+    },
+    {
+     "w": 1.1,
+     "h": 2.0,
+     "sill": 0.8,
+     "type": "one_sash",
+     "u": 0.562,
+     "floor": 0
+    },
+    {
+     "w": 1.1,
+     "h": 2.0,
+     "sill": 0.8,
+     "type": "one_sash",
+     "u": 0.688,
+     "floor": 0
+    },
+    {
+     "w": 1.1,
+     "h": 2.0,
+     "sill": 0.8,
+     "type": "one_sash",
+     "u": 0.812,
+     "floor": 0
+    },
+    {
+     "w": 1.1,
+     "h": 2.0,
+     "sill": 0.8,
+     "type": "one_sash",
+     "u": 0.938,
+     "floor": 0
+    }
+   ],
+   "door": {
+    "u": 0.5,
+    "style": "board",
+    "canopy": true
+   },
+   "balcony": [],
+   "inferred": true
+  }
+ ],
+ "photos": [
+  {
+   "file": "4727_0_2011-09.webp",
+   "date": "2011-09",
+   "pano": "fFg9pDppl8zCA_EiB4KgBw",
+   "dist": 25.3
+  },
+  {
+   "file": "4727_1_2011-09.webp",
+   "date": "2011-09",
+   "pano": "G7wXA1OOUGflBFSqcGCLjQ",
+   "dist": 43.9
+  },
+  {
+   "file": "4727_2_2011-09.webp",
+   "date": "2011-09",
+   "pano": "VZtkhBy3xenpo8suRWWPsA",
+   "dist": 42.6
+  }
+ ],
+ "notes": [
+  "door on the back side: no photo shows one"
+ ]
+}

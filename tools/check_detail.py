@@ -5,6 +5,7 @@
 The houses are built in memory with the options of build_detail.py; nothing is exported. Exit code 1 with a fault.
     coplanar      two faces in one plane (3 mm, any direction, any material: the walls are drawn from both sides) that
                   share more than 1 cm2: they flicker. Decals are left out (they are checked against each other).
+    touching      the same for the faces of two houses that touch, also over the border of the tile (2 mm)
     degenerate    faces without an area
     normals       faces of the outer walls and roofs that look into the house
     gaps          rays from inside of a closed shell that get out between the faces
@@ -108,6 +109,62 @@ def coplanar(geos, where):
     return [f'{where}: {a} | {b}: {n} pairs, {s:.4f} m2, e.g. normal {e[0]} at {e[1]}, near {e[2]}' for (a, b), (n, s, e) in out.items()]
 
 
+def touching(h, near=0.002):
+    """The faces of a house against those of each house that touches it (also in the tiles around): 2 mm, any material, any
+    facing, planes up to 3 degrees apart (then only the strip where they are that near)."""
+    out = {}
+    if not h.next:
+        return []
+    def faces(o):
+        rows = []
+        for label, g in [(n, g) for n, g in o.geo.items() if n != 'col'] + [(f'chunk {c} {n}', g[n]) for c, g in o.chunks.items() for n in ('solid', 'deco')]:
+            for f, m in zip(g.F, g.M):
+                p = np.array([o.world(g.V[i]) for i in f])
+                rows.append((p, np.array(bd.k16.newell(p.tolist())), f'{label}:{m}'))
+        return rows
+    A = faces(h)
+    for o in h.next:
+        if o.bid > h.bid and o in h.peers:              # the pair is seen once
+            continue
+        B = faces(o)
+        N, LO, HI = np.array([b[1] for b in B]), np.array([b[0].min(0) for b in B]) - near, np.array([b[0].max(0) for b in B]) + near
+        lo, hi = LO.min(0), HI.max(0)
+        for p, n, name in A:
+            if (p.max(0) < lo).any() or (p.min(0) > hi).any():
+                continue
+            for i in np.nonzero((np.abs(N @ n) > 0.99863) & (LO <= p.max(0)).all(1) & (HI >= p.min(0)).all(1))[0].tolist():
+                q, m, other = B[i]
+                x = Vector(n).orthogonal().normalized()
+                y = Vector(n).cross(x)
+                flat = lambda r: [(float(np.dot(v - p[0], x)), float(np.dot(v - p[0], y))) for v in r]
+                a, b = flat(p), flat(q)
+                a, b = [r if area2(r) > 0 else r[::-1] for r in (a, b)]
+                for e0, e1 in zip(b, b[1:] + b[:1]):
+                    a = clip(a, e0, e1)
+                    if not a:
+                        break
+                if len(a) < 3:
+                    continue
+                # the distance of the other plane over the plane of `p` is linear: gap = k + gx * x + gy * y
+                mn = float(m @ n)
+                k, gx, gy = float(m @ (q[0] - p[0])) / mn, -float(m @ np.array(x)) / mn, -float(m @ np.array(y)) / mn
+                for s in (1, -1):
+                    d = [s * (k + gx * v[0] + gy * v[1]) - near for v in a]
+                    r = []
+                    for t in range(len(a)):
+                        v, w, dv, dw = a[t - 1], a[t], d[t - 1], d[t]
+                        if (dv < 0 < dw) or (dw < 0 < dv):
+                            r.append((v[0] + (w[0] - v[0]) * dv / (dv - dw), v[1] + (w[1] - v[1]) * dv / (dv - dw)))
+                        if dw <= 0:
+                            r.append(w)
+                    a = r
+                if len(a) > 2 and abs(area2(a)) > AREA:
+                    c = p[0] + np.array(x) * np.mean([v[0] for v in a]) + np.array(y) * np.mean([v[1] for v in a])
+                    r = out.setdefault((o.bid, name, other), [0, 0.0, None])
+                    r[0], r[1], r[2] = r[0] + 1, r[1] + abs(area2(a)), r[2] or [round(float(v), 2) for v in c]
+    return [f'house {h.bid} {a} | house {i} {b}: {n} pairs, {s:.4f} m2, near {e}' for (i, a, b), (n, s, e) in out.items()]
+
+
 def degenerate(geos, where):
     out = []
     for label, g in geos:
@@ -170,24 +227,42 @@ def sphere(n):
         yield Vector((r * math.cos(a), r * math.sin(a), z))
 
 
+def leaves_of(o, h):
+    """The door leaves of the house `o` as wide quads in the frame of `h`."""
+    out = bd.DGeo()
+    for d in o.doors:
+        w, ht = d['w'], d['h']
+        c, s = math.cos(d['yaw']), math.sin(d['yaw'])
+        x0, y0, z0 = d['at']
+        pts = [(x0 + a * w * c, y0 + b * ht, z0 - a * w * s) for a, b in ((-0.2, -0.05), (1.2, -0.05), (1.2, 1.05), (-0.2, 1.05))]
+        out.poly([local(h, p) for p in pts], 'dt_ex_trim')
+    return out
+
+
+def local(h, p):
+    x, y, z = p[0] - h.O[0], p[1] - h.y0, p[2] - h.O[1]
+    return (x * h.U[0] + z * h.U[1], x * h.Vd[0] + z * h.Vd[1], y)
+
+
 def gaps(h):
     """Rays from the middle of each room: they must meet the chunk or a pane or a door, and never the back of the outer
     shell first. The outer shell alone (with panes and leaves) must hold all rays from the middle of each storey."""
     out = []
-    leaves = bd.DGeo()
-    for d in h.doors:
-        w, t, ht = d['w'], d['t'], d['h']
-        c, s = math.cos(d['yaw']), math.sin(d['yaw'])
-        x0, y0, z0 = d['at']
-        pts = [(x0 + a * w * c, y0 + b * ht, z0 - a * w * s) for a, b in ((-0.2, -0.05), (1.2, -0.05), (1.2, 1.05), (-0.2, 1.05))]
-        loc = []
-        for x, y, z in pts:
-            dx, dz = x - h.O[0], z - h.O[1]
-            loc.append((dx * h.U[0] + dz * h.U[1], dx * h.Vd[0] + dz * h.Vd[1], y - h.y0))
-        leaves.poly(loc, 'dt_ex_trim')
-    shell = bvh([h.geo['solid'], h.geo['deco'], h.geo['glass'], leaves])
+    leaves = leaves_of(h, h)
+    # what a touching house took from the shell, its own walls must close
+    beside, row = [], list(h.next)
+    for o in row:                       # and the next house of the row closes what it took from that one
+        row += [q for q in o.next if q is not h and q not in row]
+    for o in row:
+        beside.append(leaves_of(o, h))
+        for g in (o.geo['solid'], o.geo['deco'], o.geo['glass'], *(c['solid'] for c in o.chunks.values())):
+            m = bd.DGeo()
+            m.V, m.F = [local(h, o.world(v)) for v in g.V], g.F
+            beside.append(m)
+    shell = bvh([h.geo['solid'], h.geo['deco'], h.geo['glass'], leaves, *beside])
     floor = bd.DGeo()
-    floor.poly([(-1, -1, bd.PLINTH_TOP - 0.02), (h.L + 1, -1, bd.PLINTH_TOP - 0.02), (h.L + 1, h.W + 1, bd.PLINTH_TOP - 0.02), (-1, h.W + 1, bd.PLINTH_TOP - 0.02)], 'dt_ex_trim')
+    far = 80 if h.next else 1           # under a closed neighbour there is no floor: the ground
+    floor.poly([(u, v, bd.PLINTH_TOP - 0.02) for u, v in ((-far, -far), (h.L + far, -far), (h.L + far, h.W + far), (-far, h.W + far))], 'dt_ex_trim')
     base = bvh([floor])
     for s in range(h.storeys):
         for u in (0.3, 0.7):
@@ -200,7 +275,7 @@ def gaps(h):
     if not h.plan:
         return out
     inner = [g for c in h.chunks.values() for g in (c['solid'], c['deco'])]
-    room = bvh(inner)
+    room = bvh(inner + beside)
     opening = bvh([h.geo['glass'], h.geo['deco'], leaves])
     solid = h.geo['solid']
     reveal = bd.DGeo()
@@ -543,10 +618,12 @@ def main():
             faults['gaps'] += gaps(h)
             faults['doors'] += doors(h)
             faults['rooms'] += rooms(h)
+            h.peers = houses
+            faults['touching'] += touching(h)
         faults['outside'] += outside(i, j, ground, houses)
         faults['street'] += street(i, j, ground, houses)
     n = 0
-    for name in ('coplanar', 'degenerate', 'normals', 'gaps', 'uv', 'outside', 'street', 'doors', 'rooms'):
+    for name in ('coplanar', 'touching', 'degenerate', 'normals', 'gaps', 'uv', 'outside', 'street', 'doors', 'rooms'):
         rows = faults[name]
         n += len(rows)
         print(f'{name}: {rows if not rows else ""}{len(rows) or ""}')

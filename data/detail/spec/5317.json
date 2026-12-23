@@ -1,0 +1,154 @@
+{
+ "id": 5317,
+ "addr": "Komunālā iela 69, Kalkūni",
+ "inferred": false,
+ "road": 1092407015,
+ "street_normal": [
+  -0.9176,
+  0.3975
+ ],
+ "length": 8.48,
+ "width": 13.63,
+ "visible": true,
+ "confidence": 0.5,
+ "kind": "industrial",
+ "storeys": 1,
+ "attic": false,
+ "wall": {
+  "mat": "brick_red",
+  "colour": "#a8452e",
+  "colour2": null,
+  "wear": 2
+ },
+ "plinth_h": 0.4,
+ "roof": {
+  "shape": "gable",
+  "mat": "metal",
+  "colour": "#2a2a50",
+  "ridge": "along",
+  "chimneys": 0
+ },
+ "frame_colour": "#e8e8e8",
+ "nalichnik": false,
+ "features": [
+  {
+   "kind": "downpipe",
+   "side": "street",
+   "u": 0.97
+  }
+ ],
+ "fence": {
+  "type": "chainlink",
+  "h": 1.8,
+  "colour": "#a0a0a0",
+  "setback": 2,
+  "gate_u": 0.2
+ },
+ "plants": [],
+ "entrances": 1,
+ "facades": [
+  {
+   "side": "street",
+   "win": [
+    {
+     "u": 0.65,
+     "floor": 0,
+     "w": 1.2,
+     "h": 1.3,
+     "sill": 0.9,
+     "type": "two_sash"
+    }
+   ],
+   "door": null,
+   "balcony": [],
+   "inferred": false
+  },
+  {
+   "side": "left",
+   "win": [
+    {
+     "w": 1.2,
+     "h": 1.3,
+     "sill": 0.9,
+     "type": "two_sash",
+     "u": 0.167,
+     "floor": 0
+    },
+    {
+     "w": 1.2,
+     "h": 1.3,
+     "sill": 0.9,
+     "type": "two_sash",
+     "u": 0.5,
+     "floor": 0
+    },
+    {
+     "w": 1.2,
+     "h": 1.3,
+     "sill": 0.9,
+     "type": "two_sash",
+     "u": 0.833,
+     "floor": 0
+    }
+   ],
+   "door": null,
+   "balcony": [],
+   "inferred": true
+  },
+  {
+   "side": "right",
+   "win": [
+    {
+     "w": 1.2,
+     "h": 1.3,
+     "sill": 0.9,
+     "type": "two_sash",
+     "u": 0.167,
+     "floor": 0
+    },
+    {
+     "w": 1.2,
+     "h": 1.3,
+     "sill": 0.9,
+     "type": "two_sash",
+     "u": 0.5,
+     "floor": 0
+    },
+    {
+     "w": 1.2,
+     "h": 1.3,
+     "sill": 0.9,
+     "type": "two_sash",
+     "u": 0.833,
+     "floor": 0
+    }
+   ],
+   "door": null,
+   "balcony": [],
+   "inferred": true
+  },
+  {
+   "side": "back",
+   "win": [],
+   "door": {
+    "u": 0.5,
+    "style": "board",
+    "canopy": true
+   },
+   "balcony": [],
+   "inferred": true
+  }
+ ],
+ "photos": [
+  {
+   "file": "5317_0_2011-09.webp",
+   "date": "2011-09",
+   "pano": "WarKiIZAd2o6Tz5Rj5Vqsg",
+   "dist": 26.4
+  }
+ ],
+ "notes": [
+  "door on the back side: no photo shows one",
+  "back: window at u 0.50, floor 0 left out (no room)"
+ ]
+}

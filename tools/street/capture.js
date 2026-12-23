@@ -6,8 +6,8 @@
 //   const { capture } = await import('/…/kalkune-16-detail/tools/street/capture.js');
 //   await capture(sv, 'z1-h01');                    // reads .street/plan/z1-h01.json of route.py --views
 //
-// Only the planned views, at least PAUSE between two page loads. A captcha, a "sorry" page or a row of failures stops
-// the run (an exception): do not work around it, the block is then built without photos. A second call goes on where
+// Only the planned views, at least PAUSE between two page loads. A captcha, a "sorry" page or a row of failures
+// (then a known panorama does not open either) stops the run (an exception): do not work around it, the block is then built without photos. A second call goes on where
 // the first one stopped.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -101,7 +101,12 @@ export async function capture(tab, block, { limit = Infinity, log = console.log 
     if (!p) {
       p = await find(tab, v.at);
       if (!p) {
-        if (++fails >= FAILS) throw new Error(`${FAILS} views without a panorama one after the other: is the access closed?`);
+        // yards and fields have no pictures at all: a panorama that opened before tells whether the access is closed
+        if (++fails >= FAILS) {
+          await sleep(PAUSE);
+          if (!index.panos.length || !await load(tab, `pano=${index.panos[0].pano}&heading=0&pitch=5&fov=75`)) throw new Error(`${FAILS} views without a panorama one after the other: is the access closed?`);
+          fails = 0;
+        }
         index.views[v.name] = { visible: false, why: 'no panorama' };
         save();
         continue;

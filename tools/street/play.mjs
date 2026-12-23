@@ -164,7 +164,7 @@ export async function check(tab, { houses, inside, limit = 0, shots = null }) {
     for (const id of ids) {
       // the tile and the interior come first
       await page.evaluate((b) => {
-        const k = window.k16, h = k.townMeta.houses[b];
+        const k = window.k16, h = k.townMeta.houses.find((q) => q.i === b);
         k.spectateAt = null;
         k.place(h.c[0] + h.r + 4, h.y[0] + 2, h.c[1], 0);
       }, id);

@@ -1,0 +1,41 @@
+{
+ "tile": [
+  12,
+  7
+ ],
+ "segments": [
+  {
+   "id": 107216421,
+   "s0": 275.0,
+   "s1": 300.0,
+   "road": {
+    "surface": "asphalt",
+    "width": 5.0,
+    "wear": 0,
+    "potholes": 0,
+    "ruts": null,
+    "puddles": 0,
+    "shoulder": "grass",
+    "loose_stone": 0,
+    "marking": "none"
+   },
+   "manholes": 0,
+   "features": [],
+   "photos": [
+    {
+     "file": "r107216421_11f_2011-09.webp",
+     "date": "2011-09",
+     "pano": "CoEXgMGkvu2pbCKxL16GnQ",
+     "dist": 4.1
+    },
+    {
+     "file": "r107216421_11b_2011-09.webp",
+     "date": "2011-09",
+     "pano": "CoEXgMGkvu2pbCKxL16GnQ",
+     "dist": 4.1
+    }
+   ]
+  }
+ ],
+ "fields": []
+}
