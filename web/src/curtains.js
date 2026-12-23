@@ -41,9 +41,9 @@ const TULLE_SHOWS = 0.14;                // the open tulle is this much wider th
 const DRAPE_SHOWS = 0.13;                // an open drape covers this much of the opening: it shows in the facade (m)
 const INTERIOR_ENV = 0.35;               // as the interior materials of the building (autumn.js)
 const HINT = {
-  tulle: ['E — отодвинуть тюль', 'E — задёрнуть тюль'],
-  drape: ['E — раздвинуть шторы', 'E — задёрнуть шторы'],
-  kitchen: ['E — открыть занавески', 'E — закрыть занавески'],
+  tulle: ['отодвинуть тюль', 'задёрнуть тюль'],
+  drape: ['раздвинуть шторы', 'задёрнуть шторы'],
+  kitchen: ['открыть занавески', 'закрыть занавески'],
 };
 
 // stable random numbers from a text (FNV-1a) and from a seed (mulberry32)

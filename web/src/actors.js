@@ -1346,6 +1346,9 @@ export async function loadActors({ scene, camera, physics, fx, fpLayer, scope, l
 
     setVisible(on) { this.holder.visible = on && !!this.weapon; }
 
+    /** The held breath for the HUD: 1..0 while it is held, −1..0 (the sign − = tired) in the pause after it, else null. */
+    get breath() { return this.tired > 0 ? -this.tired / HOLD_TIRED : this.held > 0 ? 1 - this.held / HOLD_MAX : null; }
+
     /**
      * `move` = { speed (m/s), onFloor, crouched, prone, deployed (on the open bipod), sway (its factor), breath (key held),
      * dx, dy (mouse delta, rad) }; the legs of a bipod follow `legs` (true = open);

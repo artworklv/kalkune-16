@@ -7,6 +7,8 @@ import {
   rocketStage, rocketDist, rocketSpeed, rocketTime,
 } from './ballistics.js';
 import { drawIcon, drawSeatIcon } from './icons.js';
+import { WEATHER_ICONS, fill, gunIcon, icon } from './glyphs.js';
+import { MODE_ICONS } from './hud.js';
 import { createWheel } from './wheel.js';
 import {
   GUNS, HELD, SIGHT, MUZZLE, UNDER, SIDE, MAG, SKIN, C4, RPG as BAZOOKA,
@@ -73,7 +75,8 @@ export function setupGame(ctx) {
   let selfActor = null, selfLook = -1;    // the own body, seen from outside in a car (views tp and drone)
   const HIP_FOV = camera.fov;
   const $ = (id) => document.getElementById(id);
-  const ui = { stats: $('stats'), feed: $('feed'), toast: $('toast'), dead: $('dead'), online: $('online'), hurt: $('hurt'), cross: $('cross'), blood: $('blood'), car: $('car') };
+  const { hud } = ctx;           // the pictograms of the HUD (hud.js)
+  const ui = { online: $('online'), hurt: $('hurt'), cross: $('cross'), blood: $('blood') };
 
   let mode = 'menu', alive = false, welcomed = false, myId = 0, myName = '', myLook = 0;
   let hp = 0, armor = 0, cur = -1;
@@ -94,7 +97,7 @@ export function setupGame(ctx) {
   let rocketRule = null, c4Rule = null;   // from `welcome`
   let firing = false, active = false, lastSend = 0, lastWheel = 0, kick = 0;
   const lastFire = GUNS.map(() => 0);  // clock time of the last shot of each weapon (`cd` of each, as the server)
-  let killer = 0, deadUntil = 0, deadText = '', retryTimer = 0, toastTimer = 0;
+  let killer = 0, killerW = -1, deadUntil = 0, retryTimer = 0;
   let fuse = 0;                  // index in FUSES
   let detonatorShow = 0;         // seconds the detonator stays in the hand after a press
   let wheel = null;              // the weapon wheel (middle mouse button), made with the first weapon icons
@@ -248,7 +251,7 @@ export function setupGame(ctx) {
     return true;
   }
 
-  // ---------------------------------------------------------------- HUD (textContent only: the names come from other users)
+  // ---------------------------------------------------------------- HUD (hud.js; the names come from other users: text nodes only)
   function flasher(el, cls, ms) {
     let timer = 0;
     return () => {
@@ -260,22 +263,16 @@ export function setupGame(ctx) {
   const flashHit = flasher(ui.cross, 'hit', 120);
   const flashHurt = flasher(ui.hurt, 'on', 200);
 
-  function toast(text) {
-    ui.toast.textContent = text;
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { ui.toast.textContent = ''; }, 2000);
-  }
-
-  function feed(text) {
-    const row = document.createElement('div');
-    row.textContent = text;
-    ui.feed.append(row);
-    while (ui.feed.childElementCount > 5) ui.feed.firstElementChild.remove();
-    setTimeout(() => row.remove(), 6000);
-  }
+  /** A note under the crosshair: `parts` = pictograms and short texts, `text` = the same in words for a screen reader. */
+  const toast = (parts, text) => hud.note(parts, text);
+  /** A line of the feed, top left. */
+  const feed = (parts, text) => hud.feed(parts, text);
+  // the picture of a kill cause: the gun, the car, its fire, the water
+  const causeIcon = (w) => (GUNS[w] ? gunIcon(w) : icon(w === DROWNED ? 'water' : w === 200 ? 'boom' : 'car'));
 
   const myRadio = () => [...charges.values()].filter((c) => c.by === myId && !c.end).length;
   const fuseName = (s) => (s ? `таймер ${s} с` : 'радио');
+  const fuseParts = (s) => (s ? [icon('timer'), String(s)] : [icon('radio')]);
 
   // The magazine of weapon `w` as text: rounds / full magazine, or the reload. The reserve has no end.
   function magText(w) {
@@ -284,45 +281,40 @@ export function setupGame(ctx) {
     return `${ammo[w]} / ${E(w).mag}`;
   }
 
+  function showBody() {
+    if (mode !== 'play' || !welcomed || !alive) { hud.body(null); return; }
+    const v = ctx.view();
+    hud.body(v.prone || v.swims ? 'prone' : v.crouched ? 'crouch' : 'stand', hp, armor);
+  }
+
+  // The gun in the hand with its magazine; the driver has none.
+  function showGun() {
+    const w = cur;
+    if (mode !== 'play' || !welcomed || !alive || w < 0 || ctx.seatState()?.s === 0) { hud.gun(null); return; }
+    const S = E(w);
+    hud.gun({
+      w, n: Math.max(0, ammo[w]), max: S.mag, mode: S.modes.length ? fireMode(w) : '', c4: w === C4, fuse: FUSES[fuse], radio: myRadio(), legs: deployed, device,
+      reload: reload?.w === w ? Math.min(1, (clock() - reload.t0) / (reload.end - reload.t0)) : null,
+    });
+  }
+
   function showStats() {
-    let text = '';
-    if (mode === 'play' && welcomed && alive && cur >= 0) {
-      text = `HP ${hp} · Броня ${armor} · ${GUNS[cur].name}: ${magText(cur)}`;
-      if (reload?.w !== cur && ammo[cur] < E(cur).mag) text += ' (R)';
-      if (E(cur).modes.length) text += ` · ${MODE_NAMES[fireMode(cur)]}`;
-      if (deployed) text += ' · сошки';
-      if (cur === C4) text += ` · взрыватель: ${fuseName(FUSES[fuse])} (T)`;
-      const radio = myRadio();
-      if (radio) text += ` · радиозарядов: ${radio} (F — взорвать)`;
-    } else if (mode === 'play' && welcomed && alive) text = `HP ${hp} · Броня ${armor}`;
-    ui.stats.textContent = text;
+    showBody();
+    showGun();
     wheel?.redraw();
   }
 
-  // The car of the own seat: speed, gear, engine, tyres, view; the keys of this seat.
-  const VIEW_NAMES = { fp: 'от 1-го лица', tp: 'от 3-го лица', drone: 'дрон' };
-  let carText = '';
+  // The car of the own seat (hud.js): speed, gear, lamps, handbrake, engine, tyres, seats.
   function showCar(seat) {
-    let text = '';
-    if (seat && V?.cars[seat.c]) {
-      const h = V.hud(seat.c);
-      const tyres = [0, 1, 2, 3].map((i) => ((h.flat >> i) & 1 ? '○' : '●')).join('');
-      text = `${CAR_NAME} · ${Math.round(h.kmh)} км/ч · ${h.gear} · двигатель ${h.engine}% · шины ${tyres} · вид: ${VIEW_NAMES[seat.view]} (V)`;
-      if (h.handbrake) text += ' · РУЧНИК';
-      if (h.braking) text += ' · ТОРМОЗ';
-      if (h.stalled) text += ' · двигатель заглох (вода)';
-      if (h.flood > 0) text += ` · вода в салоне ${Math.floor(h.flood * 100)}%`;
-      if (h.boom !== null) text += ` · ВЗРЫВ ЧЕРЕЗ ${Math.ceil(h.boom)} с — E выйти`;
-      const keys = [V.locked(seat.c) ? 'двери держит вода: откроются, когда салон зальёт' : 'E — выйти', 'V — вид'];
-      if (seat.s === 1 || seat.s === 2 || seat.s === 4) keys.push('Q — высунуться');
-      if (seat.s === 0) keys.push('Пробел — тормоз', 'Shift — ручник', 'L — фары', 'H — гудок');
-      text += `\n${keys.join(' · ')}`;
-    }
-    if (text !== carText) ui.car.textContent = carText = text;
+    const C = seat && V?.cars[seat.c];
+    if (C) hud.car(V.hud(seat.c), seat.s, C.seats, C.lights, seat.c, V.locked(seat.c));
+    else hud.car(null);
   }
 
+  // on the sheet of the map (key M)
   function showOnline() {
-    ui.online.textContent = welcomed ? `Игроков: ${players.size + (mode === 'play' ? 1 : 0)}` : '';
+    if (welcomed) fill(ui.online, [icon('people'), String(players.size + (mode === 'play' ? 1 : 0))], 'игроков');
+    else ui.online.replaceChildren();
   }
 
   function showWeapon() {
@@ -945,9 +937,9 @@ export function setupGame(ctx) {
   function seatAllows(seat) {
     if (!seat) return true;
     if (seat.s === 0) return false;
-    if (seat.view === 'drone') { toast('Стрельба недоступна в виде с дрона'); return false; }
-    if (cur === BAZOOKA && !seat.lean) { toast('РПГ — только высунувшись из окна'); return false; }
-    if (cur === C4) { toast('C4 нельзя установить из машины'); return false; }
+    if (seat.view === 'drone') { toast([icon('cam'), icon('fire', 'ban')], 'Стрельба недоступна в виде с дрона'); return false; }
+    if (cur === BAZOOKA && !seat.lean) { toast([gunIcon(BAZOOKA), icon('lean')], 'РПГ — только высунувшись из окна'); return false; }
+    if (cur === C4) { toast([icon('car'), icon('c4', 'ban')], 'C4 нельзя установить из машины'); return false; }
     return true;
   }
 
@@ -1313,7 +1305,7 @@ export function setupGame(ctx) {
     if (carHit) {
       const C = V.cars[carHit.c];
       if (C.st !== 0) {
-        toast('Машина горит');
+        toast([icon('fire2', 'bad'), icon('c4', 'ban')], 'Машина горит');
         return;
       }
       lastFire[C4] = now;
@@ -1327,7 +1319,7 @@ export function setupGame(ctx) {
     rc.set(_o, _d);
     rc.far = dist;
     if (dist > max || rc.intersectObjects(ctx.doorsOn(_o, _d, dist), false).some(doorStands)) {
-      toast('Поднесите заряд к стене, полу или потолку');
+      toast([icon('c4'), icon('right'), icon('wall')], 'Поднесите заряд к стене, полу или потолку');
       return;
     }
     lastFire[C4] = now;
@@ -1632,7 +1624,7 @@ export function setupGame(ctx) {
         V?.boom(ev.c, ev.p);
         V?.push(ev.p, 'car');
         lastBlast = { p, t: clock() };
-        feed(ev.by ? `${nameOf(ev.by)} → ${CAR_NAME} взорвался` : `${CAR_NAME} взорвался`);
+        feed([...(ev.by ? [nameOf(ev.by)] : []), icon('boom'), icon('car')], `${CAR_NAME} взорвался`);
         break;
       }
       case 'cspawn':
@@ -1689,7 +1681,7 @@ export function setupGame(ctx) {
         break;
       }
       case 'inv': {
-        if (ev.ammo[C4] < ammo[C4] && cur === C4) toast('Заряд установлен');
+        if (ev.ammo[C4] < ammo[C4] && cur === C4) toast([icon('c4'), icon('check')], 'Заряд установлен');
         hp = ev.hp;
         armor = ev.armor;
         const spawned = ammo[0] < 0 && ev.ammo[0] >= 0;
@@ -1817,10 +1809,10 @@ export function setupGame(ctx) {
         const now = ctx.autumn.state(), hour = now.abs, weather = now.weather;      // `state()` gives one object again and again
         ctx.autumn.setEnv(ev);
         if (ev.by != null) {       // a player used the time and weather menu
-          const what = [];
-          if (Math.abs(now.abs - hour) > 0.05) what.push(`время ${now.clock}`);
-          if (now.weather !== weather) what.push(`погода «${now.ru}»`);
-          if (what.length) feed(`${nameOf(ev.by)} установил: ${what.join(', ')}`);
+          const what = [], words = [];
+          if (Math.abs(now.abs - hour) > 0.05) { what.push(icon('timer'), now.clock); words.push(`время ${now.clock}`); }
+          if (now.weather !== weather) { what.push(icon(WEATHER_ICONS[now.weather])); words.push(`погода «${now.ru}»`); }
+          if (what.length) feed([nameOf(ev.by), ...what], `установил: ${words.join(', ')}`);
         }
         break;
       }
@@ -1849,8 +1841,8 @@ export function setupGame(ctx) {
         break;
       case 'defused': {
         const c = charges.get(ev.id);
-        if (c && ev.by === myId) toast('Заряд обезврежен');
-        else if (c && c.by === myId && ev.by) toast(`${nameOf(ev.by)} обезвредил ваш заряд`);
+        if (c && ev.by === myId) toast([icon('c4', 'ban'), icon('check')], 'Заряд обезврежен');
+        else if (c && c.by === myId && ev.by) toast([nameOf(ev.by), icon('c4', 'ban')], 'обезвредил ваш заряд');
         if (c) audio.play('weapon_switch', ev.by === myId ? null : _p.fromArray(c.p));
         removeCharge(ev.id);
         showStats();
@@ -1866,8 +1858,8 @@ export function setupGame(ctx) {
         if (h === 0) {
           for (const id of [...items.keys()]) removeItem(id);
           for (const it of ev.items) addItem(it);
-          feed(`${nameOf(ev.by)} восстановил карту`);
-          toast('Карта восстановлена');
+          feed([nameOf(ev.by), icon('reload'), icon('house')], 'восстановил карту');
+          toast([icon('reload'), icon('house')], 'Карта восстановлена');
         }
         showStats();
         break;
@@ -1889,8 +1881,8 @@ export function setupGame(ctx) {
       case 'kill': {
         const victim = nameOf(ev.id);
         const cause = GUNS[ev.w]?.name ?? KILL_NAMES[ev.w] ?? '';
-        if (ev.w === DROWNED) feed(`${victim} утонул`);
-        else feed(ev.by === ev.id ? `${victim} ${KILL_NAMES[ev.w] ? `погиб (${cause})` : 'подорвался'}` : `${nameOf(ev.by)} → ${victim} (${cause})`);
+        const alone = ev.by === ev.id || ev.w === DROWNED;
+        feed([...(alone ? [] : [nameOf(ev.by)]), causeIcon(ev.w), victim], alone ? `погиб (${cause || 'утонул'})` : `убит (${cause})`);
         if (ev.by === myId && ev.id !== myId) audio.play('ui_kill');
         if (ev.id === myId) {
           if (ev.w === DROWNED) audio.play('choke');
@@ -1909,6 +1901,7 @@ export function setupGame(ctx) {
           reload = null;
           cur = -1;
           killer = ev.by;
+          killerW = ev.w;
           deadUntil = clock() + RESPAWN;
           deathAt = clock();
           heat = debt = 0;
@@ -1936,7 +1929,7 @@ export function setupGame(ctx) {
         break;
       case 'gone': {
         const it = items.get(ev.id);
-        if (it && ev.by === myId) toast('Подобрано: бронежилет');
+        if (it && ev.by === myId) toast([icon('vest'), icon('check')], 'Подобрано: бронежилет');
         if (it) audio.play('armor_pickup', ev.by === myId ? null : _p.fromArray(it.p));
         removeItem(ev.id);
         break;
@@ -1965,6 +1958,7 @@ export function setupGame(ctx) {
     if (att) {
       const f = ctx.feet();
       _v3.subVectors(f, att.pos).setY(0);
+      if (by !== myId) hud.hurtFrom(Math.atan2(_v3.x, _v3.z));
       const len = _v3.length() || 1;
       const fx_ = -Math.sin(v.yaw), fz = -Math.cos(v.yaw);
       const along = (_v3.x * fx_ + _v3.z * fz) / len;            // + = the shot came from behind
@@ -2024,16 +2018,16 @@ export function setupGame(ctx) {
   }
   const seatText = (s) => {
     const id = V?.cars[seatCar]?.seats[s] ?? 0;
-    return id ? `занято: ${nameOf(id)}` : 'свободно';
+    return id ? nameOf(id) : '';
   };
   /** Key E at car `c`: the seat wheel, on the first free seat. */
   function openSeats(c) {
     if (!V?.cars[c] || (mode === 'play' && !alive)) return;
     const C = V.cars[c];
-    if (C.st === 1) { toast('Машина горит'); return; }
-    if (C.st === 2) { toast('Машина сгорела'); return; }
-    if (C.over) { toast('Машина перевёрнута'); return; }
-    if (C.flood > 0.3) { toast('Машина затоплена'); return; }
+    if (C.st === 1) { toast([icon('car'), icon('fire2', 'bad')], 'Машина горит'); return; }
+    if (C.st === 2) { toast([icon('car', 'ban')], 'Машина сгорела'); return; }
+    if (C.over) { toast([icon('car', 'over'), icon('boom', 'bad')], 'Машина перевёрнута'); return; }
+    if (C.flood > 0.3) { toast([icon('car'), icon('water')], 'Машина затоплена'); return; }
     if (!seatWheel) makeSeatWheel();
     wheel?.hide();
     seatCar = c;
@@ -2048,7 +2042,7 @@ export function setupGame(ctx) {
     activeWheel = null;
     const C = V?.cars[seatCar];
     if (!C || s < 0 || s >= SEATS.length) return;
-    if (C.seats[s]) { toast('Место занято'); return; }
+    if (C.seats[s]) { toast([icon('stand', 'ban')], 'Место занято'); return; }
     if (mode === 'play' && welcomed) net.send({ t: 'sit', c: seatCar, s });
     else {
       // offline: at once
@@ -2060,7 +2054,7 @@ export function setupGame(ctx) {
   function leaveSeat() {
     const seat = ctx.seatState();
     if (!seat) return;
-    if (V.locked(seat.c)) { toast(`Дверь не открыть: давит вода. Салон залит на ${Math.floor(V.cars[seat.c].flood * 100)}%`); return; }
+    if (V.locked(seat.c)) { toast([icon('closed', 'ban'), icon('water'), `${Math.floor(V.cars[seat.c].flood * 100)}%`], 'Дверь не открыть: давит вода'); return; }
     if (mode === 'play' && welcomed) net.send({ t: 'unsit' });
     else {
       V.setSeat(seat.c, seat.s, 0);
@@ -2363,6 +2357,7 @@ export function setupGame(ctx) {
     if (!alive || !list.includes(i) || !(ammo[i] >= 0)) return;      // also an index that is not a weapon
     if (cur !== i) {
       burst = 0;
+      hud.slots(list, i);
       audio.play('weapon_switch');
       if (reload) reload = null;                // the reload stops; the magazine keeps its rounds
     }
@@ -2509,6 +2504,8 @@ export function setupGame(ctx) {
     /** Walk speed factor: slower with the weapon at the eye. */
     get moveFactor() { return (aimHeld && canAim() ? 0.55 : 1) * (mode === 'play' && cur >= 0 ? E(cur).move : 1); },
     aim(down) { aimHeld = down; },
+    /** The sights are asked for, also when the weapon cannot go to the eye yet. */
+    get aimHeld() { return aimHeld; },
     /** Graphics option: items, rockets and charges cast shadows. */
     setShadows(on) {
       castShadows = on;
@@ -2586,7 +2583,7 @@ export function setupGame(ctx) {
       modeAt[cur] = (modeAt[cur] + 1) % modes.length;
       burst = 0;
       audio.play('switch');
-      toast(`Режим огня: ${MODE_NAMES[fireMode(cur)]}`);
+      toast([icon(MODE_ICONS[fireMode(cur)])], `Режим огня: ${MODE_NAMES[fireMode(cur)]}`);
       showStats();
     },
     /** Key N: the laser or the light of the gun in the hand on or off. */
@@ -2595,11 +2592,12 @@ export function setupGame(ctx) {
       const w = testWeapon >= 0 ? testWeapon : cur;
       if (!isHeld(w) || mod(ownMods(w), SIDE).id === 'none') {
         device = false;
-        toast('На оружии нет фонаря или ЛЦУ');
+        toast([icon('torch', 'ban')], 'На оружии нет фонаря или ЛЦУ');
         return;
       }
       device = !device;
       audio.play('light_click');
+      showGun();
     },
     // the inventory (inventory.js)
     get kit() { return kit; },
@@ -2619,7 +2617,7 @@ export function setupGame(ctx) {
     detonate() {
       if (mode !== 'play' || !alive) return;
       if (!myRadio()) {
-        toast('Нет зарядов с радиовзрывателем');
+        toast([icon('radio', 'ban')], 'Нет зарядов с радиовзрывателем');
         return;
       }
       detonatorShow = 0.8;
@@ -2632,7 +2630,7 @@ export function setupGame(ctx) {
       if (mode !== 'play' || !alive) return;
       fuse = (fuse + 1) % FUSES.length;
       audio.play('ui_click');
-      toast(`C4: ${fuseName(FUSES[fuse])}`);
+      toast([icon('c4'), ...fuseParts(FUSES[fuse])], `C4: ${fuseName(FUSES[fuse])}`);
       showStats();
     },
     /** E on a charge: defuse it. `true` = the key was used. */
@@ -2642,11 +2640,15 @@ export function setupGame(ctx) {
       net.send({ t: 'defuse', id: c.id });
       return true;
     },
+    /** The charge in reach: { parts (a function: the pictograms), text } or null. */
     chargeHint() {
       const c = aimedCharge();
       if (!c) return null;
-      const what = c.end ? `таймер ${Math.max(0, Math.ceil(c.end - clock()))} с` : 'радио';
-      return `E — обезвредить заряд C4 (${what}${c.by === myId ? ', ваш' : ''})`;
+      const left = c.end ? Math.max(0, Math.ceil(c.end - clock())) : 0;
+      return {
+        parts: () => [icon('c4', 'ban'), ...(c.end ? [icon('timer'), String(left)] : [icon('radio')])],
+        text: `обезвредить заряд C4 (${c.end ? `таймер ${left} с` : 'радио'}${c.by === myId ? ', ваш' : ''})`,
+      };
     },
     selectWeapon,
     cycleWeapon(dir) {
@@ -2797,15 +2799,17 @@ export function setupGame(ctx) {
         }
       }
       showCar(seat);
-      let text = '';
-      if (mode === 'play' && !alive) {
-        if (!welcomed) text = 'Подключение…';
-        else if (deadUntil) {
-          const why = killer === myId ? 'Вы подорвались.' : `Вас убил ${nameOf(killer)}.`;
-          text = `${why} Возрождение через ${Math.max(1, Math.ceil(deadUntil - now))} с`;
-        }
-      }
-      if (text !== deadText) ui.dead.textContent = deadText = text;
+      showBody();
+      showGun();
+      hud.turn(ctx.view().yaw);
+      const breath = fp && adsE > 0.9 ? fp.breath : null;
+      hud.breath(breath === null ? null : Math.abs(breath), breath < 0);
+      if (mode === 'play' && !alive && !welcomed) hud.dead(() => [icon('net')], 0, 0, 'Подключение…');
+      else if (mode === 'play' && !alive && deadUntil) {
+        const own = killer === myId || killerW === DROWNED;
+        hud.dead(() => [icon('skull'), ...(own ? [] : [nameOf(killer)]), causeIcon(killerW)], Math.max(1, Math.ceil(deadUntil - now)), RESPAWN,
+          own ? 'Вы погибли. Возрождение' : `Вас убил ${nameOf(killer)}. Возрождение`);
+      } else hud.dead(null);
     },
     /** Dots on a floor plan; the 2D context is already in plan metres times `scale`. */
     drawOnPlan(g, levelZ, scale) {

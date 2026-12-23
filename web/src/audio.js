@@ -190,6 +190,7 @@ export function setupAudio({ camera, doors }) {
   let house = null;              // destruction.js: `world` (collision, triangles carry `surface`)
   let water = () => 0;           // main.js `waterOver`: m of water over a game point
   let submerged = false, underGain = null;      // the ears are under water; the volume of its hum
+  let volume = 1, outVolume = null;             // the option of the player: all sounds, after the limiter
   let doorAngles = new Float32Array(0);
 
   const _ray = new THREE.Ray(new THREE.Vector3(), new THREE.Vector3(0, -1, 0)), _below = { tri: null };
@@ -209,7 +210,8 @@ export function setupAudio({ camera, doors }) {
     // the hearing: all sounds but the ringing of the ears go through it (dulled after a loud sound)
     hearCut = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 20000, Q: 0.5 });
     hearGain = new GainNode(ctx, { gain: 1 });
-    master.connect(hearCut).connect(hearGain).connect(limiter).connect(ctx.destination);
+    outVolume = new GainNode(ctx, { gain: volume });
+    master.connect(hearCut).connect(hearGain).connect(limiter).connect(outVolume).connect(ctx.destination);
     ringBus = new GainNode(ctx, { gain: 1 });
     ringBus.connect(limiter);
     dry = master;
@@ -797,6 +799,11 @@ export function setupAudio({ camera, doors }) {
       if (on === submerged || !underGain) return;
       submerged = on;
       underGain.gain.setTargetAtTime(on ? MIX.under_loop[0] : 0, ctx.currentTime, 0.06);
+    },
+    /** The volume of all sounds, 0..1 (settings of the player). */
+    set volume(v) {
+      volume = v;
+      outVolume?.gain.setTargetAtTime(v, ctx.currentTime, 0.03);
     },
     /** The weather: `rain` 0..1 sets the volume of the rain, `wet` above 0.5 makes the steps on the street wet. */
     weather(rain, wet) {
